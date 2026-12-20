@@ -66,7 +66,7 @@
       { type: 'flight-assignment', label: 'Next flights', description: 'The next departures of the airline', layout: { x: 2, y: 20, w: 96, h: 38 } },
       { type: 'counter-status', label: 'Counters', description: 'Which counters are open or closed', ask: 'Which counters?', layout: { x: 2, y: 60, w: 96, h: 28 } },
       { type: 'queue-guidance', label: 'Queue message', description: 'Your own words for the queue; with none, the TV shows nothing here', ask: 'Words for the queue?', layout: { x: 2, y: 90, w: 47.5, h: 8 } },
-      { type: 'passenger-message', label: 'Passenger message', description: 'A line for the passengers, in all nine languages', legacyType: 'message', layout: { x: 50.5, y: 90, w: 47.5, h: 8 } }
+      { type: 'passenger-message', label: 'Passenger message', description: 'A line for the passengers, in the languages of the screen', legacyType: 'message', layout: { x: 50.5, y: 90, w: 47.5, h: 8 } }
     ],
     baggage: [
       { type: 'airport-header', label: 'Airport header', description: 'Logo, title and clock', keepSafe: false, layout: { x: 0, y: 0, w: 100, h: 18 } },
@@ -82,7 +82,7 @@
   const BUILDING_BLOCKS = Object.freeze([
     { type: 'text', label: 'Text', description: 'Words on screen, with live tokens', legacyType: 'message', layout: { x: 6, y: 42, w: 34, h: 12 } },
     { type: 'box', label: 'Box', description: 'Colour block, band or angled shape', layout: { x: 6, y: 28, w: 22, h: 22 } },
-    { type: 'image', label: 'Image', description: 'Artwork from the asset library', layout: { x: 62, y: 28, w: 26, h: 30 } },
+    { type: 'image', label: 'Image', description: 'A picture or a logo', layout: { x: 62, y: 28, w: 26, h: 30 } },
     { type: 'clock', label: 'Clock', description: 'Airport local time', layout: { x: 68, y: 6, w: 26, h: 14 } }
   ]);
 

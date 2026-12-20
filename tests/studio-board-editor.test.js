@@ -524,7 +524,16 @@ test('the editor of the real boards, in a browser', { timeout: 600000 * PACE }, 
     await s.press('← All parts'); await s.press('Put everything back to the usual');
     d = await s.now();
     assert.deepEqual([d.changes, d.modules], [usual, []]);
+    await s.served();
     await s.home();
+    // as it was: no design any more, here nor at the airport
+    await s.till('it is gone at the airport', () => !s.designs().some((k) => k.includes(d.id)));
+    const card = () => s.js(`!!document.querySelector('[data-open="${d.id}"]')`);
+    // the page has the answer of the server a moment after the server let it go
+    await s.till('it is gone on this computer', async () => !(await s.kept()).some((x) => x.id === d.id));
+    await s.till('its card is gone', async () => !(await card()));
+    await s.go(); await s.till('the list of the airport', () => s.js(`!/Checking|Looking/.test(document.querySelector('#easyDesigns').innerText)`));
+    assert.equal(await card(), false, 'nor at the next visit');
   });
 
   await t.test('the colour sets of the airport: the first ones without a long scroll, the rest behind Show all, the one in use in sight', async () => {
@@ -669,10 +678,17 @@ var a=d.querySelector('.b5-welcome'),c=d.querySelector('.b5-clockwx');if(a&&c){v
     await type('en', 'Hello there');
     assert.deepEqual((await s.now()).modules[0].props.text, { en: 'Hello there' });
     assert.deepEqual(await s.js(`[].map.call(document.querySelectorAll('[data-word]'),function(n){return n.value;})`), ['Hello there', ''], 'and its field is empty');
+    assert.match((await s.state()).panel, /This screen still needs Français\./);
     await type('fr', 'Bonjour');
     d = await s.now();
     assert.deepEqual(d.modules[0].props.text, { en: 'Hello there', fr: 'Bonjour' });
-    assert.match((await s.state()).panel, /In 2 of 9 languages\. A TV needs all 9\./);
+    assert.match((await s.state()).panel, /In every language of this screen\./, 'two languages are enough here');
+    // the others, only if somebody likes
+    await s.press('Other languages'); await s.window('The same words in other languages');
+    assert.deepEqual(await s.js(`[].map.call(document.querySelectorAll('dialog[open] [data-nine]'),function(n){return n.dataset.nine;})`), NINE);
+    await s.js(`(function(n){n.value='مرحبا';n.dispatchEvent(new Event('input',{bubbles:true}));})(document.querySelector('dialog[open] [data-nine="ar"]'))`);
+    await s.press('Done', 'dialog[open]');
+    assert.deepEqual((await s.now()).modules[0].props.text, { en: 'Hello there', fr: 'Bonjour', ar: 'مرحبا' });
     assert.equal(await s.js(`document.querySelector('[data-word="en"]').maxLength`), 60, 'as many letters as its place takes');
     await s.press('Two thirds'); assert.deepEqual([(await s.now()).modules[0].span, await s.js(`document.querySelector('[data-word="en"]').maxLength`)], [2, 120]);
     await s.press('One third'); await s.press('Right');
@@ -688,7 +704,15 @@ var a=d.querySelector('.b5-welcome'),c=d.querySelector('.b5-clockwx');if(a&&c){v
     d = await s.now();
     assert.deepEqual(d.modules.map((m) => [m.type, m.place, m.span]), [['text', 'right', 1], ['box', 'left', 3]], 'the colour lies under the words');
     await s.press('Red'); assert.equal((await s.now()).modules[1].props.fill, '#a52a2a');
-    await s.press('← All parts'); await s.press('Picture'); await s.window('Hills'); await s.press('Hills', 'dialog[open]'); await s.press('Left', '#easyPanel .easy-choices'); await s.press('Fill the place');
+    await s.press('← All parts'); await s.press('Picture'); await s.window('Hills');
+    // the window: whole names, and no tile that is a black or a white square
+    const find = (word) => s.js(`(function(n){n.value=${JSON.stringify(word)};n.dispatchEvent(new Event('input',{bubbles:true}));})(document.querySelector('#pickerSearch'))`);
+    await find('skyteam'); await s.till('the square is left out', () => s.js(`[].some.call(document.querySelectorAll('.picker-item'),function(n){return n.hidden;})`));
+    const tiles = await s.js(`[].filter.call(document.querySelectorAll('.picker-item'),function(n){return !n.hidden;}).map(function(n){var w=n.querySelector('small');return [w.textContent,w.scrollWidth<=w.clientWidth];})`);
+    assert.ok(tiles.length > 3 && tiles.every((one) => one[1]), JSON.stringify(tiles));
+    await find(''); await s.window('Hills');
+    assert.deepEqual(await s.js(`[].map.call(document.querySelectorAll('.picker-heading'),function(n){return n.textContent;})`), ['Your pictures', 'Pictures and logos that come with it']);
+    await s.press('Hills', 'dialog[open]'); await s.press('Left', '#easyPanel .easy-choices'); await s.press('Fill the place');
     d = await s.now();
     assert.deepEqual([d.modules[2].place, d.modules[2].props], ['left', { src: R2 + 'hills.svg', fit: 'cover' }]);
     await s.press('Take it out');
@@ -857,7 +881,30 @@ return {scrolls:b.scrollHeight>b.clientHeight+40,count:all.length,under:all.filt
     const doc = await s.mine(), line = s.screen('GATE44');
     assert.deepEqual([line.boardDesign, 'design' in line, line.board, line.gate], [doc.id, false, 'gids', '4']);
     assert.equal(await s.js(`[].filter.call(document.querySelectorAll('dialog[open] a'),function(a){return /Look at it/.test(a.textContent);})[0].getAttribute('href')`), '../gids?ap=YQM&design=' + doc.id + '&gate=4');
-    await s.press('Close', 'dialog[open]'); await s.home();
+    await s.press('Close', 'dialog[open]');
+
+    // changed since: the bar and the card say what the TV shows, and one
+    // button sends the change; after it the words are gone
+    const bar = () => s.js(`(function(n){return n.hidden?'':n.innerText.replace(/\\s+/g,' ').trim();})(document.querySelector('#easyBehind'))`);
+    const card = () => s.js(`[].map.call(document.querySelectorAll('#easyDesigns .easy-about'),function(n){return n.innerText.replace(/\\s+/g,' ');}).filter(function(x){return /Gate/.test(x);}).join()`);
+    const version = async () => (await s.call('GET', '/api/studio/live/YQM/' + doc.id)).json, earlier = 'The TV still shows the earlier version. Send the change to Gate 4';
+    assert.equal(await bar(), '');
+    const before = await version();
+    const change = async (words) => { await s.part('The three boxes'); await s.press(words); await s.served(); };
+    await change('Move Pictures and boarding to the left');
+    await s.till('the bar says it', async () => (await bar()) === earlier);
+    assert.equal((await version()).version, before.version, 'the TV has the earlier one');
+    await s.home(); await s.till('the card says it', async () => (await card()).includes('On TV: Gate 4') && (await card()).includes(earlier));
+    await s.js(`document.querySelector('[data-send="${doc.id}"]').click()`); await s.window('Gate 4 shows the change within about a minute.');
+    const now = await version();
+    assert.deepEqual([now.version, now.document.changes], [before.version + 1, (await s.mine()).changes], 'the change is on the TV');
+    await s.press('Close', 'dialog[open]');
+    await s.till('the card says it no more', async () => (await card()).includes('On TV: Gate 4') && !/earlier version/.test(await card()));
+    // taken back: the TV is right again, without sending
+    await s.js(`document.querySelector('[data-open="${doc.id}"]').click()`); await s.opened(); assert.equal(await bar(), '');
+    await change('Move Pictures and boarding to the right'); await s.till('the bar says it again', async () => (await bar()) === earlier);
+    await s.press('Undo', '.easy-bar'); await s.till('nothing to send', async () => (await bar()) === '');
+    await s.home();
     await s.till('its card says so', () => s.js(`/On TV/.test(document.querySelector('#easyDesigns').innerText)`));
   });
 
@@ -969,7 +1016,8 @@ return {scrolls:b.scrollHeight>b.clientHeight+40,count:all.length,under:all.filt
     await s.js(`document.querySelector('#studioSimple').click()`); await s.home();
     addresses = [...new Set(s.asked)].filter((x) => !/^GET \/[^?]+\.(js|css|svg|png|jpe?g|webp|gif|ico|woff2?|mp4)$/.test(x) && !/^GET \/data\/(gates|taxi)\/[A-Za-z]{3}\.json$/.test(x) && !/^(GET|PUT) [a-z0-9.-]+\/api\/studio\/designs\/YQM\/[a-z0-9_-]+$/.test(x));
     assert.ok(addresses.some((x) => /airport-config/.test(x)), 'it does hear what is asked');
-    assert.deepEqual(addresses.filter((x) => !HOTELS.test(x) && !MAY_ASK.some((ok) => x === 'GET ' + ok || (/^[a-z]/.test(ok) && !/workers\.dev/.test(ok) && x.startsWith('GET ' + ok)))), []);
+    // of a design on a TV, the version the TV shows (our own store)
+    assert.deepEqual(addresses.filter((x) => !HOTELS.test(x) && !/workers\.dev\/api\/studio\/live\/YQM\/[\w-]+$/.test(x) && !MAY_ASK.some((ok) => x === 'GET ' + ok || (/^[a-z]/.test(ok) && !/workers\.dev/.test(ok) && x.startsWith('GET ' + ok)))), []);
   });
   await t.test('no hotel catalogue either', () => { assert.deepEqual(addresses.filter((x) => HOTELS.test(x)), []); });
 

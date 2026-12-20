@@ -175,7 +175,7 @@ test('building blocks render styled content with sanitized values', () => {
   assert.ok(box.includes('skewX(-20deg)'));
   // an empty picture block: a hint in the editor, nothing on a TV
   const image = Render.moduleContent(Schema.normalizeModule({ type: 'image', props: {} }, 'fids', 0), context({ editing: true }));
-  assert.ok(image.includes('asset library'));
+  assert.ok(image.includes('Pick a picture'));
   assert.equal(Render.moduleContent(Schema.normalizeModule({ type: 'image', props: {} }, 'fids', 0), context()), '');
   const clock = Render.moduleContent(Schema.normalizeModule({ type: 'clock', props: {} }, 'fids', 0), context());
   assert.ok(clock.includes('9:21 PM'));
@@ -369,6 +369,43 @@ function desk(props, overrides) {
   const part = (type) => { const at = html.indexOf('data-module-type="' + type + '"'); const next = html.indexOf('class="canvas-module', at); return html.slice(at, next === -1 ? undefined : next); };
   return { html, part };
 }
+
+// Words that staff typed are there in the languages of the screen when a
+// design goes on a TV; the airport or the TV can have others afterwards.
+test('a screen in languages its words do not have: the words are shown in the ones they have, marked as such, and no place is empty', () => {
+  const said = { en: 'Keep left!', fr: 'Serrez à gauche!' }, only = { ar: 'ابق على اليسار!' };
+  const kinds = [['fids', 'text', ['text']], ['fids', 'advertisement', ['headline', 'body']], ['fids', 'airport-header', ['title', 'brandName']], ['fids', 'weather', ['ticker']], ['gids', 'boarding-state', ['body']], ['baggage', 'oversize-message', ['title', 'body']]];
+  const drawn = (family, type, props, over) => Render.moduleContent({ id: 'w', type, props }, context(Object.assign({ family, strictWords: true }, over)));
+  for (const [family, type, keys] of kinds) {
+    const own = (words) => Object.fromEntries(keys.map((key) => [key, words]));
+    const times = (html, piece) => html.split(piece).length - 1;
+    // the language on screen: as it always was, with no mark round it
+    const plain = drawn(family, type, own(said), { language: 'fr', direction: 'ltr', turns: ['en', 'fr'] });
+    assert.equal(times(plain, 'Serrez à gauche!'), keys.length, type);
+    assert.equal(times(plain, 'class="bs-h"'), 0, type);
+    // a TV in Japanese and Arabic: English, then French, each read from the left
+    for (const [language, direction, lang, words] of [['ja', 'ltr', 'en', 'Keep left!'], ['ar', 'rtl', 'fr', 'Serrez à gauche!']]) {
+      const html = drawn(family, type, own(said), { language, direction, turns: ['ja', 'ar'] });
+      assert.equal(times(html, '<span class="bs-h" lang="' + lang + '" dir="ltr">' + words + '</span>'), keys.length, type + ' in ' + language + ': ' + html.slice(0, 300));
+    }
+    // one language of the screen is there: it stays
+    assert.equal(times(drawn(family, type, own(said), { language: 'es', direction: 'ltr', turns: ['en', 'es'] }), '<span class="bs-h" lang="en" dir="ltr">Keep left!</span>'), keys.length, type);
+    // words in Arabic read from the right on an English screen
+    assert.equal(times(drawn(family, type, own(only), { language: 'en', direction: 'ltr', turns: ['en', 'fr'] }), '<span class="bs-h" lang="ar" dir="rtl">' + only.ar + '</span>'), keys.length, type);
+  }
+  // Quebec: French first of the two
+  assert.equal(Render.wordsFor(said, { language: 'es', turns: ['es', 'de'], airport: { iata: 'YUL' } }), 'Serrez à gauche!');
+  // a check-in screen shows two at a time: those of the two it has, else two it has
+  const halves = (languages, words, direction, type) => [...desk({ [type || 'queue-guidance']: typeof words === 'string' || words.en || words.ar ? { body: words } : words }, { languages, language: languages[0], direction: direction || 'ltr' }).part(type || 'queue-guidance').matchAll(/<span class="bs-h ck-half[^"]*" lang="(\w+)"( dir="rtl")?>((?:<bdi dir="ltr">)?)([^<]*)/g)].map((m) => [m[1], m[2] ? 'rtl' : '', m[3] ? 'ltr' : '', m[4]]);
+  assert.deepEqual(halves(['en', 'fr'], said), [['en', '', '', 'Keep left!'], ['fr', '', '', 'Serrez à gauche!']]);
+  assert.deepEqual(halves(['en', 'es'], said), [['en', '', '', 'Keep left!']]);
+  assert.deepEqual(halves(['de', 'it'], said), [['en', '', '', 'Keep left!'], ['fr', '', '', 'Serrez à gauche!']]);
+  assert.deepEqual(halves(['ar', 'ja'], said, 'rtl'), [['en', '', 'ltr', 'Keep left!'], ['fr', '', 'ltr', 'Serrez à gauche!']]);
+  assert.deepEqual(halves(['en', 'fr'], only), [['ar', 'rtl', '', only.ar]]);
+  // the message and the words after it: both in a language they were both typed in
+  const line = { title: { en: 'Passport ready', fr: 'Passeport en main', es: 'Pasaporte' }, body: { en: 'Keep left!', fr: 'Serrez à gauche!', de: 'Links' } };
+  assert.deepEqual(halves(['es', 'de'], line, 'ltr', 'passenger-message').map((half) => half[3]), ['Passport ready · Keep left!', 'Passeport en main · Serrez à gauche!']);
+});
 const flightsOf = (part) => [...part.matchAll(/data-field="flight" data-fit data-fit-group="[^"]*:flight">([^<]*)</g)].map((m) => m[1]);
 
 test('check-in: the airline that was picked, by the art and name of the boards; none picked is the airport, and never an airline nobody chose', () => {
@@ -404,6 +441,19 @@ test('check-in: the airline that was picked, by the art and name of the boards; 
   // a word about the flight tells of the airline on the screen
   const words = desk({ 'airline-brand': { airline: 'PD' }, 'passenger-message': { title: Object.fromEntries(NINE.map((l) => [l, '{flight.flight}'])) } });
   assert.match(words.part('passenger-message'), />PD 2294</);
+});
+
+// Air Canada flies here under AC, and its partners fly for it under QK, RV, ZX
+// and 9L: one name on the boards, so one check-in screen.
+test('check-in: the screen of an airline has every flight the boards show under its name, under whichever code it was picked', () => {
+  const names = SHARED.FIDS_SHARED_AIRLINE, byName = {};
+  for (const code of Object.keys(names)) if (/^[A-Z0-9]{2}$/.test(code) && names[code]) (byName[String(names[code]).trim().toLowerCase()] = byName[String(names[code]).trim().toLowerCase()] || []).push(code);
+  const shared = Object.values(byName).filter((codes) => codes.length > 1);
+  assert.ok(shared.some((codes) => ['AC', 'QK', 'RV', 'ZX'].every((code) => codes.includes(code))));
+  for (const codes of shared) {
+    const rows = codes.map((code, i) => [code + ' ' + (100 + i), 'Halifax (YHZ)', '1', '1:05 PM', 'On time']);
+    for (const code of codes) assert.deepEqual(flightsOf(desk({ 'airline-brand': { airline: code } }, { rows: { departures: rows.concat([['Z9 999', 'Ottawa (YOW)', '1', '2:05 PM', 'On time']]), arrivals: [] } }).part('flight-assignment')), rows.map((row) => row[0].replace(' ', '')), names[code] + ' as ' + code);
+  }
 });
 
 test('check-in: each flight has its time in the language, its gate once known and its status in the words of the boards; none left says so in all nine', () => {

@@ -250,15 +250,29 @@ test('a picture named by its id is one of the library, when the design is saved 
   const p = await w.publish(doc); assert.equal(p.status, 400, 'taken out of the library since'); assert.match(p.json.error, /sea/);
 });
 
-test('a design is published with its added words in all nine languages, and with words', async () => {
+test('a board in languages the added words do not have shows them in the ones they have, marked as such, never an empty place', () => {
+  const src = read('fids-current', 'js', 'board-design.js'), BS = require('../fids-current/js/board-strings.js');
+  const words = (AP, langs, said) => new Function('BoardStrings', 'AP', 'langs', src.slice(src.indexOf('  function clean(v)'), src.indexOf('  function clockHtml(m)')) + 'return wordsHtml;')(BS, AP, langs)({ text: said });
+  const shown = (...given) => [...words(...given).matchAll(/lang="(\w+)"( dir="rtl")?>([^<]*)</g)].map((m) => [m[1], m[2] ? 'rtl' : '', m[3]]);
+  const both = { en: 'Welcome', fr: 'Bienvenue' };
+  assert.deepEqual(shown('YQM', ['en', 'fr'], both), [['en', '', 'Welcome'], ['fr', '', 'Bienvenue']]);
+  assert.deepEqual(shown('YQM', ['en', 'es'], both), [['en', '', 'Welcome']]);
+  assert.deepEqual(shown('YQM', ['ja', 'ar'], both), [['en', '', 'Welcome'], ['fr', '', 'Bienvenue']]);
+  assert.deepEqual(shown('YUL', ['es', 'de'], both), [['fr', '', 'Bienvenue'], ['en', '', 'Welcome']], 'French first in Quebec');
+  assert.deepEqual(shown('YQM', ['en', 'fr'], { es: 'Hola', ar: 'مرحبا' }), [['es', '', 'Hola'], ['ar', 'rtl', 'مرحبا']], 'each in its own direction');
+  assert.deepEqual(shown('YQM', ['en', 'fr'], {}), []);
+});
+
+test('a design is published with its added words in the languages of its board, its own or the airport\'s, and with words', async () => {
   const w = await studio();
-  for (const words of ['Welcome', { en: 'Welcome', fr: 'Bienvenue' }, '']) {
-    const doc = design('fids', {}, [text({ text: words })]);
+  // YQM shows English and French; a design can name others
+  for (const [words, langs, lacks] of [['Welcome', null, ['en', 'fr']], [{ en: 'Welcome' }, null, ['fr']], [{ es: 'Hola' }, null, ['en', 'fr']], ['', null, ['en', 'fr']], [{ en: 'Welcome', fr: 'Bienvenue' }, ['en', 'es'], ['es']], [nine('Welcome'), null, []], [{ en: 'Welcome', fr: 'Bienvenue' }, null, []], [{ en: 'Welcome', es: 'Hola' }, ['en', 'es'], []]]) {
+    const doc = design('fids', langs ? { langs } : {}, [text({ text: words })]);
+    if (!lacks.length) { assert.equal((await w.put(doc)).status, 200); assert.equal((await w.publish(doc)).status, 200, JSON.stringify([words, langs])); w.kv.m.delete('studio:live:YQM:' + doc.id); continue; }
     assert.equal((await w.put(doc)).status, 200, 'a draft may wait for its words');
     const p = await w.publish(doc); assert.equal(p.status, 422, JSON.stringify(p.json)); assert.equal((await w.call('GET', '/api/studio/live/YQM/' + doc.id)).status, 404);
-    for (const l of words === '' ? NINE : typeof words === 'string' ? ['fr', 'ar'] : ['es', 'ja']) assert.ok(JSON.stringify(p.json).includes('"' + l + '"'), 'says ' + l + ' is missing');
+    assert.deepEqual(p.json.missing.map((m) => m.missing), [lacks], JSON.stringify([words, langs]));
   }
-  const doc = design('fids', {}, [text()]); assert.equal((await w.put(doc)).status, 200); assert.equal((await w.publish(doc)).status, 200);
 });
 
 test('hidden marks that turn the order of letters round are taken out of what is typed; the words stay', async () => {

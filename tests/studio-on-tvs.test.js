@@ -351,6 +351,8 @@ test('version history: the last five published versions, and a roll back that pu
   }
   const got = await w.call('GET', at('gate-look'), undefined, admin);
   assert.deepEqual(got.json.versions.map((v) => v.version), [7, 6, 5, 4, 3], 'the last five');
+  // one time for the design and its version: a later one says it was saved since
+  assert.equal(got.json.updatedAt, got.json.published.publishedAt);
   assert.equal(got.json.published.version, 7);
   assert.equal((await w.call('GET', '/api/studio/live/YQM/gate-look')).json.document.modules.find((m) => m.id === 'words-block').props.text.en, 'Edition 7');
   // an older one is gone; a Manager of another airport may not roll back
@@ -379,7 +381,7 @@ test('version history: the last five published versions, and a roll back that pu
   assert.deepEqual(w.stored('studio:index:YQM').docs, {});
 });
 
-test('nine languages: a design is published only with every passenger word in all nine, and a TV never shows one language for all', async () => {
+test('the words staff type: published in the languages the screen shows, and shown in the ones they have where a TV has others', async () => {
   const w = await world();
   const admin = await w.token('admin');
   const publish = async (doc) => {
@@ -387,54 +389,68 @@ test('nine languages: a design is published only with every passenger word in al
     assert.equal(s.status, 200, JSON.stringify(s.json));
     return { saved: s.json, published: await w.call('POST', at(doc.id) + '/publish', undefined, admin) };
   };
-  // two languages of nine: saved (a draft), never published
-  const two = await publish(design('words-look', 'gids', { en: 'Welcome', fr: 'Bienvenue' }));
-  assert.deepEqual(two.saved.missing, [{ module: 'words-block', type: 'text', prop: 'text', scene: '', missing: ['es', 'de', 'it', 'pt', 'ja', 'zh', 'ar'] }], 'the save says what is missing');
-  assert.equal(two.published.status, 422);
-  assert.equal(two.published.json.missing[0].prop, 'text');
-  assert.match(two.published.json.error, /all nine languages/);
+  // a language of the airport missing (YQM shows English and French): saved (a draft), never published
+  const one = await publish(design('words-look', 'gids', { en: 'Welcome' }));
+  assert.deepEqual(one.saved.missing, [{ module: 'words-block', type: 'text', prop: 'text', scene: '', missing: ['fr'] }], 'the save says what is missing');
+  assert.equal(one.published.status, 422);
+  assert.equal(one.published.json.missing[0].prop, 'text');
+  assert.match(one.published.json.error, /^Not published: words lack a language of this screen/);
+  // none of the languages of the screen
+  assert.deepEqual((await publish(design('words-look', 'gids', { es: 'Hola', ar: 'مرحبا' }))).published.json.missing[0].missing, ['en', 'fr']);
   assert.equal((await w.call('GET', '/api/studio/live/YQM/words-look')).status, 404);
-  // a plain string, from a design made before: one language
+  // a plain string, from a design made before, does not say its language
   const plain = await publish(design('words-look', 'gids', 'Welcome'));
-  assert.deepEqual(plain.published.json.missing[0].missing, NINE);
+  assert.deepEqual(plain.published.json.missing[0].missing, ['en', 'fr']);
+  // both languages of the airport are enough, in one request and in two
+  const two = design('two-look', 'gids', { en: 'Welcome', fr: 'Bienvenue' });
+  assert.equal((await publish(two)).published.status, 200);
+  assert.equal((await w.call('POST', at('two-look') + '/publish', { document: two }, admin)).status, 200);
+  // the languages of the record of the airport, and those of the design before them
+  w.kv.m.set('airport:YQM', JSON.stringify({ code: 'YQM', langs: ['en', 'es'] }));
+  assert.deepEqual((await publish(two)).published.json.missing[0].missing, ['es']);
+  assert.deepEqual((await w.call('POST', at('two-look') + '/publish', { document: two }, admin)).json.missing[0].missing, ['es']);
+  const own = design('own-look', 'gids', { en: 'Welcome', fr: 'Bienvenue' }); own.languages = Object.assign({}, own.languages, { enabled: ['en', 'fr'] });
+  assert.equal((await publish(own)).published.status, 200);
+  w.kv.m.delete('airport:YQM');
   // the English left in a language with its own script is not a translation
   const left = nine('Welcome'); left.ja = 'Welcome';
-  assert.deepEqual((await publish(design('words-look', 'gids', left))).published.json.missing[0].missing, ['ja']);
+  const inJapanese = design('words-look', 'gids', left); inJapanese.languages = Object.assign({}, inJapanese.languages, { enabled: ['en', 'ja'] });
+  assert.deepEqual((await publish(inJapanese)).published.json.missing[0].missing, ['ja']);
   // a code or a number may stay as it is
-  const code = Object.fromEntries(NINE.map((l) => [l, 'AC 8821']));
-  assert.equal((await publish(design('code-look', 'gids', code))).published.status, 200);
+  const code = design('code-look', 'gids', Object.fromEntries(NINE.map((l) => [l, 'AC 8821']))); code.languages = inJapanese.languages;
+  assert.equal((await publish(code)).published.status, 200);
   // a picture block with no picture
   const pic = design('words-look', 'gids');
   pic.modules.push({ id: 'pic-1', type: 'image', props: {}, layout: {} });
   assert.deepEqual((await publish(pic)).published.json.missing, [{ module: 'pic-1', type: 'image', prop: 'src', scene: '', missing: ['picture'] }]);
   // the words of a state
   const st = design('words-look', 'gids');
-  st.scenes[2].overrides = { 'words-block': { props: { text: { en: 'Delayed', fr: 'Retardé' } } } };
+  st.scenes[2].overrides = { 'words-block': { props: { text: { en: 'Delayed' } } } };
   const sr = await publish(st);
   assert.equal(sr.published.status, 422);
   assert.equal(sr.published.json.missing[0].scene, st.scenes[2].id);
-  // every word in all nine: published
+  // every word there: published
   const all = design('words-look', 'gids');
   all.modules.push({ id: 'ad-1', type: 'advertisement', props: { headline: nine('Fly'), body: nine('Every day') }, layout: {} });
   const ok = await publish(all);
   assert.deepEqual(ok.saved.missing, []);
   assert.equal(ok.published.status, 200);
   // the Studio asks the same before it lets Publish be pressed
-  const box = { NINE, Render: { WORD_PROPS: Render.WORD_PROPS } };
+  const box = { Render };
   vm.createContext(box);
-  vm.runInContext(lift(STUDIO, 'missingWords') + '\nthis.missing = missingWords;', box);
-  for (const doc of [design('a', 'gids', { en: 'Welcome', fr: 'Bienvenue' }), design('b', 'gids', 'Welcome'), design('c', 'gids', left), pic, st, all]) {
+  vm.runInContext(lift(STUDIO, 'missingWords') + lift(STUDIO, 'languagesLeft') + '\nthis.missing = missingWords;', box);
+  for (const doc of [design('a', 'gids', { en: 'Welcome', fr: 'Bienvenue' }), design('b', 'gids', 'Welcome'), design('c', 'gids', { de: 'Hallo' }), inJapanese, pic, st, all]) {
     const server = (await w.call('PUT', at('mirror'), { document: { ...doc, id: 'mirror' } }, admin)).json.missing;
     assert.deepEqual(JSON.parse(JSON.stringify(box.missing(Schema.normalizeDocument({ ...doc, id: 'mirror' })))), server, 'the Studio and the server agree');
   }
-  assert.match(lift(STUDIO, 'publishReview'), /missing\.length \? 'Not yet: every word a passenger reads needs all nine languages/);
+  assert.match(lift(STUDIO, 'publishReview'), /missing\.length \? 'Not yet: every word needs ' \+ languageNames\(Render\.languagesOf\(documentModel\)\)/);
   assert.match(lift(STUDIO, 'publishReview'), /' disabled title="' \+ escapeHTML\(reason\)/, 'Publish is switched off with the reason');
   // one list of the words a passenger reads, in the renderer and the server
   assert.deepEqual(workerConst('STUDIO_WORD_PROPS'), JSON.parse(JSON.stringify(Render.WORD_PROPS)));
-  // on a TV a word missing in the language on screen is not drawn; the editor shows what there is
-  assert.equal(Render.wordsFor({ en: 'Welcome' }, { language: 'fr', strictWords: true }), '');
+  // on a TV a word missing in the language on screen is shown in one it has, as in the editor
+  assert.equal(Render.wordsFor({ en: 'Welcome' }, { language: 'fr', strictWords: true }), 'Welcome');
   assert.equal(Render.wordsFor({ en: 'Welcome' }, { language: 'fr' }), 'Welcome');
-  assert.equal(Render.wordsFor('Welcome', { language: 'en', strictWords: true }), '', 'a one-language string never reaches a TV');
+  assert.equal(Render.wordsFor('Welcome', { language: 'en', strictWords: true }), '', 'words that do not say their language never reach a TV');
   assert.equal(Render.wordsFor(nine('Welcome'), { language: 'ar', strictWords: true }), 'Welcome ·ar');
   assert.match(PLAYER, /strictWords: liveDesign \? true : false,/);
 });
@@ -1082,6 +1098,10 @@ test('a check-in TV shows two languages at a time: those of its line, else of it
   tv = await seen('hall-look', 'fids', { langs: ['en', 'fr'] });
   assert.deepEqual([tv.last().langs, tv.last().lang], [['en'], 'en']);
   assert.deepEqual([(await tv.turn()).lang, tv.asked], ['fr', []]);
+  // nothing of its own and nothing of the TV: the languages of the airport
+  // take turns, not all nine the boards know
+  tv = await seen('hall-look', 'fids');
+  assert.deepEqual([tv.last().lang, (await tv.turn()).lang, (await tv.turn()).lang], ['en', 'fr', 'en']);
   // the canvas of check-in takes the shape of the screen; the design is not changed
   for (const [win, canvas] of [[{ innerWidth: 1680, innerHeight: 1050 }, [1920, 1200]], [{ innerWidth: 1080, innerHeight: 1920 }, [1080, 1920]], [{ innerWidth: 3840, innerHeight: 2160 }, [1920, 1080]]]) {
     const check = (await seen('desk-look', 'checkin', {}, null, { win })).last();
@@ -1482,13 +1502,13 @@ test('the Studio saves for the airport, offers a design only in this browser onc
   assert.deepEqual(options({ board: 'gids', design: '' }), [['', 'Normal board'], ['gate-look', 'Winter gate (v2)']]);
   assert.deepEqual(options({ board: 'gids', design: 'gone-look' }), [['', 'Normal board'], ['gate-look', 'Winter gate (v2)'], ['gone-look', 'A design not published any more']]);
   // v24278 — what the normal board is, where the kind of the TV does not say it
-  assert.deepEqual(options({ board: 'checkin', design: '' }), [['', 'Normal board (the departures)']]);
+  assert.deepEqual(options({ board: 'checkin', design: '' }), [['', 'Normal board (the flight list)']]);
   assert.deepEqual(options({ board: 'checkin', design: 'x', before: { board: 'gids' } })[0], ['', 'Normal board (its gate)']);
   // the player of a staff preview stays (?doc=), and the old local displays address is gone
   assert.match(PLAYER, /const directDocumentId = params\.get\('doc'\) \|\| '';/);
   assert.doesNotMatch(PLAYER, /params\.get\('display'\)|DISPLAYS_KEY/);
   // a word typed in one language at a time, the nine shown beside it
-  const field = new Function('Schema', 'escapeHTML', 'previewLanguage', lift(STUDIO, 'wordIn') + lift(STUDIO, 'wordField') + '\nreturn wordField;')(Schema, Render.escapeHTML, 'ar');
+  const field = new Function('Schema', 'escapeHTML', 'previewLanguage', 'Render', 'documentModel', lift(STUDIO, 'wordIn') + lift(STUDIO, 'wordField') + '\nreturn wordField;')(Schema, Render.escapeHTML, 'ar', Render, design('a', 'gids'));
   const html = field({ props: { headline: { en: 'Fly', ar: 'سافر' } } }, 'headline', 'Headline', false, '', false);
   assert.match(html, /lang="ar" dir="rtl"/);
   assert.match(html, /value="سافر"/);
@@ -1541,7 +1561,7 @@ test('one write a second to a key: publish saves and publishes in one request, a
   assert.equal(w.stored('studio:doc:YQM:gate-look').name, 'Look gate-look', 'the working copy is saved too');
   assert.equal((await w.call('GET', '/api/studio/live/YQM/gate-look')).json.version, 1);
   // words missing: not published, the working copy kept, still one write each
-  const two = design('words-look', 'gids', { en: 'Welcome', fr: 'Bienvenue' });
+  const two = design('words-look', 'gids', { en: 'Welcome' });
   const r = await w.call('POST', at('words-look') + '/publish', { document: two }, admin);
   assert.equal(r.status, 422);
   assert.equal(w.stored('studio:doc:YQM:words-look').name, 'Look words-look');
@@ -1586,7 +1606,7 @@ test('the Studio sends its writes one after another, a little over a second apar
   assert.ok(sent.find((x) => x.method === 'GET').at - a.at < 500, 'a read does not wait');
 });
 
-test('nine languages, every state: a module a state switches on is asked for its words and its picture, and nothing of the editor reaches a TV', async () => {
+test('every state: a module a state switches on is asked for its words and its picture, and nothing of the editor reaches a TV', async () => {
   const w = await world();
   const admin = await w.token('admin');
   const sneaky = design('scene-look', 'gids');
@@ -1603,16 +1623,16 @@ test('nine languages, every state: a module a state switches on is asked for its
   off.modules.push({ id: 'eng-only', type: 'text', enabled: false, props: { text: { en: 'English only line' } }, layout: {} });
   assert.deepEqual((await w.call('PUT', at('off-look'), { document: off }, admin)).json.missing, []);
   // the Studio asks the same
-  const box = { NINE, Render: { WORD_PROPS: Render.WORD_PROPS } };
+  const box = { Render };
   vm.createContext(box);
-  vm.runInContext(lift(STUDIO, 'missingWords') + '\nthis.missing = missingWords;', box);
+  vm.runInContext(lift(STUDIO, 'missingWords') + lift(STUDIO, 'languagesLeft') + '\nthis.missing = missingWords;', box);
   for (const doc of [sneaky, off]) {
     const server = (await w.call('PUT', at('mirror'), { document: { ...doc, id: 'mirror' } }, admin)).json.missing;
     assert.deepEqual(JSON.parse(JSON.stringify(box.missing(Schema.normalizeDocument({ ...doc, id: 'mirror' })))), server, 'the Studio and the server agree');
   }
   // an empty picture block draws its hint in the editor only
   assert.equal(Render.moduleContent({ id: 'p', type: 'image', props: {} }, { editing: false, language: 'fr' }), '');
-  assert.match(Render.moduleContent({ id: 'p', type: 'image', props: {} }, { editing: true }), /choose from the asset library/);
+  assert.match(Render.moduleContent({ id: 'p', type: 'image', props: {} }, { editing: true }), /Pick a picture/);
 });
 
 test('flight statuses on a TV are in the language on screen: Expected, Landed and Early have their words, and a status with none is not drawn', () => {
@@ -1831,7 +1851,7 @@ test('the Studio weighs its draft against the airport copy by the server time, n
   assert.match(settle, /const oursIsNewer = synced \? synced === saved\.updatedAt : localTime >= \(saved\.updatedAt \|\| 0\);/);
   assert.match(lift(STUDIO, 'cloudSave'), /markSynced\(model, answer\.data\.updatedAt\);/);
   assert.match(lift(STUDIO, 'cloudPublish'), /markSynced\(model, answer\.data\.updatedAt\);/);
-  assert.match(WORKER, /updatedAt: index\.docs\[id\]\.updatedAt, missing: studioMissingWords\(doc\)/, 'the server says the time of the copy it keeps');
+  assert.match(WORKER, /updatedAt: index\.docs\[id\]\.updatedAt, missing: studioMissingWords\(doc, await studioScreenLangs\(env, ap, doc\)\)/, 'the server says the time of the copy it keeps');
   // nothing of the Studio is left unreachable: the conversion to a Template Designer template went with its button
   // (and the Template Designer itself is retired since v24238)
   assert.ok(!fs.existsSync(path.join(ROOT, 'fids-current', 'js', 'studio-compat.js')));

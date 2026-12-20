@@ -28,7 +28,7 @@
     { id: 'carousel-baggage', family: 'bids', name: 'Carousel Baggage', description: 'Arrivals, belt assignments and passenger claim messages.', format: '16:9 · HD' },
     { id: 'common-use-checkin', family: 'checkin', name: 'Common-use Check-in', description: 'Airline branding, counters, queues and multilingual guidance.', format: 'Landscape + portrait' },
     { id: 'ramp-baggage', family: 'baggage', name: 'Ramp Baggage Ops', description: 'Unload milestones, transfers, priority bags and system health.', format: 'Ultrawide' },
-    { id: 'emergency-override', family: 'fids', name: 'Emergency', description: 'A red screen that says to follow the staff, in nine languages.', format: '16:9 · HD' }
+    { id: 'emergency-override', family: 'fids', name: 'Emergency', description: 'A red screen that says to follow the staff.', format: '16:9 · HD' }
   ];
 
   // what a starter makes
@@ -204,6 +204,7 @@
   function untouched() { return !!freshOne && freshOne.id === documentModel.id && (freshOne.was === null || freshOne.was === documentSnapshot()); }
   function keepFresh() {
     if (!freshOne || freshOne.id !== documentModel.id) return;
+    rememberMade(documentModel.id, freshOne.was);
     freshOne = null;
     createdHere[documentModel.id] = true;
     if (view !== 'start') nameAddress(documentModel.id);
@@ -213,6 +214,38 @@
     freshOne = { id: created.id, was: null };
     adoptDocument(created, message);
     freshOne.was = documentSnapshot();
+  }
+
+  // PUT BACK AS IT WAS, a design is no design: the everyday board under another
+  // name. This browser remembers what each one was when it was made, its name
+  // too. The same again, it leaves the list, and the airport with it; one that
+  // was ever put on a TV stays.
+  const MADE_KEY = 'orion_studio_made:v1';
+  function madeAs() { try { const all = JSON.parse(localStorage.getItem(MADE_KEY) || '{}'); return all && typeof all === 'object' ? all : {}; } catch (error) { return {}; } }
+  function rememberMade(id, was) {
+    const all = madeAs(), ids = Object.keys(all);
+    ids.slice(0, Math.max(0, ids.length - 59)).forEach(function (old) { delete all[old]; });
+    if (was) all[id] = was; else delete all[id];
+    try { localStorage.setItem(MADE_KEY, JSON.stringify(all)); } catch (error) {}
+  }
+  function nothingIn(entry) {
+    const was = entry && madeAs()[entry.id], saved = entry && cloud.docs[entry.id];
+    if (!was || (Sign && Sign.token && !cloud.loaded)) return false;
+    if (saved ? saved.published || !cloud.canChange || !copyHereIsNewest(entry) : !cloud.signedIn && syncedTimes(airportContext)[entry.id]) return false;
+    const bare = function (doc) { return JSON.stringify(Object.assign({}, Schema.normalizeDocument(doc), { updatedAt: '', airport: '' })); };
+    return bare(JSON.parse(was)) === bare(entry);
+  }
+  let dropping = false;
+  function dropUnchanged() {
+    const entry = !dropping && !cloud.saving && loadDocuments().find(nothingIn);
+    if (!entry) return;
+    dropping = true;
+    // a save of it that waits its moment would bring it back
+    if (documentModel.id === entry.id) { clearTimeout(cloudTimer); cloudTimer = null; }
+    removeDesign(entry.id).then(function (problem) {
+      dropping = false;
+      if (!problem) { rememberMade(entry.id, ''); dropUnchanged(); }
+    });
   }
 
   function persistDraft() {
@@ -284,7 +317,10 @@
     historySnapshot = documentSnapshot();
     if (!documentModel.modules.some(function (module) { return module.id === selectedModuleId; })) selectedModuleId = null;
     if (!documentModel.scenes.some(function (scene) { return scene.id === selectedScene; })) selectedScene = 'default';
+    documentModel.updatedAt = new Date().toISOString();
     persistDraft();
+    // a step back is a change: the airport keeps it too
+    if (!lookOnly()) { noteChange(documentModel.id, true); scheduleCloudSave(); }
     render();
     // its fields too, also with the cursor in one: they would go on writing
     // to the design from before this step back
@@ -478,7 +514,7 @@
   }
 
   function nextLanguageLabel() {
-    const enabled = documentModel.languages.enabled;
+    const enabled = Render.languagesOf(documentModel);
     if (enabled.length < 2) return '';
     const index = enabled.indexOf(previewLanguage);
     const next = enabled[(index + 1 + enabled.length) % enabled.length];
@@ -521,6 +557,7 @@
       canvas: documentModel.canvas,
       language: language.code,
       languages: shown || undefined,
+      turns: Render.languagesOf(documentModel),
       direction: language.direction,
       scene: activeScene,
       sceneLabel: view !== 'full' ? '' : scene ? scene.label : 'Default',
@@ -543,6 +580,7 @@
     if (view === 'start') return;
     const canvas = $('#studioCanvas');
     canvas.hidden = onBoard();
+    $('.easy-example').hidden = !onBoard() && !showsFlights(Render.effectiveModules(documentModel, selectedScene));
     if (onBoard()) { boardEditor.draw(); return; }
     boardEditor.hide();
     const context = renderContext();
@@ -559,6 +597,12 @@
     if (blank) blank.innerHTML = '<b>An empty screen</b><span>Add words, a picture, a clock or a colour box.</span>';
     Render.fitText(canvas);
     updateZoomLabel();
+  }
+
+  // "Example flights" stands under the picture where there are flights on it
+  const FLIGHT_PARTS = ['flight-table', 'claim-table', 'gate-flight', 'belt-hero', 'flight-assignment', 'ramp-milestones', 'transfer-bags', 'passenger-preview'];
+  function showsFlights(modules) {
+    return modules.some(function (module) { return module.enabled !== false && (FLIGHT_PARTS.indexOf(module.type) !== -1 || JSON.stringify(module.props || {}).indexOf('{flight') !== -1); });
   }
 
   function updateZoomLabel() {
@@ -762,8 +806,8 @@
         wordField(module, 'brandName', 'Brand name', false, escapeHTML(documentModel.airport.name || ''), true) +
         '<div class="field" style="margin-top:9px"><label>Logo panel</label><select data-prop="panel"><option value=""' + (module.props.panel !== 'dark' ? ' selected' : '') + '>Light — for colour and dark logos</option><option value="dark"' + (module.props.panel === 'dark' ? ' selected' : '') + '>Dark — for white logos</option></select></div>' +
         '<div class="field" style="margin-top:9px"><label>Airport logo</label><div class="inspector-actions">' +
-        '<button data-action="brand-pick" type="button">🖼 Choose from asset library</button>' +
-        '<button data-action="brand-upload" type="button">⬆ Upload a logo to the media library…</button>' +
+        '<button data-action="brand-pick" type="button">🖼 Pick a picture</button>' +
+        '<button data-action="brand-upload" type="button">⬆ Use a logo from this computer…</button>' +
         (hasLogo ? '<button data-action="brand-clear" type="button">Remove logo (use the Orion mark)</button>' : '') +
         '</div><input type="file" id="brandLogoFile" accept="image/png,image/jpeg,image/svg+xml,image/webp" hidden></div>';
     }
@@ -785,7 +829,7 @@
     }
     if (type === 'image') {
       return '<div class="field"><label>Asset</label><input data-prop="src" value="' + escapeHTML(module.props.src || '') + '" placeholder="Pick from the library →"></div>' +
-        '<div class="inspector-actions" style="margin-top:9px"><button data-action="pick-image" type="button">🖼 Choose from asset library</button></div>' +
+        '<div class="inspector-actions" style="margin-top:9px"><button data-action="pick-image" type="button">🖼 Pick a picture</button></div>' +
         '<div class="field" style="margin-top:9px"><label>Fit</label><select data-prop="fit"><option value=""' + (!module.props.fit ? ' selected' : '') + '>Contain</option><option value="cover"' + (module.props.fit === 'cover' ? ' selected' : '') + '>Cover</option></select></div>' +
         // v24238 — as the box block has them
         '<div class="field-grid" style="margin-top:9px"><div class="field"><label>Corner radius</label><input data-prop="radius" type="number" min="0" max="20" step="0.5" value="' + (Number(module.props.radius) || 0) + '"></div>' +
@@ -858,9 +902,9 @@
         Render.tokenReference().map(function (token) { return '<button class="token-chip" data-token="{' + token + '}">{' + token + '}</button>'; }).join('') + '</div></section>' +
         '<section class="inspector-section"><h3>Connection & fallback</h3><p style="color:var(--muted);font-size:10px;line-height:1.5">' + escapeHTML(dataView.detail) + '</p></section>';
     } else if (selectedTab === 'languages') {
-      html = wordsReadiness() + '<section class="inspector-section"><h3>' + documentModel.languages.enabled.length + ' enabled languages</h3><div class="language-grid">' +
+      html = wordsReadiness() + '<section class="inspector-section"><h3>This screen shows ' + languageNames(Render.languagesOf(documentModel)) + '</h3><div class="language-grid">' +
         Schema.LANGUAGES.map(function (language) { return '<button class="language-chip ' + (language.code === previewLanguage ? 'is-active' : '') + '" data-language="' + language.code + '">' + language.code.toUpperCase() + '</button>'; }).join('') +
-        '</div><p class="inspector-note">Click one to see the canvas in it, and to write its words.</p>' +
+        '</div><p class="inspector-note">Click one to see the canvas in it, and to write its words. Only the languages of this screen are needed.</p>' +
         '<div class="field"><label>Seconds in each language</label><input data-rotation type="number" min="4" max="60" value="' + (Number(documentModel.languages.rotationSeconds) || 12) + '"></div>' +
         '<p class="inspector-note">A TV shows its languages one after the other, as long as this each.</p></section>';
     } else if (!module) {
@@ -1062,42 +1106,90 @@
       uploadPicture(file, documentModel.airport.iata + ' logo').then(function (address) {
         if (!address) return;
         documentModel.brand.logo = address;
-        renderCanvas(); renderInspector(); saveDraft('Logo added to the media library and placed.');
+        renderCanvas(); renderInspector(); saveDraft('The logo is on the screen.');
       });
     });
+  }
+
+  // THE NAME UNDER A PICTURE, as a person reads it: the files are named for the
+  // boards (a code, a size, a running number, the words of the trade).
+  const PICTURE_NAMES = { 'adverttfs': 'Air Canada map', 'airnova spread': 'Air Nova pages', 'CDNDC10': 'Canadian DC-10', 'met hero on va vous mr p': 'Mr. Porter on a cloud', 'met mr porter drink': 'Mr. Porter with a drink' };
+  const FILE_WORDS = [[/[_\s-]+/g, ' '], [/\.(svg|png|jpe?g|webp|gif)$/i, ''], [/\s*\d{2,5} ?[x×] ?\d{2,5}( ?px)?\b/gi, ''], [/^\d{3} (?=[A-Z])/, ''], [/ \d{5,}$/, ''], [/ (rgb|cmyk)\b.*$|@\S+/i, '']];
+  const LOGO_WORDS = [[/ wordmark\b/gi, ' name'], [/ colou?r$/i, ', in colour'], [/ mono(chrome)?$/i, ', one colour'], [/(?: monochrome)? (light|dark|black|white)$/i, function (all, word) { return ', ' + word.toLowerCase(); }]];
+  function pictureName(item) {
+    const raw = String(item.name || ''), tidy = function (text, word) { return text.replace(word[0], word[1]); };
+    if (Object.prototype.hasOwnProperty.call(PICTURE_NAMES, raw)) return PICTURE_NAMES[raw];
+    const airline = /^(airline|livery)$/.test(item.category || '') && /^[A-Z0-9]{2}( |$)/.test(raw) && (window.FIDS_SHARED_AIRLINE || {})[raw.slice(0, 2)];
+    const name = FILE_WORDS.reduce(tidy, airline ? airline + raw.slice(2) : raw).trim().replace(/(^| )([a-z]+)(?![a-z])/g, function (all, space, word, at) {
+      return at && /^(of|the|and|on|by|with|de|la|le|in|a)$/.test(word) ? all : space + word.charAt(0).toUpperCase() + word.slice(1);
+    });
+    return (LOGO_WORDS.reduce(tidy, name) || 'Picture') + (airline && item.category === 'livery' ? ', tail' : '');
+  }
+
+  // A TILE ON WHICH THE PICTURE CAN BE SEEN. Logos are white, black or red, and
+  // one grey tile hides some of them: of three tiles the first on which nearly
+  // all of the picture stands out, else the one that shows most of it. A file
+  // that is a black or a white square and nothing else shows nothing on a TV
+  // either: one of those that come with the site is left out.
+  const TILES = [[102, 118, 140], [27, 39, 56], [255, 255, 255]];
+  function light(colour) {
+    return [0.2126, 0.7152, 0.0722].reduce(function (sum, part, index) { const value = colour[index] / 255; return sum + part * (value <= 0.03928 ? value / 12.92 : Math.pow((value + 0.055) / 1.055, 2.4)); }, 0);
+  }
+  function tileFor(dots) {
+    const seen = TILES.map(function () { return 0; });
+    let solid = 0, blank = true;
+    for (let at = 0; at < dots.length; at += 4) {
+      if (dots[at + 3] < 128) { blank = false; continue; }
+      const colour = [dots[at], dots[at + 1], dots[at + 2]], own = light(colour), sum = colour[0] + colour[1] + colour[2];
+      if (sum > 12 && sum < 753) blank = false;
+      solid += 1;
+      TILES.forEach(function (tile, index) { const other = light(tile); if ((Math.max(own, other) + 0.05) / (Math.min(own, other) + 0.05) >= 2) seen[index] += 1; });
+    }
+    const good = seen.findIndex(function (count) { return count >= solid * 0.9; });
+    return { blank: !!solid && blank, tile: 'rgb(' + TILES[good !== -1 ? good : seen.indexOf(Math.max.apply(null, seen))].join(',') + ')' };
+  }
+  function showOnTile(picture, ours) {
+    const width = picture.naturalWidth || 48, height = picture.naturalHeight || 48, fit = Math.min(48 / width, 48 / height);
+    const canvas = document.createElement('canvas'), w = canvas.width = Math.max(1, Math.round(width * fit)), h = canvas.height = Math.max(1, Math.round(height * fit));
+    let found;
+    // a picture of another site cannot be looked at: it keeps the grey tile
+    try { const pen = canvas.getContext('2d'); pen.drawImage(picture, 0, 0, w, h); found = tileFor(pen.getImageData(0, 0, w, h).data); } catch (error) { return; }
+    picture.style.background = found.tile;
+    if (found.blank && !ours) picture.closest('button').hidden = true;
   }
 
   // (allowed: which addresses fit, for a part of a real board)
   function openAssetPicker(onPick, requestedQuery, allowed) {
     const query = String(requestedQuery || '').trim().toLowerCase();
     function body() {
-      if (!assetManifest || !Array.isArray(assetManifest.items)) return '<div class="section-empty">' + (view === 'full' ? 'Loading the asset catalog…' : 'Loading the pictures…') + '</div>';
+      if (!assetManifest || !Array.isArray(assetManifest.items)) return '<div class="section-empty">' + 'Loading the pictures…' + '</div>';
       const items = assetManifest.items.filter(function (item) {
         if (item.category === 'weather') return false;
         // a film in the library is not a picture: it showed as an empty tile
         if (!/\.(svg|png|jpe?g|webp|gif)$/i.test(item.path)) return false;
         if (allowed && !allowed(item.path)) return false;
         if (!query) return true;
-        return [item.name, item.file, item.iata, item.group, item.category].some(function (value) { return String(value || '').toLowerCase().includes(query); });
+        return [pictureName(item), item.name, item.file, item.iata, item.group, item.category].some(function (value) { return String(value || '').toLowerCase().includes(query); });
       }).slice(0, 60);
       const library = (mediaLibrary || []).filter(function (item) {
         if (allowed && !allowed(item.url)) return false;
         if (!query) return true;
         return [item.label, item.category].some(function (value) { return String(value || '').toLowerCase().includes(query); });
       }).slice(0, 30);
-      if (!items.length && !library.length) return '<div class="section-empty">' + (view === 'full' ? 'No assets match.' : 'No picture has that word. Try another one.') + '</div>';
-      const tile = function (src, name) {
-        return '<button class="picker-item" data-pick-src="' + escapeHTML(src) + '" title="' + escapeHTML(name) + '"><img src="' + escapeHTML(src) + '" loading="lazy" alt=""><small>' + escapeHTML(name) + '</small></button>';
+      if (!items.length && !library.length) return '<div class="section-empty">' + 'No picture has that word. Try another one.' + '</div>';
+      // the whole name, on as many lines as it needs
+      const tile = function (src, name, ours) {
+        return '<button class="picker-item" data-pick-src="' + escapeHTML(src) + '"' + (ours ? ' data-ours' : '') + ' title="' + escapeHTML(name) + '"><img src="' + escapeHTML(src) + '" loading="lazy" alt=""><small style="white-space:normal;overflow-wrap:anywhere">' + escapeHTML(name) + '</small></button>';
       };
-      return (library.length ? '<h3 class="picker-heading">Media library</h3><div class="picker-grid">' + library.map(function (item) { return tile(item.url, item.label || item.category || 'Picture'); }).join('') + '</div><h3 class="picker-heading">Asset library</h3>' : '') +
-        '<div class="picker-grid">' + items.map(function (item) { return tile(item.path, item.name); }).join('') + '</div>';
+      const group = function (title, tiles) { return tiles.length ? '<h3 class="picker-heading">' + title + '</h3><div class="picker-grid">' + tiles.join('') + '</div>' : ''; };
+      return group('Your pictures', library.map(function (item) { return tile(item.url, pictureName({ name: item.label || item.category }), true); })) +
+        group('Pictures and logos that come with it', items.map(function (item) { return tile(item.path, pictureName(item)); }));
     }
-    $('#studioDialogContent').innerHTML = (view === 'full' ? '<h2 class="dialog-title">Asset library</h2><p class="dialog-copy">' +
-      'The pictures of this site, and the ones in the media library. Click one to use it.</p>'
-      : '<h2 class="dialog-title">Pick a picture</h2><p class="dialog-copy">Type a word to search, then click the picture you want.</p>') +
+    $('#studioDialogContent').innerHTML = '<h2 class="dialog-title">Pick a picture</h2><p class="dialog-copy">Type a word to search, then click the picture you want.</p>' +
       '<label class="asset-search" style="display:block;margin-bottom:12px"><input id="pickerSearch" type="search" value="' + escapeHTML(requestedQuery || '') + '" placeholder="Search logos, backgrounds, advertising…" style="width:100%"></label>' +
       (cloud.role === 'admin' ? '<button type="button" class="easy-button" id="pickerUpload" style="margin-bottom:12px">＋ Use a picture from this computer</button>' : '') +
       '<div id="pickerBody">' + body() + '</div>';
+    $('#pickerBody').addEventListener('load', function (event) { showOnTile(event.target, event.target.closest('[data-ours]')); }, true);
     if (!$('#studioDialog').open) $('#studioDialog').showModal();
     const search = $('#pickerSearch');
     search.addEventListener('input', function () {
@@ -1566,7 +1658,7 @@
     $('#easyName').value = documentModel.name;
     $('#studioFamilyTitle').textContent = familyTitles[documentModel.family];
     $('#studioFormat').textContent = documentModel.canvas.width + ' × ' + documentModel.canvas.height;
-    $('#studioSiteStatus').textContent = documentModel.languages.enabled.length + ' languages · ' + documentModel.airport.iata + ' · ' + documentModel.airport.siteHost;
+    $('#studioSiteStatus').textContent = languageNames(Render.languagesOf(documentModel)) + ' · ' + documentModel.airport.iata + ' · ' + documentModel.airport.siteHost;
     updateDataStatus();
     renderFamilies(); renderModulesPane(); renderScenes(); renderCanvas(); renderInspector();
   }
@@ -1853,8 +1945,8 @@
   // this browser" with the same button until it is. An Admin, or a Manager of
   // the airport, saves and publishes; a User opens and looks. A picture is
   // kept by its address in the media library or the asset library, never
-  // pasted into the design. A design goes on a TV with every word a
-  // passenger reads in all nine board languages, or not at all.
+  // pasted into the design. A design goes on a TV with the words staff typed
+  // in every language its screen shows (Render.languagesOf), or not at all.
   const API = 'https://fids-proxy.n-leblanc1984.workers.dev';
   const OFFERED_KEY = 'orion_studio_offered:v1';
   const SAVE_DELAY_MS = 1500;
@@ -1963,7 +2055,8 @@
    * What a design still lacks before it can go on a TV (the server asks the
    * same, studioMissingWords): every state it can show, read as the canvas
    * draws it, so a module a state switches on is asked for its words too. A
-   * word is listed once, under the state it is written in ('' for the design).
+   * word is listed once, under the state it is written in ('' for the design),
+   * with the languages of its screen that it lacks (languagesLeft).
    */
   function missingWords(doc) {
     const out = [];
@@ -1987,10 +2080,7 @@
           const fromState = !!over && own(over, key);
           const value = fromState ? over[key] : base[key];
           if (value === undefined || value === '') return;
-          const have = value && typeof value === 'object' ? value : {};
-          const missing = NINE.filter(function (code) { return !have[code]; });
-          const english = String(have.en || '').replace(/\{[a-z.]+\}/gi, '');
-          if (/\p{Ll}{3,}/u.test(english)) ['ja', 'zh', 'ar'].forEach(function (code) { if (have[code] && have[code] === have.en && missing.indexOf(code) === -1) missing.push(code); });
+          const missing = languagesLeft(value, doc);
           if (missing.length) add(module, key, fromState ? state.id : '', missing);
         });
         if (module.type === 'image') {
@@ -2015,9 +2105,10 @@
     const shown = escapeHTML(wordIn(value, lang));
     const attrs = ' data-prop="' + key + '" lang="' + escapeHTML(lang) + '" dir="' + meta.direction + '" placeholder="' + (placeholder || '') + '"';
     const input = multiline ? '<textarea' + attrs + '>' + shown + '</textarea>' : '<input' + attrs + ' value="' + shown + '">';
+    const needed = Render.languagesOf(documentModel);
     const strip = '<div class="word-langs" role="group" aria-label="' + escapeHTML(label) + ' in each language">' + Schema.LANGUAGES.map(function (item) {
       const done = !!wordIn(value, item.code);
-      return '<button type="button" class="word-lang' + (done ? ' is-done' : '') + (item.code === lang ? ' is-active' : '') + '" data-word-lang="' + item.code + '" title="' + escapeHTML(item.label) + (done ? '' : ' · missing') + '">' + item.code.toUpperCase() + '</button>';
+      return '<button type="button" class="word-lang' + (done ? ' is-done' : '') + (item.code === lang ? ' is-active' : '') + '" data-word-lang="' + item.code + '" title="' + escapeHTML(item.label) + (done ? '' : needed.indexOf(item.code) === -1 ? ' · not needed here' : ' · missing') + '">' + item.code.toUpperCase() + '</button>';
     }).join('') + '</div>';
     return '<div class="field"' + (spaced ? ' style="margin-top:9px"' : '') + '><label>' + escapeHTML(label) + ' · ' + escapeHTML(meta.label) + '</label>' + input + strip + '</div>';
   }
@@ -2029,9 +2120,9 @@
 
   /** The Lang tab: what is still missing before a TV can play the design. */
   function wordsReadiness() {
-    const missing = missingWords(documentModel);
-    if (!missing.length) return '<section class="inspector-section"><h3>Words in nine languages</h3><p class="words-ready">● Every word a passenger reads is there in all nine languages.</p></section>';
-    return '<section class="inspector-section"><h3>Words still missing</h3><p style="color:var(--muted);font-size:10px;line-height:1.5;margin:0 0 8px">A design goes on a TV with every word a passenger reads in all nine languages. Click one to fill it in.</p><div class="words-missing">' +
+    const missing = missingWords(documentModel), names = languageNames(Render.languagesOf(documentModel));
+    if (!missing.length) return '<section class="inspector-section"><h3>The words of this screen</h3><p class="words-ready">● Every word is there in ' + names + '.</p></section>';
+    return '<section class="inspector-section"><h3>Words still missing</h3><p style="color:var(--muted);font-size:10px;line-height:1.5;margin:0 0 8px">Every word needs ' + names + '. Click one to fill it in.</p><div class="words-missing">' +
       missing.map(function (item) {
         const scene = item.scene ? ' (' + escapeHTML((documentModel.scenes.find(function (entry) { return entry.id === item.scene; }) || { label: item.scene }).label) + ')' : '';
         const what = item.prop === 'src' ? 'no picture chosen' : escapeHTML(item.prop) + ': ' + item.missing.map(function (code) { return code.toUpperCase(); }).join(' ');
@@ -2041,9 +2132,9 @@
 
   /** A picture to the media library (an Admin): its address, or '' with the reason said. */
   function uploadPicture(file, label, kind) {
-    if (!cloud.signedIn) { toast('Sign in first: pictures go to the media library, and a design keeps only their address.'); return Promise.resolve(''); }
+    if (!cloud.signedIn) { toast('Sign in first. Then you can add your own pictures.'); return Promise.resolve(''); }
     if (cloud.role !== 'admin') {
-      toast('Only an Admin can add a picture to the media library. Ask an Admin to upload it, then choose it from the asset library.');
+      toast('Only an Admin can add a picture. Ask an Admin, then pick it here.');
       return Promise.resolve('');
     }
     const type = file.type || 'image/png';
@@ -2060,23 +2151,23 @@
   function movePastedLogo(doc) {
     if (!/^data:/i.test(doc.brand && doc.brand.logo || '')) return Promise.resolve(true);
     if (cloud.role !== 'admin') {
-      cloud.error = 'The logo of this design is pasted into it, and the airport keeps pictures in the media library. Choose a logo from the asset library, or remove it, then it saves.';
+      cloud.error = 'The logo of this design cannot be saved. Pick another logo, or remove it.';
       return Promise.resolve(false);
     }
     const match = /^data:([^;,]+)(;base64)?,(.*)$/i.exec(doc.brand.logo);
-    if (!match) { cloud.error = 'The pasted logo cannot be read. Choose a logo from the asset library.'; return Promise.resolve(false); }
+    if (!match) { cloud.error = 'The logo cannot be read. Pick another one.'; return Promise.resolve(false); }
     let bytes;
     try {
       const text = match[2] ? atob(match[3]) : decodeURIComponent(match[3]);
       bytes = new Uint8Array(text.length);
       for (let index = 0; index < text.length; index += 1) bytes[index] = text.charCodeAt(index);
-    } catch (error) { cloud.error = 'The pasted logo cannot be read. Choose a logo from the asset library.'; return Promise.resolve(false); }
+    } catch (error) { cloud.error = 'The logo cannot be read. Pick another one.'; return Promise.resolve(false); }
     const file = new Blob([bytes], { type: match[1] });
     return uploadPicture(file, doc.airport.iata + ' logo').then(function (address) {
-      if (!address) { cloud.error = 'The pasted logo could not go to the media library. Choose a logo from the asset library.'; return false; }
+      if (!address) { cloud.error = 'The logo could not be added. Pick another one.'; return false; }
       doc.brand.logo = address;
       if (doc === documentModel) { persistDraft(); renderCanvas(); }
-      toast('The pasted logo is in the media library now; the design keeps its address.');
+      toast('The logo is with your pictures now.');
       return true;
     });
   }
@@ -2085,7 +2176,7 @@
   // first, and no picture pasted anywhere else.
   function readyForCloud(model) {
     return movePastedLogo(model).then(function (moved) {
-      const why = !moved ? cloud.error : pastedPicture(model) ? 'An image block has a picture pasted into it. Choose it from the asset library instead.' : '';
+      const why = !moved ? cloud.error : pastedPicture(model) ? 'One picture cannot be saved. Pick it again.' : '';
       if (!why) return true;
       notKept(model, why);
       updateSaveState(); renderCloudChip();
@@ -2109,10 +2200,12 @@
         }
         nowKept(model);
         cloud.docs[model.id] = { id: model.id, name: model.name, family: model.family, base: model.base, updatedAt: Number(answer.data.updatedAt) || Date.now(), published: answer.data.published || null };
+        keepCopy('designs', model.id, cloud.docs[model.id].updatedAt, answer.data.document);
         markSynced(model, answer.data.updatedAt);
         adoptZone(model, answer.data.document);
         delete createdHere[model.id];
         updateSaveState(); renderCloudChip();
+        if (view === 'start') dropUnchanged();
         return true;
       });
     });
@@ -2184,7 +2277,7 @@
       }
       cloud.loaded = true;
       updateSaveState(); renderCloudChip();
-      if (view === 'start') renderStart();
+      if (view === 'start') { dropUnchanged(); renderStart(); }
       // the full view offers the designs only in this browser, one by one; the
       // rest of the page keeps them for the airport without a question, while
       // whoever signed in goes on
@@ -2355,8 +2448,8 @@
     const reason = !cloud.signedIn ? 'Sign in as an Admin, or a Manager of ' + iata + ', to publish.'
       : !cloud.canChange ? 'Only an Admin, or a Manager of ' + iata + ', can publish. You can look.'
       : !validation.valid ? validation.errors[0]
-      : missing.length ? 'Not yet: every word a passenger reads needs all nine languages (and every image block a picture). What is missing is listed below.'
-      : pasted ? 'Not yet: ' + pasted + ' is a picture pasted into the design. Choose it from the asset library or the media library.'
+      : missing.length ? 'Not yet: every word needs ' + languageNames(Render.languagesOf(documentModel)) + ', and every image block a picture. What is missing is listed below.'
+      : pasted ? 'Not yet: ' + pasted + ' cannot go on a TV. Pick the picture again.'
       : '';
     const missingList = missing.length ? '<div class="words-missing in-dialog">' + missing.map(function (item) {
       return '<div><b>' + escapeHTML(moduleName(item.module)) + '</b><span>' + (item.prop === 'src' ? 'no picture chosen' : escapeHTML(item.prop) + ' · missing ' + item.missing.map(function (code) { return code.toUpperCase(); }).join(' ')) + '</span></div>';
@@ -2367,8 +2460,8 @@
       ['Published now', live ? 'v' + live.version + ' · ' + escapeHTML(new Date(live.publishedAt).toLocaleString()) : 'Not yet'],
       ['Schema & module contracts', validation.valid ? 'Passed' : escapeHTML(validation.errors[0])],
       ['States & rules', documentModel.scenes.length + ' states · TVs follow the rules'],
-      ['Languages', documentModel.languages.enabled.length + ' taking turns'],
-      ['Words in nine languages', missing.length ? missing.length + ' to fill in' : 'All there'],
+      ['Languages', languageNames(Render.languagesOf(documentModel))],
+      ['Words in these languages', missing.length ? missing.length + ' to fill in' : 'All there'],
       ['Plays on', playing.length ? playing.map(function (screen) { return escapeHTML(screen.name); }).join(', ') : 'No TV yet: pick it as the Design of a TV in Displays']
     ], missingList + '<div id="studioVersions" class="studio-versions"></div><div class="dialog-actions"><button class="button button-secondary" value="close">Keep editing</button>' +
       (!cloud.signedIn ? '<button class="button button-primary" type="button" id="studioPublishSignIn">Sign in</button>' : '') +
@@ -2452,6 +2545,7 @@
           markSynced(model, answer.data.updatedAt);
           adoptZone(model, answer.data.document);
           delete createdHere[id];
+          keepCopy('designs', id, cloud.docs[id].updatedAt, answer.data.document);
         }
         if (answer.status === 422 && Array.isArray(answer.data.missing)) {
           updateSaveState(); renderCloudChip();
@@ -2466,6 +2560,7 @@
           return false;
         }
         cloud.docs[id].published = { version: answer.data.version, publishedAt: answer.data.publishedAt };
+        keepCopy('live', id, answer.data.version, answer.data.document);
         publishLocalCopy(answer.data.version);
         updateSaveState(); renderCloudChip();
         toast('“' + model.name + '” v' + answer.data.version + ' is published for ' + iata + '. Its TVs change within about a minute.');
@@ -2512,6 +2607,9 @@
     if ($('#easyProblemText').textContent !== problem) $('#easyProblemText').textContent = problem;
     $('#easyProblemGo').hidden = !refused || !refused.next;
     $('#easyProblemGo').textContent = refused && refused.next === 'signin' ? 'Sign in' : 'Try now';
+    const behind = refused ? [] : tvsBehind(documentModel.id);
+    $('#easyBehind').hidden = !behind.length;
+    if (behind.length) { node.textContent += ' · ' + behindLine(behind); $('#easyBehindText').textContent = behindLine(behind); $('#easyBehindGo').textContent = sendWords(behind); }
   }
 
   // A copy of the published version in this browser, so the player opened
@@ -2530,7 +2628,7 @@
 
   const BOARD_WORDS = { fids: 'Departures and arrivals', gids: 'Gate', bids: 'Baggage', checkin: 'Check-in' };
   // what a TV shows without a design; Check-in has no board of its own
-  const SHOWS = { fids: 'the flight list', gids: 'its gate', bids: 'the baggage list', checkin: 'the departures' };
+  const SHOWS = { fids: 'the flight list', gids: 'its gate', bids: 'the baggage list', checkin: 'the flight list' };
 
   // a TV as the server keeps it. v24278 — `before`: the line it had, while a
   // design of another kind plays on it (screenLineBefore in fids-proxy.js)
@@ -2597,7 +2695,7 @@
         const select = '<select data-screen-design="' + escapeHTML(screen.code) + '" aria-label="Design of ' + escapeHTML(screen.name) + '"' + (cloud.canChange ? '' : ' disabled') + '>' +
           options.map(function (option) { return '<option value="' + escapeHTML(option[0]) + '"' + (option[0] === screen.design ? ' selected' : '') + '>' + escapeHTML(option[1]) + '</option>'; }).join('') + '</select>';
         return '<div class="display-row"><div><h3>' + escapeHTML(screen.name) + '</h3><small>Code ' + escapeHTML(screen.code) + ' · ' + escapeHTML(where) + '</small></div>' +
-          '<span class="display-meta">' + (screen.design ? 'Plays ' + escapeHTML(chosen ? chosen.name : screen.design) : screen.board === 'checkin' ? 'The departures' : 'Its normal board') + '</span>' +
+          '<span class="display-meta">' + (screen.design ? 'Plays ' + escapeHTML(chosen ? chosen.name : screen.design) : screen.board === 'checkin' ? 'The flight list' : 'Its normal board') + '</span>' +
           '<span class="family-chip">' + escapeHTML((Schema.DISPLAY_FAMILIES[screen.board] || { label: screen.board }).label) + '</span>' +
           (screen.design ? '<span class="status-chip is-online"><i></i>Studio design</span>' : '<span class="status-chip is-legacy"><i></i>Normal board</span>') +
           '<span class="display-actions"><label class="design-pick">Design ' + select + '</label>' +
@@ -2744,9 +2842,9 @@
   // "Put it on a TV" is one window that asks one thing at a time: the sign-in
   // (only when signed out), the words a language still lacks, which TV. Esc
   // closes what is on top, then goes one page back, as the Back buttons do.
-  // The words of a passenger stay in nine languages or off the TV: a ready
-  // message fills all nine, typed ones are filled in by a person, and nothing
-  // here translates.
+  // Words that staff type need the languages the screen shows, and no others
+  // (Render.languagesOf): a ready message fills all nine, typed ones are
+  // filled in by a person, and nothing here translates.
 
   const VIEW_KEY = 'orion_studio_view:v1';
   const ALL_AIRLINES_KEY = 'orion_studio_all_airlines:v1';
@@ -2872,6 +2970,7 @@
 
   function goStart() {
     saveDraft();
+    dropUnchanged();
     showView('start');
     $('#easyStartTitle').focus({ preventScroll: true });
     if (cloudTimer) sendWaitingSave().then(function () { if (view === 'start') renderStart(); });
@@ -2885,12 +2984,32 @@
     return tag === 'input' && ['button', 'checkbox', 'radio', 'submit', 'range', 'file'].indexOf(node.type) === -1;
   }
 
-  // Esc, one thing at a time: a field is only left; an open window closes
-  // itself (the browser does it); the rest is stepBack.
+  // Esc, one thing at a time: a field of the page, or one somebody typed in, is
+  // only left; an open window closes itself (the browser does it); the rest is
+  // stepBack. A window opens with the cursor in its first field, so while
+  // nothing is typed the first Esc closes it. What was typed there, and is kept
+  // nowhere yet, is not lost without a word: the second Esc closes it.
+  let typedHere = '';   // '' | 'typed' | 'said'
+  // (words in the languages are kept as they are typed; a search is nothing to keep)
+  function typedInWindow(event) { if (!event.target.closest('[data-nine],[type="search"]')) typedHere = 'typed'; }
   function onEscape(event) {
     if (event.key !== 'Escape' || event.repeat || event.isComposing) return;
+    const box = ['#easyDialog', '#studioDialog'].map(function (id) { return $(id); }).find(function (dialog) { return dialog.open; });
+    if (box) {
+      if (typedHere !== 'typed' || box.dataset.busy) return;
+      event.preventDefault();
+      if (isField(event.target)) event.target.blur();
+      typedHere = 'said';
+      const old = $('[data-esc]', box), foot = $('.easy-foot,.dialog-actions', box);
+      if (old) old.remove();
+      const line = document.createElement('p');
+      line.className = 'easy-error'; line.dataset.esc = ''; line.setAttribute('role', 'alert');
+      line.textContent = 'This is not kept yet. Press Esc again to close.';
+      foot.parentNode.insertBefore(line, foot);
+      line.scrollIntoView({ block: 'nearest' });
+      return;
+    }
     if (isField(event.target)) { event.preventDefault(); event.target.blur(); return; }
-    if ($('#easyDialog').open || $('#studioDialog').open) return;
     event.preventDefault();
     stepBack();
   }
@@ -2975,12 +3094,15 @@
   // every design of the airport: the ones it keeps and the ones in this browser
   function yourDesigns() {
     const list = {};
+    const gone = {};
     loadDocuments().forEach(function (entry) {
-      if (entry && entry.id) list[entry.id] = { id: entry.id, name: entry.name, family: entry.family, at: Date.parse(entry.updatedAt || '') || 0, local: entry };
+      if (nothingIn(entry)) gone[entry.id] = true;
+      else if (entry && entry.id) list[entry.id] = { id: entry.id, name: entry.name, family: entry.family, at: Date.parse(entry.updatedAt || '') || 0, local: entry };
     });
     Object.keys(cloud.docs).forEach(function (id) {
       const saved = cloud.docs[id];
       const mine = list[id];
+      if (gone[id]) return;
       if (mine && copyHereIsNewest(mine.local)) { mine.at = Math.max(mine.at, Number(saved.updatedAt) || 0); return; }
       list[id] = { id: id, name: saved.name, family: saved.family, at: Number(saved.updatedAt) || 0, local: null };
     });
@@ -3054,13 +3176,15 @@
       : !cloud.signedIn && list.length ? '<p class="easy-line">Sign in to keep them for ' + escapeHTML(iata) + '. <button type="button" class="easy-link" data-start="signin">Sign in</button></p>' : '';
     const cards = list.map(function (entry) {
       const status = checking ? 'Checking…' : designStatus(entry.id, cloud.docs[entry.id], screens);
+      const behind = checking ? [] : tvsBehind(entry.id);
       const doc = entry.local ? wordsToMaps(Schema.normalizeDocument(entry.local)) : copiesRead[entry.id + '|' + entry.at];
       return {
         picture: '<button type="button" class="easy-picture" data-open="' + escapeHTML(entry.id) + '" data-picture="' + escapeHTML(entry.id) + '" tabindex="-1" aria-hidden="true">' +
           (doc && doc !== 'none' ? pictureOf(doc) : '<span class="scene-thumb" style="aspect-ratio:16 / 9"></span>') + '</button>',
         about: '<h3>' + escapeHTML(entry.name || 'No name') + '</h3><p class="easy-status' + (/^On TV/.test(status) ? ' is-on' : '') + '">' + escapeHTML(status) +
           '<small class="easy-older" data-older="' + escapeHTML(entry.id) + '"' + (olderKind(doc) ? '' : ' hidden') + '>Older kind</small></p>' +
-          (cloud.refused[entry.id] ? '<p class="easy-why">' + escapeHTML(iata + ' did not keep it: ' + cloud.refused[entry.id].why) + '.</p>' : '') +
+          (cloud.refused[entry.id] ? '<p class="easy-why">' + escapeHTML(iata + ' did not keep it: ' + cloud.refused[entry.id].why) + '.</p>'
+            : behind.length ? '<p class="easy-line easy-under">' + behindLine(behind) + ' <button type="button" class="easy-link" data-send="' + escapeHTML(entry.id) + '">' + escapeHTML(sendWords(behind)) + '</button></p>' : '') +
           '<div class="easy-row"><button type="button" class="easy-button" data-open="' + escapeHTML(entry.id) + '">Open</button>' +
           '<button type="button" class="easy-button easy-go" data-put="' + escapeHTML(entry.id) + '">' + (entry.family === 'baggage' ? 'Show it' : 'Put it on a TV') + '</button>' +
           '<span class="easy-menu-at"><button type="button" class="easy-button easy-dots" data-menu="' + escapeHTML(entry.id) + '" aria-label="More for ' + escapeHTML(entry.name || 'No name') + '" aria-haspopup="true" aria-expanded="false">⋯</button></span></div>'
@@ -3084,6 +3208,7 @@
     $$('#easyDesigns [data-put]').forEach(function (button) { button.addEventListener('click', function () {
       takeDesign(button.dataset.put).then(function (ok) { if (ok) putOnTv(); });
     }); });
+    $$('#easyDesigns [data-send]').forEach(function (button) { button.addEventListener('click', function () { sendChange(button.dataset.send); }); });
     $$('#easyDesigns [data-menu]').forEach(function (button) { button.addEventListener('click', function () { openMenu(button); }); });
     $$('#easyDesigns [data-start]').forEach(function (button) { button.addEventListener('click', function () {
       if (button.dataset.start === 'again') { cloud.loaded = false; renderStart(); refreshCloud(); } else signInDialog();
@@ -3160,6 +3285,50 @@
   // the TVs of the airport that show a design
   function tvsWith(id) { return (screensHere() || []).filter(function (screen) { return screen.design === id; }); }
 
+  // THE TVS THAT STILL SHOW AN EARLIER VERSION. A TV plays the version that was
+  // put on it; what is changed afterwards is kept for the airport alone. The
+  // two copies of the server are laid side by side, so a change that was taken
+  // back is none, and neither is a save without a change or a new name.
+  const copiesKept = {};
+  function keepCopy(which, id, mark, doc) { if (doc) copiesKept[which + '|' + id] = { mark: mark, doc: doc }; }
+  function copyOf(which, id, mark) {
+    const key = which + '|' + id, have = copiesKept[key];
+    if (have && have.mark === mark) return have.doc;
+    copiesKept[key] = { mark: mark, doc: null };
+    api('GET', '/api/studio/' + which + '/' + encodeURIComponent(airportContext.iata) + '/' + encodeURIComponent(id)).then(function (answer) {
+      if (answer.status !== 200 || !answer.data.document || (which === 'live' && answer.data.version !== mark) || copiesKept[key].mark !== mark) return;
+      keepCopy(which, id, mark, answer.data.document);
+      if (view === 'start') renderStart(); else updateSaveState();
+    });
+    return null;
+  }
+  function asDrawn(doc) { return JSON.stringify(Object.assign(wordsToMaps(Schema.normalizeDocument(JSON.parse(JSON.stringify(doc)))), { updatedAt: '', status: '', name: '' })); }
+  function tvsBehind(id) {
+    const saved = cloud.docs[id], live = saved && saved.published, on = live && cloud.canChange ? tvsWith(id) : [];
+    if (!on.length || !(saved.updatedAt > live.publishedAt)) return [];
+    const now = copyOf('designs', id, saved.updatedAt), then = copyOf('live', id, live.version);
+    return now && then && asDrawn(now) !== asDrawn(then) ? on : [];
+  }
+  function behindLine(on) { return on.length === 1 ? 'The TV still shows the earlier version.' : 'The TVs still show the earlier version.'; }
+  function sendWords(on) { return 'Send the change to ' + (on.length === 1 ? on[0].name : 'the TVs'); }
+  // Sent the way a design is put on a TV (tvNext): the sign-in and the words
+  // are asked for when they lack, and then it is published. No TV is picked:
+  // the ones that show it take the new version by themselves.
+  function sendChange(id) { return takeDesign(id).then(function (ok) { if (ok) putOnTv(true); }); }
+  function tvSend(error) {
+    const on = tvsWith(documentModel.id), where = on.length === 1 ? on[0].name : 'The TVs';
+    const send = function () {
+      easyBusy('Sending…');
+      publishOnce().then(function (ok) {
+        if (!ok) { notPublished(tvSend); return; }
+        if (view === 'start') renderStart();
+        easyWindow('Done', '<p class="easy-done">' + escapeHTML(where) + (on.length === 1 ? ' shows' : ' show') + ' the change within about a minute.</p>', [['Close', easyClose, 'go']]);
+      });
+    };
+    easyWindow('Send the change', error ? errorLine(error) : '<p>One moment…</p>', [['Cancel', easyClose], [error ? 'Try again' : sendWords(on), send, 'go']]);
+    if (!error) send();
+  }
+
   // Off a TV, at any time after it was put on it: which one, then it is asked
   // once, with what the TV will show.
   function offWhich(id) {
@@ -3209,7 +3378,7 @@
       return;
     }
     const draw = function (error) {
-      easyWindow('Delete “' + (entry.name || 'No name') + '”?', '<p>' + on.map(function (screen) { return escapeHTML(screen.name + ' shows it now and goes back to ' + normalWords(screen)) + '. '; }).join('') + 'It cannot be brought back.</p>' + errorLine(error),
+      easyWindow('Delete “' + (entry.name || 'No name') + '”?', '<p>' + on.map(function (screen) { return escapeHTML(screen.name + ' shows it now and goes back to ' + normalWords(screen)) + '. '; }).join('') + 'The design is gone for good.</p>' + errorLine(error),
         [['Keep it', easyClose], ['Delete', function () {
           easyBusy('Deleting…');
           removeDesign(id).then(function (problem) {
@@ -3255,7 +3424,7 @@
   function saveLocalQuietly() {
     if (!cloud.canChange) return Promise.resolve(0);
     const sent = syncedTimes(documentModel.airport);
-    const waiting = loadDocuments().filter(function (entry) { return entry && entry.id && !cloud.docs[entry.id] && !sent[entry.id]; })
+    const waiting = loadDocuments().filter(function (entry) { return entry && entry.id && !cloud.docs[entry.id] && !sent[entry.id] && !nothingIn(entry); })
       .sort(function (a, b) { return (b.id === documentModel.id) - (a.id === documentModel.id); });   // the open one first
     if (!waiting.length) return Promise.resolve(0);
     return waiting.reduce(function (chain, entry) {
@@ -3278,6 +3447,9 @@
   // buttons: [label, what it does, 'go' | 'bad' | '', off]
   function easyWindow(title, body, buttons) {
     const box = $('#easyDialog');
+    // the same window drawn again, with what is wrong, still has what was typed
+    if (box.dataset.title !== title) typedHere = '';
+    box.dataset.title = title;
     box.dataset.busy = '';
     $('#easyDialogBody').innerHTML = '<h2 id="easyDialogTitle" tabindex="-1">' + escapeHTML(title) + '</h2>' + body +
       (buttons && buttons.length ? '<div class="easy-foot">' + buttons.map(function (item, index) {
@@ -3335,7 +3507,7 @@
     });
   }
 
-  /* Words in nine languages ---------------------------------------------- */
+  /* Words and their languages -------------------------------------------- */
 
   // the ready messages: the ones the settings page offers (TICKER_MESSAGES)
   // and two of the boards' own, all in nine languages in board-strings.js
@@ -3366,16 +3538,33 @@
     return !!value && typeof value === 'object' && readyList(READY_MESSAGES.concat(['appArr', 'appDep'])).some(function (map) { return NINE.every(function (lang) { return map[lang] === value[lang]; }); });
   }
 
-  // the languages a word still lacks, as missingWords counts them
-  function languagesLeft(value) {
+  // the languages of its screen that a word still lacks: not there, or left as
+  // the English in a language with its own script
+  function languagesLeft(value, doc) {
     const have = value && typeof value === 'object' ? value : {};
-    const english = String(have.en || '').replace(/\{[a-z.]+\}/gi, '');
-    return NINE.filter(function (lang) {
-      return !have[lang] || /\p{Ll}{3,}/u.test(english) && ['ja', 'zh', 'ar'].indexOf(lang) !== -1 && have[lang] === have.en;
+    const english = /\p{Ll}{3,}/u.test(String(have.en || '').replace(/\{[a-z.]+\}/gi, ''));
+    return Render.languagesOf(doc || documentModel).filter(function (lang) {
+      return !have[lang] || english && ['ja', 'zh', 'ar'].indexOf(lang) !== -1 && have[lang] === have.en;
     });
   }
+  // English, or English and French, or English, French and Spanish
+  function languageNames(codes) {
+    const names = codes.map(function (code) { return languageOf(code).label; });
+    return names.length < 2 ? names.join('') : names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1];
+  }
+  // one short line: which languages of this screen the words still lack
+  function wordsLine(value) {
+    const left = languagesLeft(value);
+    if (!NINE.some(function (code) { return wordIn(value, code); })) return 'No words yet.';
+    return left.length ? 'This screen still needs ' + languageNames(left) + '.' : 'In every language of this screen.';
+  }
 
-  function mainLanguage() { if (onBoard() && boardEditor) return boardEditor.mainLanguage(); return NINE.indexOf(documentModel.languages.primary) !== -1 ? documentModel.languages.primary : 'en'; }
+  // the language the words are typed in: one that the screen shows
+  function mainLanguage() {
+    if (onBoard() && boardEditor) return boardEditor.mainLanguage();
+    const shown = Render.languagesOf(documentModel), own = documentModel.languages.primary;
+    return shown.indexOf(own) !== -1 ? own : shown[0];
+  }
   function languageOf(code) { return Schema.LANGUAGES.find(function (item) { return item.code === code; }) || { label: code, direction: 'ltr' }; }
 
   // What typing makes of a word. Typed over a ready message, the other eight
@@ -3409,8 +3598,7 @@
       if (module.type === 'passenger-message') return module.props.body ? 'Empty: only the words below show.' : 'Empty: it says Welcome, in all 9 languages.';
       return module.type === 'text' ? 'No words yet.' : module.type === 'advertisement' && key === 'body' ? 'Empty.' : key === 'brandName' ? 'Empty: the name of the airport.' : 'Empty: the usual words, in all 9 languages.';
     }
-    const left = languagesLeft(value).length;
-    return left ? 'In ' + (9 - left) + ' of 9 languages' : 'In all 9 languages';
+    return wordsLine(value);
   }
 
   function wordControl(module, key) {
@@ -3423,7 +3611,7 @@
       '<p class="easy-langs' + (left ? ' is-short' : '') + '" data-langs="' + key + '">' + languageLine(module, key) + '</p>' +
       // a ready message is a message: not the name of the airport, not a title
       '<div class="easy-row">' + (key === 'brandName' || key === 'counters' || module.type === 'airport-header' ? '' : '<button type="button" class="easy-button" data-easy-ready="' + key + '">Pick a ready message</button>') +
-      '<button type="button" class="easy-button" data-easy-nine="' + key + '"' + (value ? '' : ' hidden') + '>9 languages</button></div></div>';
+      '<button type="button" class="easy-button" data-easy-nine="' + key + '"' + (value ? '' : ' hidden') + '>Other languages</button></div></div>';
   }
 
   // the list of ready messages, in this window; done(map) or back
@@ -3437,14 +3625,18 @@
     $$('#easyDialogBody [data-ready]').forEach(function (button) { button.addEventListener('click', function () { done(Object.assign({}, list[Number(button.dataset.ready)])); }); });
   }
 
-  // the nine fields, one under the other; put(map or '') keeps them as typed
-  function nineFields(codes, value, put, most) {
+  // a field for each of these languages, one under the other, then the ones
+  // nobody has to fill in (more); put(map or '') keeps them as typed
+  function wordFields(codes, value, put, most, more) {
     const now = value && typeof value === 'object' ? Object.assign({}, value) : {};
-    return {
-      html: '<div class="easy-nine">' + codes.map(function (code) {
+    const list = function (some) {
+      return '<div class="easy-nine">' + some.map(function (code) {
         const language = languageOf(code);
         return '<label class="easy-field"><span>' + escapeHTML(language.label) + '</span><textarea data-nine="' + code + '" rows="2" maxlength="' + (most || 400) + '" lang="' + code + '" dir="' + language.direction + '">' + escapeHTML(wordIn(value, code)) + '</textarea></label>';
-      }).join('') + '</div>',
+      }).join('') + '</div>';
+    };
+    return {
+      html: list(codes) + (more && more.length ? '<h3>Only if you like</h3><p>This screen does not show these languages now.</p>' + list(more) : ''),
       bind: function () {
         $$('#easyDialogBody [data-nine]').forEach(function (field) {
           field.addEventListener('input', function () {
@@ -3457,10 +3649,11 @@
     };
   }
 
-  function nineWindow(module, key) {
-    const fields = nineFields(NINE, module.props[key], function (map) { commitProp(module, key, map); renderCanvas(); keepSoon(); });
-    const done = function () { easyClose(); saveDraft(); renderEasyPanel(true); };
-    easyWindow('The same words in nine languages', '<p>Type them, or ask someone who speaks the language. Nothing is translated for you.</p>' + fields.html, [['Done', done, 'go']]);
+  // the same words in the languages of the screen, then in all the others
+  function languagesWindow(value, put, done, most) {
+    const shown = Render.languagesOf(documentModel);
+    const fields = wordFields(shown, value, put, most, NINE.filter(function (code) { return shown.indexOf(code) === -1; }));
+    easyWindow('The same words in other languages', '<p>Type them, or ask someone who speaks the language. Nothing is translated for you.</p>' + fields.html, [['Done', function () { easyClose(); done(); }, 'go']]);
     fields.bind();
   }
 
@@ -3577,28 +3770,53 @@
   }
 
   // The airlines to pick from: every airline of the boards' table that carries
-  // passengers, by name. From the table alone: the Studio asks for no flights.
-  function airlineChoices(names, off) {
-    return Object.keys(names || {}).filter(function (code) { return /^[A-Z0-9]{2}$/.test(code) && !!names[code] && (off || []).indexOf(code) === -1; })
-      .map(function (code) { return { code: code, name: String(names[code]).trim() }; })
-      .sort(function (a, b) { return a.name.localeCompare(b.name, 'en') || (a.code < b.code ? -1 : 1); });
+  // passengers, by name, each name once. From the table alone: the Studio asks
+  // for no flights.
+  // A NAME WITH MORE THAN ONE CODE (the airline, and those that fly for it)
+  // keeps the code that most of the example flights carry, `seen` (the codes
+  // of all of them); a name none of them has keeps its main code. The flights
+  // of the screen are found by the name (rowsOfAirline, studio-render.js), so
+  // the code decides the art alone.
+  const MAIN_CODES = ['DY', 'HV', 'AK', 'H2'];
+  function airlineChoices(names, off, seen) {
+    const flights = {}, best = {};
+    (seen || []).forEach(function (code) { flights[code] = (flights[code] || 0) + 1; });
+    const weight = function (code) { return flights[code] || (MAIN_CODES.indexOf(code) !== -1 ? 0.5 : 0); };
+    Object.keys(names || {}).filter(function (code) { return /^[A-Z0-9]{2}$/.test(code) && !!names[code] && (off || []).indexOf(code) === -1; }).forEach(function (code) {
+      const name = String(names[code]).trim(), key = name.toLowerCase();
+      if (!best[key] || weight(code) > weight(best[key].code)) best[key] = { code: code, name: name };
+    });
+    return Object.keys(best).map(function (key) { return best[key]; }).sort(function (a, b) { return a.name.localeCompare(b.name, 'en') || (a.code < b.code ? -1 : 1); });
   }
 
-  // The airlines seen at this airport (the table of the example flights), so the
-  // few that fly here stand first in a list of hundreds.
-  function airlinesHere() {
-    const table = window.OrionStudioExamples ? window.OrionStudioExamples.of(documentModel.airport.iata) : null;
-    return table && table.known ? table.dep.concat(table.arr).map(function (flight) { return flight.airline; }) : [];
+  // The codes on the example flights: of one airport (none where the table does
+  // not know it), or of all of them.
+  function airlinesOf(iata) {
+    const Examples = window.OrionStudioExamples;
+    return (!Examples ? [] : iata ? [iata] : Examples.airports()).reduce(function (list, one) {
+      const table = Examples.of(one);
+      return table.known ? list.concat(table.dep, table.arr) : list;
+    }, []).map(function (flight) { return flight.airline; });
+  }
+  // the name an airline has on the boards, in small letters: of its code, or as
+  // an older design holds it
+  function airlineKey(value) { return String((window.FIDS_SHARED_AIRLINE || {})[value] || value || '').trim().toLowerCase(); }
+  // One line where the flights of this airport are known, and none is of it.
+  function noFlightsLine(value) {
+    const here = airlinesOf(documentModel.airport.iata).map(airlineKey);
+    return value && value !== '?' && here.length && here.indexOf(airlineKey(value)) === -1 ? 'We know no flight of this airline at ' + documentModel.airport.iata + '.' : '';
   }
 
-  // null: nobody said yet, so the first line of the list is a question
+  // Null: nobody said yet, so the first line of the list is a question. The few
+  // that fly here stand first in a list of hundreds.
   function airlineOptions(now) {
-    const choices = airlineChoices(window.FIDS_SHARED_AIRLINE || {}, window.FIDS_SHARED_OFF_BOARD);
-    const known = !now || choices.some(function (item) { return item.code === now; });
-    const here = airlinesHere(), near = choices.filter(function (item) { return here.indexOf(item.code) !== -1; });
-    const lines = function (list) { return list.map(function (item) { return '<option value="' + escapeHTML(item.code) + '"' + (item.code === now ? ' selected' : '') + '>' + escapeHTML(item.name) + ' (' + escapeHTML(item.code) + ')</option>'; }).join(''); };
+    const choices = airlineChoices(window.FIDS_SHARED_AIRLINE || {}, window.FIDS_SHARED_OFF_BOARD, airlinesOf(''));
+    // a design may hold another code of the same name
+    const picked = now && choices.find(function (item) { return item.name.toLowerCase() === airlineKey(now); });
+    const here = airlinesOf(documentModel.airport.iata).map(airlineKey), near = choices.filter(function (item) { return here.indexOf(item.name.toLowerCase()) !== -1; });
+    const lines = function (list) { return list.map(function (item) { return '<option value="' + escapeHTML(item.code) + '"' + (item === picked ? ' selected' : '') + '>' + escapeHTML(item.name) + ' (' + escapeHTML(item.code) + ')</option>'; }).join(''); };
     const group = function (title, list) { return '<optgroup label="' + escapeHTML(title) + '">' + lines(list) + '</optgroup>'; };
-    return (now === null ? '<option value="?" selected disabled>Pick one</option>' : '') + '<option value="">All airlines</option>' + (known ? '' : '<option value="' + escapeHTML(now) + '" selected>' + escapeHTML(now) + '</option>') +
+    return (now === null ? '<option value="?" selected disabled>Pick one</option>' : '') + '<option value="">All airlines</option>' + (picked || !now ? '' : '<option value="' + escapeHTML(now) + '" selected>' + escapeHTML((window.FIDS_SHARED_AIRLINE || {})[now] || now) + '</option>') +
       (near.length ? group('At ' + documentModel.airport.iata, near) + group('Every other airline', choices.filter(function (item) { return near.indexOf(item) === -1; })) : lines(choices));
   }
 
@@ -3677,6 +3895,10 @@
     return rows ? '<div class="board-list easy-parts">' + rows + '</div>' : '';
   }
 
+  // Of these two a screen has one, in its place: copied, hidden or put behind
+  // another they make no screen. More tools still does all of it.
+  const STAYS_PUT = ['airline-brand', 'counter-status'];
+
   // what is not on the picture: the hidden parts, and the deleted parts of its kind
   function hiddenParts() {
     const off = documentModel.modules.filter(function (module) { return module.enabled === false; }).map(function (module) { return { id: module.id, name: PLAIN_NAMES[module.type] || module.type }; });
@@ -3695,7 +3917,7 @@
     if (type === 'belt-hero') html += '<p class="easy-line">Shows the next flight with bags, and its belt.</p>';
     if (type === 'destination-weather') html += '<p class="easy-line">Shows the weather where the next flight goes.</p>';
     if (type === 'airline-brand' || type === 'flight-assignment') {
-      html += '<div class="easy-field"><label for="easyAirline">' + (type === 'airline-brand' ? 'Which airline?' : 'Flights of which airline?') + '</label><select id="easyAirline" data-airline>' + airlineOptions(airlineNow()) + '</select></div>';
+      html += '<div class="easy-field"><label for="easyAirline">' + (type === 'airline-brand' ? 'Which airline?' : 'Flights of which airline?') + '</label><select id="easyAirline" data-airline>' + airlineOptions(airlineNow()) + '</select><p class="easy-line easy-under" data-no-flights>' + escapeHTML(noFlightsLine(airlineNow())) + '</p></div>';
     }
     if (type === 'counter-status') html += counterControls(props);
     (Render.WORD_PROPS[type] || []).forEach(function (key) {
@@ -3716,7 +3938,7 @@
     if (['text', 'clock', 'box', 'image'].indexOf(type) !== -1) {
       html += '<h3>Size</h3>' + choiceRow('size', SIZES, sizeNow(module));
     }
-    if (documentModel.modules.length > 1) {
+    if (documentModel.modules.length > 1 && STAYS_PUT.indexOf(type) === -1) {
       html += '<h3>Where things overlap</h3><div class="easy-row"><button type="button" class="easy-button" data-easy="front">Put in front</button><button type="button" class="easy-button" data-easy="behind">Put behind</button></div>';
     }
     return html;
@@ -3744,7 +3966,7 @@
     const hidden = module ? [] : hiddenParts();
     box.innerHTML = '<div class="easy-panel-main">' + (module
       ? '<button type="button" class="easy-link board-up" data-easy="up">← All parts</button><h2>' + escapeHTML(PLAIN_NAMES[module.type] || moduleDefinition(module).label) + '</h2>' + partControls(module) +
-        '<div class="easy-row easy-part-foot"><button type="button" class="easy-button" data-easy="copy">Copy</button><button type="button" class="easy-button" data-easy="hide">Hide</button><button type="button" class="easy-button easy-bad" data-easy="delete">Delete</button></div>'
+        '<div class="easy-row easy-part-foot">' + (STAYS_PUT.indexOf(module.type) === -1 ? '<button type="button" class="easy-button" data-easy="copy">Copy</button><button type="button" class="easy-button" data-easy="hide">Hide</button>' : '') + '<button type="button" class="easy-button easy-bad" data-easy="delete">Delete</button></div>'
       : '<p class="easy-lead">Click anything on the picture to change it.</p>' +
         (documentModel.family === 'checkin' ? checkinList() + pairControls() : '') +
         '<h3>Add</h3><div class="easy-add">' + [['text', 'Words'], ['image', 'Picture'], ['clock', 'Clock'], ['box', 'Colour box']].map(function (item) {
@@ -3783,7 +4005,10 @@
     on('[data-easy-ready]', 'click', function (button) {
       pickReady(function (map) { commitProp(module, button.dataset.easyReady, map); easyClose(); shown(); }, easyClose);
     });
-    on('[data-easy-nine]', 'click', function (button) { nineWindow(module, button.dataset.easyNine); });
+    on('[data-easy-nine]', 'click', function (button) {
+      const key = button.dataset.easyNine;
+      languagesWindow(module.props[key], function (map) { commitProp(module, key, map); renderCanvas(); keepSoon(); }, function () { saveDraft(); renderEasyPanel(true); });
+    });
     const colour = function (name, value) {
       if (name === 'background') documentModel.canvas.background = value; else commitProp(module, name, value);
     };
@@ -3804,7 +4029,7 @@
       commitProp(module, 'maxRows', Math.min(12, Math.max(3, (Number(module.props.maxRows) || 5) + Number(button.dataset.rows))));
       shown(); again('[data-rows="' + button.dataset.rows + '"]');
     });
-    on('[data-airline]', 'change', function (select) { setAirline(select.value); renderCanvas(); saveDraft(); });
+    on('[data-airline]', 'change', function (select) { setAirline(select.value); $('[data-no-flights]', box).textContent = noFlightsLine(select.value); renderCanvas(); saveDraft(); });
     if (module) bindCounters(box, module, shown);
     on('[data-ad-out]', 'click', function (button) {
       const pictures = Render.adPictures(module.props);
@@ -3867,7 +4092,7 @@
     return best ? { x: best.x, y: best.y } : { x: Math.max(0, (100 - w) / 2), y: Math.max(0, (100 - h) / 2) };
   }
 
-  // New words say Welcome in nine languages until other words take their
+  // New words say Welcome in every language until other words take their
   // place; a picture is picked first: never an empty block on the picture.
   function newWords() {
     return { text: readyWords('greetBoard', airportContext.iata, window.BoardStrings, {}) || { en: 'Welcome' }, size: WORD_SIZES.text.medium };
@@ -3896,9 +4121,9 @@
   let tv = null;
   const publishedAs = {};
 
-  function putOnTv() {
+  function putOnTv(send) {
     saveDraft();
-    tv = { asks: null, asked: 0, words: null, at: 0, code: '', change: null, added: '', error: '' };
+    tv = { asks: null, asked: 0, words: null, at: 0, code: '', change: null, added: '', error: '', send: send === true };
     tvNext();
   }
 
@@ -3927,6 +4152,7 @@
     if (tv.at < tv.words.length) { tvWords(''); return; }
     const left = missingWords(documentModel);
     if (left.length) { tv.words = left; tv.at = 0; tvWords(''); return; }
+    if (tv.send) { tvSend(''); return; }
     if (documentModel.family === 'baggage') { tvOnlyHere(''); return; }
     easyWindow('Which TV?', '<p class="easy-line">Looking for the TVs of ' + escapeHTML(airportContext.iata) + '…</p>', [['Cancel', easyClose]]);
     loadScreensList().then(function () { if ($('#easyDialog').open) tvWhich(cloud.screens ? '' : 'The list of TVs could not be read. Check the internet, then press Try again.'); });
@@ -3958,12 +4184,13 @@
     const next = function () { saveDraft(); if (view === 'simple') { renderCanvas(); renderEasyPanel(true); } tv.asked += 1; tvNext(); };
     if (what === 'airline') {
       const now = airlineNow() || (allAirlinesSaid().indexOf(documentModel.id) === -1 ? null : '');
-      easyWindow('Which airline checks in here?', '<p>The TV shows its flights.</p><label class="easy-field"><span>Airline</span><select id="tvAirline" data-first>' + airlineOptions(now) + '</select></label>' + errorLine(error), [['Back', tvBack], ['Next', function () {
+      easyWindow('Which airline checks in here?', '<p>The TV shows its flights.</p><label class="easy-field"><span>Airline</span><select id="tvAirline" data-first>' + airlineOptions(now) + '</select></label><p class="easy-line" data-no-flights>' + escapeHTML(noFlightsLine(now)) + '</p>' + errorLine(error), [['Back', tvBack], ['Next', function () {
         const picked = $('#tvAirline').value;
         if (picked === '?' || picked === undefined) { tvAsk('Pick an airline, or All airlines.'); return; }
         inDesign(function () { setAirline(picked); });
         next();
       }, 'go']]);
+      $('#tvAirline').addEventListener('change', function () { $('#easyDialogBody [data-no-flights]').textContent = noFlightsLine($('#tvAirline').value); });
       return;
     }
     const desks = documentModel.modules.filter(function (module) { return module.type === 'counter-status'; });
@@ -4027,13 +4254,13 @@
     const value = home[item.prop];
     const said = wordIn(value, mainLanguage()) || NINE.map(function (code) { return wordIn(value, code); }).filter(Boolean)[0] || '';
     const most = onBoard() ? Boards.mostLetters(module) : 0;
-    const fields = nineFields(item.missing, value, function (map) { home[item.prop] = map || { }; keepSoon(); }, most);
-    easyWindow('Some words are missing' + count, '<p>Passengers read this screen in nine languages. Fill in the ones below, or pick a ready message.</p>' +
+    const fields = wordFields(item.missing, value, function (map) { home[item.prop] = map || { }; keepSoon(); }, most);
+    easyWindow('Some words are missing' + count, '<p>This screen shows ' + languageNames(Render.languagesOf(documentModel)) + '. Fill in what is missing, or pick a ready message.</p>' +
       (said ? '<blockquote>' + escapeHTML(said) + '</blockquote>' : '') + errorLine(error) +
       '<div class="easy-row"><button type="button" class="easy-button" data-tv="ready">Pick a ready message</button><button type="button" class="easy-button" data-tv="off">Take these words off</button></div>' + fields.html,
       [['Back', back], ['Next', function () {
         const left = languagesLeft(home[item.prop]);
-        if (left.length) tvWords('Still to fill in: ' + left.map(function (code) { return languageOf(code).label; }).join(', ') + '.'); else next();
+        if (left.length) tvWords('Still to fill in: ' + languageNames(left) + '.'); else next();
       }, 'go']]);
     fields.bind();
     $('#easyDialogBody [data-tv="ready"]').addEventListener('click', function () { pickReady(function (map) { home[item.prop] = map; next(); }, function () { tvWords(''); }, most); });
@@ -4043,7 +4270,8 @@
   function showsNow(screen, id) {
     if (screen.design === id) return 'Shows this design now';
     if (screen.design) return 'Shows “' + (cloud.docs[screen.design] || { name: 'another design' }).name + '” now';
-    return 'Shows ' + normalWords(screen) + ' now';
+    // a check-in TV has no board of its own, and a TV added a moment ago still shows its code
+    return screen.board === 'checkin' || tv && tv.added === screen.code ? 'Nothing on it yet' : 'Shows ' + normalWords(screen) + ' now';
   }
 
   function tvWhich(error) {
@@ -4057,7 +4285,7 @@
       return '<button type="button" class="easy-choice" data-tv-code="' + escapeHTML(screen.code) + '" aria-pressed="' + (screen.code === tv.code) + '"><strong>' + escapeHTML(screen.name) + '</strong><small>' + escapeHTML(showsNow(screen, id)) + '</small></button>';
     };
     const also = all.filter(function (screen) { return screen.design === id && screen.code !== tv.code; }).map(function (screen) { return screen.name; });
-    const notes = (picked && picked.board !== family ? '<p class="easy-line">' + escapeHTML(picked.name + ' ' + showsNow(picked, id).replace(/^S/, 's')) + '. It changes to this design.</p>' : '') +
+    const notes = (picked && picked.board !== family ? '<p class="easy-line">' + escapeHTML(picked.name + ' ' + showsNow(picked, id).replace(/^S/, 's').replace(/^N/, 'has n')) + '. It changes to this design.</p>' : '') +
       (picked && also.length ? '<p class="easy-line">' + escapeHTML(also.join(', ')) + (also.length === 1 ? ' shows' : ' show') + ' this design too, and ' + (also.length === 1 ? 'changes' : 'change') + ' with it.</p>' : '');
     easyWindow('Which TV?', (mine.length ? '<div class="easy-list">' + mine.map(row).join('') + '</div>' : cloud.screens ? '<p class="easy-line">No TV of ' + escapeHTML(airportContext.iata) + ' shows ' + (family === 'checkin' ? 'check-in' : SHOWS[family] || 'this') + ' yet.</p>' : '') +
       (others.length ? '<details class="easy-others"' + (picked && picked.board !== family ? ' open' : '') + '><summary>Use a TV that shows something else</summary><div class="easy-list">' + others.map(row).join('') + '</div></details>' : '') +
@@ -4204,7 +4432,7 @@
       easyWindow('Done', '<p class="easy-done">' + escapeHTML(screen.name) + ' shows it within about a minute.</p>' +
         (tv.added === screen.code ? '<p class="easy-line">If the TV still shows a code, it must be ' + escapeHTML(screen.code) + '.</p>' : '') + errorLine(error) +
         '<div class="easy-row"><a class="easy-button" href="' + escapeHTML(lookAddress(screen.gate)) + '" target="_blank" rel="noopener">Look at it</a><button type="button" class="easy-button" data-tv="back">' +
-        ((screen.before || screen).board === 'checkin' ? 'Show the departures instead' : 'Put the normal board back') + '</button></div>', [['Close', close, 'go']]);
+        ((screen.before || screen).board === 'checkin' ? 'Show the flight list instead' : 'Put the normal board back') + '</button></div>', [['Close', close, 'go']]);
       $('#easyDialogBody [data-tv="back"]').addEventListener('click', function () {
         easyBusy('Close');
         putNormalBack(screen, name).then(function (problem) { if (problem) draw(problem); else offDone(screen); });
@@ -4251,6 +4479,10 @@
     $('#easyFull').addEventListener('click', openLivePreview);
     $('#easyPutOn').addEventListener('click', putOnTv);
     $('#easyDialogClose').addEventListener('click', function () { if (!$('#easyDialog').dataset.busy) easyClose(); });
+    ['#easyDialog', '#studioDialog'].forEach(function (id) {
+      $(id).addEventListener('input', typedInWindow);
+      $(id).addEventListener('close', function () { typedHere = ''; });
+    });
     $('#easyDialog').addEventListener('cancel', function (event) { if (event.target === this && this.dataset.busy) event.preventDefault(); });
     // closed in any way (Esc, the ×, Back): the words typed in it are saved
     $('#easyDialog').addEventListener('close', function () {
@@ -4259,6 +4491,7 @@
       if (typed && view === 'start') renderStart();
       if (view === 'simple') renderEasyPanel(true);
     });
+    $('#easyBehindGo').addEventListener('click', function () { sendChange(documentModel.id); });
     $('#easyProblemGo').addEventListener('click', function () {
       const refused = cloud.refused[documentModel.id];
       if (refused && refused.next === 'signin') signInDialog();
@@ -4287,7 +4520,7 @@
         historySnapshot = now;
         updateHistoryButtons(); persistDraft(); render(); renderEasyPanel(true); scheduleCloudSave();
       },
-      language: languageOf, wordIn: wordIn, languagesLeft: languagesLeft, isReady: isReady, nineFields: nineFields, pickReady: pickReady,
+      language: languageOf, wordIn: wordIn, languagesLeft: languagesLeft, wordsLine: wordsLine, languagesWindow: languagesWindow, isReady: isReady, pickReady: pickReady,
       readyWords: function (key) { return readyWords(key, airportContext.iata, window.BoardStrings, window.FIDS_SHARED_CITY); },
       pickPicture: function (then, allowed) { openAssetPicker(then, '', allowed); },
       library: function (then) { readLibrary().then(then); },

@@ -11,8 +11,9 @@
 //                    TV that did not take it is asked again without publishing
 //                    again; every failure says what to do and keeps the work
 //   Esc              closes what is on top, then goes one page back
-//   the words        nine languages or off the TV, as before: a ready message
-//                    fills all nine, typed ones are filled in by a person
+//   the words        the languages the screen shows, and no others, before a
+//                    TV: a ready message fills all nine, typed ones are filled
+//                    in by a person
 //   nothing lost     a name, a typed word, a change of somebody who may only
 //                    look; what was not saved says why
 //
@@ -32,6 +33,7 @@ const read = (...p) => fs.readFileSync(path.join(ROOT, ...p), 'utf8');
 const STUDIO = read('fids-current', 'js', 'studio.js');
 const HTML = read('fids-current', 'studio', 'index.html');
 const CSS = read('fids-current', 'css', 'studio.css');
+const BOARD_EDITOR = read('fids-current', 'js', 'studio-board.js');
 const CORE = read('fids-current', 'js', 'fids-core.js');
 const SETTINGS = read('settings-site', 'public', 'settings.js');
 const Strings = require('../fids-current/js/board-strings.js');
@@ -71,7 +73,7 @@ function constant(name) {
 function studio(names, constants, given) {
   const box = Object.assign({ NINE, Schema, Render, Boards, JSON, Promise, URLSearchParams, setTimeout, clearTimeout, console,
     // a design on a real board has an editor of its own (studio-board-editor.test.js); nothing here is one
-    boardEditor: null, freshOne: null, onHistory() {}, onBoard: () => Boards.isBoard(box.documentModel), untouched: () => false, keepFresh() {} }, given);
+    typedHere: '', boardEditor: null, freshOne: null, onHistory() {}, onBoard: () => Boards.isBoard(box.documentModel), untouched: () => false, keepFresh() {}, nothingIn: () => false, dropUnchanged() {}, tvsBehind: () => [], keepCopy() {} }, given);
   vm.createContext(box);
   vm.runInContext((constants || []).map(constant).join('').replace(/\n  const /g, '\n  var ') + names.map((n) => lift(STUDIO, n)).join('\n'), box);
   return box;
@@ -127,12 +129,12 @@ function page() {
 // what the TV step, its windows and its way back are made of, with a server
 // that answers as told and a store that counts what is kept
 const TV_STEP = ['easyWindow', 'easyClose', 'easyBusy', 'errorLine', 'plainRefusal', 'tvNext', 'tvWords', 'tvWhich', 'tvAdd', 'newTvProblem', 'putItOn', 'publishOnce', 'publishedNow', 'notPublished', 'tvDone', 'offDone', 'askOff', 'offWhich', 'tvsWith', 'screensHere',
-  'putNormalBack', 'normalLine', 'normalWords', 'tvLine', 'showsNow', 'loadScreensList', 'wordHome', 'nineFields', 'languagesLeft', 'wordIn', 'mainLanguage', 'languageOf', 'missingWords', 'keepSoon', 'keepNow', 'playAddress', 'lookAddress', 'wireEasyWay', 'signInWindow', 'showHere',
-  'neverChosen', 'tvAsk', 'tvBack', 'inDesign', 'airlineNow', 'setAirline', 'sayAllAirlines', 'allAirlinesSaid', 'airlineOptions', 'airlinesHere', 'airlineChoices', 'countersOf', 'counterRange', 'commitProp', 'overrideTargetScene', 'overrideEntry'];
+  'putNormalBack', 'normalLine', 'normalWords', 'tvLine', 'showsNow', 'loadScreensList', 'wordHome', 'wordFields', 'languageNames', 'wordsLine', 'languagesLeft', 'wordIn', 'mainLanguage', 'languageOf', 'missingWords', 'keepSoon', 'keepNow', 'playAddress', 'lookAddress', 'wireEasyWay', 'signInWindow', 'showHere', 'typedInWindow',
+  'neverChosen', 'tvAsk', 'tvBack', 'inDesign', 'airlineNow', 'setAirline', 'sayAllAirlines', 'allAirlinesSaid', 'airlineOptions', 'airlinesOf', 'airlineKey', 'noFlightsLine', 'airlineChoices', 'countersOf', 'counterRange', 'commitProp', 'overrideTargetScene', 'overrideEntry'];
 const store = (kept) => ({ getItem: (k) => (k in kept ? kept[k] : null), setItem(k, v) { kept[k] = String(v); }, removeItem(k) { delete kept[k]; } });
 function tvStep(doc, screens, given) {
   const p = page(), sent = [], saves = [];
-  const box = studio(TV_STEP, ['publishedAs', 'BOARD_WORDS', 'SHOWS', 'COUNTERS_MOST', 'ALL_AIRLINES_KEY'], Object.assign({
+  const box = studio(TV_STEP, ['publishedAs', 'BOARD_WORDS', 'SHOWS', 'COUNTERS_MOST', 'MAIN_CODES', 'ALL_AIRLINES_KEY'], Object.assign({
     selectedScene: 'default', localStorage: store({}),
     $: p.$, $$: p.$$, escapeHTML: Render.escapeHTML, documentModel: doc, airportContext: AIR, Sign: { token: 't' }, view: 'simple', selectedModuleId: null, keepTimer: null, hushed: false, window: { addEventListener() {} }, document: { addEventListener() {} },
     tv: { asks: null, asked: 0, words: null, at: 0, code: '', change: null, added: '', error: '' }, cloud: { loaded: true, signedIn: true, canChange: true, docs: {}, refused: {}, error: '', screens: null },
@@ -205,6 +207,62 @@ test('every design is listed: the ones of this browser and the ones the airport 
   assert.deepEqual(list, [['b', 'New name', false], ['a', 'Left side', true], ['c', 'Hall', false]]);
 });
 
+test('a screen put back as it was made leaves the list and the airport; one with a name of its own, a change, or a version for a TV stays', async () => {
+  const made = { hall: design('checkin', 'Check-in', 'hall'), gate: Boards.newDocument(Schema, { airport: AIR, family: 'gids', name: 'Gate' }) };
+  made.gate.id = 'gate';
+  for (const id of ['hall', 'gate']) {
+    const was = JSON.stringify(Object.assign({}, made[id], { updatedAt: '' }));
+    const run = async (change, saved, given) => {
+      const doc = plain(made[id]), gone = [];
+      change(doc);
+      const box = studio(['rememberMade', 'madeAs', 'nothingIn', 'dropUnchanged', 'yourDesigns', 'copyHereIsNewest'], ['MADE_KEY'], Object.assign({ Sign: { token: 't' }, airportContext: AIR, view: 'start', dropping: false, cloudTimer: 1, clearTimeout() {}, localStorage: store({}),
+        documentModel: doc, loadDocuments: () => (gone.length ? [] : [doc]), syncedTimes: () => (saved ? { [id]: 5 } : {}), removeDesign: (x) => { gone.push(x); return Promise.resolve(''); },
+        cloud: { loaded: true, signedIn: true, canChange: true, docs: saved ? { [id]: Object.assign({ name: doc.name, family: doc.family, updatedAt: 5, published: null }, saved) } : {} } }, given));
+      box.rememberMade(id, was);
+      const list = box.yourDesigns().length;
+      box.dropUnchanged(); await soon();
+      return [list, gone.join(), box.cloudTimer];
+    };
+    const left = [0, id, null];
+    assert.deepEqual(await run(() => {}), left, id + ': in this browser only');
+    assert.deepEqual(await run((doc) => { doc.airport.timezone = 'America/Halifax'; doc.updatedAt = 'later'; }, {}), left, 'kept at the airport, which writes its time zone in');
+    assert.deepEqual(await run((doc) => { doc.name = 'Our gate'; }, {}), [1, '', 1], 'a name somebody gave');
+    assert.deepEqual(await run((doc) => { if (doc.base) doc.changes.map = false; else doc.canvas.background = '#123456'; }, {}), [1, '', 1], 'a change');
+    assert.deepEqual(await run(() => {}, { published: { version: 1 } }), [1, '', 1], 'it was put on a TV');
+    assert.deepEqual(await run(() => {}, { updatedAt: 9 }), [1, '', 1], 'changed on another computer since');
+    assert.deepEqual(await run(() => {}, {}, { Sign: { token: 't' }, cloud: { loaded: false, docs: {} } }), [1, '', 1], 'before the airport has answered nothing goes');
+  }
+  assert.match(lift(STUDIO, 'keepFresh'), /rememberMade\(documentModel\.id, freshOne\.was\)/);
+});
+
+test('a design changed since it was put on a TV: the TV shows the earlier version, and one button sends the change', async () => {
+  const then = design('checkin', 'Check-in', 'hall'), calls = [];
+  const changed = plain(then); changed.canvas.background = '#123456';
+  const renamed = plain(then); renamed.name = 'Hall, left'; renamed.updatedAt = 'later';
+  const run = async (now, saved, screens, given) => {
+    const box = studio(['tvsBehind', 'copyOf', 'keepCopy', 'asDrawn', 'tvsWith', 'screensHere', 'behindLine', 'sendWords', 'wordsToMaps', 'wordsToMap', 'wordProps'].filter((n) => new RegExp('function ' + n + '\\(').test(STUDIO)), ['copiesKept'], Object.assign({ airportContext: AIR, view: 'start', drawn: 0, renderStart() { box.drawn += 1; },
+      cloud: { canChange: true, docs: { hall: Object.assign({ id: 'hall', published: { version: 3, publishedAt: 100 }, updatedAt: 200 }, saved) }, screens },
+      api: (method, address) => { calls.push(address); return Promise.resolve({ status: 200, data: /live/.test(address) ? { version: 3, document: Object.assign(plain(then), { status: 'published' }) } : { document: plain(now) } }); } }, given));
+    calls.length = 0;
+    const first = box.tvsBehind('hall').length; await soon();
+    return [first, [...box.tvsBehind('hall')].map((s) => s.name), calls.length, box];
+  };
+  const one = [{ code: 'A', name: 'Gate 4', airport: 'YQM', design: 'hall' }], two = one.concat({ code: 'B', name: 'Hall', airport: 'YQM', design: 'hall' });
+  const [first, behind, asked, box] = await run(changed, {}, one);
+  assert.deepEqual([first, behind, asked, box.drawn], [0, ['Gate 4'], 2, 2], 'nothing is said before the two copies are read, each once');
+  assert.deepEqual([box.behindLine(one), box.sendWords(one)], ['The TV still shows the earlier version.', 'Send the change to Gate 4']);
+  assert.deepEqual([box.behindLine(two), box.sendWords(two)], ['The TVs still show the earlier version.', 'Send the change to the TVs']);
+  // a save without a change, a change taken back, a new name: the TV is right
+  assert.deepEqual((await run(renamed, {}, one)).slice(1, 3), [[], 2]);
+  assert.deepEqual((await run(changed, { updatedAt: 100 }, one)).slice(1, 3), [[], 0], 'as it was put there: nothing is asked');
+  assert.deepEqual((await run(changed, {}, [])).slice(1, 3), [[], 0], 'on no TV');
+  assert.deepEqual((await run(changed, { published: null }, one)).slice(1, 3), [[], 0]);
+  assert.deepEqual((await run(changed, {}, one, { cloud: { canChange: false, docs: {}, screens: null } }))[1], []);
+  // a save and a publish tell this browser what the server keeps, so it does not ask
+  box.keepCopy('designs', 'hall', 300, plain(then)); box.cloud.docs.hall.updatedAt = 300; calls.length = 0;
+  assert.deepEqual([box.tvsBehind('hall').length, calls.length], [0, 0]);
+});
+
 test('a design says where it is in one plain line', () => {
   const { designStatus } = studio(['designStatus'], [], {});
   const tvs = [{ name: 'Gate 4', design: 'a' }, { name: 'Hall', design: 'a' }, { name: 'Bar', design: 'a' }, { name: 'Gate 1', design: 'b' }];
@@ -262,6 +320,7 @@ test('Delete asks first, says what the TVs do, and takes the design off the airp
   assert.match(lift(STUDIO, 'openMenu'), /askDelete\(id\)/);
   assert.match(lift(STUDIO, 'askDelete'), /'Keep it'/);
   assert.match(lift(STUDIO, 'askDelete'), /shows it now and goes back to ' \+ normalWords\(screen\)/, 'what each TV will show, by name');
+  assert.match(lift(STUDIO, 'askDelete'), /'The design is gone for good\.<\/p>'/, 'what is gone is the design, not what the TV shows');
   const calls = [];
   let kept = [{ id: 'x' }, { id: 'y' }];
   const box = studio(['removeDesign', 'plainRefusal'], [], {
@@ -307,21 +366,32 @@ test('Esc closes what is on top, one thing at a time, then goes one page back', 
   assert.match(HTML, /id="easyHome">← All screens</);
   assert.match(HTML, /id="studioExit">← All screens</);
   assert.match(lift(STUDIO, 'wireEasyWay'), /\$\('#easyHome'\)\.addEventListener\('click', goStart\);\s+\$\('#studioExit'\)\.addEventListener\('click', goStart\);/, 'the buttons do what Esc does');
-  assert.match(lift(STUDIO, 'goStart'), /saveDraft\(\);\s+showView\('start'\);/, 'the work is kept');
+  assert.match(lift(STUDIO, 'goStart'), /saveDraft\(\);\s+dropUnchanged\(\);\s+showView\('start'\);/, 'the work is kept, and what is none is not');
 });
 
-test('Esc in a field only leaves the field; an open window closes itself', () => {
-  const run = (target, open) => {
-    const calls = [];
-    const box = studio(['onEscape', 'isField'], [], { $: () => ({ open }), stepBack: () => calls.push('back') });
-    const event = { key: 'Escape', target: Object.assign({ blur: () => calls.push('blur') }, target), preventDefault: () => calls.push('kept') };
+test('Esc: a window nobody typed in closes at the first; typed in, it says so first; a field of the page is only left', () => {
+  const run = (target, open, typed) => {
+    const calls = [], lines = [];
+    const foot = { parentNode: { insertBefore: (line) => lines.push(line.textContent) } };
+    const window = { open: !!open, dataset: {}, querySelector: (q) => (q === '[data-esc]' ? null : foot) };
+    const box = studio(['onEscape', 'isField', 'typedInWindow'], [], { $: (q, at) => at ? at.querySelector(q) : q === '#easyDialog' ? window : { open: false }, stepBack: () => calls.push('back'),
+      document: { createElement: () => ({ dataset: {}, setAttribute() {}, scrollIntoView() {} }) } });
+    const event = { key: 'Escape', target: Object.assign({ blur: () => calls.push('blur'), closest: () => null }, target), preventDefault: () => calls.push('kept') };
+    if (typed) box.typedInWindow(event);
     box.onEscape(event);
-    return calls;
+    return { calls, lines, again() { calls.length = 0; box.onEscape(event); return calls; } };
   };
-  assert.deepEqual(run({ tagName: 'INPUT', type: 'text' }, true), ['kept', 'blur']);
-  assert.deepEqual(run({ tagName: 'TEXTAREA' }, false), ['kept', 'blur']);
-  assert.deepEqual(run({ tagName: 'BODY' }, true), [], 'the browser closes its window');
-  assert.deepEqual(run({ tagName: 'BUTTON' }, false), ['kept', 'back']);
+  const field = { tagName: 'INPUT', type: 'text' };
+  assert.deepEqual(run(field, true).calls, [], 'the cursor is in its field, nothing is typed: the browser closes the window');
+  assert.deepEqual(run({ tagName: 'SELECT' }, true).calls, []);
+  const typed = run(field, true, true);
+  assert.deepEqual([typed.calls, typed.lines], [['kept', 'blur'], ['This is not kept yet. Press Esc again to close.']]);
+  assert.deepEqual(typed.again(), [], 'the second one closes it');
+  assert.deepEqual(run({ tagName: 'BUTTON' }, true, true).calls, ['kept'], 'also with the cursor on a button');
+  assert.deepEqual(run(Object.assign({ }, field, { closest: () => ({}) }), true, true).calls, [], 'words in the languages are kept as they are typed');
+  assert.deepEqual(run({ tagName: 'TEXTAREA' }, false).calls, ['kept', 'blur']);
+  assert.deepEqual(run({ tagName: 'BODY' }, true).calls, [], 'the browser closes its window');
+  assert.deepEqual(run({ tagName: 'BUTTON' }, false).calls, ['kept', 'back']);
   assert.match(STUDIO, /document\.addEventListener\('keydown', onEscape\);/);
   assert.doesNotMatch(lift(STUDIO, 'openLivePreview'), /addEventListener\('keydown'/, 'one place hears Esc');
 });
@@ -329,8 +399,8 @@ test('Esc in a field only leaves the field; an open window closes itself', () =>
 // ═══ THE SIMPLE VIEW ══════════════════════════════════════════════════════
 
 const panelBox = (doc) => studio(
-  ['partControls', 'wordControl', 'languageLine', 'languagesLeft', 'wordIn', 'logoControl', 'swatches', 'choiceRow', 'sizeNow', 'nearestSize', 'countersOf', 'counterRange', 'counterControls', 'airlineOptions', 'airlinesHere', 'airlineChoices', 'airlineNow', 'mainLanguage', 'languageOf', 'hiddenParts'],
-  ['PLAIN_NAMES', 'WORD_LABELS', 'PART_LABELS', 'COLOURS', 'SIZES', 'WORD_SIZES', 'BOX_SIZES', 'COUNTERS_MOST'],
+  ['partControls', 'wordControl', 'languageLine', 'wordsLine', 'languageNames', 'languagesLeft', 'wordIn', 'logoControl', 'swatches', 'choiceRow', 'sizeNow', 'nearestSize', 'countersOf', 'counterRange', 'counterControls', 'airlineOptions', 'airlinesOf', 'airlineKey', 'noFlightsLine', 'airlineChoices', 'airlineNow', 'mainLanguage', 'languageOf', 'hiddenParts'],
+  ['PLAIN_NAMES', 'WORD_LABELS', 'PART_LABELS', 'COLOURS', 'SIZES', 'WORD_SIZES', 'BOX_SIZES', 'COUNTERS_MOST', 'MAIN_CODES', 'STAYS_PUT'],
   { documentModel: doc, escapeHTML: Render.escapeHTML, previewLanguage: 'en', window: SHARED }
 );
 
@@ -349,6 +419,40 @@ test('the simple panel speaks plainly: no pixels, percentages, tokens or Studio 
   assert.match(lift(STUDIO, 'renderEasyPanel'), /Click anything on the picture to change it\./);
   for (const word of ['Words', 'Picture', 'Clock', 'Colour box']) assert.ok(lift(STUDIO, 'renderEasyPanel').includes("'" + word + "'"), word);
   assert.match(lift(STUDIO, 'renderEasyPanel'), /<h3>Background<\/h3>/);
+});
+
+test('the counters and the band of the airline have no Copy, Hide, in front or behind: one of each, in its place; Delete can be taken back', () => {
+  const doc = design('checkin', 'A', 'a');
+  const foot = (type) => {
+    const panel = { dataset: {}, contains: () => false, innerHTML: '' };
+    const box = panelBox(doc);
+    Object.assign(box, { view: 'simple', document: {}, $: () => panel, selectedModule: () => doc.modules.find((m) => m.type === type), moduleDefinition: () => ({ label: '' }), bindEasyPanel() {} });
+    require('node:vm').runInContext(lift(STUDIO, 'renderEasyPanel'), box);
+    box.renderEasyPanel(true);
+    return [...panel.innerHTML.matchAll(/data-easy="(copy|hide|delete|front|behind)"/g)].map((m) => m[1]);
+  };
+  for (const type of ['airline-brand', 'counter-status']) {
+    assert.deepEqual(foot(type), ['delete'], type);
+    const kept = doc.modules;
+    doc.modules = kept.filter((m) => m.type !== type);
+    assert.ok(plain(panelBox(doc).hiddenParts()).some((part) => part.type === type), 'deleted, it can be shown again');
+    doc.modules = kept;
+  }
+  assert.deepEqual(foot('flight-assignment'), ['front', 'behind', 'copy', 'hide', 'delete']);
+  for (const action of ['data-action="duplicate"', 'data-action="remove"']) assert.ok(STUDIO.includes(action), 'More tools has it: ' + action);
+});
+
+test('"Example flights" stands under the picture only where there are flights on it', () => {
+  const { showsFlights } = studio(['showsFlights'], ['FLIGHT_PARTS'], {});
+  for (const family of ['fids', 'gids', 'bids', 'checkin', 'baggage']) assert.equal(showsFlights(design(family, 'A', 'a').modules), true, family);
+  const doc = design('checkin', 'A', 'a');
+  doc.modules.find((m) => m.type === 'flight-assignment').enabled = false;
+  assert.equal(showsFlights(doc.modules), false);
+  assert.equal(showsFlights([]), false, 'an empty screen');
+  assert.equal(showsFlights([{ type: 'text', props: { text: { en: 'Welcome' } } }]), false);
+  assert.equal(showsFlights([{ type: 'text', props: { text: { en: 'To {flight.destination}' } } }]), true);
+  assert.match(lift(STUDIO, 'renderCanvas'), /\$\('\.easy-example'\)\.hidden = !onBoard\(\) && !showsFlights\(/);
+  assert.match(HTML, /<p class="easy-example">Example flights\./);
 });
 
 test('nothing left the Studio: More tools opens all of it, with a way back, and the choice is remembered', () => {
@@ -391,7 +495,7 @@ test('counters: from, to, the ones that are closed, in the names the TVs read; 1
 });
 
 test('airlines: every passenger airline of the boards by name, and All airlines; the Studio asks no flight list for them', () => {
-  const { airlineChoices } = studio(['airlineChoices'], [], {});
+  const { airlineChoices } = studio(['airlineChoices'], ['MAIN_CODES'], {});
   const choices = plain(airlineChoices(SHARED.FIDS_SHARED_AIRLINE, SHARED.FIDS_SHARED_OFF_BOARD)), codes = choices.map((a) => a.code);
   assert.ok(codes.length > 150 && ['AC', 'PD', 'WS'].every((code) => codes.includes(code)));
   assert.ok(!codes.includes('5X') && !codes.some((code) => SHARED.FIDS_SHARED_OFF_BOARD.includes(code)), 'cargo stays out');
@@ -465,10 +569,29 @@ test('the picture list holds pictures: a film is no tile', () => {
   assert.ok(items.filter((i) => only.test(i.path)).length > 2000);
 });
 
+test('the picture window: two plain headings, a whole name a person can read under each picture, a tile it can be seen on', () => {
+  const { pictureName, tileFor } = studio(['pictureName', 'light', 'tileFor'], ['PICTURE_NAMES', 'FILE_WORDS', 'LOGO_WORDS', 'TILES'], { window: { FIDS_SHARED_AIRLINE: SHARED.FIDS_SHARED_AIRLINE } });
+  for (const [name, category, words] of [['flying blue940X360px', 'airline', 'Flying Blue'], ['my-photo_2026.JPG', '', 'My Photo 2026'], ['air canada@logotyp.us monochrome black', 'airline', 'Air Canada, black'], ['skyteam monochrome black', 'airline', 'Skyteam, black'], ['QR mono', 'airline', 'QATAR, one colour'],
+    ['vivaaerobus wordmark light', 'airline', 'Vivaaerobus name, light'], ['AC', 'livery', 'AIR CANADA, tail'], ['031 The Fairmont Orchid', 'hotel', 'The Fairmont Orchid'], ['courtyard by marriott', 'hotel', 'Courtyard by Marriott'], ['adverttfs', 'ad', 'Air Canada map'], ['', '', 'Picture']]) assert.equal(pictureName({ name, category }), words, name);
+  const all = JSON.parse(read('fids-current', 'assets', 'asset-manifest.json')).items.filter((i) => i.category !== 'weather' && /\.(svg|png|jpe?g|webp|gif)$/i.test(i.path)).map(pictureName);
+  assert.deepEqual(all.filter((name) => !name.trim() || /_|\.(svg|png|jpe?g|webp|gif)$|\d{2,}\s*[x×]\s*\d{2,}|\d{6,}|\bwordmark\b|monochrome$/i.test(name)), []);
+  // a tile: the grey of before where it does, another where the logo is lost on it
+  const dots = (...colours) => colours.flatMap((c) => Array(50).fill([...c, c.length > 3 ? [] : 255].flat()).flat());
+  const clear = [0, 0, 0, 0], grey = 'rgb(102,118,140)', dark = 'rgb(27,39,56)', white = 'rgb(255,255,255)';
+  assert.deepEqual([tileFor(dots([255, 255, 255], clear)).tile, tileFor(dots([0, 0, 0], clear)).tile], [grey, grey], 'white and black letters');
+  assert.equal(tileFor(dots([239, 20, 40], clear)).tile, dark, 'a red one is lost on the grey');
+  assert.equal(tileFor(dots([239, 20, 40], [35, 31, 32], clear)).tile, white, 'red and black');
+  assert.deepEqual([[[0, 0, 0]], [[255, 255, 255]], [[0, 0, 0], clear], [[18, 60, 110]], [[255, 255, 255], [239, 20, 40]]].map((c) => tileFor(dots(...c)).blank), [true, true, false, false, false], 'a black or a white square, and nothing else');
+  const source = lift(STUDIO, 'openAssetPicker');
+  for (const heading of ["group('Your pictures'", "group('Pictures and logos that come with it'"]) assert.ok(source.includes(heading), heading);
+  const said = STUDIO.replace(/^\s*\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '');
+  assert.deepEqual(said.match(/(asset|media) (library|catalog)/gi), null, 'no word of the trade anywhere on the page');
+});
+
 // ═══ THE WORDS ════════════════════════════════════════════════════════════
 
-const words = (extra) => studio(['readyWords', 'readyList', 'isReady', 'languagesLeft', 'typedWords'], ['READY_MESSAGES', 'CITY_IN_FRENCH'],
-  Object.assign({ airportContext: AIR, window: { BoardStrings: Strings, FIDS_SHARED_CITY: SHARED.FIDS_SHARED_CITY } }, extra));
+const words = (extra) => studio(['readyWords', 'readyList', 'isReady', 'languagesLeft', 'missingWords', 'languageNames', 'wordsLine', 'wordIn', 'languageOf', 'typedWords'], ['READY_MESSAGES', 'CITY_IN_FRENCH'],
+  Object.assign({ airportContext: AIR, documentModel: design('gids', 'A', 'a'), window: { BoardStrings: Strings, FIDS_SHARED_CITY: SHARED.FIDS_SHARED_CITY } }, extra));
 
 test('every ready message is whole in nine languages, straight from the word store, the settings page list included', () => {
   const box = words();
@@ -501,16 +624,44 @@ test('the welcome names the city as the boards do, its French name in French', (
   assert.match(box.readyWords('tickerPickWelcome', 'YQB', Strings, SHARED.FIDS_SHARED_CITY).fr, /QUÉBEC/);
 });
 
-test('"In N of 9 languages" counts as the check before a TV does', () => {
-  const missing = vm.runInNewContext('(' + lift(STUDIO, 'missingWords') + ')', { NINE, Render: { WORD_PROPS: Render.WORD_PROPS } });
-  const box = words();
-  const same = Object.fromEntries(NINE.map((l) => [l, 'Welcome']));
-  for (const value of [{ en: 'Welcome' }, { en: 'Welcome', fr: 'Bienvenue' }, same, Object.fromEntries(NINE.map((l) => [l, 'AC 305'])), nine('Hello'), { fr: 'Salut' }]) {
-    const asked = missing({ modules: [{ id: 't', type: 'text', enabled: true, props: { text: value } }], scenes: [] });
-    assert.deepEqual(plain(box.languagesLeft(value)).sort(), plain(asked[0] ? asked[0].missing : []).sort(), JSON.stringify(value));
-    const board = missing({ base: 'board', family: 'fids', modules: [{ id: 't', type: 'text', enabled: true, place: 'left', span: 1, props: { text: value } }], scenes: [] });
-    assert.deepEqual(plain(board), plain(asked), 'the same on a real board');
+test('only the languages the screen shows are asked for: those of the design, else those of the airport; one short line says which lack', () => {
+  const box = words(), at = (iata) => ({ iata });
+  const drawn = (text, langs, iata) => ({ airport: at(iata || 'YQM'), languages: { enabled: langs || NINE }, modules: [{ id: 't', type: 'text', enabled: true, props: { text } }], scenes: [] });
+  const board = (text, langs, iata) => ({ base: 'board', family: 'fids', airport: at(iata || 'YQM'), languages: { enabled: NINE }, changes: langs ? { v: 1, langs } : { v: 1 }, modules: [{ id: 't', type: 'text', enabled: true, place: 'left', span: 1, props: { text } }], scenes: [] });
+  const same = Object.fromEntries(NINE.map((l) => [l, 'Welcome'])), both = { en: 'Welcome', fr: 'Bienvenue' };
+  for (const [text, langs, iata, lack] of [
+    [{ en: 'Welcome' }, null, 'YQM', ['fr']], [both, null, 'YQM', []], [{ fr: 'Salut' }, null, 'YQM', ['en']], [{ es: 'Hola' }, null, 'YQM', ['en', 'fr']], [{}, null, 'YQM', ['en', 'fr']],
+    // another airport, and one of Quebec with French first
+    [both, null, 'MIA', ['es']], [{}, null, 'YUL', ['fr', 'en']],
+    // the languages of the design go before those of the airport
+    [both, ['en', 'es'], 'YQM', ['es']], [{ en: 'Welcome' }, ['en'], 'YQM', []],
+    // the English left in a language with its own script is no translation; a flight number is the same everywhere
+    [same, ['en', 'ja'], 'YQM', ['ja']], [Object.fromEntries(NINE.map((l) => [l, 'AC 305'])), ['en', 'ja'], 'YQM', []], [same, null, 'YQM', []]
+  ]) for (const make of [drawn, board]) {
+    const doc = make(text, langs, iata), asked = box.missingWords(doc), what = make.name + ' ' + iata + ' ' + JSON.stringify([text, langs]);
+    assert.deepEqual(plain(asked[0] ? asked[0].missing : []), lack, what);
+    assert.deepEqual(plain(box.languagesLeft(text, doc)), lack, what + ', the line');
+    box.documentModel = doc;
+    assert.equal(box.wordsLine(text), !Object.keys(text).length ? 'No words yet.' : lack.length ? 'This screen still needs ' + lack.map((code) => Schema.LANGUAGES.find((l) => l.code === code).label).join(' and ') + '.' : 'In every language of this screen.', what);
   }
+  assert.equal(box.languageNames(['en', 'fr', 'es']), 'English, Français and Español');
+});
+
+test('the other languages can be filled in under the words, whenever somebody likes, on a drawn screen and on a real board', () => {
+  for (const [doc, first] of [[design('checkin', 'A', 'a'), ['en', 'fr']], [Object.assign(design('checkin', 'A', 'a'), { airport: { iata: 'YUL' } }), ['fr', 'en']], [Boards.newDocument(Schema, { airport: AIR, family: 'fids', name: 'A' }), ['en', 'fr']]]) {
+    const p = page(), kept = [];
+    const box = studio(['languagesWindow', 'wordFields', 'easyWindow', 'easyClose', 'wordIn', 'languageOf'], [], { $: p.$, $$: p.$$, escapeHTML: Render.escapeHTML, documentModel: doc });
+    box.languagesWindow({ en: 'Keep left' }, (map) => kept.push(plain(map)), () => kept.push('done'), 60);
+    assert.deepEqual(plain(p.$$('[data-nine]').map((field) => field.dataset.nine)), first.concat(NINE.filter((code) => !first.includes(code))), 'those of the screen first, then every other one');
+    assert.match(p.says(), /Only if you like This screen does not show these languages now\./);
+    p.$('[data-nine="fr"]').type('Serrez à gauche'); p.$('[data-nine="ar"]').type('ابق على اليسار');
+    assert.deepEqual(kept.pop(), { en: 'Keep left', fr: 'Serrez à gauche', ar: 'ابق على اليسار' });
+    p.button('Done').click();
+    assert.equal(kept.pop(), 'done');
+  }
+  // a real board opens the same window
+  assert.match(BOARD_EDITOR, /host\.languagesWindow\(now\.props\.text, /);
+  assert.match(STUDIO, /wordsLine: wordsLine, languagesWindow: languagesWindow,/);
 });
 
 test('typing over a ready message drops the other eight languages; emptied, the word goes whole; nothing is translated', () => {
@@ -524,10 +675,10 @@ test('typing over a ready message drops the other eight languages; emptied, the 
   const doc = design('gids', 'A', 'a');
   const line = panelBox(doc);
   const part = { type: 'text', props: { text: { en: 'Wave goodbye' } } };
-  assert.equal(line.languageLine(part, 'text'), 'In 1 of 9 languages');
-  assert.equal(line.languageLine({ type: 'text', props: { text: nine('x') } }, 'text'), 'In all 9 languages');
+  assert.equal(line.languageLine(part, 'text'), 'This screen still needs Français.');
+  assert.equal(line.languageLine({ type: 'text', props: { text: nine('x') } }, 'text'), 'In every language of this screen.');
   assert.match(line.wordControl(part, 'text'), /data-easy-ready="text">Pick a ready message</);
-  assert.match(line.wordControl(part, 'text'), /data-easy-nine="text">9 languages</);
+  assert.match(line.wordControl(part, 'text'), /data-easy-nine="text">Other languages</);
 });
 
 // ═══ A CHECK-IN SCREEN ════════════════════════════════════════════════════
@@ -767,7 +918,7 @@ const whole = (family, name, id) => {
 };
 
 test('on a TV of each kind and back: the board, the gate, and the name it had; three presses publish and send once', async () => {
-  const shows = { GATE44: 'its gate', HALL22: 'the flight list', BAGS23: 'the baggage list', DESK24: 'the departures' };
+  const shows = { GATE44: 'its gate', HALL22: 'the flight list', BAGS23: 'the baggage list', DESK24: 'the flight list' };
   for (const code of Object.keys(TVS())) {
     const screens = TVS(), was = plain(screens[code]);
     const step = tvStep(whole('checkin', 'Desk', 'a'), screens);
@@ -779,7 +930,7 @@ test('on a TV of each kind and back: the board, the gate, and the name it had; t
     await soon(); await soon(); await soon();
     assert.equal(step.title(), 'Done', code);
     assert.deepEqual(step.sent, ['publish', ['PUT /api/screens/' + code, { name: was.name, airport: 'YQM', board: 'checkin', gate: '', design: 'a' }]], 'one press, one publish');
-    const back = step.button(code === 'DESK24' ? 'Show the departures instead' : 'Put the normal board back');
+    const back = step.button(code === 'DESK24' ? 'Show the flight list instead' : 'Put the normal board back');
     back.click(); back.click();
     await soon(); await soon();
     assert.deepEqual(step.sent[2], ['PUT /api/screens/' + code, { name: was.name, airport: 'YQM', board: was.board, gate: was.gate, design: null }], 'its own board and gate; belt and choices are the server\'s to put back');
@@ -817,7 +968,7 @@ test('off a TV at any time after: from the design\'s own menu and from Which TV?
   // two TVs: which one first
   step.box.offWhich('a');
   assert.equal(step.title(), 'Take it off which TV?');
-  assert.match(step.says(), /Gate 4 Goes back to its gate Porter desk Goes back to the departures/);
+  assert.match(step.says(), /Gate 4 Goes back to its gate Porter desk Goes back to the flight list/);
   step.$('#easyDialogBody [data-off="0"]').click();
   assert.equal(step.title(), 'Take it off Gate 4?');
   assert.match(step.says(), /Gate 4 goes back to its gate\. Your design is kept\./);
@@ -844,11 +995,16 @@ test('off a TV at any time after: from the design\'s own menu and from Which TV?
   assert.match(menu, /if \(on\.length === 1\) askOff\(on\[0\]\); else offWhich\(id\);/);
 });
 
-test('a check-in TV without a design shows the departures, and is never said to show check-in', () => {
+test('a check-in TV without a design has nothing on it yet, as a TV that was just added; the board it goes back to has one name', () => {
   const step = tvStep(whole('checkin', 'Desk', 'a'), {});
   const now = (line) => step.box.showsNow(step.box.tvLine('X', line), 'a');
-  assert.equal(now({ name: 'D', board: 'checkin' }), 'Shows the departures now');
+  assert.equal(now({ name: 'D', board: 'checkin' }), 'Nothing on it yet');
   assert.equal(now({ name: 'D', board: 'gids', gate: '4' }), 'Shows its gate now');
+  step.box.tv.added = 'X';
+  assert.equal(now({ name: 'D', board: 'gids', gate: '4' }), 'Nothing on it yet', 'added a moment ago');
+  step.box.tv.added = '';
+  assert.equal(step.box.normalWords({ board: 'checkin' }), step.box.normalWords({ board: 'fids' }), 'the same board');
+  assert.doesNotMatch(STUDIO, /[Tt]he departures (instead|now)|'[Tt]he departures'/);
   assert.equal(now({ name: 'D', board: 'checkin', design: 'a' }), 'Shows this design now');
   step.box.cloud.docs.b = { name: 'Winter' };
   assert.equal(now({ name: 'D', board: 'checkin', design: 'b' }), 'Shows “Winter” now');
@@ -872,15 +1028,19 @@ test('while the server works, Esc and the × do not close the window', async () 
 const worded = () => { const doc = whole('checkin', 'Desk', 'a'); doc.modules.push(Schema.normalizeModule({ id: 'w', type: 'text', order: 9, props: { text: { en: 'Have your passport ready' } }, layout: { x: 5, y: 5, w: 40, h: 10 } }, 'checkin', 9)); return doc; };
 
 test('Next does not go on while a language is missing, and says which ones', async () => {
-  const doc = worded(), step = tvStep(doc, TVS());
+  const doc = worded();
+  doc.languages.enabled = ['en', 'fr', 'es'];
+  const step = tvStep(doc, TVS());
   step.box.tvNext();
   assert.equal(step.title(), 'Some words are missing');
+  assert.match(step.says(), /This screen shows English, Français and Español\. Fill in what is missing, or pick a ready message\./);
+  assert.deepEqual(plain(step.$$('#easyDialogBody [data-nine]').map((field) => field.dataset.nine)), ['fr', 'es'], 'the languages of this screen and no others');
   step.$('#easyDialogBody [data-nine="fr"]').type('Passeport en main');
   step.button('Next').click();
   assert.equal(step.title(), 'Some words are missing');
-  assert.match(step.says(), /Still to fill in: Español, Deutsch, Italiano, Português, 日本語, 中文, العربية\./);
+  assert.match(step.says(), /Still to fill in: Español\./);
   assert.deepEqual(step.sent, [], 'nothing is published');
-  for (const code of NINE) if (code !== 'en') step.$('#easyDialogBody [data-nine="' + code + '"]').type('Passport ' + code);
+  step.$('#easyDialogBody [data-nine="es"]').type('Pasaporte en mano');
   step.button('Next').click(); await soon();
   assert.equal(step.title(), 'Which TV?');
 });
@@ -1040,7 +1200,7 @@ test('a check-in message: the sentence first, the words after it on the same lin
   part.props = { title: nine('Passport ready'), body: nine('Bags at counter 3') };
   assert.match(drawn(), /Passport ready en · Bags at counter 3 en/, 'one line, the message first');
   part.props = { title: nine('Passport ready') };
-  assert.match(panel(), /In all 9 languages.*More words after it .*Empty: only the message shows\./);
+  assert.match(panel(), /In every language of this screen\. .*More words after it .*Empty: only the message shows\./);
   assert.doesNotMatch(panel(), /usual words/);
   assert.match(drawn(), /Passport ready en/);
   assert.doesNotMatch(drawn(), /Sunday, December 20/, 'no date beside the sentence');
@@ -1097,9 +1257,9 @@ test('a deleted part leaves nothing picked, so a second press deletes nothing el
 test('one step back gives the panel the design it went back to, also with the cursor in a field', () => {
   const doc = design('fids', 'A', 'a');
   const calls = [];
-  const box = studio(['restoreSnapshot'], [], { documentModel: doc, documentSnapshot: () => JSON.stringify(doc), historySnapshot: null, selectedModuleId: 'gone', selectedScene: 'default', persistDraft() {}, render() { calls.push('render'); }, renderEasyPanel: (always) => calls.push(always), updateHistoryButtons() {} });
+  const box = studio(['restoreSnapshot'], [], { documentModel: doc, documentSnapshot: () => JSON.stringify(doc), historySnapshot: null, selectedModuleId: 'gone', selectedScene: 'default', persistDraft() { calls.push('kept here'); }, lookOnly: () => false, noteChange: (id, changed) => calls.push(id + ' ' + changed), scheduleCloudSave() { calls.push('for the airport'); }, render() { calls.push('render'); }, renderEasyPanel: (always) => calls.push(always), updateHistoryButtons() {} });
   box.restoreSnapshot(JSON.stringify(doc));
-  assert.deepEqual(calls, ['render', true]);
+  assert.deepEqual(calls, ['kept here', 'a true', 'for the airport', 'render', true], 'a step back is a change, kept for the airport too');
   assert.equal(box.selectedModuleId, null, 'what is gone is not picked, and nothing is picked in its place');
 });
 
@@ -1135,7 +1295,7 @@ test('More tools has the airline and the counters of a check-in screen, as the s
   const doc = design('checkin', 'A', 'a');
   const brand = doc.modules.find((m) => m.type === 'airline-brand'), desk = doc.modules.find((m) => m.type === 'counter-status');
   brand.props.airline = 'PD'; desk.props = { counterFrom: 5, counterTo: 7, closedCounters: [6] };
-  const box = studio(['propsFields', 'counterControls', 'countersOf', 'counterRange', 'airlineOptions', 'airlinesHere', 'airlineChoices'], ['COUNTERS_MOST'],
+  const box = studio(['propsFields', 'counterControls', 'countersOf', 'counterRange', 'airlineOptions', 'airlinesOf', 'airlineKey', 'noFlightsLine', 'airlineChoices'], ['COUNTERS_MOST', 'MAIN_CODES'],
     { documentModel: doc, escapeHTML: Render.escapeHTML, window: SHARED, wordField: (m, k) => '[' + k + ']' });
   assert.match(box.propsFields(brand), /<select data-airline>[\s\S]*<option value="PD" selected>/);
   assert.doesNotMatch(box.propsFields(brand), /\[counters\]/, 'the words of an older design only where it has them');
@@ -1149,7 +1309,7 @@ test('the airlines seen at the airport stand first in the list, each airline onc
   const Examples = require('../fids-current/js/studio-examples.js');
   const list = (iata, now) => {
     const doc = design('checkin', 'A', 'a'); doc.airport.iata = iata;
-    const html = studio(['airlineOptions', 'airlineChoices', 'airlinesHere'], [], { documentModel: doc, escapeHTML: Render.escapeHTML, window: Object.assign({}, SHARED, { OrionStudioExamples: Examples }) }).airlineOptions(now);
+    const html = studio(['airlineOptions', 'airlineChoices', 'airlinesOf', 'airlineKey'], ['MAIN_CODES'], { documentModel: doc, escapeHTML: Render.escapeHTML, window: Object.assign({}, SHARED, { OrionStudioExamples: Examples }) }).airlineOptions(now);
     return { html, codes: [...html.matchAll(/<option value="([A-Z0-9]{2})"/g)].map((m) => m[1]), groups: [...html.matchAll(/<optgroup label="([^"]+)">([\s\S]*?)<\/optgroup>/g)].map((m) => [m[1], [...m[2].matchAll(/value="([A-Z0-9]{2})"/g)].map((x) => x[1])]) };
   };
   const here = list('YQM', 'PD');
@@ -1160,6 +1320,37 @@ test('the airlines seen at the airport stand first in the list, each airline onc
   // an airport the table does not know: one list, as long as before
   const far = list('ZZZ', null);
   assert.deepEqual(far.groups, []); assert.deepEqual(far.codes.slice().sort(), here.codes.slice().sort());
+});
+
+// Five lines said AIR CANADA, and the first of them gave a screen with no flights.
+test('every name is in the airline list once, under one code of a known rule', () => {
+  const Examples = require('../fids-current/js/studio-examples.js');
+  const names = SHARED.FIDS_SHARED_AIRLINE, key = (code) => String(names[code]).trim().toLowerCase();
+  const doc = design('checkin', 'A', 'a');
+  const box = studio(['airlineOptions', 'airlineChoices', 'airlinesOf', 'airlineKey', 'noFlightsLine'], ['MAIN_CODES'], { documentModel: doc, escapeHTML: Render.escapeHTML, window: Object.assign({}, SHARED, { OrionStudioExamples: Examples }) });
+  const flown = {};
+  for (const code of box.airlinesOf('')) flown[code] = (flown[code] || 0) + 1;
+  const kept = plain(box.airlineChoices(names, SHARED.FIDS_SHARED_OFF_BOARD, box.airlinesOf('')));
+  assert.equal(new Set(kept.map((a) => a.name.toLowerCase())).size, kept.length, 'each name once');
+  const codes = Object.keys(names).filter((code) => /^[A-Z0-9]{2}$/.test(code) && names[code] && !SHARED.FIDS_SHARED_OFF_BOARD.includes(code));
+  assert.equal(kept.length, new Set(codes.map(key)).size, 'and no name is lost');
+  const twice = {};
+  for (const one of kept) {
+    const all = codes.filter((code) => key(code) === one.name.toLowerCase());
+    if (all.length < 2) continue;
+    twice[one.name] = one.code;
+    const most = Math.max(...all.map((code) => flown[code] || 0));
+    if (most) assert.equal(flown[one.code], most, one.name + ': the code most of its flights carry');
+    else assert.match(STUDIO.match(/const MAIN_CODES = (.*);/)[1], new RegExp("'" + one.code + "'"), one.name + ': no flight says which, so its main code is written down');
+  }
+  assert.deepEqual(twice, { 'AIR CANADA': 'AC', 'AIRASIA': 'AK', 'AMERICAN': 'AA', 'BRITISH AIRWAYS': 'BA', 'Chair Airlines': 'CS', 'DELTA': 'DL', 'LATAM': 'LA', 'NORWEGIAN': 'DY', 'PAL AIRLINES': 'PB', 'SKY AIRLINE': 'H2', 'TRANSAVIA': 'HV', 'WASAYA': 'WP' });
+  // a design with another code of the name still opens on that name
+  for (const code of ['QK', 'RV', 'ZX', '9L', 'Air Canada']) assert.match(box.airlineOptions(code), /<option value="AC" selected>AIR CANADA \(AC\)</, code);
+  // one that does not fly here is said so, and can be picked
+  assert.equal(box.noFlightsLine('LH'), 'We know no flight of this airline at YQM.');
+  for (const none of ['AC', 'QK', '', null, '?']) assert.equal(box.noFlightsLine(none), '', String(none));
+  doc.airport.iata = 'ZZZ';
+  assert.equal(box.noFlightsLine('LH'), '', 'of an airport the table does not know nothing is said');
 });
 
 test('in a state, the counters and the airline of that state only', () => {
