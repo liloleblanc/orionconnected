@@ -575,24 +575,118 @@
   // (AIRLINE_ACCENT), then its dark (BANNER_COLOR_SPEC with
   // data/airline-colors.js over it), where it has one.
   const CK_COLOURS = Object.freeze({
-    '2L': '#CF0018', '3H': '#231F20 #231F20', '3U': '#D8000F', '4C': '#ED1650 #1B0088', '4N': '#F47B21 #0F2A55', '4T': '#222832 #1C2026',
-    '5T': '#BA0C2F #BA0C2F', '8P': '#0C3473', '9K': '#1F4FA2 #1F4FA2', '9M': '#D42E12 #B52720', '9X': '#ED030F', A3: '#002677', AA: '#0078D2 #101820',
-    AC: '#D82F2E #0A0A0A', AF: '#051039 #051039', AK: '#E32526', AM: '#0B2343 #0B2343', AN: '#313E64 #0C233F', AR: '#0078BE', AS: '#01426A #01426A',
-    AT: '#C20831 #690A22', AV: '#D6001C #202020', AY: '#0C0243', AZ: '#0171CF', B6: '#003876 #003876', BA: '#2E5DA4 #075AAA', BI: '#645138 #412D12',
-    BQ: '#E1241B #1B2A4A', CM: '#0032A0 #0032A0', CS: '#FF0000', CX: '#005D63', D7: '#E32526 #8D1414', DE: '#F08200', DI: '#EB0324',
-    DL: '#003366 #003366', DM: '#520E77 #520E77', DY: '#EB0324', EI: '#006472', EK: '#D71921 #D71921', ET: '#5E8F4D', EW: '#B4175E', EY: '#C4921B',
-    F8: '#7AFF94 #1C1C1C', F9: '#0F6744 #0E5FB0', FC: '#007DC8', FD: '#E32526 #8D1414', FI: '#001B71', FJ: '#473729', FR: '#073590',
-    G6: '#001A2A #001A2A', HA: '#4B2D89 #4B286D', HF: '#027031 #027031', HO: '#7C0044', HV: '#05CE78', HX: '#DA2129', I2: '#D71920',
-    IB: '#DC1C2E #D7192D', JD: '#EA4237', JL: '#CC0000', JQ: '#FF5115', JU: '#0C2752', JV: '#C8102E #910028', KE: '#051766', KG: '#004B85 #072F67',
-    KL: '#00A1DE #003876', KP: '#6C321A #6C321A', LA: '#1B0088 #1B0088', LF: '#003082 #003082', LH: '#0A1D3D #05164D', LL: '#00B7C8', LO: '#252668',
-    LX: '#E60005', LY: '#1B358F', MF: '#008CD5', MO: '#C8102E #10243F', MU: '#1B1D80', MX: '#001633', NH: '#0B318F', NZ: '#231F20',
-    OB: '#1E6FD0 #0D2B60', OS: '#D81E05', OZ: '#D60815', PB: '#183677 #183677', PC: '#FDC33C', PD: '#254D87 #152C53', QF: '#DF0000',
-    QK: '#D82F2E #0A0A0A', QN: '#62142E', QR: '#5C0931 #5C0931', QZ: '#E32526', RK: '#073590', RO: '#1E3A5F', RV: '#D82F2E #0A0A0A', SB: '#353E75',
-    SK: '#000066', SN: '#E5002B', SP: '#3E57BE #183677', SQ: '#FCB130', TK: '#C8102E', TO: '#05CE78', TP: '#46A41A', TR: '#FFE900',
-    TS: '#00B3F0 #0F4C81', U2: '#FF6600', UA: '#0033A0 #0033A0', UX: '#2D69E1', VJ: '#D91A21 #6F0000', VL: '#05164D #05164D', VS: '#DA0530',
-    VY: '#FFCC00', W6: '#D3007F', WB: '#005DAF', WG: '#F7941D #0B1F3A', WL: '#0A2D79 #0A2D79', WN: '#304CB2 #304CB2', WR: '#00B2A9',
-    WS: '#00B2A9 #003366', WT: '#E1241B #CD342B', XP: '#502E90', YN: '#272626 #272626', YP: '#1B75BC #1C3050'
+    '0N': '#B01117', '2L': '#CF0018', '3H': '#231F20 #231F20', '3U': '#D8000F', '4C': '#1B0088 #1B0088', '4N': '#F47B21 #0F2A55', '4T': '#222832 #1C2026',
+    '4Y': '#003E7B', '5J': '#FEEC68', '5T': '#BA0C2F #BA0C2F', '6E': '#001B94', '8P': '#0C3473', '9E': '#003366', '9K': '#1F4FA2 #1F4FA2', '9L': '#D82F2E',
+    '9M': '#D42E12 #B52720', '9X': '#ED030F', A3: '#002677', AA: '#0078D2 #101820', AC: '#D82F2E #0A0A0A', AD: '#040042', AF: '#051039 #051039', AH: '#E2231A',
+    AI: '#C82E32', AK: '#E32526', AM: '#0B2343 #0B2343', AN: '#313E64 #0C233F', AR: '#0078BE', AS: '#01426A #01426A', AT: '#C20831 #690A22', AV: '#FF0000 #202020',
+    AY: '#0C0243', AZ: '#0171CF', B6: '#003876 #003876', BA: '#2E5DA4 #075AAA', BF: '#00ACE7', BG: '#00803E', BI: '#645138 #412D12', BQ: '#1F5FBF #1B2A4A',
+    BR: '#00A64F', BT: '#152649', BW: '#813F98', BY: '#70CBF4', CA: '#002569', CI: '#3E62AD', CJ: '#2E5DA4', CM: '#0032A0 #0032A0', CS: '#FF0000', CX: '#005D63',
+    CZ: '#0093D0', D7: '#E32526 #8D1414', D8: '#EB0324', DE: '#F08200', DI: '#EB0324', DL: '#003366 #003366', DM: '#520E77 #520E77', DY: '#EB0324', EC: '#FF6600',
+    EI: '#006472', EK: '#D71921 #D71921', ET: '#5E8F4D', EW: '#B4175E', EY: '#C4921B', F8: '#7AFF94 #1C1C1C', F9: '#0F6744 #0E5FB0', FB: '#DCDDDE', FC: '#007DC8',
+    FD: '#E32526 #8D1414', FI: '#001B71', FJ: '#473729', FR: '#073590', G3: '#FF7020', G4: '#1166FF', G6: '#001A2A #001A2A', GA: '#008B99', GF: '#A38E5D',
+    GM: '#FF0000', GS: '#ED1C24', H2: '#50015C', H8: '#50015C', HA: '#4B2D89 #4B286D', HF: '#027031 #027031', HO: '#7C0044', HU: '#E60012', HV: '#05CE78',
+    HX: '#DA2129', HY: '#254A88', I2: '#D71920', IB: '#DC1C2E #D7192D', JD: '#EA4237', JJ: '#1B0088', JL: '#CC0000', JQ: '#FF5115', JU: '#0C2752',
+    JV: '#910028 #910028', JX: '#996A4E', KC: '#1C2B4F', KE: '#051766', KG: '#004B85 #072F67', KL: '#00A1DE #003876', KM: '#AA0000', KP: '#6C321A #6C321A',
+    KQ: '#ED1C24', KU: '#1C2A5B', KX: '#419629', LA: '#1B0088 #1B0088', LF: '#003082 #003082', LH: '#0A1D3D #05164D', LL: '#00B7C8', LM: '#E2241C', LO: '#252668',
+    LS: '#E2231A', LX: '#E60005', LY: '#1B358F', ME: '#007B5E', MF: '#008CD5', MH: '#174887', MO: '#250E5C #10243F', MQ: '#0078D2', MS: '#00265D', MU: '#1B1D80',
+    MX: '#001633', N0: '#20417C', NH: '#0B318F', NO: '#279BD4', NZ: '#231F20', OB: '#0D2B60 #0D2B60', OH: '#0078D2', OM: '#164194', OO: '#1C4E9C', OS: '#D81E05',
+    OU: '#19386E', OZ: '#D60815', P6: '#1F5FBF', PB: '#183677 #183677', PC: '#FDC33C', PD: '#254D87 #152C53', PK: '#064D2F', PR: '#001F60', PT: '#0078D2',
+    PX: '#D83A4E', Q6: '#000000', QF: '#DF0000', QK: '#D82F2E #0A0A0A', QN: '#62142E', QR: '#5C0931 #5C0931', QS: '#004289', QX: '#01426A', QZ: '#E32526',
+    RJ: '#6B6969', RK: '#073590', RO: '#1E3A5F', RV: '#D82F2E #0A0A0A', S4: '#002857', SA: '#003DA5', SB: '#353E75', SG: '#E51937', SK: '#000066', SN: '#E5002B',
+    SP: '#183677 #183677', SQ: '#FCB130', SV: '#0A6937', SY: '#034484', TB: '#70CBF4', TG: '#330066', TK: '#C8102E', TN: '#2DCCD3', TO: '#05CE78', TP: '#46A41A',
+    TR: '#FFE900', TS: '#00B3F0 #0F4C81', U2: '#FF6600', UA: '#0033A0 #0033A0', UL: '#B5D5F1', UP: '#1F6BA6', UX: '#2D69E1', VA: '#E10A0A', VJ: '#D91A21 #6F0000',
+    VL: '#05164D #05164D', VN: '#005E80', VS: '#DA0530', VY: '#FFCC00', W4: '#D3007F', W6: '#D3007F', WB: '#005DAF', WG: '#F7941D #0B1F3A', WK: '#CF0A2C',
+    WL: '#0A2D79 #0A2D79', WN: '#304CB2 #304CB2', WP: '#CD342B', WR: '#00B2A9', WS: '#00B2A9 #003366', WT: '#CD342B #CD342B', WY: '#00728E', X3: '#70CBF4',
+    XC: '#EB2227', XP: '#502E90', XQ: '#EE5F2A', XR: '#EB2227', XY: '#00BBB4', Y4: '#000000', YN: '#272626 #272626', YP: '#0B3D91 #1C3050', YV: '#13294B',
+    Z0: '#20417C', ZH: '#CC0327', ZL: '#003F74', ZX: '#D82F2E'
   });
+  // The cards of the gate sign of each airline: the plate, the colour of the
+  // discs, the ink on them, the emblem in the first disc, the line under the
+  // labels (_gateCardPaint, _gateColumnLook, _gateOrbParts, the third colour of
+  // data/airline-colors.js). A point, or nothing more, is the rule: the plate of
+  // fine lines in a shade of its colour, discs in its colour, white ink, its
+  // tile of shared-names.js filling the disc, a line in its colour. An emblem:
+  // fill the whole disc, mark inside it in its own colours, ink inside it in
+  // white, full and full-ink from edge to edge, over for one whose own ring is
+  // the edge; then the file, or its emblem of shared-names.js. A dash: none.
+  const CK_GATE = Object.freeze({
+    '0N': '. #FFFFFF #B01117', '2L': '. #FFFFFF #CF0018 mark/logos/symbols/airlines/2L.svg',
+    '3H': '. #FFFFFF #F1471D fill/logos/airlines/canadian-regional/airinuit-emblem.svg #4A4A4D', '3U': 'black-faint-waves',
+    '4C': '. #FFFFFF #1B0088 mark/logos/symbols/airlines/LA.svg', '4N': '. . #0F2A55 fill', '4T': '. #FFFFFF #222832 . #3FB3E2', '4Y': '. #FFFFFF #003E7B mark',
+    '5J': 'grey-wave . #1B2430', '5T': '. . . fill', '6E': '. #FFFFFF #001B94 mark/logos/symbols/airlines/6E.svg', '8P': 'grey-wave . . fill',
+    '9E': 'dl-waves #E01933 . fill/logos/airlines/us-major/delta-glossy-orb.png?v=23225', '9K': 'grey-wave #A6D5EC #1F4FA2 . #A6D5EC',
+    '9L': 'ac-front-black . . ink/logos/airlines/canadian/AC.TO.svg', '9M': 'black-faint-waves . . . #927635', '9X': 'grey-wave . . ink', A3: 'grey-wave',
+    AA: 'aa-gradient #FFFFFF #0078D2 mark', AC: 'ac-front-black . . ink/logos/airlines/canadian/AC.TO.svg', AD: 'grey-wave',
+    AF: 'af-navy-lines #FFFFFF #051039 mark/logos/airlines/european/air-france-emblem.svg?v=2', AH: 'grey-wave', AI: 'black-faint-waves', AK: 'grey-wave',
+    AM: '. #FFFFFF #0B2343 mark/logos/symbols/airlines/AM.svg', AN: '. #FFFFFF #313E64 mark/logos/airlines/us-regional/advanced-air-symbol-blue.png #97BEE5',
+    AR: 'grey-wave . . ink/logos/symbols/airlines/AR.svg', AS: 'teal-gold . . fill/logos/airline-tiles/ASA-orb-glossy.svg', AT: 'black-faint-waves . . . #B49360',
+    AV: 'grey-wave', AY: 'grey-wave', AZ: 'black-faint-waves', B6: 'grey-wave',
+    BA: '. #FFFFFF #2E5C99 mark/logos/airlines/european/british-airways-speedmarque.svg', BF: 'grey-wave . #1B2430', BG: 'black-faint-waves',
+    BI: 'black-faint-waves . . . #FFE600', BQ: 'black-faint-waves', BR: 'brown-layers', BT: '. #CDDA32 #152649', BW: '. #FFFFFF #813F98 mark',
+    BY: 'grey-wave . #1B2430', CA: '. #C6C6D1 #002569', CI: 'black-faint-waves',
+    CJ: '. #FFFFFF #2E5C99 mark/logos/airlines/european/british-airways-speedmarque.svg', CM: 'grey-wave', CS: '. . . mark', CX: 'brown-layers', CZ: 'grey-wave',
+    D7: 'grey-wave', D8: 'grey-wave . . -', DE: 'black-faint-waves . #111111', DI: 'grey-wave',
+    DL: 'dl-waves #E01933 . fill/logos/airlines/us-major/delta-glossy-orb.png?v=23225', DM: '. #FFFFFF #520E77 mark #FEC404', DY: 'grey-wave',
+    EC: 'grey-wave . #1B2430', EI: 'brown-layers', EK: 'black-fine-lines', ET: '. #FFFFFF #2E7D32 mark/logos/symbols/airlines/ET.svg', EW: 'black-faint-waves',
+    EY: 'grey-wave #BD8B13', F8: 'ac-lines-plate . #1C1C1C -', F9: 'black-faint-waves . . ink', FB: '. . #1B2430', FC: 'grey-wave', FD: 'grey-wave',
+    FI: '. #FFFFFF #001B71 mark/logos/airlines/european/icelandair-fin.svg', FJ: '. #FFFFFF #473729 mark/logos/symbols/airlines/FJ.svg',
+    FR: '. . #F1C933 mark/logos/symbols/airlines/FR.svg', G3: 'grey-wave . #1B2430', G4: 'black-faint-waves', G6: '. #FFFFFF #0096DB . #0096DB', GA: 'grey-wave',
+    GF: 'grey-wave', GM: '. . . mark', GS: 'grey-wave', H2: 'grey-wave', H8: 'grey-wave', HA: '. #FFFFFF #4B2D89 mark', HF: 'black-faint-waves . . . #BF5613',
+    HO: '. #FFFFFF #7C0044', HU: 'black-faint-waves', HV: 'grey-wave . #1B2430', HX: 'black-faint-waves #E60012', HY: '. #F8DA55 #254A88',
+    I2: 'black-faint-waves #DC1C2E', IB: 'black-faint-waves', JD: 'grey-wave #ED1C24', JJ: '. #FFFFFF #1B0088 mark/logos/symbols/airlines/LA.svg',
+    JL: 'black-faint-waves #E50012', JQ: 'grey-wave #FF5111', JU: '. #FFFFFF #0C2752 mark/logos/symbols/airlines/JU.svg', JV: '. #FFFFFF #910028',
+    JX: '. #FFFFFF #996A4E mark/logos/symbols/airlines/JX.svg', KC: '. #FFFFFF #1C2B4F mark/logos/symbols/airlines/KC.svg',
+    KE: 'grey-wave #FFFFFF #051766 over/logos/symbols/airlines/KE.svg', KG: 'black-faint-waves . . . #52A221', KL: 'brown-waves #009FD9 #072B45',
+    KM: 'black-faint-waves', KP: '. #FFFFFF #6C321A . #F2A41E', KQ: 'black-faint-waves', KU: '. #FFFFFF #1C2A5B mark/logos/symbols/airlines/KU.svg',
+    KX: 'grey-wave', LA: '. #FFFFFF #1B0088 mark/logos/symbols/airlines/LA.svg', LF: 'grey-wave . . . #0097D9',
+    LH: 'gold-wave . . full-ink/logos/symbols/airlines/LH.svg', LL: 'grey-wave . #1B2430 fill', LM: 'grey-wave',
+    LO: 'grey-wave #FFFFFF #252668 full/logos/symbols/airlines/LO.svg', LS: 'grey-wave', LY: '. #FFFFFF #1B358F mark', ME: 'black-faint-waves',
+    MF: 'grey-wave . . ink/logos/symbols/airlines/MF.svg', MH: '. #FFFFFF #174887 mark/logos/symbols/airlines/MH.svg', MO: 'grey-wave',
+    MQ: 'aa-gradient #FFFFFF #0078D2 mark/logos/airlines/us-major/american-flight-symbol.svg', MS: 'grey-wave', MX: 'grey-wave', N0: 'grey-wave #C0DBF9 #20417C',
+    NH: 'grey-wave', NO: 'grey-wave', NZ: '. . . fill/logos/airline-tiles/NZ-Emblem.svg', OB: 'grey-wave',
+    OH: 'aa-gradient #FFFFFF #0078D2 mark/logos/airlines/us-major/american-flight-symbol.svg', OM: 'grey-wave', OO: 'black-faint-waves', OS: 'black-faint-waves',
+    OU: 'grey-wave', OZ: '. #FFFFFF #E60013 mark/logos/symbols/airlines/OZ.svg', P6: 'black-faint-waves',
+    PB: '. #FCA404 #183677 ink/logos/airline-tiles/PB-arrow.svg?v=3', PC: 'grey-shapes . #323A47',
+    PD: 'pd-lines-gray #FFFFFF #152C53 mark/logos/airlines/canadian/porter/porter-p-navy.svg', PK: 'grey-wave', PR: '. #FFFFFF #001F60 mark/logos/symbols/airlines/PR.svg',
+    PT: 'aa-gradient #FFFFFF #0078D2 mark/logos/airlines/us-major/american-flight-symbol.svg', PX: 'grey-wave',
+    Q6: 'grey-wave . . fill/logos/airline-tiles/VOI.svg', QF: 'black-faint-waves . . ink/logos/symbols/airlines/QF-mono.svg',
+    QK: 'ac-front-black . . ink/logos/airlines/canadian/AC.TO.svg', QN: '. #FFFFFF #62142E', QR: 'wave #FFFFFF #5C0931', QS: 'grey-wave',
+    QX: 'teal-gold . . fill/logos/airline-tiles/ASA-orb-glossy.svg', QZ: 'grey-wave', RJ: 'black-faint-waves', RK: '. . #F1C933 mark/logos/symbols/airlines/FR.svg',
+    RO: 'grey-wave #FFFFFF #1E3A5F full/logos/symbols/airlines/RO.svg', RV: 'ac-front-black . . ink/logos/airlines/canadian/AC.TO.svg',
+    S4: 'grey-wave #6ECEF0 #002857', SA: 'grey-wave', SB: 'black-faint-waves #1D498A', SG: 'grey-wave', SK: 'grey-wave #2B3087', SN: 'black-faint-waves',
+    SP: '. #FCA404 #183677 ink/logos/airline-tiles/PB-arrow.svg?v=3', SQ: '. #1D4886', SV: 'black-faint-waves', SY: 'grey-wave', TB: 'grey-wave . #1B2430',
+    TG: '. #FFFFFF #330066 mark/logos/symbols/airlines/TG.svg', TK: '. . . fill/logos/symbols/airlines/TK.svg', TN: 'grey-wave . #1B2430',
+    TO: 'grey-wave . #1B2430', TP: 'grey-wave', TR: 'black-faint-waves . #000000', TS: 'ts-wing . . mark/logos/airline-tiles/TSC-star-white.svg',
+    U2: 'grey-wave . #1B2430', UA: 'blue-modern . . fill #69B3E7', UL: 'grey-wave . #1B2430', UP: 'black-faint-waves',
+    UX: 'black-faint-waves . . ink/logos/symbols/airlines/UX.svg', VA: 'black-faint-waves', VJ: 'black-faint-waves . . . #FBB612',
+    VL: '. #FFAD00 #05164D . #6E8BB7', VN: 'black-faint-waves', VS: 'black-faint-waves . . mark/logos/symbols/airlines/VS.svg', VY: 'grey-shapes . #4D4D4D',
+    W4: 'black-faint-waves', W6: 'black-faint-waves', WB: '. #F9E20E #1C4E9D', WG: 'grey-wave . #1B2430', WK: 'black-faint-waves', WL: 'grey-wave . . . #65A050',
+    WN: '. #FFFFFF #304CB2 mark/logos/symbols/airlines/WN.svg', WP: '. #FFFFFF #CD342B', WS: 'ws-arcs . . ink/logos/symbols/airlines/WS-mono.svg',
+    WT: '. #FFFFFF #CD342B', WY: 'black-faint-waves', X3: 'grey-wave . #1B2430', XC: 'grey-wave', XP: '. . . mark', XQ: 'grey-wave', XR: 'grey-wave',
+    XY: 'grey-wave . #1B2430', Y4: 'grey-wave', YN: '. #FDD49A #272626 . #FDD49A', YP: 'grey-wave', YV: 'grey-wave', Z0: 'grey-wave #C0DBF9 #20417C',
+    ZH: 'black-faint-waves', ZL: 'grey-wave', ZP: '. #FFFFFF #0033A1 full/logos/symbols/airlines/ZP.svg',
+    ZX: 'ac-front-black . . ink/logos/airlines/canadian/AC.TO.svg'
+  });
+  // The plates (textures/): the file, the colour under it, the ink of the
+  // words, then of On time, Delayed and Cancelled (css/display-overrides.css).
+  const CK_PLATES = Object.freeze({
+    'ac-front-black': 'ac-front-black.jpg?v=22905 #0B0E14', 'ac-lines-plate': 'ac-lines-plate.jpg?v=23130 #101214',
+    'aa-gradient': 'plate-aa-gradient.jpg?v=23098 #7BA5BE #002745 #056F4A #B45309 #A51D1D', 'af-navy-lines': 'plate-af-navy-lines.jpg?v=24215 #051039',
+    'black-faint-waves': 'plate-black-faint-waves.jpg?v=24155 #0E0F11', 'black-fine-lines': 'plate-black-fine-lines.jpg?v=24155 #161616',
+    'blue-modern': 'plate-blue-modern.jpg?v=22904 #0B0E14', 'brown-layers': 'plate-brown-layers.jpg?v=24155 #291A0D', 'brown-waves': 'plate-brown-waves.jpg?v=24155 #2E1D0A',
+    'dl-waves': 'plate-dl-waves.jpg?v=23112 #061152', 'gold-wave': 'plate-gold-wave.jpg?v=22904 #0B0E14 #12161D #056F4A #E8A400 #A51D1D',
+    'grey-shapes': 'plate-grey-shapes.jpg?v=24155 #37343A #FFFFFF #5CDCAD #FBBF24 #FBB6B6', 'grey-wave': 'plate-grey-wave.jpg?v=24155 #3E403F #FFFFFF #34D399 #FBBF24 #FA9E9E',
+    'pd-lines-gray': 'plate-pd-lines-gray.jpg?v=23128 #313C50', 'teal-gold': 'plate-teal-gold.jpg?v=22904 #0B0E14', 'ts-wing': 'plate-ts-wing.jpg?v=23003 #12192A',
+    wave: 'plate-wave.jpg?v=22904 #0B0E14 #12161D #056F4A #E8A400 #A51D1D', 'ws-arcs': 'plate-ws-arcs.jpg?v=23021 #0E2438'
+  });
+  // The tabs of the labels that are not the colour of the airline with white
+  // words: top, foot, words, and the line where it is another one.
+  const CK_LABELS = Object.freeze({
+    AC: '#CFCBC2 #B6B1A7 #14171B', QK: '#CFCBC2 #B6B1A7 #14171B', RV: '#CFCBC2 #B6B1A7 #14171B', WS: '#003366 #003366 #FFFFFF #FFFFFF', PD: '#F4EEE2 #E7DECB #152C53',
+    F8: '#8CFF9E #6FE886 #0E1512', AF: '#FFFFFF #EEF2F7 #051039', DL: '#003366 #003366 #FFFFFF #C8102E'
+  });
+  // The gates whose band has no folds in its paper.
+  const CK_FLAT_BANDS = 'PD DL F8';
   // The lettering that stands alone on a light band (STAR_ALLIANCE_LOCKUP,
   // logos/airlines/star-lockups/), the files of carriers whose lettering
   // needs another cut there (BANNER_LIGHT_LOGO), and the carriers whose
@@ -644,6 +738,10 @@
   // (css/flight-display.css, css/display-overrides.css); any other status is a
   // plain row in the colours of the list.
   const CK_STATE = Object.freeze({ 'Final call': 'final', 'Gate closed': 'shut', 'Departed': 'shut', 'Delayed': 'late', 'Cancelled': 'off', 'Diverted': 'away' });
+  // The looks of the departures list for an airport with no palette of its own
+  // (css/flight-display.css, css/display-overrides.css): the two rows, what is
+  // behind them, their ink.
+  const CK_LOOKS = Object.freeze({ 'tus-teal': '#1E7EB8 #2DA4C4 #0D4D8B #FFFFFF', 'tus-teal-deep': '#117C8A #2DA4C4 #0A5563 #FFFFFF', mist: '#E7E3DD #DDD7D0 #C7D2DD #16283C' });
   // The countries with no winter snow in December (_fidsChristmasOn).
   const CK_NO_CHRISTMAS = 'AE BH KW OM QA SA DZ MA TN EG ET IL TR CN JP TH VN TW IR AF LY MV YE';
 
@@ -676,6 +774,8 @@
     }
     return kept.record || {};
   }
+  // whether the record of an airport is in, with something in it or not
+  function ckKnown(iata) { const kept = ckRecords[String(iata || '').toUpperCase()]; return !!(kept && kept.record); }
 
   // ── TWO LANGUAGES AT A TIME, as the boards: the pair the player gives (the
   // TV's own, the design's or the airport's); in the editor and the small
@@ -759,6 +859,18 @@
     return '#' + a.map(function (c, i) { return Math.round(c * (1 - share) + b[i] * share).toString(16).padStart(2, '0'); }).join('');
   }
   function ckLum(hex) { const c = ckRgb(hex) || [0, 0, 0]; return 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]; }
+  // The legibility floor of the departures list (fids-core.js _fidsInk): a
+  // colour under 3 to 1 on its ground gives way to near black or white. Some
+  // airports have light rows on record, and white words are lost on them.
+  function ckRel(hex) {
+    const c = (ckRgb(hex) || [0, 0, 0]).map(function (v) { const x = v / 255; return x <= 0.04045 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); });
+    return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+  }
+  function ckContrast(a, b) { const x = ckRel(a), y = ckRel(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); }
+  function ckInk(ink, ground) {
+    if (ckRgb(ink) && ckContrast(ink, ground) >= 3) return ink;
+    return ckRel(ground) > 0.45 ? '#111111' : '#FFFFFF';
+  }
   // a ground white words stand on: dark enough, whatever the carrier
   function ckDeep(hex) {
     let deep = hex;
@@ -769,33 +881,79 @@
     const own = (ownValue(CK_COLOURS, code) || '#0033A1').split(' ');
     return { accent: own[0], dark: own[1] || '' };
   }
+  // the card of the gate sign of an airline
+  function ckGate(code) {
+    const own = (ownValue(CK_GATE, code) || (ownValue(CK_COLOURS, code) ? '' : '. #FFFFFF #0033A1')).split(' ');
+    const at = function (index, rule) { return own[index] && own[index] !== '.' ? own[index] : rule; };
+    const accent = ckCarrier(code).accent;
+    const plate = (ownValue(CK_PLATES, at(0, '')) || '').split(' ');
+    const label = (ownValue(CK_LABELS, code) || '').split(' ');
+    // a label in a light colour is drawn darker, so its white words are read
+    const lane = ckLum(accent) > 170 ? ckMix(accent, '#141A14', 0.45) : accent;
+    const art = at(3, 'fill');
+    const slash = art.indexOf('/');
+    const how = slash === -1 ? art : art.slice(0, slash);
+    const named = own[3] && own[3] !== '.';   // an emblem, else its tile
+    const shared = page && ownValue(named ? page.FIDS_SHARED_EMBLEM : page.FIDS_SHARED_TILE, code);
+    return {
+      plate: '/textures/' + (plate[0] || 'ac-lines-plate.jpg?v=22904'), base: plate[1] || ckMix(accent, '#0B0E14', 0.66), blend: plate[0] ? 'normal' : 'screen',
+      ink: plate[2] || '#FFFFFF', good: plate[3] || '#34D399', warn: plate[4] || '#FBBF24', bad: plate[5] || '#F87171',
+      disc: at(1, accent), discInk: at(2, '#FFFFFF'), how: how === '-' ? '' : how, art: how === '-' ? '' : slash !== -1 ? art.slice(slash) : typeof shared === 'string' ? shared : '',
+      label: label[0] || lane, labelEnd: label[1] || lane, labelInk: label[2] || '#FFFFFF', line: label[3] || at(4, lane)
+    };
+  }
+  // The rows of an airport as its departures list has them: its own palette,
+  // else the board's blue, or its light look. A record still on its way says
+  // nothing: the quiet dark rows stand until it is in.
+  function ckRows(iata) {
+    const record = airportRecord(iata);
+    const own = record.customColors || {};
+    if (!Object.keys(record).length && !ckKnown(iata)) return { odd: '#0B0236', even: '#00285C', back: '#0054A3', text: '#FFFFFF' };
+    if (record.theme === 'custom') return { odd: own.rowOdd || own.bg || '#0C1E3A', even: own.rowEven || own.bg || '#122943', back: own.bg || '#0A1628', text: own.text || '#FFFFFF' };
+    const look = ownValue(CK_LOOKS, record.theme) || CK_LOOKS['tus-teal'];
+    const at = look.split(' ');
+    return { odd: at[0], even: at[1], back: at[2], text: at[3] };
+  }
+  // the codes of the cities: one ink both rows can carry, else the best of each
+  function ckCodeInks(odd, even) {
+    const reads = function (ink, ground) { return ckContrast(ink, ground) >= 4.5; };
+    const inks = ['#B8D3FF', '#00235C', '#000814'];
+    const both = inks.find(function (ink) { return reads(ink, odd) && reads(ink, even); });
+    return [odd, even].map(function (ground) { return both || inks.find(function (ink) { return reads(ink, ground); }) || '#FFFFFF'; });
+  }
   // What the parts of one screen are painted in: the airline's on a screen of
   // one airline (the gate sign), the airport's rows with none (the list).
   function ckPaint(context) {
     const airline = context.checkin ? context.checkin.airline : null;
     const iata = String(context.airport && context.airport.iata || '').toUpperCase();
     if (airline && (airline.name || airline.code)) {
-      const own = ckCarrier(airline.mark || airline.code);
-      const dark = own.dark || (ckLum(own.accent) < 120 ? own.accent : '#0A2E6B');
-      const deep = ckDeep(dark);
+      const code = airline.mark || airline.code;
+      const own = ckCarrier(code);
+      // the bar with the date and the words of the band: the dark of the
+      // carrier, or the near black of the gate where it has none
+      const dark = own.dark || '#0C1119';
+      const deep = ckDeep(own.dark || (ckLum(own.accent) < 120 ? own.accent : dark));
       const black = ckLum(deep) < 14;
-      return {
-        accent: own.accent, ink: ckLum(own.accent) > 170 ? '#0F172A' : '#FFFFFF', dark: dark,
+      const tint = own.dark || own.accent;
+      const odd = black ? '#17181B' : ckMix(deep, '#000000', 0.12), even = black ? '#24262B' : ckMix(deep, '#FFFFFF', 0.09);
+      const ground = black ? '#040404' : ckMix(deep, '#000000', 0.55);
+      return Object.assign(ckGate(code), {
+        accent: own.accent, accentInk: ckLum(own.accent) > 170 ? '#0F172A' : '#FFFFFF', dark: dark,
         // Moncton's band is its own cream, every other airport's the carrier at
         // 12% on white (fids-core.js _silkTint)
-        bandTop: iata === 'YQM' ? '#F7F4EC' : ckMix('#FFFFFF', dark, 0.05), band: iata === 'YQM' ? '#F5F1E7' : ckMix('#FFFFFF', dark, 0.12),
-        odd: black ? '#17181B' : ckMix(deep, '#000000', 0.12), even: black ? '#24262B' : ckMix(deep, '#FFFFFF', 0.09),
-        card: black ? '#060606' : deep, cardEnd: black ? '#000000' : ckMix(deep, '#000000', 0.3),
-        ground: black ? '#040404' : ckMix(deep, '#000000', 0.55), code: black ? '#C9CED6' : '#B8D3FF',
-        label: black ? '#CFCBC2' : '#F4EEE2', labelEnd: black ? '#B6B1A7' : '#E7DECB', labelInk: black ? '#14171B' : dark
-      };
+        bandTop: iata === 'YQM' ? '#F7F4EC' : ckMix('#FFFFFF', tint, 0.05), band: iata === 'YQM' ? '#F5F1E7' : ckMix('#FFFFFF', tint, 0.12),
+        odd: odd, even: even, back: ground, oddInk: '#FFFFFF', evenInk: '#FFFFFF', oddCode: black ? '#C9CED6' : '#B8D3FF', evenCode: black ? '#C9CED6' : '#B8D3FF',
+        ground: ground
+      });
     }
-    const rows = airportRecord(iata).customColors || {};
-    const odd = ckRgb(rows.rowOdd) && ckRgb(rows.rowEven) ? rows.rowOdd : '#0B0236';
-    const even = ckRgb(rows.rowOdd) && ckRgb(rows.rowEven) ? rows.rowEven : '#00285C';
-    const deep = ckDeep(even);
-    return { accent: '#1D4C86', ink: '#FFFFFF', dark: '#071B3C', bandTop: '#FFFFFF', band: '#FFFFFF', odd: odd, even: even,
-      card: deep, cardEnd: ckMix(deep, '#000000', 0.3), ground: ckMix(deep, '#000000', 0.6), code: '#B8D3FF', label: '#F4EEE2', labelEnd: '#E7DECB', labelInk: '#152C53' };
+    const rows = ckRows(iata);
+    const codes = ckCodeInks(rows.odd, rows.even);
+    const accent = '#1D4C86', dark = '#071B3C';   // the blues of the band of the list
+    return { accent: accent, accentInk: '#FFFFFF', dark: dark, bandTop: '#FFFFFF', band: '#FFFFFF',
+      odd: rows.odd, even: rows.even, back: rows.back, oddInk: ckInk(rows.text, rows.odd), evenInk: ckInk(rows.text, rows.even), oddCode: codes[0], evenCode: codes[1],
+      ground: ckMix(dark, '#000000', 0.45),
+      plate: '/textures/ac-lines-plate.jpg?v=22904', base: ckMix(accent, '#0B0E14', 0.66), blend: 'screen', ink: '#FFFFFF', good: '#34D399', warn: '#FBBF24', bad: '#F87171',
+      disc: accent, discInk: '#FFFFFF', how: '', art: '', label: accent, labelEnd: accent, labelInk: '#FFFFFF', line: '#9FC4E8' };
   }
   function ckFont(context) {
     const pick = airportRecord(context.airport && context.airport.iata).font;
@@ -805,8 +963,10 @@
   // what every part of the screen carries: its typeface and its paint
   function ckVars(context) {
     const p = ckPaint(context);
-    return 'font-family:' + escapeHTML(ckFont(context)) + ';--ck-accent:' + p.accent + ';--ck-accent-ink:' + p.ink + ';--ck-dark:' + p.dark + ';--ck-band-top:' + p.bandTop + ';--ck-band:' + p.band +
-      ';--ck-odd:' + p.odd + ';--ck-even:' + p.even + ';--ck-card:' + p.card + ';--ck-card-end:' + p.cardEnd + ';--ck-ground:' + p.ground + ';--ck-code:' + p.code + ';--ck-label:' + p.label + ';--ck-label-end:' + p.labelEnd + ';--ck-label-ink:' + p.labelInk + ';';
+    return 'font-family:' + escapeHTML(ckFont(context)) + ';--ck-accent:' + p.accent + ';--ck-accent-ink:' + p.accentInk + ';--ck-dark:' + p.dark + ';--ck-band-top:' + p.bandTop + ';--ck-band:' + p.band +
+      ';--ck-odd:' + p.odd + ';--ck-even:' + p.even + ';--ck-odd-ink:' + p.oddInk + ';--ck-even-ink:' + p.evenInk + ';--ck-odd-code:' + p.oddCode + ';--ck-even-code:' + p.evenCode + ';--ck-back:' + p.back +
+      ';--ck-plate:url(' + p.plate + ');--ck-base:' + p.base + ';--ck-blend:' + p.blend + ';--ck-ink:' + p.ink + ';--ck-ink-shade:' + (ckLum(p.ink) < 120 ? '0 .02em 0 rgba(255,255,255,.55)' : '0 .03em .05em rgba(0,0,0,.6)') +
+      ';--ck-good:' + p.good + ';--ck-warn:' + p.warn + ';--ck-bad:' + p.bad + ';--ck-disc:' + p.disc + ';--ck-disc-ink:' + p.discInk + ';--ck-label:' + p.label + ';--ck-label-end:' + p.labelEnd + ';--ck-label-ink:' + p.labelInk + ';--ck-label-line:' + p.line + ';';
   }
 
   // The winter snow, 1 to 30 December at the airport, where Christmas Day is a
@@ -1028,7 +1188,7 @@
     const open = function (kind, em, ends) { return '<div class="ck-head ' + kind + (tall ? ' is-tall' : '') + (snow ? ' has-snow' : '') + '" style="font-size:' + em.toFixed(4) + 'em;' + ckVars(Object.assign({}, context, { checkin: Object.assign({}, context.checkin, { airline: airline }) })) + (ends ? '--ck-s1:' + ends.toFixed(1) + '%;--ck-s2:' + (100 - ends).toFixed(1) + '%;' : '') + '">'; };
     if (airline) {
       // the gate sign at the size of this band: 1em is its 10 px
-      const em = tall ? Math.min(box.w / 860, box.h / 240) : Math.min(box.h / 139, box.w / 10 / (80 + longest * 5 + 7));
+      const em = tall ? Math.min(box.w / 860, box.h / 240) : Math.min(box.h / 139, box.w / 10 / ((snow ? 92 : 84) + longest * 5 + 7));
       const room = tall ? box.h / em / 10 - 14.6 - (desks ? 3 : 0) : 0;
       const wide = box.w / em / 10 - 8;
       const one = Math.min(room * 0.6, wide / ckTogether(title)), two = Math.min(room / title.length * 0.84, wide / longest);
@@ -1042,7 +1202,8 @@
         date = '<span class="ck-date"' + bar + '>' + ckSide(dates) + '</span>';
         desks = '<span class="ck-range"' + bar + '>' + ckSide(counters) + '</span>';
       }
-      return open('is-airline', em) + '<div class="ck-band">' + ckAirlineArt(airline) + flakes +
+      const flat = CK_FLAT_BANDS.split(' ').indexOf(airline.mark || '') !== -1;
+      return open('is-airline', em) + '<div class="ck-band' + (flat ? '' : ' has-folds') + '">' + ckAirlineArt(airline) + flakes +
         '<div class="ck-now">' + ckAirportMark(context) + '<i class="ck-bar" aria-hidden="true"></i><b class="ck-clock" data-fit>' + clock + '</b></div>' + (snow ? '<i class="ck-ribbon" aria-hidden="true"></i>' : '') + '</div>' +
         '<div class="ck-datebar">' + (tall || !desks ? '<i class="ck-gap"></i>' : desks) + date + '</div><div class="ck-tab">' + tab + (tall ? desks : '') + '</div></div>';
     }
@@ -1102,15 +1263,17 @@
   function ckTile(flight) {
     return '<span class="ck-tile">' + (flight.art ? '<img src="' + escapeHTML(flight.art) + '" alt="" onerror="this.style.visibility=\'hidden\'">' : '') + '</span>';
   }
-  function ckWho(flight, group) {
-    // the dark cut on the yellow and the orange row, the white one on the others
-    const cut = flight.lettering && (flight.state === 'late' || flight.state === 'final' ? flight.lettering[0] : flight.lettering[1]);
+  function ckWho(flight, group, light) {
+    // the dark cut on the yellow and the orange row and on a light one, the
+    // white cut on the others
+    const cut = flight.lettering && (flight.state ? flight.state === 'late' || flight.state === 'final' : light) ? flight.lettering[0] : flight.lettering && flight.lettering[1];
     return ckTile(flight) + (cut ? '<span class="ck-lettering"><img src="' + escapeHTML(cut) + '" alt="' + escapeHTML(airlineFromFlight(flight.code).name) + '"></span>'
       : flight.name ? '<span class="ck-said" data-fit' + group('name') + '>' + escapeHTML(flight.name) + '</span>' : '') +
       '<span class="ck-number" data-field="flight" data-fit' + group('flight') + '>' + escapeHTML(flight.number) + '</span>';
   }
-  function ckPlace(flight) {
+  function ckPlace(flight, under) {
     const place = '<span class="ck-city">' + escapeHTML(flight.city) + '</span>';
+    if (under && flight.sub) return '<bdi dir="ltr">' + place + (flight.iata ? '<span class="ck-code"><i>|</i> ' + escapeHTML(flight.iata) + '</span>' : '') + '<small class="ck-sub is-under">' + escapeHTML(flight.sub) + '</small></bdi>';
     return '<bdi dir="ltr">' + place + (flight.sub ? '<small class="ck-sub"><i>·</i> ' + escapeHTML(flight.sub) + '</small>' : '') + (flight.iata ? '<span class="ck-code"><i>|</i> ' + escapeHTML(flight.iata) + '</span>' : '') + '</bdi>';
   }
   const ckClockTime = function (flight) { return '<bdi dir="ltr">' + escapeHTML(flight.time) + (flight.half ? '<small>' + escapeHTML(flight.half) + '</small>' : '') + '</bdi>'; };
@@ -1137,27 +1300,32 @@
     // The largest type at which the widest of the rows fits. In a narrow part
     // (an upright TV) a flight is two lines: what it is, when and where, then
     // the city and the status; three where a long city leaves the status no
-    // room beside it.
-    const plan = function (lines, count) {
+    // room beside it. `under`: one line, the name of the airport under its
+    // city, where the two beside each other would make the row too small.
+    const plan = function (lines, count, under) {
       const two = lines > 1;
       const flights = list.slice(0, count).map(function (row) { return ckFlight(row, context, many); });
       const rowH = (box.h - HEADROW) / count;
       const widest = function (read) { return Math.max.apply(null, flights.map(read)); };
-      const roomy = function (wide) { return wide * 1.03 + 4; };   // what a letter may be wider than its measure
+      const roomy = function (wide) { return wide * (under ? 1 : 1.03) + 4; };   // what a letter may be wider than its measure
       const head = function (key) { return ckTogether(heads[key]) * HEAD; };
+      const closer = function (px) { return under ? Math.min(GAP, Math.max(20, px * 0.5)) : GAP; };
       const small = function (px) { return Math.max(30, two ? px * 0.8 : Math.min(px * 0.8, rowH * 0.37)); };
       for (let px = Math.floor(Math.min(rowH * [0.54, 0.3, 0.235][lines - 1], 84)); px >= 30; px -= 1) {
-        const name = widest(function (f) { return f.lettering ? 6.6 : f.name ? Math.min(9, ckEms(f.name)) : 0; });
-        const who = px * (1.8 + (name ? name + 0.45 : 0) + widest(function (f) { return ckEms(f.number); }));
-        const city = function (f) { return ckEms(f.city) * px + (f.sub ? (ckEms(f.sub) + 0.75) * Math.max(30, px * 0.8) : 0) + (f.iata ? (ckEms(f.iata) + 0.95) * px : 0); };
+        const name = widest(function (f) { return f.lettering ? 7 : f.name ? Math.min(9, ckEms(f.name)) : 0; });
+        const who = px * (1.8 + (name ? name + 0.65 : 0) + widest(function (f) { return ckEms(f.number); }));
+        const city = function (f) {
+          const named = ckEms(f.city) * px + (f.iata ? (ckEms(f.iata) + 0.95) * px : 0), sub = f.sub ? ckEms(f.sub) * Math.max(30, px * 0.8) : 0;
+          return under ? Math.max(named, sub) : named + (f.sub ? sub + 0.75 * Math.max(30, px * 0.8) : 0);
+        };
         const time = roomy(Math.max(head('time'), widest(function (f) { return ckEms(f.time) * px + (f.half ? (ckEms(f.half) + 0.16) * Math.max(30, px * 0.6) : 0); })));
         const gate = roomy(Math.max(head('gate'), widest(function (f) { return ckEms(f.gate || '—') * px; })));
         const said = function (f) { return two ? ckTogether(f.status) * small(px) : ckLongest(f.status) * (f.status.length > 1 ? small(px) : px * 0.92); };
         const status = roomy(Math.max(head('status'), widest(said)));
         const first = roomy(Math.max(who, head('who')));
         const total = PAD * 2 + (two ? Math.max(first + time + gate + GAP * 2, widest(function (f) { return lines > 2 ? roomy(Math.max(city(f), said(f))) : roomy(city(f)) + GAP * 1.4 + roomy(said(f)); }))
-          : first + roomy(Math.max(widest(city), head('city'))) + time + gate + status + GAP * 4);
-        if (total <= box.w || px === 30) return { lines: lines, two: two, count: count, px: px, rowH: rowH, small: small(px), first: first, time: time, gate: gate, status: status, flights: flights, fits: total <= box.w };
+          : first + roomy(Math.max(widest(city), head('city'))) + time + gate + status + closer(px) * 4);
+        if (total <= box.w || px === 30) return { lines: lines, two: two, under: under, gap: closer(px), count: count, px: px, rowH: rowH, small: small(px), first: first, time: time, gate: gate, status: status, flights: flights, fits: total <= box.w };
       }
       return null;
     };
@@ -1165,10 +1333,17 @@
     const ROOM = [88, 132, 156];   // how tall a flight is on one, two and three lines
     let best = null;
     for (let lines = 1; lines <= 3 && !(best && best.fits && best.px >= 36); lines += 1) {
-      const next = plan(lines, slotsOf(ROOM[lines - 1]));
+      let next = plan(lines, slotsOf(ROOM[lines - 1]));
+      if (lines === 1 && next && !(next.fits && next.px >= 36)) {
+        const under = plan(1, next.count, true);
+        if (under && under.fits && under.px >= 36) next = under;
+      }
       if (next && (!best || (next.fits && (!best.fits || next.px > best.px)))) best = next;
     }
-    // a few flights on a tall part: one line more where it makes them larger
+    // a few flights on a tall part: the airport under its city, then one line
+    // more, where it makes them larger
+    const under = best && best.lines === 1 && !best.under && best.fits && best.rowH >= ROOM[1] ? plan(1, best.count, true) : null;
+    if (under && under.fits && under.px >= best.px * 1.08) best = under;
     for (let lines = best ? best.lines + 1 : 4; lines <= 3 && best.fits && best.rowH >= ROOM[lines - 1]; lines += 1) {
       const next = plan(lines, best.count);
       if (next && next.fits && next.px >= best.px * 1.15) best = next;
@@ -1176,17 +1351,18 @@
     if (!best) best = { lines: 1, two: false, count: 1, px: 30, rowH: box.h - HEADROW, small: 30, first: 220, time: 150, gate: 120, status: 200, flights: [ckFlight(list[0], context, many)] };
     const px = function (n) { return 'calc(' + n.toFixed(1) + ' * var(--dp))'; };
     const tracks = (best.two ? ['minmax(0,1fr)', px(best.time), px(best.gate)] : [px(best.first), 'minmax(0,1fr)', px(best.time), px(best.gate), px(best.status)]).join(' ');
-    const headHTML = function (key, end) { return '<span class="ck-h' + (end ? ' ck-h-end' : '') + '" data-fit' + group('heads') + '>' + ckSide(heads[key]) + '</span>'; };
+    const paint = ckPaint(context);
+    const headHTML = function (key, end) { return '<span class="ck-cell"><span class="ck-h' + (end ? ' ck-h-end' : '') + '" data-fit' + group('heads') + '>' + ckSide(heads[key]) + '</span></span>'; };
     const rows = best.flights.map(function (flight, index) {
-      const who = '<span class="ck-who">' + ckWho(flight, group) + '</span>';
-      const city = '<span class="ck-to" data-field="city" data-fit' + group('city') + '>' + ckPlace(flight) + '</span>';
+      const who = '<span class="ck-who">' + ckWho(flight, group, ckLum(index % 2 ? paint.evenInk : paint.oddInk) < 120) + '</span>';
+      const city = '<span class="ck-to" data-field="city" data-fit' + group('city') + '>' + ckPlace(flight, best.under) + '</span>';
       const when = '<span class="ck-time" data-field="time" data-fit' + group('time') + '>' + ckClockTime(flight) + '</span>' +
         '<span class="ck-gate' + (flight.gate ? '' : ' is-none') + '" data-field="gate" data-fit' + group('gate') + '>' + escapeHTML(flight.gate || '—') + '</span>';
       const status = '<span class="ck-status' + (flight.status.length > 1 ? ' is-pair' : '') + '" data-field="status" data-fit' + group('status') + '>' + (best.two ? ckSide(flight.status) : ckStack(flight.status)) + '</span>';
       return '<div class="ck-row' + (flight.state ? ' is-' + flight.state : '') + (index % 2 ? ' is-even' : '') + rowSceneClass(context, flight.raw) + '">' +
         (best.two ? '<div class="ck-line-one">' + who + when + '</div><div class="ck-line-two">' + city + (best.lines > 2 ? '</div><div class="ck-line-two">' : '') + status + '</div>' : who + city + when + status) + '</div>';
     }).join('');
-    return open((best.two ? ' is-two' : '') + (many ? ' is-all' : ''), '--ck-px:' + best.px + ';--ck-small:' + best.small.toFixed(1) + ';--ck-tracks:' + tracks + ';--ck-lines:' + (best.lines > 2 ? Math.max(best.px * 0.16, best.rowH * 0.05) : Math.max(best.px * 0.3, best.rowH * 0.1)).toFixed(1) + ';') +
+    return open((best.two ? ' is-two' : '') + (many ? ' is-all' : ''), '--ck-px:' + best.px + (best.under ? ';--ck-gap:' + px(best.gap) : '') + ';--ck-small:' + best.small.toFixed(1) + ';--ck-tracks:' + tracks + ';--ck-lines:' + (best.lines > 2 ? Math.max(best.px * 0.16, best.rowH * 0.05) : Math.max(best.px * 0.3, best.rowH * 0.1)).toFixed(1) + ';') +
       '<div class="ck-cols">' + headHTML('who') + (best.two ? '' : headHTML('city')) + headHTML('time') + headHTML('gate', best.two) + (best.two ? '' : headHTML('status', true)) + '</div>' + rows + '</div>';
   }
 
@@ -1201,24 +1377,31 @@
     const cell = function (key, label, spans, icon, value, ems, cls, max) {
       const width = (box.w - GAP * (12 - 1)) / 12 * spans + GAP * (spans - 1) - orb - 62;
       const size = Math.min((rowH - tab) * (max || 0.78), width / Math.max(0.6, ems));
-      return '<div class="ck-card ck-card-' + key + '" style="grid-column:span ' + spans + '"><span class="ck-orb' + (icon.cls || '') + '">' + icon.html + '</span><span class="ck-label" data-fit' + group('labels') + '>' + ckSide(label) + '</span>' +
+      return '<div class="ck-card ck-card-' + key + '" style="grid-column:span ' + spans + '"><span class="ck-orb' + (icon.cls || '') + '"' + (icon.style ? ' style="' + icon.style + '"' : '') + '>' + icon.html + '</span><span class="ck-label' + (icon.note ? ' is-note' : '') + '" data-fit' + group('labels') + '>' + ckSide(label) + '</span>' +
         '<span class="ck-value' + (cls || '') + '" data-field="' + key + '" data-fit style="font-size:' + ckEm(size) + '">' + value + '</span></div>';
     };
-    const ico = function (name) { return { html: '<i class="ck-ico ck-ico-' + name + '"></i>' }; };
+    const ico = function (name, note) { return { html: '<i class="ck-ico ck-ico-' + name + '"></i>', note: note }; };
+    // the first disc: the emblem of its airline as its gate sign has it there,
+    // or its code in letters
+    const own = ckGate(flight.code);
+    const emblem = { style: '--ck-disc:' + own.disc + ';--ck-disc-ink:' + own.discInk, cls: own.art ? ' is-' + own.how : '',
+      html: own.art ? '<img src="' + escapeHTML(own.art) + '" alt="" onerror="this.style.visibility=\'hidden\'">' : '<b>' + escapeHTML(flight.code) + '</b>' };
+    // a change is told on the tab too, as on the gate sign
+    const late = flight.state === 'late', moved = late || flight.state === 'off' || flight.state === 'away';
     const good = statusClass(flight.raw);
     const tone = good === 'status-bad' ? ' is-bad' : flight.state === 'late' || flight.state === 'final' || flight.state === 'shut' ? ' is-warn' : good === 'status-plain' ? '' : ' is-good';
-    const number = cell('flight', ckWord('colFlight', context), narrow ? 7 : 4, flight.art ? { cls: ' is-tile', html: '<img src="' + escapeHTML(flight.art) + '" alt="" onerror="this.style.visibility=\'hidden\'">' } : ico('away'), '<bdi dir="ltr">' + escapeHTML(flight.whole) + '</bdi>', ckEms(flight.whole));
+    const number = cell('flight', ckWord('colFlight', context), narrow ? 7 : 4, emblem, '<bdi dir="ltr">' + escapeHTML(flight.whole) + '</bdi>', ckEms(flight.whole));
     const to = cell('city', ckWord('destinationWord', context), narrow ? 12 : 8, flight.iata ? { html: '<b>' + escapeHTML(flight.iata) + '</b>' } : ico('ring'), ckPlace(Object.assign({}, flight, { iata: '' })), ckEms(flight.city) + (flight.sub ? (ckEms(flight.sub) + 0.8) * 0.6 : 0));
-    const time = cell('time', ckWord('appDepTime', context), narrow ? 7 : 4, ico('away'), '<bdi dir="ltr">' + escapeHTML(flight.time + flight.half.toLowerCase()) + '</bdi>', ckEms(flight.time + flight.half.toLowerCase()));   // 1:45pm, as on the gate sign
+    const time = cell('time', ckWord('appDepTime', context), narrow ? 7 : 4, ico('away', late), '<bdi dir="ltr">' + escapeHTML(flight.time + flight.half.toLowerCase()) + '</bdi>', ckEms(flight.time + flight.half.toLowerCase()), late ? ' is-warn' : '');   // 1:45pm, as on the gate sign
     const gate = cell('gate', ckWord('gateWord', context), narrow ? 5 : 3, ico('pass'), escapeHTML(flight.gate || '—'), ckEms(flight.gate || '—'), flight.gate ? '' : ' is-none');
-    const status = cell('status', ckWord('colStatus', context), 5, ico('bell'), ckStack(flight.status), ckLongest(flight.status), tone + (flight.status.length > 1 ? ' is-pair' : ''), flight.status.length > 1 ? 0.42 : 0.7);
+    const status = cell('status', ckWord('colStatus', context), 5, ico('bell', moved), ckStack(flight.status), ckLongest(flight.status), tone + (flight.status.length > 1 ? ' is-pair' : ''), flight.status.length > 1 ? 0.42 : 0.7);
     return open(' is-cards', '--ck-tab:' + tab.toFixed(1) + ';--ck-orb:' + orb.toFixed(1) + ';--ck-lines:' + lines + ';') + (narrow ? number + gate + to + time + status : number + to + time + gate + status) + '</div>';
   }
 
   // ── THE COUNTERS ────────────────────────────────────────────────────────
   // Each counter is a sign: its number first, then Open or Closed. An open one
   // is a raised card with a lit plate under it and a tick; a closed one is an
-  // empty outline, its number struck through, with a bar: told apart by the
+  // empty outline, its number dimmed, with a bar: told apart by the
   // words and the shape, not by the colour alone. They stand in as many lines
   // as makes the numbers largest with the words still read from far.
   // what the Studio asks where a part has nothing yet (studio-schema.js)
@@ -1723,7 +1906,7 @@
     countersChosen,
     airportRecord,
     // what is copied from the boards, for the test that holds it equal to them
-    checkinTables: Object.freeze({ colours: CK_COLOURS, lockups: CK_LOCKUPS, lightArt: CK_LIGHT_ART, letteringAlone: CK_LETTERING_ALONE, fonts: CK_FONTS, airportMarks: CK_AIRPORT_MARKS, states: CK_STATE, noChristmas: CK_NO_CHRISTMAS }),
+    checkinTables: Object.freeze({ colours: CK_COLOURS, gate: CK_GATE, plates: CK_PLATES, labels: CK_LABELS, flatBands: CK_FLAT_BANDS, looks: CK_LOOKS, cardOf: ckGate, lockups: CK_LOCKUPS, lightArt: CK_LIGHT_ART, letteringAlone: CK_LETTERING_ALONE, fonts: CK_FONTS, airportMarks: CK_AIRPORT_MARKS, states: CK_STATE, noChristmas: CK_NO_CHRISTMAS }),
     canvasHTML,
     wxIconName,
     fitText,
