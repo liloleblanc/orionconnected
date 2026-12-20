@@ -520,8 +520,9 @@ test('the editor of the real boards, in a browser', { timeout: 600000 * PACE }, 
     // as it was: no design any more, here nor at the airport
     await s.till('it is gone at the airport', () => !s.designs().some((k) => k.includes(d.id)));
     const card = () => s.js(`!!document.querySelector('[data-open="${d.id}"]')`);
-    assert.equal((await s.kept()).some((x) => x.id === d.id), false);
-    assert.equal(await card(), false, 'no card');
+    // the page has the answer of the server a moment after the server let it go
+    await s.till('it is gone on this computer', async () => !(await s.kept()).some((x) => x.id === d.id));
+    await s.till('its card is gone', async () => !(await card()));
     await s.go(); await s.till('the list of the airport', () => s.js(`!/Checking|Looking/.test(document.querySelector('#easyDesigns').innerText)`));
     assert.equal(await card(), false, 'nor at the next visit');
   });
