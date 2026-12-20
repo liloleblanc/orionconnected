@@ -72,7 +72,7 @@ const PASSENGER_SCRIPTS = [
   'fids-current/js/board-design.js',
   'fids-current/js/gids-mobile-nav.js',
   'fids-current/js/studio-render.js',
-  'fids-current/js/studio-data.js',
+  'fids-current/js/studio-examples.js', 'fids-current/js/studio-data.js',
   'fids-current/js/studio-player.js',
   'fids-current/js/heritage-board.js',
   'fids-current/js/heritage-index.js',
