@@ -71,7 +71,7 @@ function constant(name) {
 function studio(names, constants, given) {
   const box = Object.assign({ NINE, Schema, Render, Boards, JSON, Promise, URLSearchParams, setTimeout, clearTimeout, console,
     // a design on a real board has an editor of its own (studio-board-editor.test.js); nothing here is one
-    typedHere: '', boardEditor: null, freshOne: null, onHistory() {}, onBoard: () => Boards.isBoard(box.documentModel), untouched: () => false, keepFresh() {} }, given);
+    typedHere: '', boardEditor: null, freshOne: null, onHistory() {}, onBoard: () => Boards.isBoard(box.documentModel), untouched: () => false, keepFresh() {}, nothingIn: () => false, dropUnchanged() {} }, given);
   vm.createContext(box);
   vm.runInContext((constants || []).map(constant).join('').replace(/\n  const /g, '\n  var ') + names.map((n) => lift(STUDIO, n)).join('\n'), box);
   return box;
@@ -205,6 +205,34 @@ test('every design is listed: the ones of this browser and the ones the airport 
   assert.deepEqual(list, [['b', 'New name', false], ['a', 'Left side', true], ['c', 'Hall', false]]);
 });
 
+test('a screen put back as it was made leaves the list and the airport; one with a name of its own, a change, or a version for a TV stays', async () => {
+  const made = { hall: design('checkin', 'Check-in', 'hall'), gate: Boards.newDocument(Schema, { airport: AIR, family: 'gids', name: 'Gate' }) };
+  made.gate.id = 'gate';
+  for (const id of ['hall', 'gate']) {
+    const was = JSON.stringify(Object.assign({}, made[id], { updatedAt: '' }));
+    const run = async (change, saved, given) => {
+      const doc = plain(made[id]), gone = [];
+      change(doc);
+      const box = studio(['rememberMade', 'madeAs', 'nothingIn', 'dropUnchanged', 'yourDesigns', 'copyHereIsNewest'], ['MADE_KEY'], Object.assign({ Sign: { token: 't' }, airportContext: AIR, view: 'start', dropping: false, cloudTimer: 1, clearTimeout() {}, localStorage: store({}),
+        documentModel: doc, loadDocuments: () => (gone.length ? [] : [doc]), syncedTimes: () => (saved ? { [id]: 5 } : {}), removeDesign: (x) => { gone.push(x); return Promise.resolve(''); },
+        cloud: { loaded: true, signedIn: true, canChange: true, docs: saved ? { [id]: Object.assign({ name: doc.name, family: doc.family, updatedAt: 5, published: null }, saved) } : {} } }, given));
+      box.rememberMade(id, was);
+      const list = box.yourDesigns().length;
+      box.dropUnchanged(); await soon();
+      return [list, gone.join(), box.cloudTimer];
+    };
+    const left = [0, id, null];
+    assert.deepEqual(await run(() => {}), left, id + ': in this browser only');
+    assert.deepEqual(await run((doc) => { doc.airport.timezone = 'America/Halifax'; doc.updatedAt = 'later'; }, {}), left, 'kept at the airport, which writes its time zone in');
+    assert.deepEqual(await run((doc) => { doc.name = 'Our gate'; }, {}), [1, '', 1], 'a name somebody gave');
+    assert.deepEqual(await run((doc) => { if (doc.base) doc.changes.map = false; else doc.canvas.background = '#123456'; }, {}), [1, '', 1], 'a change');
+    assert.deepEqual(await run(() => {}, { published: { version: 1 } }), [1, '', 1], 'it was put on a TV');
+    assert.deepEqual(await run(() => {}, { updatedAt: 9 }), [1, '', 1], 'changed on another computer since');
+    assert.deepEqual(await run(() => {}, {}, { Sign: { token: 't' }, cloud: { loaded: false, docs: {} } }), [1, '', 1], 'before the airport has answered nothing goes');
+  }
+  assert.match(lift(STUDIO, 'keepFresh'), /rememberMade\(documentModel\.id, freshOne\.was\)/);
+});
+
 test('a design says where it is in one plain line', () => {
   const { designStatus } = studio(['designStatus'], [], {});
   const tvs = [{ name: 'Gate 4', design: 'a' }, { name: 'Hall', design: 'a' }, { name: 'Bar', design: 'a' }, { name: 'Gate 1', design: 'b' }];
@@ -308,7 +336,7 @@ test('Esc closes what is on top, one thing at a time, then goes one page back', 
   assert.match(HTML, /id="easyHome">← All screens</);
   assert.match(HTML, /id="studioExit">← All screens</);
   assert.match(lift(STUDIO, 'wireEasyWay'), /\$\('#easyHome'\)\.addEventListener\('click', goStart\);\s+\$\('#studioExit'\)\.addEventListener\('click', goStart\);/, 'the buttons do what Esc does');
-  assert.match(lift(STUDIO, 'goStart'), /saveDraft\(\);\s+showView\('start'\);/, 'the work is kept');
+  assert.match(lift(STUDIO, 'goStart'), /saveDraft\(\);\s+dropUnchanged\(\);\s+showView\('start'\);/, 'the work is kept, and what is none is not');
 });
 
 test('Esc: a window nobody typed in closes at the first; typed in, it says so first; a field of the page is only left', () => {

@@ -515,7 +515,15 @@ test('the editor of the real boards, in a browser', { timeout: 600000 * PACE }, 
     await s.press('← All parts'); await s.press('Put everything back to the usual');
     d = await s.now();
     assert.deepEqual([d.changes, d.modules], [usual, []]);
+    await s.served();
     await s.home();
+    // as it was: no design any more, here nor at the airport
+    await s.till('it is gone at the airport', () => !s.designs().some((k) => k.includes(d.id)));
+    const card = () => s.js(`!!document.querySelector('[data-open="${d.id}"]')`);
+    assert.equal((await s.kept()).some((x) => x.id === d.id), false);
+    assert.equal(await card(), false, 'no card');
+    await s.go(); await s.till('the list of the airport', () => s.js(`!/Checking|Looking/.test(document.querySelector('#easyDesigns').innerText)`));
+    assert.equal(await card(), false, 'nor at the next visit');
   });
 
   await t.test('the colour sets of the airport: the first ones without a long scroll, the rest behind Show all, the one in use in sight', async () => {

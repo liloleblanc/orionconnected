@@ -204,6 +204,7 @@
   function untouched() { return !!freshOne && freshOne.id === documentModel.id && (freshOne.was === null || freshOne.was === documentSnapshot()); }
   function keepFresh() {
     if (!freshOne || freshOne.id !== documentModel.id) return;
+    rememberMade(documentModel.id, freshOne.was);
     freshOne = null;
     createdHere[documentModel.id] = true;
     if (view !== 'start') nameAddress(documentModel.id);
@@ -213,6 +214,38 @@
     freshOne = { id: created.id, was: null };
     adoptDocument(created, message);
     freshOne.was = documentSnapshot();
+  }
+
+  // PUT BACK AS IT WAS, a design is no design: the everyday board under another
+  // name. This browser remembers what each one was when it was made, its name
+  // too. The same again, it leaves the list, and the airport with it; one that
+  // was ever put on a TV stays.
+  const MADE_KEY = 'orion_studio_made:v1';
+  function madeAs() { try { const all = JSON.parse(localStorage.getItem(MADE_KEY) || '{}'); return all && typeof all === 'object' ? all : {}; } catch (error) { return {}; } }
+  function rememberMade(id, was) {
+    const all = madeAs(), ids = Object.keys(all);
+    ids.slice(0, Math.max(0, ids.length - 59)).forEach(function (old) { delete all[old]; });
+    if (was) all[id] = was; else delete all[id];
+    try { localStorage.setItem(MADE_KEY, JSON.stringify(all)); } catch (error) {}
+  }
+  function nothingIn(entry) {
+    const was = entry && madeAs()[entry.id], saved = entry && cloud.docs[entry.id];
+    if (!was || (Sign && Sign.token && !cloud.loaded)) return false;
+    if (saved ? saved.published || !cloud.canChange || !copyHereIsNewest(entry) : !cloud.signedIn && syncedTimes(airportContext)[entry.id]) return false;
+    const bare = function (doc) { return JSON.stringify(Object.assign({}, Schema.normalizeDocument(doc), { updatedAt: '', airport: '' })); };
+    return bare(JSON.parse(was)) === bare(entry);
+  }
+  let dropping = false;
+  function dropUnchanged() {
+    const entry = !dropping && !cloud.saving && loadDocuments().find(nothingIn);
+    if (!entry) return;
+    dropping = true;
+    // a save of it that waits its moment would bring it back
+    if (documentModel.id === entry.id) { clearTimeout(cloudTimer); cloudTimer = null; }
+    removeDesign(entry.id).then(function (problem) {
+      dropping = false;
+      if (!problem) { rememberMade(entry.id, ''); dropUnchanged(); }
+    });
   }
 
   function persistDraft() {
@@ -2120,6 +2153,7 @@
         adoptZone(model, answer.data.document);
         delete createdHere[model.id];
         updateSaveState(); renderCloudChip();
+        if (view === 'start') dropUnchanged();
         return true;
       });
     });
@@ -2191,7 +2225,7 @@
       }
       cloud.loaded = true;
       updateSaveState(); renderCloudChip();
-      if (view === 'start') renderStart();
+      if (view === 'start') { dropUnchanged(); renderStart(); }
       // the full view offers the designs only in this browser, one by one; the
       // rest of the page keeps them for the airport without a question, while
       // whoever signed in goes on
@@ -2879,6 +2913,7 @@
 
   function goStart() {
     saveDraft();
+    dropUnchanged();
     showView('start');
     $('#easyStartTitle').focus({ preventScroll: true });
     if (cloudTimer) sendWaitingSave().then(function () { if (view === 'start') renderStart(); });
@@ -3002,12 +3037,15 @@
   // every design of the airport: the ones it keeps and the ones in this browser
   function yourDesigns() {
     const list = {};
+    const gone = {};
     loadDocuments().forEach(function (entry) {
-      if (entry && entry.id) list[entry.id] = { id: entry.id, name: entry.name, family: entry.family, at: Date.parse(entry.updatedAt || '') || 0, local: entry };
+      if (nothingIn(entry)) gone[entry.id] = true;
+      else if (entry && entry.id) list[entry.id] = { id: entry.id, name: entry.name, family: entry.family, at: Date.parse(entry.updatedAt || '') || 0, local: entry };
     });
     Object.keys(cloud.docs).forEach(function (id) {
       const saved = cloud.docs[id];
       const mine = list[id];
+      if (gone[id]) return;
       if (mine && copyHereIsNewest(mine.local)) { mine.at = Math.max(mine.at, Number(saved.updatedAt) || 0); return; }
       list[id] = { id: id, name: saved.name, family: saved.family, at: Number(saved.updatedAt) || 0, local: null };
     });
@@ -3282,7 +3320,7 @@
   function saveLocalQuietly() {
     if (!cloud.canChange) return Promise.resolve(0);
     const sent = syncedTimes(documentModel.airport);
-    const waiting = loadDocuments().filter(function (entry) { return entry && entry.id && !cloud.docs[entry.id] && !sent[entry.id]; })
+    const waiting = loadDocuments().filter(function (entry) { return entry && entry.id && !cloud.docs[entry.id] && !sent[entry.id] && !nothingIn(entry); })
       .sort(function (a, b) { return (b.id === documentModel.id) - (a.id === documentModel.id); });   // the open one first
     if (!waiting.length) return Promise.resolve(0);
     return waiting.reduce(function (chain, entry) {
