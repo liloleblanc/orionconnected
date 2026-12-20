@@ -202,7 +202,8 @@ async function open(t) {
     const u = new URL(q.url, 'http://x');
     const give = (type, body) => { r.writeHead(200, { 'content-type': type, 'cache-control': 'no-store' }); r.end(body); };
     if (u.pathname === '/frame.html') return give(TYPES['.html'], HOST);
-    if (u.pathname === '/logoimg') { const p = picture(u.searchParams.get('u') || ''); if (p) return give(p.type, p.body); r.writeHead(404); return r.end(); }
+    if (u.pathname === '/logoimg') { const p = picture(u.searchParams.get('u') || ''); // (the white one comes late, as over a slow line)
+      if (p) return setTimeout(() => give(p.type, p.body), /whitelogo/.test(u.search) ? 500 : 0); r.writeHead(404); return r.end(); }
     if (u.pathname === '/wxcurrent') return give(TYPES['.json'], JSON.stringify({ current: { temperature_2m: -10, weather_code: 71, is_day: 1, relative_humidity_2m: 70, wind_speed_10m: 12, ...WX } }));
     let file = path.join(ROOT, path.normalize(decodeURIComponent(u.pathname)));
     if (!fs.existsSync(file) && fs.existsSync(file + '.html')) file += '.html';
@@ -467,6 +468,42 @@ test('on a TV: a published design plays, follows a new version without a reload,
   w.design = { version: 4, document: design('fids', { theme: 'mist' }) }; await w.till('version 4', () => w.js("document.body.getAttribute('data-fids-theme')==='mist'"), 10000);
   // gone: the usual board again, pixel for pixel, and nothing kept
   w.design = null; let end = null; await w.till('the usual board again', async () => { end = await w.grab(); return differ(usual, end) === 0; }, 20000).catch(() => { w.keep('tv-after', end); assert.fail('gone leaves ' + differ(usual, end) + ' pixels changed'); }); assert.equal(await w.js("Object.keys(localStorage).filter(function(k){return /^oc_board_design:/.test(k);}).length"), 0);
+  assert.deepEqual(w.errors, []);
+});
+
+// The ready set "Dark" of the Studio on the real flight list, in every state a
+// flight can have: each piece of words against the row behind it, with what it
+// is faded by.
+const Board = require('../fids-current/js/studio-board.js');
+test('the ready set Dark: every word reads on it, whatever the state of the flight', { timeout: 120000 * PACE }, async (t) => {
+  const w = await open(t); if (!w) return;
+  const s = await studio(w, 'fids', '&langs=en,fr');
+  const answer = await s.show(design('fids', { theme: 'custom', customColors: Board.DARK.paint })); assert.deepEqual([answer.event, answer.notes], ['applied', []], 'the board takes it, and corrects nothing');
+  const read = `(function(){var out=[];[].forEach.call(document.querySelectorAll('#fidsTable tr'),function(tr){var t=document.createTreeWalker(tr,NodeFilter.SHOW_TEXT),n;while((n=t.nextNode())){if(!/[\\p{L}\\d]/u.test(n.data))continue;var e=n.parentElement,b=e.getBoundingClientRect(),c=getComputedStyle(e);if(b.width<2||c.visibility==='hidden')continue;
+var seen=1,g=null;for(var p=e;p;p=p.parentElement){var a=getComputedStyle(p);if(p!==tr&&!p.contains(tr))seen*=+a.opacity;if(!g&&p.tagName!=='TH'){var m=a.backgroundColor.match(/[\\d.]+/g).map(Number);if(m.length<4||m[3]===1)g=m.slice(0,3);}}if(tr.parentElement.tagName!=='THEAD')out.push({words:n.data.trim().slice(0,24),row:tr.className,ink:c.color,ground:g,seen:seen});}});return JSON.stringify(out);})()`;
+  const STATES = { dep: ['departed', 'final', 'boarding', 'delayed', 'ontime', 'cancelled', 'diverted', 'early', 'expected', 'ontime'], arr: ['arrived', 'landed', 'delayed', 'cancelled', 'diverted', 'early', 'expected', 'ontime', 'ontime'] };
+  for (const side of ['dep', 'arr']) {
+    await w.js(`send({action:'dir',dir:'${side}'})`);
+    await w.till('the list', () => s.inside(`mode==='${side}'&&document.querySelectorAll('#fidsTable tbody tr').length>5`));
+    await s.inside(`(function(){var l=${JSON.stringify(STATES[side])};data.${side}.forEach(function(f,i){if(l[i])f.status=l[i];});render();})();1`);
+    w.keep('dark-' + side, await w.still(true));
+    const all = JSON.parse(await s.inside(read)); assert.ok(all.length > 50, side);
+    assert.ok(new Set(all.map((x) => x.row)).size >= 4, 'rows of several states: ' + [...new Set(all.map((x) => x.row))]);
+    for (const x of all) { const at = ratio(rgbOf(x.ink).map((v, i) => v * x.seen + x.ground[i] * (1 - x.seen)), x.ground); assert.ok(at >= 4.5, side + ' ' + at.toFixed(2) + ' ' + JSON.stringify(x)); }
+  }
+  assert.deepEqual(w.errors, []);
+});
+
+test('a sentence of eight words in two languages is big on a TV when it begins in all the room there is', { timeout: 120000 * PACE }, async (t) => {
+  const w = await open(t); if (!w) return;
+  for (const family of ['fids', 'bids']) {
+    const s = await studio(w, family);
+    const text = words('The parking lot is closed for snow removal', 'Le stationnement est fermé pour le déneigement ce soir');
+    const size = async (place, span) => { await s.show(design(family, { langs: ['en', 'fr'] }, [say(place, span, { text })])); w.keep(family + '-sentence-' + span, await w.still(true)); const c = (await s.inside(CELLS)).find((x) => x.id === 'say'); assert.ok(c.out <= .5, family); return c.small; };
+    // as the Studio lays it down on an empty strip
+    const room = Board.roomFor({ family, modules: [] }, 'text', 'left'), all = await size(room.place, room.span), third = await size('left', 1);
+    assert.ok(all >= { fids: 40, bids: 36 }[family], family + ': ' + all + ' px'); assert.ok(all >= third * 1.25, family + ': ' + all + ' px, in a third ' + third);
+  }
   assert.deepEqual(w.errors, []);
 });
 
@@ -762,13 +799,26 @@ test('the preview of a gate: a still picture stands where the map is until its s
   const pic = await w.till('the still picture', () => s.inside(look), 15000);
   assert.ok(pic.off <= 1, 'it covers the box: ' + JSON.stringify(pic)); assert.ok(pic.colours > 200 && pic.black < 0.2 && pic.white > 200, 'the ground, the line and the names: ' + JSON.stringify(pic));
   // the board draws its gate again: the picture is still there; the streets come in: it goes; they are lost: it is back
-  await s.inside("window._lastGateKey='';dedicatedRenderKey='';renderDedicatedScreen();1"); await w.till('after the gate is drawn again', () => s.inside("!!document.getElementById('ocDesignMap')&&document.getElementById('ocDesignMap').parentNode===document.getElementById('gateMapBox').parentNode"), 8000);
+  // (at once, and already drawn: a black box is not seen for a moment)
+  const again = await s.inside("(function(){var was=document.getElementById('ocDesignMap'),box=document.getElementById('gateMapBox');window._lastGateKey='';dedicatedRenderKey='';renderDedicatedScreen();return Promise.resolve().then(function(){var now=document.getElementById('ocDesignMap'),b=document.getElementById('gateMapBox');return {other:b!==box,same:now===was,there:!!now&&now.parentNode===b.parentNode,ready:!!now&&now.getAttribute('data-ready')};});})()");
+  assert.deepEqual(again, { other: true, same: true, there: true, ready: '1' });
+  await w.till('after the gate is drawn again', () => s.inside("!!document.getElementById('ocDesignMap')&&document.getElementById('ocDesignMap').parentNode===document.getElementById('gateMapBox').parentNode"), 8000);
   await s.inside("(function(){var b=document.getElementById('gateMapBox');for(var i=0;i<4;i++){var m=document.createElement('img');m.className='leaflet-tile'+(i<2?' leaflet-tile-loaded':'');m.alt='';b.appendChild(m);}})()"); await w.till('the streets', () => s.inside("!document.getElementById('ocDesignMap')"), 5000);
   await s.inside("[].forEach.call(document.querySelectorAll('#gateMapBox .leaflet-tile'),function(e){e.remove();});1"); await w.till('back', () => s.inside("!!document.getElementById('ocDesignMap')"), 5000);
   // nothing goes out for a flight, an aircraft or a position, even when the board asks
   const said = await s.inside("Promise.all(['/flights/number/AC1960/2026-12-20?withLocation=true','/adsb?x=1','/oskypos?a=1','/fltrack/1','/acinfo?f=AC1960'].map(function(p){return fetch('https://fids-proxy.n-leblanc1984.workers.dev'+p).then(function(r){return r.status;});}).concat([fetch('https://fids-proxy.n-leblanc1984.workers.dev/api/screens/HALL',{method:'PUT',body:'{}'}).then(function(r){return r.status;}),fetch('/logos/none.json').then(function(r){return r.status;})])).then(function(r){return r.join();})");
   assert.equal(said, '404,404,404,404,404,404,404'); assert.deepEqual(w.asked.filter((x) => LOOKUP.test(x) || /^(PUT|POST|DELETE)/.test(x)), []);
   assert.ok(w.asked.includes('GET /api/airport-config/YQM'), 'the settings of the airport are still read'); assert.deepEqual(w.errors, []);
+});
+
+test('the preview of a gate with no map to be had, no streets and no ground: the box is made, never black', { timeout: 120000 * PACE }, async (t) => {
+  const w = await open(t); if (!w) return;
+  await w.cdp.send('Network.enable'); await w.cdp.send('Network.setBlockedURLs', { urls: ['*/earth/v1/*', '*/tiles/*'] });
+  const s = await studio(w, 'gids', '&gate=4&scene=ad');
+  const now = await w.till('the picture', () => s.inside(`(function(){var c=document.getElementById('ocDesignMap');if(!c||c.getAttribute('data-ready')!=='1')return null;var x=c.getContext('2d').getImageData(0,0,c.width,c.height).data,black=0,white=0,blue=0,i;for(i=0;i<x.length;i+=4){if(x[i]+x[i+1]+x[i+2]<40)black++;if(x[i]>250&&x[i+1]>250&&x[i+2]>250)white++;if(x[i]===18&&x[i+1]===48&&x[i+2]===74)blue++;}return {black:black/(x.length/4),blue:blue/(x.length/4),white:white};})()`), 15000);
+  await s.inside("(function(){var s=document.createElement('style');s.textContent='.v2-rc-shelf,.v2-rc-shelf *{visibility:visible !important}';document.head.appendChild(s);})();1"); w.keep('gids-no-map', await w.grab());
+  assert.ok(now.black < .05 && now.blue > .6 && now.white > 200, 'a ground of one colour, the line and the two places: ' + JSON.stringify(now));
+  assert.deepEqual(w.errors, []);
 });
 
 // ── THE EXAMPLE FLIGHTS ────────────────────────────────────────────────────

@@ -301,7 +301,8 @@
       logoSeen[url] = r;
       if (r !== 'unread') { try { root.localStorage.setItem('oc_board_design_logo', JSON.stringify({ url: url, ok: r === 'ok' })); } catch (e) {} }
       else setTimeout(function () { if (logoSeen[url] === 'unread') delete logoSeen[url]; }, ASK_MS - 5000);
-      if (D && D.changes.logo && D.changes.logo.url === url) apply();
+      // (the Studio had its answer before the picture was in: it hears it now)
+      if (D && D.changes.logo && D.changes.logo.url === url) { apply(); if (STUDIO) sayApplied(); }
     };
     img.onerror = function () { done('unread'); };
     img.onload = function () {
@@ -1188,25 +1189,26 @@
   // them. Until they are, a still picture stands there: the ground from above
   // (the site's own pictures of the Earth, /earth/v1/), the gate's airport, the
   // place the flight goes to and the line between them.
-  var mapSeen = '', mapTurn = 0;
+  // The board draws its gate anew now and then and the picture goes with it:
+  // the same one is put back at once, as it was.
+  var mapSeen = '', mapTurn = 0, mapPic = null;
   function streets(box) {
     var all = box.querySelectorAll('img.leaflet-tile').length, there = box.querySelectorAll('img.leaflet-tile-loaded').length;
     return there > 0 && there * 2 >= all;
   }
   function mapStill() {
     if (FAMILY !== 'gids') return;
-    var box = doc.getElementById('gateMapBox'), at = box && box.parentNode, old = doc.getElementById('ocDesignMap');
-    if (old && old.parentNode !== at) { old.parentNode.removeChild(old); old = null; }
-    if (!box || !at) return;
-    if (streets(box)) { if (old) at.removeChild(old); return; }
+    var box = doc.getElementById('gateMapBox'), at = box && box.parentNode, old = mapPic;
+    if (!box || !at) { if (old) old.remove(); return; }
+    if (streets(box)) { if (old) old.remove(); return; }
     var w = box.offsetWidth, h = box.offsetHeight, r = root._fidsGateRoute || {}, home = AP, away = '';
     if (w < 40 || h < 40) return;
     try { away = String((_gateCurrentFlight || {})._locIata || '').toUpperCase(); } catch (e) {}
     if (!away && r.org && r.dst) away = String(r.org).toUpperCase() === home ? String(r.dst).toUpperCase() : String(r.org).toUpperCase();
     if (!old) {
-      old = doc.createElement('canvas'); old.id = 'ocDesignMap'; old.setAttribute('aria-hidden', 'true');
-      at.insertBefore(old, box.nextSibling); mapSeen = '';
+      old = mapPic = doc.createElement('canvas'); old.id = 'ocDesignMap'; old.setAttribute('aria-hidden', 'true');
     }
+    if (old.parentNode !== at) at.insertBefore(old, box.nextSibling);
     old.style.cssText = 'position:absolute;left:' + box.offsetLeft + 'px;top:' + box.offsetTop + 'px;width:' + w + 'px;height:' + h + 'px;z-index:5;pointer-events:none;border-radius:inherit';
     var key = [w, h, home, away].join();
     if (key === mapSeen) return;
@@ -1217,9 +1219,9 @@
     var place = function (k) { try { var c = COORDS[k]; return c && isFinite(c[0]) && isFinite(c[1]) ? [Number(c[0]), Number(c[1])] : null; } catch (e) { return null; } };
     var a = place(home), b = away && away !== home ? place(away) : null, turn = ++mapTurn, rad = Math.PI / 180;
     var g = cv.getContext('2d');
-    cv.width = w; cv.height = h;
+    cv.width = w; cv.height = h; cv.removeAttribute('data-ready');
     g.fillStyle = '#12304a'; g.fillRect(0, 0, w, h);
-    if (!a) return;
+    if (!a) { cv.setAttribute('data-ready', '1'); return; }
     if (b && b[1] - a[1] > 180) b[1] -= 360; else if (b && a[1] - b[1] > 180) b[1] += 360;
     // the line between them, the shortest way over the ground
     var line = [a];
@@ -1392,7 +1394,11 @@
     else fromKept();
     root.addEventListener('DOMContentLoaded', function () {
       deckWrap();
-      if (STUDIO) { examples(); setInterval(mapStill, 400); }
+      if (STUDIO) {
+        examples(); setInterval(mapStill, 400);
+        // a box of the map that has just been made has its picture before it is seen
+        if (FAMILY === 'gids') new root.MutationObserver(function () { var box = doc.getElementById('gateMapBox'); if (box && !streets(box) && !box.parentNode.querySelector('#ocDesignMap')) mapStill(); }).observe(doc.body, { childList: true, subtree: true });
+      }
       if (!STUDIO) { ask(); setInterval(ask, ASK_MS); }
       // the clock of the strip and of the card: written when its words change
       setInterval(function () {

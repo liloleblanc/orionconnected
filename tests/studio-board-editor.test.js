@@ -96,6 +96,21 @@ test('the ready sets of the belt read without a correction, and own colours begi
   assert.deepEqual(Board.readable(dark), dark, 'what reads is left as it is');
 });
 
+test('the ready set Dark is darker than every other one and than the board of Moncton, and all of it reads', () => {
+  const dark = Board.DARK.paint, light = (hex) => Board.apart(hex, '#000000');
+  assert.equal(Board.DARK.label, 'Dark');
+  assert.deepEqual(Object.keys(dark), plain(Board.COLOUR_KEYS.fids), 'whole colours, as a design keeps them');
+  for (const { label, paint } of Board.LOOKS.concat({ label: 'Moncton', paint: RECORD.customColors })) for (const key of ['bg', 'rowOdd', 'rowEven']) assert.ok(light(dark[key]) < light(paint[key]), label + ' ' + key);
+  for (const row of ['rowOdd', 'rowEven', 'bg']) assert.ok(Board.apart(dark.text, dark[row]) >= 4.5, row);
+  assert.ok(Board.apart(dark.hdrText, dark.bg) >= 4.5);
+  assert.deepEqual(Board.readable(dark), dark);
+  // it is a look the boards have: the colours stand in their stylesheet
+  const css = read('fids-current', 'css', 'flight-display.css');
+  for (const [where, colour] of [['', dark.bg], [' #fidsTable tbody tr', dark.rowOdd], [' #fidsTable tbody tr:nth-child\\(even\\)', dark.rowEven]]) assert.match(css, new RegExp('body\\[data-fids-theme="midnight"\\]' + where + '\\s*\\{ background: ' + colour + ' !important'));
+  // the belt has a dark one already
+  assert.ok(Board.BELT_LOOKS.some((look) => look.label === 'Night' && light(look.paint.rowOdd) < 1.4));
+});
+
 // ═══ A DESIGN ═════════════════════════════════════════════════════════════
 
 test('a change taken back leaves nothing behind: the key is out, and what hung on it', () => {
@@ -138,6 +153,22 @@ test('places: one thing in each, a colour under it, never over the edge; two of 
   assert.deepEqual([words.place, clock.place], ['middle', 'left']);
   const gate = board('gids', {}, [part('text', 'card', 1)]);
   assert.deepEqual([Board.freePlaces(gate, 'text'), Board.freePlaces(gate, 'image')], [[], ['card']], 'one of each on the card of a gate');
+});
+
+test('new words take all the free room around their place, and nothing that is there moves', () => {
+  const room = (modules, place, type) => { const doc = board('fids', {}, modules), before = JSON.stringify(doc.modules), out = Board.roomFor(doc, type || 'text', place); assert.equal(JSON.stringify(doc.modules), before); return [out.place, out.span]; };
+  for (const place of ['left', 'middle', 'right']) assert.deepEqual(room([], place), ['left', 3], 'an empty strip, from ' + place);
+  assert.deepEqual(room([part('clock', 'right', 1)], 'middle'), ['left', 2], 'beside a clock');
+  assert.deepEqual(room([part('image', 'left', 1)], 'right'), ['middle', 2]);
+  assert.deepEqual(room([part('clock', 'middle', 1)], 'left'), ['left', 1], 'between two things: its own place');
+  // a colour lies under words: all of them on it, or none of them
+  assert.deepEqual(room([part('box', 'left', 3)], 'middle'), ['left', 3]);
+  assert.deepEqual(room([part('box', 'left', 2)], 'left'), ['left', 2]);
+  assert.deepEqual(room([part('box', 'left', 1)], 'right'), ['middle', 2]);
+  assert.deepEqual(room([part('box', 'left', 1), part('box', 'middle', 1)], 'left'), ['left', 1]);
+  // the rest begins in its one place, as before; a gate has one place
+  for (const type of ['image', 'clock', 'box']) assert.deepEqual(room([], 'middle', type), ['middle', 1]);
+  const card = Board.roomFor(board('gids'), 'text', 'card'); assert.deepEqual([card.place, card.span], ['card', 1]);
 });
 
 test('the older bottom is called what it shows: the city in Moncton, a map elsewhere', () => {
@@ -491,9 +522,11 @@ test('the editor of the real boards, in a browser', { timeout: 600000 * PACE }, 
   await t.test('the flight list: every change has its control, is sent, kept, undone and redone', async () => {
     await s.make('fids');
     const tried = new Set();
+    const fields = () => s.js(`[].map.call(document.querySelectorAll('#easyPanel .board-colours label'),function(n){return n.textContent;})`), lit = () => s.js(`[].map.call(document.querySelectorAll('#easyPanel .board-tile[aria-pressed="true"]'),function(n){return n.textContent;}).join()`);
     const was = await walk([
       ['theme', async () => { await s.part('Colours'); await s.press('Deep teal'); }, 'tus-teal-deep'],
-      ['customColors', async () => { await s.press('My own colours'); }, (d) => { assert.equal(d.changes.theme, 'custom'); assert.deepEqual(Object.keys(d.changes.customColors), Board.COLOUR_KEYS.fids); }],
+      ['customColors', async () => { await s.press('Dark'); assert.deepEqual(await fields(), [], 'a ready set is one press'); assert.equal(await lit(), 'Dark'); }, (d) => assert.deepEqual([d.changes.theme, d.changes.customColors], ['custom', plain(Board.DARK.paint)])],
+      ['customColors', async () => { await s.press('My own colours'); assert.deepEqual(await fields(), ['Rows 1, 3, 5', 'Rows 2, 4, 6', 'Words in the rows', 'Column titles', 'Behind the rows']); assert.equal(await lit(), 'My own colours'); }, (d) => { assert.equal(d.changes.theme, 'custom'); assert.deepEqual(Object.keys(d.changes.customColors), Board.COLOUR_KEYS.fids); }],
       ['customColors', () => s.colour('[data-colour="part"][data-key="rowOdd"]', ['#111111', '#102a43']), (d) => assert.equal(d.changes.customColors.rowOdd, '#102a43')],
       ['customColors', async () => { await s.press('Colour sets saved for YQM'); await s.press('Harbour', 'dialog[open]'); }, RECORD.presets[0].colors],
       ['font', async () => { await s.part('Letters'); await s.press('Cabinet'); }, 'cabinet'],
@@ -520,8 +553,16 @@ test('the editor of the real boards, in a browser', { timeout: 600000 * PACE }, 
     for (let i = 0; i < 60 && (await s.state()).redo; i++) await s.js(`document.querySelector('#easyRedo').click()`);
     d = await s.now();
     assert.deepEqual([d.changes, d.modules], was[was.length - 1], 'all of it again');
-    for (const [name, keys] of [['Colours', ['theme', 'customColors']], ['Letters', ['font']], ['Languages', ['langs']], ['Size of the rows', ['rowSize']], ['Airport logo', ['logo']], ['Top band', ['band']], ['Weather', ['hideWeather']], ['Under the flights', ['floor', 'floorPics']], ['Message bar', ['tickerMessages']], ['Night look', ['dayNight']]]) await backToUsual(name, keys);
-    await s.press('← All parts'); await s.press('Put everything back to the usual');
+    for (const [name, keys] of [['Letters', ['font']], ['Languages', ['langs']], ['Size of the rows', ['rowSize']], ['Airport logo', ['logo']], ['Top band', ['band']], ['Weather', ['hideWeather']], ['Under the flights', ['floor', 'floorPics']], ['Message bar', ['tickerMessages']]]) await backToUsual(name, keys);
+    // where "The usual" is one of the choices, it is the only way back
+    for (const [name, key] of [['Night look', 'dayNight'], ['Colours', 'theme']]) {
+      await s.part(name);
+      assert.deepEqual(await s.js(`[].map.call(document.querySelectorAll('#easyPanel button'),function(n){return n.textContent.trim();}).filter(function(x){return /usual/i.test(x);})`), ['The usual'], name);
+      await s.press('The usual'); d = await s.now(); assert.equal(d.changes[key], undefined, name);
+    }
+    assert.equal(d.changes.customColors, undefined);
+    await s.press('Dark'); await s.press('← All parts'); assert.match((await s.state()).panel, /Colours\s+Dark/, 'the list calls it by its name');
+    await s.press('Put everything back to the usual');
     d = await s.now();
     assert.deepEqual([d.changes, d.modules], [usual, []]);
     await s.served();
@@ -595,7 +636,7 @@ test('the editor of the real boards, in a browser', { timeout: 600000 * PACE }, 
     await s.fresh(); await s.make('gids');
     const tried = new Set();
     const was = await walk([
-      ['blocks', async () => { await s.part('The three boxes'); await s.press('Move Pictures and boarding to the left'); }, { aircraft: true, media: true, map: true, order: ['media', 'aircraft', 'map'] }],
+      ['blocks', async () => { await s.part('The boxes'); await s.press('Move Pictures and boarding to the left'); }, { aircraft: true, media: true, map: true, order: ['media', 'aircraft', 'map'] }],
       ['blocks', () => s.press('Leave it out'), { aircraft: true, media: true, map: false, order: ['media', 'aircraft', 'map'] }],
       ['bg', async () => { await s.part('Gate with no flight'); await s.press('City photos'); }, { mode: 'photo' }],
       ['bg', () => s.press('Airline scenes'), { mode: 'airline' }],
@@ -611,10 +652,17 @@ test('the editor of the real boards, in a browser', { timeout: 600000 * PACE }, 
     const gate = () => s.js(`(out.filter(function(x){return x.action==='state';}).pop()||{}).state`);
     await s.part('Gate with no flight'); assert.equal(await gate(), 'empty');
     await s.press('← All parts'); assert.equal(await gate(), 'flight');
+    await s.part('Gate with no flight'); assert.equal(await s.js(`document.querySelectorAll('#easyPanel [data-usual]').length`), 0); await s.press('The usual'); assert.equal((await s.now()).changes.bg, undefined);
     await s.js(`document.querySelector('[data-look="gate"][data-value="empty"]').click()`); await s.till('the empty gate', async () => await gate() === 'empty');
     await s.js(`document.querySelector('#easyPanel [data-go="boxes"]').click()`); assert.equal(await gate(), 'flight', 'the boxes are seen while they are changed');
     await s.press('Back to the usual');
     assert.equal((await s.now()).changes.blocks, undefined);
+    // the page and the list say what was done, and nothing that was not
+    const said = async () => { await s.press('← All parts'); const words = await s.js(`document.querySelector('#easyPanel [data-go="boxes"] span').textContent`); await s.part('The boxes'); return words; };
+    assert.equal(await said(), 'The usual');
+    await s.press('Leave it out'); assert.equal((await s.state()).page, 'The boxes'); assert.equal(await said(), 'No map');
+    await s.press('Move Flight details to the right'); assert.equal(await said(), 'Another order');
+    await s.press('Move Flight details to the left'); await s.press('Show it'); assert.equal(await said(), 'The usual');
     await s.home();
   });
 
@@ -664,12 +712,13 @@ var a=d.querySelector('.b5-welcome'),c=d.querySelector('.b5-clockwx');if(a&&c){v
 
   await t.test('what is added: a lit place, words in two languages, moved, wider, under it a colour, taken out', async () => {
     await s.fresh(); await s.make('fids');
-    await s.press('Words');
-    assert.equal((await s.state()).page, 'Where do you want it?');
-    await s.lit(3);
-    assert.deepEqual(await s.js(`[].map.call(document.querySelectorAll('.board-places button'),function(b){return b.textContent;})`), ['Left', 'Middle', 'Right']);
-    await s.press('Left', '.board-places');
+    // the strip is empty: the words have all of it, whichever place is picked, so nothing is asked
+    await s.press('Add words'); assert.equal((await s.state()).page, 'Words');
     let d = await s.now();
+    assert.deepEqual(d.modules.map((m) => [m.type, m.place, m.span]), [['text', 'left', 3]]);
+    assert.deepEqual(await s.js(`[].map.call(document.querySelectorAll('#easyPanel .board-row > span'),function(n){return n.textContent;})`), ['Line up', 'Place', 'Width', 'Height'], 'no row has the name of the page');
+    await s.press('← All parts'); assert.match((await s.state()).panel, /Your words take all the room\. Make them narrower first\./);
+    await s.part('Words');
     const ready = d.modules[0].props.text;
     assert.deepEqual(Object.keys(ready).sort(), NINE.slice().sort(), 'it begins in all nine languages');
     assert.deepEqual([ready.en, ready.fr], ['WELCOME TO MONCTON', 'BIENVENUE À MONCTON']);
@@ -682,6 +731,13 @@ var a=d.querySelector('.b5-welcome'),c=d.querySelector('.b5-clockwx');if(a&&c){v
     await type('fr', 'Bonjour');
     d = await s.now();
     assert.deepEqual(d.modules[0].props.text, { en: 'Hello there', fr: 'Bonjour' });
+    // a long sentence is cut short in the list: it pushes nothing out of the panel
+    await type('en', 'The parking lot is closed for snow removal until seven this evening'); await s.now(); await s.press('← All parts');
+    assert.deepEqual(await s.js(`(function(){var end=document.querySelector('#easyPanel .board-list').getBoundingClientRect().right;return [].filter.call(document.querySelectorAll('#easyPanel .board-list span'),function(n){return n.getBoundingClientRect().right>end;}).map(function(n){return n.textContent;});})()`), []);
+    // and too long for a third; made short again, it may be narrow at once
+    const narrow = () => s.js(`document.querySelector('[data-act="span"][data-value="1"]').title`);
+    await s.part('Words'); assert.equal(await narrow(), 'The words are too long for it');
+    await type('en', 'Hello there'); await s.now(); assert.equal(await narrow(), '');
     assert.match((await s.state()).panel, /In every language of this screen\./, 'two languages are enough here');
     // the others, only if somebody likes
     await s.press('Other languages'); await s.window('The same words in other languages');
@@ -689,7 +745,8 @@ var a=d.querySelector('.b5-welcome'),c=d.querySelector('.b5-clockwx');if(a&&c){v
     await s.js(`(function(n){n.value='مرحبا';n.dispatchEvent(new Event('input',{bubbles:true}));})(document.querySelector('dialog[open] [data-nine="ar"]'))`);
     await s.press('Done', 'dialog[open]');
     assert.deepEqual((await s.now()).modules[0].props.text, { en: 'Hello there', fr: 'Bonjour', ar: 'مرحبا' });
-    assert.equal(await s.js(`document.querySelector('[data-word="en"]').maxLength`), 60, 'as many letters as its place takes');
+    assert.equal(await s.js(`document.querySelector('[data-word="en"]').maxLength`), 180, 'as many letters as its place takes');
+    await s.press('One third'); assert.equal(await s.js(`document.querySelector('[data-word="en"]').maxLength`), 60);
     await s.press('Two thirds'); assert.deepEqual([(await s.now()).modules[0].span, await s.js(`document.querySelector('[data-word="en"]').maxLength`)], [2, 120]);
     await s.press('One third'); await s.press('Right');
     assert.deepEqual((await s.now()).modules.map((m) => [m.place, m.span]), [['right', 1]]);
@@ -697,7 +754,9 @@ var a=d.querySelector('.b5-welcome'),c=d.querySelector('.b5-clockwx');if(a&&c){v
     d = await s.now();
     assert.deepEqual([d.modules[0].props.align, d.modules[0].props.color], ['left', '#f9c20b']);
     await s.press('The usual colour'); assert.equal((await s.now()).modules[0].props.color, undefined);
-    await s.press('← All parts'); await s.press('Colour box'); await s.lit(3);
+    await s.press('← All parts'); assert.doesNotMatch((await s.state()).panel, /all the room/); await s.press('Colour box'); await s.lit(3);
+    assert.equal((await s.state()).page, 'Where do you want it?');
+    assert.deepEqual(await s.js(`[].map.call(document.querySelectorAll('.board-places button'),function(b){return b.textContent;})`), ['Left', 'Middle', 'Right']);
     // the words that stand there do not run through the name of the place
     assert.match(await s.js(`getComputedStyle(document.querySelector('.board-places [data-place="right"]')).backgroundColor`), /^rgb\(/);
     await s.press('Right', '.board-places'); await s.press('All of it');
@@ -737,6 +796,57 @@ var a=d.querySelector('.b5-welcome'),c=d.querySelector('.b5-clockwx');if(a&&c){v
 return {scrolls:b.scrollHeight>b.clientHeight+40,count:all.length,under:all.filter(function(n){n.focus();return n.getBoundingClientRect().bottom>b.querySelector('.easy-foot').getBoundingClientRect().top+1;}).map(function(n){return n.textContent.trim();})};})()`);
     assert.ok(hidden.scrolls && hidden.count > 5, JSON.stringify(hidden)); assert.deepEqual(hidden.under, []);
     await s.key('Escape'); await s.size(1200, 760); await s.home();
+  });
+
+  await t.test('the message bar leads to words of your own, and the middle of a gate to a picture: one press each', async () => {
+    await s.fresh(); await s.make('fids');
+    await s.part('Message bar'); assert.match((await s.state()).panel, /Another sentence\? It goes above this bar\./);
+    await s.press('Your own words'); assert.equal((await s.state()).page, 'Words');
+    let d = await s.now(); assert.deepEqual(d.modules.map((m) => [m.type, m.span]), [['text', 3]]);
+    // once there are some, the button goes to them
+    await s.part('Message bar'); await s.press('Your own words'); assert.equal((await s.state()).page, 'Words'); assert.equal((await s.now()).modules.length, 1);
+    await s.press('Take it out'); await s.press('Clock'); await s.lit(3); await s.press('Left', '.board-places'); await s.press('All of it'); await s.now();
+    await s.part('Message bar'); assert.match((await s.state()).panel, /There is no free place for your own words\./); assert.equal(await s.js(`document.querySelector('.board-more button').disabled`), true);
+    await s.home();
+    await s.fresh(); await s.make('gids');
+    const middle = () => s.till('the middle box', () => s.js(`(function(){var m=came.filter(function(x){return x.event==='parts';}).pop(),p=m&&m.parts.filter(function(x){return x.part==='media'&&x.shown!==false;})[0],o=document.querySelector('.board-over').getBoundingClientRect();return p?[o.left+(p.rect.x+p.rect.w/2)*o.width/1920,o.top+(p.rect.y+p.rect.h/2)*o.height/1080]:null;})()`));
+    const [x, y] = await middle(); for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) await s.mouse(type, x, y);
+    await s.till('its page', async () => (await s.state()).page === 'The boxes');
+    const first = () => s.js(`document.querySelector('#easyPanel h2').nextElementSibling.textContent`);
+    assert.equal(await first(), 'Put a picture here', 'it stands first');
+    await s.press('Put a picture here'); await s.window('Sea'); await s.press('Sea', 'dialog[open]');
+    d = await s.now(); assert.deepEqual(d.modules.map((m) => [m.type, m.place, m.props.src]), [['image', 'card', R2 + 'sea.svg']]);
+    assert.equal((await s.state()).page, 'Picture');
+    await s.part('The boxes'); await s.press('Flight details', '#easyPanel .board-boxes'); assert.notEqual(await first(), 'Put a picture here', 'only for the box that takes one');
+    await s.press('Pictures and boarding', '#easyPanel .board-boxes'); await s.press('Change the picture here'); assert.equal((await s.state()).page, 'Picture');
+    await s.home();
+  });
+
+  await t.test('the waiting line stays until the loading screen of the board has gone, so the first click counts; one that never goes is taken away', async () => {
+    // what is seen of the loading screen at the moment the waiting line goes
+    const watch = () => s.js(`(function(){window.gone=null;window.readyAt=0;addEventListener('message',function(e){if(e.data&&e.data.event==='ready'&&!readyAt)readyAt=performance.now();});var box=document.querySelector('#boardStage');var eye=new MutationObserver(function(){var w=box.querySelector('.board-wait'),f=box.querySelector('.board-frame iframe');if(!w||!w.hidden||!f||!readyAt||gone)return;var n=f.contentDocument.getElementById('fidsLoader'),c=n&&f.contentWindow.getComputedStyle(n);gone={seen:c&&c.display!=='none'?Number(c.opacity):0,after:performance.now()-readyAt};eye.disconnect();});eye.observe(box,{subtree:true,childList:true,attributes:true});})()`);
+    for (const family of ['fids', 'gids', 'bids']) {
+      await s.fresh(); await watch(); await s.make(family);
+      const now = await s.till('the waiting line goes', () => s.js('window.gone'), 30000);
+      assert.ok(now.seen <= 0.01, family + ': ' + JSON.stringify(now));
+      await s.home();
+    }
+    // one that stays: it is waited for a while, then it is not on the picture either
+    await s.fresh(); await watch();
+    await s.js(`(function(){var iv=setInterval(function(){var f=document.querySelector('.board-frame iframe'),n=null;try{n=f.contentDocument.getElementById('fidsLoader');}catch(e){}if(!n)return;clearInterval(iv);n.style.setProperty('display','flex','important');n.style.setProperty('opacity','1','important');},5);})()`);
+    await s.make('gids');
+    const now = await s.till('the waiting line goes all the same', () => s.js('window.gone'), 30000);
+    assert.equal(now.seen, 0); assert.ok(now.after > 3000 && now.after < 4000 + 2500 * PACE, JSON.stringify(now));
+    await s.home();
+  });
+
+  await t.test('the small picture of a gate has its map, on the first card and on the card of a design', async () => {
+    const map = (card) => s.js(`(function(){var f=document.querySelector('${card} .board-thumb iframe.is-there');if(!f)return null;var d=f.contentDocument,b=d.getElementById('gateMapBox'),m=d.querySelector('img#ocDesignMap');if(!m)return {map:false};return m.decode().then(function(){var c=document.createElement('canvas');c.width=m.naturalWidth;c.height=m.naturalHeight;var g=c.getContext('2d');g.drawImage(m,0,0);var x=g.getImageData(0,0,c.width,c.height).data,n={},black=0,i;for(i=0;i<x.length;i+=4){n[(x[i]>>3)+','+(x[i+1]>>3)+','+(x[i+2]>>3)]=1;if(x[i]+x[i+1]+x[i+2]<12)black++;}return {map:true,wide:Math.abs(m.offsetWidth-b.offsetWidth)<2&&Math.abs(m.offsetHeight-b.offsetHeight)<2,colours:Object.keys(n).length,black:black/(x.length/4)};});})()`);
+    const good = async (card) => { const now = await s.till('the picture of ' + card, () => map(card), 40000); assert.ok(now.map && now.wide && now.colours > 100 && now.black < 0.2, card + ' ' + JSON.stringify(now)); };
+    await s.fresh(); await good('[data-make="gids"]');
+    await s.make('gids'); await s.part('Letters'); await s.press('AC Nord Text'); const id = (await s.now()).id; await s.home();
+    await good('[data-picture="' + id + '"]');
+    await s.go(); await good('[data-picture="' + id + '"]');
   });
 
   await t.test('a place is given up with Esc or Cancel, and nothing was added', async () => {

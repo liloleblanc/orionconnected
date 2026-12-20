@@ -882,6 +882,9 @@ body:not(.sidebar-open) #fidsBoard {
   color: rgba(255, 255, 255, 0.7);
   flex-shrink: 0;
 }
+/* On a light board every word of the menu bar is navy (menubar.js): navy on the
+   blue of this card was next to nothing. Its words stay white there too. */
+body.fids-light-board .mbar-panel #cuStudioLink * { color: #ffffff !important; }
 
 /* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
    v23172 — THE CONSOLE IS ISOLATED FROM BOARD STYLING

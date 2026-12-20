@@ -171,6 +171,20 @@
            signed in) is gone: signed out, the menu shows nothing at all, and
            a signed-in role decides the sections (js/editor-roles.js). -->
 
+      <!-- ─── 0. DISPLAY STUDIO ─── the one designer, first in Customize and
+           whole on every screen. Its data-sec decides who sees it, as before;
+           what follows begins its own section. The link opens the Studio for
+           the airport this board shows (menu.js cuStudioAddress sets its ?ap=
+           when it is pressed). -->
+      <a href="studio/" id="cuStudioLink" class="studio-menu-card" data-sec="look-adv" target="_blank" rel="noopener">
+        <span class="studio-menu-card-icon">✎</span>
+        <span class="studio-menu-card-text">
+          <span class="studio-menu-card-title">Open the Display Studio</span>
+          <span class="studio-menu-card-sub">Change a screen, then put it on a TV.</span>
+        </span>
+        <span class="studio-menu-card-arrow">→</span>
+      </a>
+
       <!-- ─── 1. THEME AND COLOURS ─── v24260: the theme, the Custom Colors
            editor and its presets are gone: the settings page has the same
            looks, the same five colours and the sets of the airport (Look,
@@ -240,19 +254,6 @@
       </div>
       <div id="cuTickerSummary" data-sec="display-opts" style="font-size:13px;line-height:1.5;color:#d1d5db;margin-bottom:6px;"></div>
       <div data-sec="display-opts" style="font-size:11px;line-height:1.5;color:#9ca3af;margin-bottom:14px;">Picked on the <a id="cuTickerSettingsLink" href="https://settings.orionconnected.com/#look" target="_blank" rel="noopener noreferrer" style="color:#f0b429;">settings page</a> (Look, Messages on the scrolling bar), from ready-made messages written in all nine board languages.</div>
-
-      <!-- ─── 3c1. DISPLAY STUDIO ─── v24238: the one designer. The Template
-           Designer and its "Copy this screen into a template" are retired;
-           this link opens the Studio for the airport this board shows
-           (menu.js cuStudioAddress sets its ?ap= when it is pressed). -->
-      <a href="studio/" id="cuStudioLink" class="studio-menu-card" data-sec="look-adv" target="_blank" rel="noopener">
-        <span class="studio-menu-card-icon">✎</span>
-        <span class="studio-menu-card-text">
-          <span class="studio-menu-card-title">Open the Display Studio</span>
-          <span class="studio-menu-card-sub">Design a screen for this airport, then pick which TVs play it. Opens in a new tab.</span>
-        </span>
-        <span class="studio-menu-card-arrow">→</span>
-      </a>
 
       <!-- ─── 3c2. LOGOS ─── v24250: the airport logo box of this browser
            (Save, Clear) is gone, and no board reads what it kept
