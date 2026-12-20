@@ -653,6 +653,7 @@ test('the editor of the real boards, in a browser', { timeout: 600000 * PACE }, 
     await s.part('Gate with no flight'); assert.equal(await gate(), 'empty');
     await s.press('← All parts'); assert.equal(await gate(), 'flight');
     await s.part('Gate with no flight'); assert.equal(await s.js(`document.querySelectorAll('#easyPanel [data-usual]').length`), 0); await s.press('The usual'); assert.equal((await s.now()).changes.bg, undefined);
+    await s.press('← All parts');
     await s.js(`document.querySelector('[data-look="gate"][data-value="empty"]').click()`); await s.till('the empty gate', async () => await gate() === 'empty');
     await s.js(`document.querySelector('#easyPanel [data-go="boxes"]').click()`); assert.equal(await gate(), 'flight', 'the boxes are seen while they are changed');
     await s.press('Back to the usual');
@@ -1000,7 +1001,7 @@ return {scrolls:b.scrollHeight>b.clientHeight+40,count:all.length,under:all.filt
     const version = async () => (await s.call('GET', '/api/studio/live/YQM/' + doc.id)).json, earlier = 'The TV still shows the earlier version. Send the change to Gate 4';
     assert.equal(await bar(), '');
     const before = await version();
-    const change = async (words) => { await s.part('The three boxes'); await s.press(words); await s.served(); };
+    const change = async (words) => { await s.part('The boxes'); await s.press(words); await s.served(); };
     await change('Move Pictures and boarding to the left');
     await s.till('the bar says it', async () => (await bar()) === earlier);
     assert.equal((await version()).version, before.version, 'the TV has the earlier one');

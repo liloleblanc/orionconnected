@@ -164,7 +164,8 @@ var g=null;for(var p=e;p&&!g;p=p.parentElement){var b=getComputedStyle(p).backgr
 var k=c.color+g;if(g&&!seen[k]){seen[k]=1;out.push({words:n.data.trim().slice(0,30),on:e.className||e.tagName,ink:c.color,ground:g});}}});return out;})()`;
 // how far what is drawn in a cell runs out of it (0: nothing does), and the
 // smallest letters in it
-const CELLS = `[].map.call(document.querySelectorAll('.oc-d-cell'),function(c){var b=c.getBoundingClientRect(),o={id:c.getAttribute('data-id'),x:b.left,y:b.top,r:b.right,b:b.bottom,out:0,small:999,way:''},w=c.querySelector('.oc-d-words,.oc-d-clock');
+// (a turn of the box at a gate lets the card before it fade away on top: that copy is not read)
+const CELLS = `[].filter.call(document.querySelectorAll('.oc-d-cell'),function(c){return !c.closest('[data-ad-fading]');}).map(function(c){var b=c.getBoundingClientRect(),o={id:c.getAttribute('data-id'),x:b.left,y:b.top,r:b.right,b:b.bottom,out:0,small:999,way:''},w=c.querySelector('.oc-d-words,.oc-d-clock');
 if(w){o.way=w.getAttribute('data-way');var g=document.createRange();g.selectNodeContents(w);[].forEach.call(g.getClientRects(),function(r){if(r.width>.5)o.out=Math.max(o.out,b.left-r.left,r.right-b.right,b.top-r.top,r.bottom-b.bottom);});[].concat([].slice.call(w.querySelectorAll('*'))).forEach(function(e){if(e.offsetHeight&&e.textContent.trim())o.small=Math.min(o.small,parseFloat(getComputedStyle(e).fontSize));});}return o;})`;
 
 // ── the world around the boards ────────────────────────────────────────────
@@ -448,9 +449,9 @@ test('a picture sent to the library after the board read it is there at once: un
 test('on a TV: a published design plays, follows a new version without a reload, outlives a silent server, and leaves the usual board', { timeout: 200000 * PACE }, async (t) => {
   const w = await open(t); if (!w) return;
   // the light behind the logo is measured at one of the board's own turns, up to
-  // two seconds after its rows are there: done here at once, or a picture taken
-  // before it shows the light wider
-  const go = async (q) => { await w.cdp.send('Page.navigate', { url: w.origin + '/fids.html?ap=YQM&holiday=none' + q }); await w.till('the board', () => w.js(`document.readyState==='complete'&&location.search.indexOf(${JSON.stringify(q || 'holiday')})!==-1&&/AC649/.test(document.getElementById('fidsTable').textContent)&&${READY.fids}`)); await w.js('_fidsBannerBand();1'); };
+  // two seconds after its rows are there: done here at once, when the letters it
+  // is measured by are in, or a picture taken before it shows the light wider
+  const go = async (q) => { await w.cdp.send('Page.navigate', { url: w.origin + '/fids.html?ap=YQM&holiday=none' + q }); await w.till('the board', () => w.js(`document.readyState==='complete'&&location.search.indexOf(${JSON.stringify(q || 'holiday')})!==-1&&/AC649/.test(document.getElementById('fidsTable').textContent)&&${READY.fids}`)); await w.still(); await w.js('_fidsBannerBand();1'); };
   const shown = () => w.js("JSON.stringify([getComputedStyle(document.body).getPropertyValue('--fids-band-1').trim(),document.querySelectorAll('#ocDesignFoot').length,document.body.getAttribute('data-fids-theme')])");
   await go(''); const usual = w.keep('tv-usual', await w.still());
   // no design behind the id: the board of every day, pixel for pixel
@@ -543,7 +544,9 @@ test('what is added stays in its place and can be read: words on either side, da
   for (const langs of [['en', 'fr'], ['de', 'pt'], ['ja', 'ar']]) for (const mods of [
     [say('card', 1, { align: 'right' }), hour('card', 1, {})], [photo('card', 1, 'teal'), say('card', 1, { align: 'right' }), hour('card', 1, {}), box('card', 1, '#10233f')], [hour('card', 1, { align: 'right' })]
   ]) {
-    assert.equal((await s.show(design('gids', { langs }, mods))).event, 'applied'); await w.till('the card', () => s.inside("document.querySelectorAll('.oc-d-card .oc-d-cell').length===" + mods.filter((m) => m.type !== 'box').length), 10000);
+    assert.equal((await s.show(design('gids', { langs }, mods))).event, 'applied'); await w.till('the card', () => s.inside("document.querySelectorAll('#gateAdCarousel > .oc-d-card .oc-d-cell').length===" + mods.filter((m) => m.type !== 'box').length), 10000);
+    // the box takes a turn just now, as it does every 22 seconds: the copy that fades away is not a second card
+    assert.equal(await s.inside("_gateAdTurnNow();!!document.querySelector('[data-ad-fading] .oc-d-card')"), true);
     const { c } = await cells('gate card ' + langs), by = [...c].sort((a, b) => a.y - b.y), card = (await s.parts()).places[0].rect;
     for (let i = 1; i < by.length; i++) assert.ok(by[i].y >= by[i - 1].b - 1, by[i].id + ' is under ' + by[i - 1].id + ', not over it');
     assert.ok(by.every((x) => x.x >= card.x - 1 && x.r <= card.x + card.w + 1 && x.y >= card.y - 1 && x.b <= card.y + card.h + 1 && x.small >= 18), JSON.stringify(by));
