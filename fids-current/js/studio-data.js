@@ -8,19 +8,58 @@
   // v23970 — statuses travel as these canonical English codes ('On time',
   // 'Boarding'…): the scene rules compare them, and studio-render.js turns
   // them into the screen's language (statusText) only when it draws them.
-  // The preview flights, weather and times below are sample data.
+  // THE EXAMPLE FLIGHTS OF THE STUDIO (js/studio-examples.js): those of the
+  // airport it is open for, the same as in the previews of the real boards.
+  // The Studio's page has the file beside this one; the player asks for it when
+  // it previews a design for the staff, so a TV never has it at all.
+  const root = typeof globalThis !== 'undefined' ? globalThis : {};
+  const ownAddress = root.document && root.document.currentScript && root.document.currentScript.src || '';
+  let previewAirport = 'YQM';
+  let asking = null;
+  function exampleTable() {
+    if (root.OrionStudioExamples) return root.OrionStudioExamples;
+    return typeof module === 'object' && module.exports && typeof require === 'function' ? require('./studio-examples.js') : null;
+  }
+  function exampleTableAsked() {
+    if (exampleTable() || !/\/studio-data\.js/.test(ownAddress)) return Promise.resolve(exampleTable());
+    if (!asking) asking = new Promise(function (done) {
+      const script = root.document.createElement('script');
+      script.src = ownAddress.replace('/studio-data.js', '/studio-examples.js');
+      script.onload = function () { done(exampleTable()); };
+      script.onerror = function () { asking = null; done(null); };
+      root.document.head.appendChild(script);
+    });
+    return asking;
+  }
+  // the city of a code as the boards name it (shared-names.js), in the letters
+  // a feed writes it in: Port of Spain, Val-d'Or, Fort McMurray
+  function cityName(code) {
+    const said = root.FIDS_SHARED_CITY && root.FIDS_SHARED_CITY[code];
+    if (typeof said !== 'string') return code;
+    return said.toLowerCase().replace(/(^|-d'|[\s\-(./])(mc)?(\p{L})/gu, function (all, before, mac, letter) { return before + (mac ? 'Mc' : '') + letter.toUpperCase(); })
+      .replace(/([\s-])(Of|De|La)(?=[\s-])/g, function (all, before, word) { return before + word.toLowerCase(); });
+  }
+  function exampleRows(iata, direction) {
+    const table = exampleTable();
+    if (!table) return [];
+    return table.of(iata)[direction === 'arrivals' ? 'arr' : 'dep'].map(function (one) {
+      const row = { flight: one.airline + ' ' + one.number, airline: one.airline, city: cityName(one.far), airport: one.far, gate: one.gate, belt: one.belt, time: readableTime('T' + one.time), status: readableStatus(one.status) };
+      delete row[direction === 'arrivals' ? 'gate' : 'belt'];
+      return row;
+    });
+  }
+  // what stands there before the first answer is in: the list of the airport
+  // the Studio was opened for last (choose)
   const PREVIEW_FLIGHTS = Object.freeze({
-    departures: Object.freeze([
-      { flight: 'AC 1983', airline: 'AC', city: 'Toronto', airport: 'YYZ', gate: '4', time: '5:30 AM', status: 'On time' }, // i18n-ok: data
-      { flight: 'PD 2294', airline: 'PD', city: 'Toronto', airport: 'YTZ', gate: '3', time: '6:15 AM', status: 'On time' }, // i18n-ok: data
-      { flight: 'AC 7753', airline: 'AC', city: 'Ottawa', airport: 'YOW', gate: '4', time: '7:10 AM', status: 'Boarding' }, // i18n-ok: data
-      { flight: 'AC 7995', airline: 'AC', city: 'Montréal', airport: 'YUL', gate: '4', time: '11:05 AM', status: 'Delayed' }, // i18n-ok: data
-      { flight: 'PB 923', airline: 'PB', city: 'Mont-Joli', airport: 'YYY', gate: '2', time: '11:25 AM', status: 'On time' } // i18n-ok: data
-    ]),
-    arrivals: Object.freeze([
-      { flight: 'AC 1983', airline: 'AC', city: 'Toronto', airport: 'YYZ', belt: '1', time: '9:08 PM', status: 'Arrived' } // i18n-ok: data
-    ])
+    get departures() { return exampleRows(previewAirport, 'departures'); },
+    get arrivals() { return exampleRows(previewAirport, 'arrivals'); }
   });
+  // the example weather of the airport, as a TV reads the real one (metWeather)
+  function exampleWeather(iata, timezone) {
+    const table = exampleTable(), place = root.AIRPORT_COORDS && root.AIRPORT_COORDS[iata], words = root.BoardStrings;
+    const read = table && place ? metWeather(table.weather(place[0], place[1], Date.now()), words && words.tempUnit ? words.tempUnit('', timezone) : 'C') : null;
+    return read || { temperature: 22, unit: 'C', condition: 'Clear' }; // i18n-ok: data
+  }
 
   function clone(value) { return JSON.parse(JSON.stringify(value)); }
 
@@ -221,12 +260,13 @@
     return height < -0.833;
   }
 
-  function previewAdapter() {
+  function previewAdapter(airport) {
+    const iata = String(airport && airport.iata || previewAirport).toUpperCase();
     return {
       id: 'preview',
       mode: 'preview',
-      async flights(direction) { return clone(direction === 'arrivals' ? PREVIEW_FLIGHTS.arrivals : PREVIEW_FLIGHTS.departures); },
-      async weather() { return { temperature: 22, unit: 'C', condition: 'Clear', icon: '../logos/weather/animated/clear-day.svg' }; }, // i18n-ok: data
+      async flights(direction) { await exampleTableAsked(); return exampleRows(iata, direction); },
+      async weather() { await exampleTableAsked(); return exampleWeather(iata, airport && airport.timezone); },
       async checkin() { return { counters: ['01', '02', '03', '04'], airline: 'Air Canada', state: 'Open' }; }, // i18n-ok: data
       async baggage() { return { belt: '1', unloaded: 98, expected: 146, transfers: 12, priority: 4, health: 'Online' }; }, // i18n-ok: data
       async health() { return { ok: true, source: 'preview', checkedAt: new Date().toISOString() }; }
@@ -382,6 +422,7 @@
 
   function choose(options) {
     const settings = options || {};
+    if (settings.airport && settings.airport.iata) previewAirport = String(settings.airport.iata).toUpperCase();
     if (settings.mode === 'pilot') {
       let primary;
       try {
@@ -395,11 +436,11 @@
           async baggage() { throw error; }
         };
       }
-      return fallbackAdapter(primary, previewAdapter());
+      return fallbackAdapter(primary, previewAdapter(settings.airport));
     }
     if (settings.mode === 'live' && settings.fetchFunction) return httpAdapter(settings.fetchFunction, settings.airport, settings.endpoints);
     if (settings.mode === 'legacy' && settings.browserWindow) return legacyReadOnlyAdapter(settings.browserWindow);
-    return previewAdapter();
+    return previewAdapter(settings.airport);
   }
 
   return {

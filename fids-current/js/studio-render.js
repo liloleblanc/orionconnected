@@ -1095,7 +1095,8 @@
     const desks = modules.find(function (module) { return module.type === 'counter-status'; });
     const airline = airlineOf(brand && brand.props.airline);
     const rows = context.rows || {};
-    const departures = rows.departures || [];
+    // (as on its TV, studio-data.js tvRows: a flight that has left is off it)
+    const departures = (rows.departures || []).filter(function (row) { return row[4] !== 'Departed'; });
     if (airline) airline.mark = ckMark(airline);
     return Object.assign({}, context, {
       languages: Array.isArray(context.languages) && context.languages.length ? context.languages : airportPair(context),

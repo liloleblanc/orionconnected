@@ -666,7 +666,8 @@ test('the preview: ten past ten with flights to match, nothing looked up, and th
   const ten = (rows, where) => {
     assert.deepEqual(rows.slice(0, 3), [['9:55 AM', 'Departed'], ['10:20 AM', 'Final call'], ['10:35 AM', 'Boarding']], where + ' ' + JSON.stringify(rows.slice(0, 5)));
     const at = (x) => { const m = /(\d+):(\d+) ([AP])M/.exec(x); return (m[1] % 12 + (m[3] === 'P' ? 12 : 0)) * 60 + +m[2]; };
-    for (const [time, status] of rows.slice(3, 12)) { assert.ok(at(time) >= 640, where + ' ' + time); assert.doesNotMatch(status, /Departed|Boarding|Final call/, where + ' ' + time + ' ' + status); }
+    assert.deepEqual(rows[3], ['10:50 AM', 'Delayed'], where);
+    for (const [time, status] of rows.slice(4, 12)) { assert.equal(status, 'On time', where + ' ' + time); assert.ok(at(time) >= 670, where + ' ' + time); assert.doesNotMatch(status, /Departed|Boarding|Final call/, where + ' ' + time + ' ' + status); }
     assert.ok(rows.length > 8, where);
   };
   ten(await read(), 'Moncton'); assert.match(await s.inside("document.querySelector('.fids-banner-time').textContent"), /10:10/);
@@ -680,7 +681,7 @@ test('the preview: ten past ten with flights to match, nothing looked up, and th
   s = await studio(w, 'bids');
   const belt = JSON.parse(await s.inside("JSON.stringify([].map.call(document.querySelectorAll('#baggageView .b5-row'),function(r){return [r.querySelector('.b5-tm').textContent.trim(),r.querySelector('.b5-st').textContent.trim()];}))"));
   assert.ok(belt.length > 1 && belt.every(([time]) => /^(9|10|11):\d\d ?am$/i.test(time)), JSON.stringify(belt));
-  // an airport with no example list of its own, five hours behind, at the hour of its own place
+  // another airport, five hours behind, at the hour of its own place
   await w.js("log.length=0;f.src='/fids.html?ap=YYZ&studio=1&holiday=none'"); await w.till('Toronto', () => w.js("log.some(function(m){return m.event==='ready'&&m.airport==='YYZ';})"));
   s = { inside: s.inside }; await w.till('its flights', async () => (await read()).length > 3); ten(await read(), 'Toronto');
   assert.deepEqual(w.asked.filter((x) => LOOKUP.test(x)), [], 'nothing is looked up'); assert.deepEqual(w.errors, []);
@@ -689,7 +690,7 @@ test('the preview: ten past ten with flights to match, nothing looked up, and th
 test('the preview of a gate: a still picture stands where the map is until its streets are there, and nothing is looked up', { timeout: 120000 }, async (t) => {
   const w = await open(t); if (!w) return;
   const s = await studio(w, 'gids', '&gate=4&scene=ad');
-  assert.match(await s.inside("document.querySelector('#gateView').textContent"), /11:05 ?am/i, 'the flight of the gate is of this morning');
+  assert.match(await s.inside("document.querySelector('#gateView').textContent"), /11:10 ?am/i, 'the flight of the gate is of this morning');
   // the picture: over the whole box, the ground in it, the line and the two places
   const look = `(function(){var c=document.getElementById('ocDesignMap'),b=document.getElementById('gateMapBox');if(!c||c.getAttribute('data-ready')!=='1')return null;var a=c.getBoundingClientRect(),d=b.getBoundingClientRect(),x=c.getContext('2d').getImageData(0,0,c.width,c.height).data,n={},black=0,i,k,white=0;for(i=0;i<x.length;i+=4){k=(x[i]>>3)+','+(x[i+1]>>3)+','+(x[i+2]>>3);n[k]=1;if(x[i]+x[i+1]+x[i+2]<12)black++;if(x[i]>250&&x[i+1]>250&&x[i+2]>250)white++;}return {off:Math.max(Math.abs(a.left-d.left),Math.abs(a.top-d.top),Math.abs(a.width-d.width),Math.abs(a.height-d.height)),colours:Object.keys(n).length,black:black/(x.length/4),white:white};})()`;
   const pic = await w.till('the still picture', () => s.inside(look), 15000);
@@ -703,6 +704,98 @@ test('the preview of a gate: a still picture stands where the map is until its s
   assert.equal(said, '404,404,404,404,404,404,404'); assert.deepEqual(w.asked.filter((x) => LOOKUP.test(x) || /^(PUT|POST|DELETE)/.test(x)), []);
   assert.ok(w.asked.includes('GET /api/airport-config/YQM'), 'the settings of the airport are still read'); assert.deepEqual(w.errors, []);
 });
+
+// ── THE EXAMPLE FLIGHTS ────────────────────────────────────────────────────
+// (js/studio-examples.js; what they are made of is in tests/studio-examples.test.js)
+const Examples = require('../fids-current/js/studio-examples.js');
+const squeeze = (v) => String(v || '').replace(/\s+/g, ' ').trim();
+// every address the page asks, from the first on: 'GET /js/x.js' for the files
+// of the site, 'GET host/path' for another host
+async function listen(w) {
+  const out = [];
+  w.cdp.on((m) => { if (m.method !== 'Network.requestWillBeSent') return; const u = new URL(m.params.request.url); if (!/^https?:$/.test(u.protocol)) return; out.push(m.params.request.method + ' ' + (u.origin === w.origin ? '' : u.hostname) + u.pathname); });
+  await w.cdp.send('Network.enable');
+  return out;
+}
+// all a preview may ask, by its exact address: the files of the site, the
+// settings of the airport, the pictures. The weather and the flights are made in
+// the page. Anything else fails here, so nothing new is asked unseen.
+const PREVIEW_ASKS = [
+  /^GET \/(js|css|fonts|logos|textures|aircraft|img|images|media|ads|earth|data\/(gates|taxi|hotels)|tiles\/osm)\/[^?]*\.(js|css|svg|png|webp|jpe?g|gif|avif|woff2?|mp4|json)$/,
+  /^GET \/data\/(ad-city-videos|airline-colors)\.js$/, /^GET \/mapcdn\/leaflet(-arc)?\.js$/, /^GET cdnjs\.cloudflare\.com\/ajax\/libs\/qrcodejs\/1\.0\.0\/qrcode\.min\.js$/,
+  /^GET \/(frame|menu|fids|gids|bids)\.html$/, /^GET \/favicon\.ico$/, /^GET \/logoimg$/, /^GET \/wxsun$/,
+  /^GET fids-proxy\.n-leblanc1984\.workers\.dev\/api\/(airport-config\/[A-Z]{3}|airline-override\/[A-Z]{3}|media-library|media-assignments|dry-dock)$/,
+  /^GET fids-proxy\.n-leblanc1984\.workers\.dev\/accor\/catalog\/v1\/hotels$/,
+  /^GET (fonts\.googleapis\.com\/css2|images\.unsplash\.com\/photo-[\w-]+|api\.openverse\.org\/v1\/images\/)$/
+];
+async function preview(w, family, ap, extra) {
+  await w.cdp.send('Page.navigate', { url: w.origin + '/frame.html' });
+  await w.till('the page of the Studio', () => w.js('typeof send==="function"&&location.pathname==="/frame.html"'));
+  await w.js(`localStorage.clear();log.length=0;f.src='/${family}.html?ap=${ap}&studio=1&holiday=none${extra || ''}'`);
+  await w.till(ap + ' ready', () => w.js("log.some(function(m){return m.event==='ready';})"));
+  return (e) => w.js(`f.contentWindow.eval(${JSON.stringify(e)})`);
+}
+test('the examples of a preview are the flights of its airport, every row with its weather, and every address it asks is known', { timeout: 150000 }, async (t) => {
+  const w = await open(t); if (!w) return;
+  const asked = await listen(w);
+  const LIST = "JSON.stringify([].map.call(document.querySelectorAll('#fidsTable tbody tr'),function(r){var c=function(k){return (r.querySelector('td.td-'+k)||{}).textContent||'';};return [r.textContent,c('wx'),c('gate'),c('status')];}))";
+  const shown = {};
+  for (const ap of ['YQM', 'YHZ', 'NBO']) {
+    const inside = await preview(w, 'fids', ap), want = Examples.of(ap).dep;
+    // (no row waits for its turn: all of the weather is there with the flights)
+    const rows = await w.till(ap + ' with its weather', async () => { const r = JSON.parse(await inside(LIST)).map((x) => x.map(squeeze)); return r.length > 4 && r.every((x) => /^.*-?\d+°/.test(x[1])) && r; }, 5000);
+    shown[ap] = rows;
+    const fit = want.slice(0, rows.length);
+    assert.ok(rows.length >= Math.min(want.length, 10), ap + ' shows ' + rows.length);
+    rows.forEach((r, i) => { const f = fit[i]; assert.ok(r[0].includes(f.flight) || r[0].includes(f.number), ap + ' row ' + i + ' is ' + f.flight + ': ' + r[0]); assert.equal(r[2], f.gate, ap + ' ' + f.flight); });
+    assert.equal(await inside('window._fidsBoardIsDemo===true&&LIVE_MODE===false'), true);
+    w.keep('example-list-' + ap, await w.still(true));
+  }
+  assert.doesNotMatch(shown.YQM.map((r) => r[0]).join('\n'), /\b(UA|AF|DL|LH|EK)\d/, 'no airline that does not fly from Moncton');
+  // the gate: whichever gate the Studio names first, the flight of the first airline at the gate it leaves from
+  // (the column of the aircraft, which the pictures of this file leave out, is read here)
+  let inside = await preview(w, 'gids', 'YQM', '&gate=1');
+  await inside("(function(){var s=document.createElement('style');s.textContent='.v2-rc-shelf,.v2-rc-shelf *{visibility:visible !important}';document.head.appendChild(s);})();1");
+  const GATE = "(function(){var g=document.getElementById('gateView');return g.innerText;})()";
+  const seen = await w.till('the gate', async () => { const x = squeeze(await inside(GATE)); return /AC647/.test(x) && /AC644/.test(x) && x; }, 15000).catch(async () => assert.fail('the gate says: ' + squeeze(await inside(GATE))));
+  assert.match(seen, /Gate 4\b/); assert.match(seen, /Toronto/); assert.match(seen, /10:40 ?am/i); assert.match(seen, /11:10 ?am/i); assert.match(seen, /12:00 ?pm/i, 'the hour it arrives, at the place');
+  assert.doesNotMatch(seen, /pending|unavailable|to be confirmed|—|–:/i, 'nothing waits for a detail');
+  assert.match(seen, /Airbus A320/);
+  assert.equal(await inside("[].some.call(document.querySelectorAll('#gateView img'),function(i){return /\\/aircraft\\/AC\\/320\\.png/.test(i.src)&&i.complete&&i.naturalWidth>0;})"), true, 'the picture of its aircraft');
+  w.keep('example-gate-YQM', await w.grab());
+  // the belt: the arrivals of the same list
+  inside = await preview(w, 'bids', 'YQM');
+  const belt = await w.till('the belt', async () => { const r = JSON.parse(await inside("JSON.stringify([].map.call(document.querySelectorAll('#baggageView .b5-row'),function(r){return [r.textContent,r.querySelector('.b5-tm').textContent,r.querySelector('.b5-st').textContent];}))")).map((x) => x.map(squeeze)); return r.length > 3 && r; });
+  const arr = Examples.of('YQM').arr;
+  belt.forEach((r, i) => { assert.ok(r[0].includes(arr[i].flight), r[0]); assert.match(r[0], new RegExp(arr[i].belt + '$')); assert.equal(r[1], arr[i].time.replace(/^0/, '') + 'am'); });
+  assert.deepEqual(belt.slice(0, 5).map((r) => r[2]), ['Arrived', 'Landed', 'On time', 'Delayed', 'On time']);
+  // every address, of all five previews: no flight, no position, no aircraft, nobody's weather
+  const all = [...new Set(asked)].sort();
+  assert.ok(all.includes('GET /js/studio-examples.js') && all.includes('GET fids-proxy.n-leblanc1984.workers.dev/api/airport-config/YQM'), 'the list is the list: ' + all.length);
+  assert.deepEqual(all.filter((x) => !PREVIEW_ASKS.some((r) => r.test(x))), [], 'an address nobody has looked at');
+  assert.deepEqual(all.filter((x) => LOOKUP.test(x.replace(/^GET [\w.-]+\.[a-z]+\//, 'GET /')) || /wxcurrent|wxdaily/.test(x)), []);
+  assert.deepEqual(w.errors, []);
+});
+
+test('a TV never shows an example: the file is not asked for, with a design or without, and its own flights are what it shows', { timeout: 120000 }, async (t) => {
+  const w = await open(t); if (!w) return;
+  const asked = await listen(w);
+  w.design = { version: 1, document: design('fids', { theme: 'mist' }) };
+  const only = all_examples('YQM').filter((x) => !FEED.flights.some((f) => f.flightId === x));
+  assert.ok(only.includes('AC647') && only.includes('TS626'));
+  for (const [page, q, ready] of [['fids', '', READY.fids], ['fids', '&design=look', "document.body.getAttribute('data-fids-theme')==='mist'&&" + READY.fids], ['fids', '&studio=0', READY.fids], ['gids', '&gate=4', READY.gids], ['bids', '', "!!document.getElementById('baggageView')&&document.getElementById('baggageView').textContent.trim()"]]) {
+    const where = page + q;
+    await w.cdp.send('Page.navigate', { url: w.origin + '/' + page + '.html?ap=YQM&holiday=none' + q });
+    await w.till(where, () => w.js(`location.pathname==='/${page}.html'&&location.search.indexOf(${JSON.stringify(q || 'holiday')})!==-1&&document.readyState==='complete'&&!!(${ready})`));
+    const said = squeeze(await w.js('document.body.textContent'));
+    if (page !== 'bids') assert.match(said, /AC649/, where + ': the flights of the feed');
+    for (const x of only) assert.ok(!said.includes(x), where + ' shows the example ' + x);
+    assert.equal(await w.js("typeof window.OrionStudioExamples==='undefined'&&window.boardDesign.studio===false"), true, where);
+  }
+  assert.deepEqual(asked.filter((x) => /studio-examples/.test(x)), []);
+  assert.ok(asked.some((x) => /board-design\.js/.test(x)), 'and the list is the list'); assert.deepEqual(w.errors, []);
+});
+function all_examples(ap) { const o = Examples.of(ap); return [...new Set([...o.dep, ...o.arr].map((f) => f.flight))]; }
 
 test('Esc, undo and redo pressed while the picture has the focus reach the Studio, and no other key does', { timeout: 90000 }, async (t) => {
   const w = await open(t); if (!w) return;
