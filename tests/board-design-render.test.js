@@ -309,6 +309,12 @@ test('the flight list: every change shows, reads back, and is gone again when it
   const lum = (c) => (c[0] * 3 + c[1] * 6 + c[2]) / 2550;
   const homeRow = await rowAt(s.home, 0);
   assert.ok(lum(homeRow) < 0.5, 'the board of this record is a dark one: ' + hexOf(homeRow));
+  // the light behind the logo follows the title at once, not at the next of the
+  // board's two-second turns: the languages of an airport can come after "ready"
+  const light = (list) => s.inside(`(function(){var at=function(){return document.body.style.getPropertyValue('--fids-band-s1');},was=at();setBoardLangs('${list}');return new Promise(function(r){setTimeout(function(){setTimeout(function(){var now=at();_fidsBannerBand();r([was,now,at()].join());},0);},0);});})()`);
+  const two = (await light('en,fr')).split(','), one = (await light('en')).split(',');
+  assert.notEqual(two[0], two[1], 'two languages take more room: the light is narrower'); assert.equal(two[1], two[2], 'and a new measure changes nothing'); assert.deepEqual(one.slice(1), [two[0], two[0]], 'back in one language it is as it was');
+  await s.back('another language');
   const tried = {
     langs: [{ langs: ['fr', 'es'] }, null, async (p) => { const b = p0.box('title'); assert.ok(differ(s.home, p, b) > 300); assert.match(await s.inside("document.querySelector('.fids-banner-board').textContent"), /Départs[\s\S]*Salidas/); }],
     font: [{ font: 'cabinet-bold' }, null, async (p) => { assert.ok(differ(s.home, p, p0.box('destination')) > 500); assert.match(await s.inside("getComputedStyle(document.querySelector('#fidsTable td.td-dest')).fontFamily"), /cabinet/i); }],

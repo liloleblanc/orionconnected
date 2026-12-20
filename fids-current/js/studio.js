@@ -3345,7 +3345,8 @@
         publishOnce().then(function (ok) {
           if (!ok) { notPublished(tvSend); return; }
           if (view === 'start') renderStart();
-          easyWindow('Done', '<p class="easy-done">' + escapeHTML(on.length === 1 ? on[0].name + ' shows' : 'The TVs show') + ' the change within about a minute.</p>', [['Close', easyClose, 'go']]);
+          const who = on.length === 1 ? on[0].name + ' shows' : 'The TVs show';
+          easyWindow('Done', '<p class="easy-done">' + escapeHTML(who) + ' the change within about a minute.</p>', [['Close', easyClose, 'go']]);
         });
       });
     };

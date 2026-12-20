@@ -670,8 +670,11 @@ test('what was dropped on purpose stays out: no map, no per-element font, no ren
   assert.doesNotMatch(RENDER, /L\.map\(|tileLayer/, 'no map in a design (the gate board draws its own)');
   // one typeface is set, on the check-in screen (v24277): the one the airport's
   // boards have, from its record, an approved stack with the letters of every
-  // language. A design still has no font of its own.
-  assert.deepEqual(RENDER.match(/.{0,8}(?:fontFamily|font-family).{0,32}/g), ["return 'font-family:' + escapeHTML(ckFont(context))"], 'the boards\' own fonts, so every language has its letters');
+  // language. Words and a clock on it, and on a screen made from empty, are in
+  // the same letters (v24278). A design still has no font of its own.
+  const faces = RENDER.match(/(?:fontFamily|font-family).{0,32}/g);
+  assert.deepEqual([...new Set(faces)], ["font-family:' + escapeHTML(ckFont(context))"], 'the boards\' own fonts, so every language has its letters');
+  assert.equal(faces.length, 3, 'the check-in screen, words, a clock');
   const face = RENDER.slice(RENDER.indexOf('  function ckFont(context)'), RENDER.indexOf('\n  }', RENDER.indexOf('  function ckFont(context)')));
   assert.match(face, /airportRecord\(/); assert.match(face, /CK_FONTS/); assert.match(face, /Strings\.withScripts\(/);
   assert.doesNotMatch(face, /props|module|design/, 'never from a part of a design');

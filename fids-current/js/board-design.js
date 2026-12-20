@@ -1339,9 +1339,12 @@
       // the departures stay up until the Studio asks for the arrivals
       if (FAMILY === 'fids') { try { viewMode = 'dep'; mode = 'dep'; currentPage = 0; render(); } catch (e) {} }
       // the light behind the logo is measured now, not at the next of its turns
-      // (it would be seen to move), and once more with the letters in
+      // (it would be seen to move), and again whenever what stands beside it
+      // changes: with the letters in, and in other languages (the record of the
+      // airport, which names them, can come after the board is ready)
       var light = function () { try { _fidsBannerBand(); } catch (e) {} };
-      light(); try { doc.fonts.ready.then(light); } catch (e) {}
+      light(); try { doc.fonts.ready.then(light); doc.fonts.addEventListener('loadingdone', light); } catch (e) {}
+      try { BoardStrings.onLangs(function () { setTimeout(light, 0); }); } catch (e) {}
       post('ready', { family: FAMILY, airport: AP, changes: KEYS[FAMILY].slice(1), colours: COLOURS[FAMILY] || [], places: FAMILY === 'gids' ? ['card'] : PLACES.slice(), modules: TYPES.slice() });
       sayApplied(); settleSoon();
     });
