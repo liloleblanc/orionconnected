@@ -490,9 +490,10 @@ test('the editor of the real boards, in a browser', { timeout: 420000 }, async (
     await earth();
     await s.part('Under the flights'); await s.press('The city'); await s.now();
     await s.till('the map instead', () => s.js(`!document.querySelector('.board-frame iframe').contentDocument.querySelector('#ocFloor.ready > canvas')`));
+    await s.js(`window.__same=document.querySelector('.board-frame iframe').contentWindow;1`);
     await s.js(`document.querySelector('#easyUndo').click()`);
-    assert.equal(await s.js(`document.querySelector('.board-wait').hidden`), true, 'the picture of before stays up meanwhile');
     await earth();
+    assert.equal(await s.js(`document.querySelector('.board-frame iframe').contentWindow===window.__same`), true, 'the same board shows it again: it is not opened anew');
     assert.deepEqual((await s.now()).changes, usual);
     await s.home();
     // three designs whose small pictures are made one after the other: the Earth,
@@ -505,6 +506,7 @@ test('the editor of the real boards, in a browser', { timeout: 420000 }, async (
     assert.deepEqual(await s.js(`[].map.call(document.querySelectorAll('#easyDesigns [data-picture]'),function(n){return n.dataset.picture;}).slice(0,3)`), ['one-0', 'one-1', 'one-2']);
     const floors = await s.js(`[${small(0)},${small(1)},${small(2)}].map(function(f){return !!f.contentDocument.querySelector('#ocFloor.ready');})`);
     assert.deepEqual(floors, [true, false, true], 'the Earth, the city, the Earth');
+    assert.deepEqual(await s.js(`[${small(0)},${small(2)}].map(function(f){return f.contentWindow.getComputedStyle(f.contentDocument.querySelector('#ocFloor')).opacity;})`), ['1', '1'], 'the Earth is whole, not half way in');
   });
 
   await t.test('the night look is seen while it is chosen, and the schedule is what is kept', async () => {
@@ -674,6 +676,24 @@ test('the editor of the real boards, in a browser', { timeout: 420000 }, async (
     await s.js('history.back()'); await s.till('the window is gone', () => s.js(`!document.querySelector('dialog[open]')`));
     assert.equal((await s.state()).start, false);
     await s.home();
+  });
+
+  await t.test('Esc, undo and redo pressed in the board itself act here, once, and nothing else it says is a key', async () => {
+    await s.fresh(); await s.make('fids');
+    await s.part('Size of the rows'); await s.press('Small'); await s.now(); await s.press('Large'); await s.now();
+    const size = async () => (await s.now()).changes.rowSize;
+    // the key lands in the page of the board, which says which one it was
+    const inside = async (key, more) => { const n = await s.js(`came.filter(function(m){return m.event==='key';}).length`); await s.js(`(function(w){w.document.body.dispatchEvent(new w.KeyboardEvent('keydown',Object.assign({key:${JSON.stringify(key)},bubbles:true,cancelable:true},${JSON.stringify(more || {})})));})(document.querySelector('.board-frame iframe').contentWindow)`); await s.till('the board says it', () => s.js(`came.filter(function(m){return m.event==='key';}).length===${n + 1}`), 5000); };
+    await inside('z', { metaKey: true }); assert.equal(await size(), 'small', 'one step back, not two');
+    await inside('z', { metaKey: true, shiftKey: true }); assert.equal(await size(), 'large');
+    await inside('z', { ctrlKey: true }); assert.equal(await size(), 'small');
+    await inside('y', { ctrlKey: true }); assert.equal(await size(), 'large');
+    // the same words from anywhere else, or a key that is none of the three
+    await s.js(`(function(){var m=function(key,v){return {type:'oc-board-design',v:v||1,event:'key',key:key};};window.postMessage(m('undo'),'*');window.postMessage(m('Escape'),'*');document.querySelector('.board-frame iframe').contentWindow.eval("parent.postMessage({type:'oc-board-design',v:1,event:'key',key:'Delete'},'*');parent.postMessage({type:'oc-board-design',v:2,event:'key',key:'undo'},'*')");return new Promise(function(r){setTimeout(r,120);});})()`);
+    assert.equal(await size(), 'large'); assert.equal((await s.state()).page, 'Flights');
+    // Esc: the part is left, then the screen, one press each
+    await inside('Escape'); assert.match((await s.state()).page, /Click on the picture/); assert.equal((await s.state()).start, false);
+    await inside('Escape').catch(() => {}); await s.till('the start page', async () => (await s.state()).start);
   });
 
   await t.test('what the board corrects is said beside the choice', async () => {

@@ -2434,8 +2434,11 @@
     if (e && (e.ready || !e.failed)) {
       stats.cacheHits++;
       cur = e;
-      if (e.ready && e.day) { showCanvas(e); drawOverlay(); shade(e, function () { if (cur === e) drawOverlay(); }); return; }
-      if (e.ready && e.stale) { showCanvas(e); drawOverlay(); rebuild(e); return; }
+      // v24278: a floor of the store says it is up, as a new one does. The map
+      // or the pictures had taken the planet down (teardown), and it came back
+      // drawn but never shown.
+      if (e.ready && e.day) { showCanvas(e); drawOverlay(); becomeReady(); shade(e, function () { if (cur === e) drawOverlay(); }); return; }
+      if (e.ready && e.stale) { showCanvas(e); drawOverlay(); becomeReady(); rebuild(e); return; }
       return;   // still being lit: the floor on screen stays until it is
     }
     if (Date.now() < retryAt) { cur = null; blank(); return; }
