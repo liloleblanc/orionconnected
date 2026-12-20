@@ -156,6 +156,13 @@ test('the usual of an airport is read from its settings; in Quebec French comes 
   assert.equal(Board.usualOf('fids', 'YQM', null, Strings).langs.length, 2, 'settings that cannot be read are no reason to stop');
 });
 
+test('the colour sets of an airport: each look once, each with a name of its own', () => {
+  const full = (colors) => ({ bg: colors.bg });
+  const sets = [['Harbour', '#000001'], ['Custom 3', '#000002'], ['', '#000003'], ['harbour', '#000004'], ['Set 2', '#000005'], ['Harbour', '#000001'], [undefined, '#000006'], ['YQM', '#000007']].map(([name, bg]) => ({ name, colors: { bg } }));
+  assert.deepEqual(Board.colourSets(sets, full).map((x) => x.name), ['Harbour', 'Set 1', 'Set 3', 'harbour 2', 'Set 2', 'Set 4', 'YQM']);
+  assert.deepEqual(Board.colourSets([], full), []);
+});
+
 // ═══ THE PAGE ═════════════════════════════════════════════════════════════
 
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.woff2': 'font/woff2', '.json': 'application/json', '.mp4': 'video/mp4' };
@@ -165,6 +172,7 @@ const LIBRARY = { items: [['sea', 'Sea'], ['hills', 'Hills'], ['mark', 'Mark']].
 const RECORD = {
   iata: 'YQM', updatedAt: 1, langs: ['en', 'fr'], theme: 'custom', customColors: { bg: '#0054a3', rowOdd: '#0b0236', rowEven: '#00285c', text: '#f2f2f2', hdrText: '#ffffff' }, font: 'ac-nord-display-bold', logoSize: 'medium',
   presets: [{ id: 'a', name: 'Harbour', colors: { bg: '#0c2a26', rowOdd: '#0f3b34', rowEven: '#14493f', text: '#f3f7f2', hdrText: '#ffffff' } }]
+    .concat(Array.from({ length: 17 }, (x, i) => ({ id: 'n' + i, name: i % 2 ? 'Custom ' + i : '', colors: { bg: '#0c2a' + (30 + i), rowOdd: '#0f3b34', rowEven: '#14493f', text: '#f3f7f2', hdrText: '#ffffff' } })))
 };
 const SCREENS = { HALL22: { name: 'Departures hall', airport: 'YQM', board: 'fids', gate: '' }, GATE44: { name: 'Gate 4', airport: 'YQM', board: 'gids', gate: '4' } };
 
@@ -477,6 +485,22 @@ test('the editor of the real boards, in a browser', { timeout: 420000 }, async (
     d = await s.now();
     assert.deepEqual([d.changes, d.modules], [usual, []]);
     await s.home();
+  });
+
+  await t.test('the colour sets of the airport: the first ones without a long scroll, the rest behind Show all, the one in use in sight', async () => {
+    await s.fresh(); await s.make('fids');
+    await s.part('Colours'); await s.press('My own colours');
+    const tiles = () => s.js(`[].map.call(document.querySelectorAll('dialog[open] .board-tile'),function(b){return [b.textContent,b.getAttribute('aria-pressed')==='true'];})`);
+    await s.press('Colour sets saved for YQM'); await s.window('Harbour');
+    let now = await tiles();
+    assert.deepEqual(now.map((x) => x[0]), ['Harbour'].concat(Array.from({ length: 11 }, (x, i) => 'Set ' + (i + 1))));
+    assert.ok(await s.js(`(function(b){return b.scrollHeight-b.clientHeight<2;})(document.querySelector('#easyDialogBody'))`), 'nothing to scroll');
+    await s.press('Show all 18', 'dialog[open]'); now = await tiles();
+    assert.equal(now.length, 18); assert.equal(now[17][0], 'Set 17'); assert.equal(await s.js(`[].some.call(document.querySelectorAll('dialog[open] button'),function(b){return /Show all/.test(b.textContent);})`), false);
+    await s.press('Set 17', 'dialog[open]'); assert.equal((await s.now()).changes.customColors.bg, '#0c2a46');
+    await s.press('Colour sets saved for YQM'); await s.window('Harbour');
+    assert.deepEqual((await tiles()).filter((x) => x[1]), [['Set 17', true]], 'the one in use is shown first'); assert.equal((await tiles()).length, 12);
+    await s.press('Cancel', 'dialog[open]'); await s.home();
   });
 
   await t.test('the Earth is back when the map or a picture is undone, on the picture and in the small ones', async () => {
