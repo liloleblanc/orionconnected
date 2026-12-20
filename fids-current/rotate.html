@@ -716,9 +716,12 @@
             if (doc.gate) u += '&gate=' + encodeURIComponent(doc.gate);
             // v24231 — and the belt a baggage screen shows (its line in the list)
             if (doc.belt && doc.board === 'bids') u += '&belt=' + encodeURIComponent(doc.belt);
+            // BOARD DESIGN HOOK (js/board-design.js): a design made on the real
+            // board (designBase: board) is played by the board page itself
             // v24237 — a line that names a Studio design goes back to it (the
             // player falls back to the board above if it cannot play it)
-            if (typeof doc.design === 'string' && /^[A-Za-z0-9_-]{3,64}$/.test(doc.design)) {
+            if (doc.designBase === 'board' && typeof doc.design === 'string' && /^[A-Za-z0-9_-]{3,64}$/.test(doc.design)) u += '&design=' + encodeURIComponent(doc.design);
+            else if (typeof doc.design === 'string' && /^[A-Za-z0-9_-]{3,64}$/.test(doc.design)) {
               u = '/studio/player.html?ap=' + encodeURIComponent(ap) + '&screen=' + encodeURIComponent(_homeScreen) + '&design=' + encodeURIComponent(doc.design) + '&board=' + encodeURIComponent(doc.board);
               if (doc.gate) u += '&gate=' + encodeURIComponent(doc.gate);
               if (doc.belt && doc.board === 'bids') u += '&belt=' + encodeURIComponent(doc.belt);

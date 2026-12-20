@@ -125,7 +125,10 @@
     // v24237 — a line that names a published Studio design plays it in the
     // Studio player, unless the player could not play it a moment ago (it
     // left a note for ten minutes, as fids-core.js _fidsScreenDrift reads it)
-    if (typeof a.design === 'string' && /^[A-Za-z0-9_-]{3,64}$/.test(a.design)) {
+    // BOARD DESIGN HOOK (js/board-design.js): a design made on the real board
+    // (designBase: board) is played by the board page itself
+    var onBoard = (a.designBase === 'board' && typeof a.design === 'string' && /^[A-Za-z0-9_-]{3,64}$/.test(a.design)) ? a.design : '';
+    if (!onBoard && typeof a.design === 'string' && /^[A-Za-z0-9_-]{3,64}$/.test(a.design)) {
       var off = null;
       try { off = JSON.parse(localStorage.getItem('oc_screen_design_off') || 'null'); } catch (e) {}
       if (!(off && off.id === ID && off.design === a.design && Date.now() - Number(off.at || 0) < 600000)) {
@@ -145,6 +148,7 @@
     if (a.gate) u += '&gate=' + encodeURIComponent(a.gate);
     // v24231 — and the belt a baggage screen shows, set on its line in the list
     if (a.belt && a.board === 'bids') u += '&belt=' + encodeURIComponent(a.belt);
+    if (onBoard) u += '&design=' + encodeURIComponent(onBoard);
     return u;
   }
 

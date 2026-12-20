@@ -2426,6 +2426,8 @@
   //   1. ?langs= / ?lang= in the URL
   //   2. v24231 — a paired TV's own languages, set on its line in the
   //      Screens list (fidsScreenChoices in host-airport.js; o.screen)
+  //   2b. the languages of the Studio design that TV plays (board-design.js;
+  //      o.design)
   //   3. the saved per-airport choice, localStorage fids_langs_<IATA>
   //      (toggleLang is its only writer)
   //   4. the configured `langs`
@@ -2452,6 +2454,7 @@
       if (raw) { var u = parseList(raw); if (u.length) { list = u; source = 'url'; } }
     } catch (e) {}
     if (!list && o.screen) { var t = parseList(o.screen, 2); if (t.length) { list = t; source = 'screen'; } }
+    if (!list && o.design) { var d = parseList(o.design, 2); if (d.length) { list = d; source = 'design'; } }
     if (!list && o.saved) { var s = parseList(o.saved); if (s.length) { list = s; source = 'saved'; } }
     if (!list && Array.isArray(o.configured) && o.configured.length) {
       var c = cleanList(o.configured); if (c.length) { list = c; source = 'config'; }
