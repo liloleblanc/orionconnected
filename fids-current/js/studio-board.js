@@ -1393,7 +1393,10 @@
         working = false;
         // null: called off half way, so it is taken another time
         if (html) shots[name] = html; else if (html !== null) failed[name] = true;
-        $$('.board-thumb').forEach(function (node) { if (node.dataset.seen) hang(node); });
+        $$('.board-thumb').forEach(function (node) {
+          if (failed[node.dataset.shot]) node.dataset.none = 'yes'; else delete node.dataset.none;
+          if (node.dataset.seen) hang(node);
+        });
         work();
       });
     }

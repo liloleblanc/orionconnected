@@ -452,7 +452,12 @@ button,input,select,textarea{font:inherit}
 .board-library button[aria-pressed="true"]:after{content:"✓";position:absolute;right:10px;top:10px;width:26px;height:26px;border-radius:50%;background:#157a43;color:#fff;font-size:16px;font-weight:800;line-height:26px;text-align:center}
 
 /* the small still pictures of the real boards, on the start page */
-.easy-start .board-thumb{display:block;position:relative;width:100%;aspect-ratio:16/9;overflow:hidden;background:#12243b}
+.easy-start .board-thumb{display:block;position:relative;width:100%;aspect-ratio:16/9;overflow:hidden;background:#dde4ee}
+/* a picture on its way: a light tile with a soft sweep, so it does not look like
+   a black screen; it stands still when the picture cannot be had */
+.easy-start .board-thumb:not([data-none]):empty{background:linear-gradient(100deg,#dde4ee 35%,#f1f5fa 50%,#dde4ee 65%) 100% 0/300% 100%;animation:board-coming 1.4s linear infinite}
+@keyframes board-coming{to{background-position:-50% 0}}
+@media (prefers-reduced-motion:reduce){.easy-start .board-thumb:not([data-none]):empty{animation:none}}
 .board-thumb iframe{position:absolute;left:0;top:0;width:1920px;height:1080px;border:0;transform-origin:0 0;opacity:0;transition:opacity .25s;pointer-events:none}
 .board-thumb iframe.is-there{opacity:1}
 .board-worker{position:fixed;left:0;top:0;z-index:-1;width:1920px;height:1080px;border:0;opacity:0;pointer-events:none}

@@ -852,6 +852,18 @@ test('the editor of the real boards, in a browser', { timeout: 420000 }, async (
     await s.size(1200, 760); await s.home();
   });
 
+  await t.test('a small picture on its way is a light tile that moves; one that cannot be had stands still', async () => {
+    await s.fresh();
+    const tile = (kind) => s.js(`(function(){var n=document.querySelector('[data-make="${kind}"] .board-thumb'),g=getComputedStyle(n);return {there:!!n.querySelector('iframe'),none:n.dataset.none||'',moves:g.animationName,light:(g.backgroundImage+g.backgroundColor).match(/rgb\\((\\d+), (\\d+), (\\d+)\\)/g).every(function(c){return c.match(/\\d+/g).every(function(x){return x>200;});})};})()`);
+    await s.till('a board at work', () => s.js(`!!document.querySelector('.board-worker')`));
+    assert.deepEqual(await tile('bids'), { there: false, none: '', moves: 'board-coming', light: true }, 'the belt waits for its turn');
+    await s.till('the turn of the gate', () => s.js(`(function(f){return !!f&&/gids/.test(f.src)&&!!f.contentWindow&&!!f.contentDocument.body&&/gids/.test(f.contentWindow.location.pathname);})(document.querySelector('.board-worker'))`), 20000);
+    await s.js(`document.querySelector('.board-worker').contentWindow.eval("parent.postMessage({type:'oc-board-design',v:1,event:'refused'},'*')")`);
+    await s.till('the belt, after the gate that said no', async () => (await tile('bids')).there, 30000);
+    assert.deepEqual(await tile('gids'), { there: false, none: 'yes', moves: 'none', light: true });
+    assert.equal((await tile('bids')).moves, 'none', 'nothing moves behind a picture');
+  });
+
   await t.test('a screen opened while the small pictures are being made does not leave a card without one', async () => {
     await s.fresh();
     await s.till('a picture is being made', () => s.js(`!!document.querySelector('.board-worker')`));
