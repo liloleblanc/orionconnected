@@ -898,7 +898,7 @@ test('the editor of the real boards, in a browser', { timeout: 420000 }, async (
   // EVERY ADDRESS THE STUDIO ASKS FOR, the boards in its frames with it: the
   // start page, each editor and its panels. A new one has to be put here, so
   // somebody says what it is. Files of the site itself are not listed, nor are
-  // its tables of gates, taxiways and hotels (which city: that of the example flight).
+  // its tables of gates and taxiways (which city: that of the example flight).
   const MAY_ASK = ['/api/airport-config/YQM', '/api/airline-override/YQM', '/api/me', '/api/studio/designs/YQM', '/api/screens', '/api/media-library', '/api/media-assignments', '/api/dry-dock'].map((p) => 'fids-proxy.n-leblanc1984.workers.dev' + p)
     .concat(['fonts.googleapis.com/css2', 'fonts.gstatic.com', 'cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js', '/fids', '/gids', '/bids', '/studio/index.html', '/menu.html', '/assets/asset-manifest.json',
       // the weather of the example cities and the pictures of a city on the gate board
@@ -922,7 +922,7 @@ test('the editor of the real boards, in a browser', { timeout: 420000 }, async (
     await s.press('More tools', '#easyPanel'); await s.js(`[].forEach.call(document.querySelectorAll('#studioModules [data-module]'),function(n){n.click();})`);
     await s.till('the Studio at rest', async () => { const n = s.asked.length; await new Promise((r) => setTimeout(r, 700)); return s.asked.length === n; });
     await s.js(`document.querySelector('#studioSimple').click()`); await s.home();
-    addresses = [...new Set(s.asked)].filter((x) => !/^GET \/[^?]+\.(js|css|svg|png|jpe?g|webp|gif|ico|woff2?|mp4)$/.test(x) && !/^GET \/data\/(gates|taxi|hotels)\/[A-Za-z]{3}\.json$/.test(x) && !/^(GET|PUT) [a-z0-9.-]+\/api\/studio\/designs\/YQM\/[a-z0-9_-]+$/.test(x));
+    addresses = [...new Set(s.asked)].filter((x) => !/^GET \/[^?]+\.(js|css|svg|png|jpe?g|webp|gif|ico|woff2?|mp4)$/.test(x) && !/^GET \/data\/(gates|taxi)\/[A-Za-z]{3}\.json$/.test(x) && !/^(GET|PUT) [a-z0-9.-]+\/api\/studio\/designs\/YQM\/[a-z0-9_-]+$/.test(x));
     assert.ok(addresses.some((x) => /airport-config/.test(x)), 'it does hear what is asked');
     assert.deepEqual(addresses.filter((x) => !HOTELS.test(x) && !MAY_ASK.some((ok) => x === 'GET ' + ok || (/^[a-z]/.test(ok) && !/workers\.dev/.test(ok) && x.startsWith('GET ' + ok)))), []);
   });
