@@ -1512,7 +1512,8 @@
         } catch (error) {}
       }
     });
-    copy.querySelectorAll('script,iframe,video,audio,noscript,link[rel=preload],link[rel=manifest],meta[http-equiv]').forEach(function (node) { node.remove(); });
+    // the loading screen of the board may still be fading: it is never in the picture
+    copy.querySelectorAll('#fidsLoader,script,iframe,video,audio,noscript,link[rel=preload],link[rel=manifest],meta[http-equiv]').forEach(function (node) { node.remove(); });
     const base = page.createElement('base');
     base.href = win.location.href;
     const calm = page.createElement('style');

@@ -414,6 +414,7 @@ test('the editor of the real boards, in a browser', { timeout: 420000 }, async (
     await s.till('the board that made them is gone', () => s.js(`!document.querySelector('.board-worker')`));
     const says = await s.js(`[].map.call(document.querySelectorAll('#easyKinds .board-thumb iframe'),function(f){return [f.contentDocument.querySelectorAll('script').length,f.contentDocument.body.textContent.length>200,f.inert,f.sandbox.value];})`);
     assert.deepEqual(says, [0, 1, 2].map(() => [0, true, true, 'allow-same-origin']), 'still copies: no script, no click');
+    assert.equal(await s.js(`[].filter.call(document.querySelectorAll('#easyKinds .board-thumb iframe'),function(f){return f.contentDocument.querySelector('#fidsLoader');}).length`), 0, 'the loading screen of the board is not in its picture');
     // nothing in them moves: a page of still pictures must not keep a computer busy
     const moves = await s.js(`[].map.call(document.querySelectorAll('#easyKinds .board-thumb iframe'),function(f){var d=f.contentDocument;return [d.getAnimations().filter(function(a){return a.playState==='running';}).length,[].filter.call(d.images,function(i){return /\\/animated\\/|\\.gif/.test(i.src);}).length,d.querySelectorAll('canvas').length];})`);
     assert.deepEqual(moves, [0, 1, 2].map(() => [0, 0, 0]));
@@ -924,7 +925,7 @@ test('the editor of the real boards, in a browser', { timeout: 420000 }, async (
     assert.ok(addresses.some((x) => /airport-config/.test(x)), 'it does hear what is asked');
     assert.deepEqual(addresses.filter((x) => !HOTELS.test(x) && !MAY_ASK.some((ok) => x === 'GET ' + ok || (/^[a-z]/.test(ok) && !/workers\.dev/.test(ok) && x.startsWith('GET ' + ok)))), []);
   });
-  await t.test('no hotel catalogue either', { todo: 'mayAsk in board-design.js still lets /accor/ through' }, () => { assert.deepEqual(addresses.filter((x) => HOTELS.test(x)), []); });
+  await t.test('no hotel catalogue either', () => { assert.deepEqual(addresses.filter((x) => HOTELS.test(x)), []); });
 
   await t.test('an older design says so in small letters, opens as before with all its tools, and is never turned into the new kind', async () => {
     await s.fresh();

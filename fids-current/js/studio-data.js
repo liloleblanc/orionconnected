@@ -24,7 +24,7 @@
     if (exampleTable() || !/\/studio-data\.js/.test(ownAddress)) return Promise.resolve(exampleTable());
     if (!asking) asking = new Promise(function (done) {
       const script = root.document.createElement('script');
-      script.src = ownAddress.replace('/studio-data.js', '/studio-examples.js');
+      script.src = ownAddress.replace('studio-data.js', 'studio-examples.js');
       script.onload = function () { done(exampleTable()); };
       script.onerror = function () { asking = null; done(null); };
       root.document.head.appendChild(script);

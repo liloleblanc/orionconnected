@@ -408,7 +408,10 @@ test('the baggage belt: the colours of the sign and the strip under its list', {
 
 test('on a TV: a published design plays, follows a new version without a reload, outlives a silent server, and leaves the usual board', { timeout: 200000 }, async (t) => {
   const w = await open(t); if (!w) return;
-  const go = async (q) => { await w.cdp.send('Page.navigate', { url: w.origin + '/fids.html?ap=YQM&holiday=none' + q }); await w.till('the board', () => w.js(`document.readyState==='complete'&&location.search.indexOf(${JSON.stringify(q || 'holiday')})!==-1&&/AC649/.test(document.getElementById('fidsTable').textContent)&&${READY.fids}`)); };
+  // the light behind the logo is measured at one of the board's own turns, up to
+  // two seconds after its rows are there: done here at once, or a picture taken
+  // before it shows the light wider
+  const go = async (q) => { await w.cdp.send('Page.navigate', { url: w.origin + '/fids.html?ap=YQM&holiday=none' + q }); await w.till('the board', () => w.js(`document.readyState==='complete'&&location.search.indexOf(${JSON.stringify(q || 'holiday')})!==-1&&/AC649/.test(document.getElementById('fidsTable').textContent)&&${READY.fids}`)); await w.js('_fidsBannerBand();1'); };
   const shown = () => w.js("JSON.stringify([getComputedStyle(document.body).getPropertyValue('--fids-band-1').trim(),document.querySelectorAll('#ocDesignFoot').length,document.body.getAttribute('data-fids-theme')])");
   await go(''); const usual = w.keep('tv-usual', await w.still());
   // no design behind the id: the board of every day, pixel for pixel
@@ -736,11 +739,10 @@ async function listen(w) {
 // settings of the airport, the pictures. The weather and the flights are made in
 // the page. Anything else fails here, so nothing new is asked unseen.
 const PREVIEW_ASKS = [
-  /^GET \/(js|css|fonts|logos|textures|aircraft|img|images|media|ads|earth|data\/(gates|taxi|hotels)|tiles\/osm)\/[^?]*\.(js|css|svg|png|webp|jpe?g|gif|avif|woff2?|mp4|json)$/,
+  /^GET \/(js|css|fonts|logos|textures|aircraft|img|images|media|ads|earth|data\/(gates|taxi)|tiles\/osm)\/[^?]*\.(js|css|svg|png|webp|jpe?g|gif|avif|woff2?|mp4|json)$/,
   /^GET \/data\/(ad-city-videos|airline-colors)\.js$/, /^GET \/mapcdn\/leaflet(-arc)?\.js$/, /^GET cdnjs\.cloudflare\.com\/ajax\/libs\/qrcodejs\/1\.0\.0\/qrcode\.min\.js$/,
   /^GET \/(frame|menu|fids|gids|bids)\.html$/, /^GET \/favicon\.ico$/, /^GET \/logoimg$/, /^GET \/wxsun$/,
   /^GET fids-proxy\.n-leblanc1984\.workers\.dev\/api\/(airport-config\/[A-Z]{3}|airline-override\/[A-Z]{3}|media-library|media-assignments|dry-dock)$/,
-  /^GET fids-proxy\.n-leblanc1984\.workers\.dev\/accor\/catalog\/v1\/hotels$/,
   /^GET (fonts\.googleapis\.com\/css2|images\.unsplash\.com\/photo-[\w-]+|api\.openverse\.org\/v1\/images\/)$/
 ];
 async function preview(w, family, ap, extra) {

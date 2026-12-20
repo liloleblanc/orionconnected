@@ -1142,16 +1142,16 @@
     settleSoon();
   }
   // A PREVIEW LOOKS NOTHING UP: no flight, no aircraft, no position, no list of
-  // an airport, and it writes nothing. Of the server of the boards it may read
-  // what the settings of the airport are made of (/api/) and the hotels of the
-  // adverts; every other question is answered here, with none. The weather is
-  // an example like the flights.
+  // an airport, no hotel, and it writes nothing. Of the server of the boards it
+  // may read what the settings of the airport are made of (/api/); every other
+  // question is answered here, with none. The weather is an example like the
+  // flights.
   function mayAsk(u, how) {
     var x;
     try { x = new URL(typeof u === 'string' ? u : (u && u.url) || String(u), root.location.href); } catch (e) { return false; }
     if (!/^(GET|HEAD)$/i.test((how && how.method) || (u && u.method) || 'GET')) return false;
-    if (/\.workers\.dev$/.test(x.hostname)) return /^\/(api|accor)\//.test(x.pathname);
-    return x.origin !== root.location.origin || !/^\/(flights|proxy|adsb|miafids)(\/|$)/.test(x.pathname);
+    if (/\.workers\.dev$/.test(x.hostname)) return /^\/api\//.test(x.pathname);
+    return x.origin !== root.location.origin || !/^\/(flights|proxy|adsb|miafids|data\/hotels)(\/|$)/.test(x.pathname);
   }
   function quiet() {
     var ask = root.fetch;
@@ -1266,7 +1266,7 @@
   function studioStart() {
     quiet();
     // the example flights, beside this file and of its stamp, before the board
-    try { doc.write('<script src="' + doc.currentScript.src.replace('/board-design.js', '/studio-examples.js') + '"><\/script>'); } catch (e) {}
+    try { doc.write('<script src="' + doc.currentScript.src.replace('board-design.js', 'studio-examples.js') + '"><\/script>'); } catch (e) {}
     // the board reads its address as it starts: the example flights, one gate
     // that stays, no line to follow and no design of its own to fetch
     try {

@@ -151,8 +151,8 @@ test('a TV never has the examples: no page of a board or of the player loads the
   assert.doesNotMatch(read('fids-current', 'js', 'fids-core.js'), /studio-examples|OrionStudioExamples/);
   // the board file writes the line in a preview, and nowhere else
   const board = read('fids-current', 'js', 'board-design.js');
-  assert.equal(board.split("'/studio-examples.js'").length, 2);
-  const start = board.slice(board.indexOf('function studioStart()'), board.indexOf("'/studio-examples.js'"));
+  assert.equal(board.split("'studio-examples.js'").length, 2);
+  const start = board.slice(board.indexOf('function studioStart()'), board.indexOf("'studio-examples.js'"));
   assert.ok(start.length > 0 && start.length < 900, 'inside the start of a preview');
   // the player: a TV sets the same adapter up first and asks nothing of it; a staff preview does
   const asked = [];
