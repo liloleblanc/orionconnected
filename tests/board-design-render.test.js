@@ -151,8 +151,10 @@ function cdpConnect(wsUrl) {
 const lumOf = (c) => { const [r, g, b] = c.map((v) => { v /= 255; return v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; }); return .2126 * r + .7152 * g + .0722 * b; };
 const ratio = (a, b) => { const [x, y] = [lumOf(a), lumOf(b)]; return (Math.max(x, y) + .05) / (Math.min(x, y) + .05); };
 const rgbOf = (s) => (s[0] === '#' ? [1, 3, 5].map((i) => parseInt(s.slice(i, i + 2), 16)) : s.match(/[\d.]+/g).slice(0, 3).map(Number));
+// a text as it stands in a line of code: nothing in it can end that line or a tag
+const asCode = (text) => JSON.stringify(text).replace(/[<>\u2028\u2029]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
 // every piece of words inside `sel`, with its colour and the flat colour behind it
-const INKS = (sel) => `(function(){var out=[],seen={};[].forEach.call(document.querySelectorAll(${JSON.stringify(sel)}),function(root){
+const INKS = (sel) => `(function(){var out=[],seen={};[].forEach.call(document.querySelectorAll(${asCode(sel)}),function(root){
 var t=document.createTreeWalker(root,NodeFilter.SHOW_TEXT),n;while((n=t.nextNode())){if(!/[\\p{L}\\d]/u.test(n.data))continue;var e=n.parentElement,r=e.getBoundingClientRect(),c=getComputedStyle(e);if(!(r.width>1&&r.height>1)||c.visibility==='hidden')continue;
 var g=null;for(var p=e;p&&!g;p=p.parentElement){var b=getComputedStyle(p).backgroundColor,m=b.match(/[\\d.]+/g).map(Number);if(m.length<4||m[3]===1)g=b;}
 var k=c.color+g;if(g&&!seen[k]){seen[k]=1;out.push({words:n.data.trim().slice(0,30),on:e.className||e.tagName,ink:c.color,ground:g});}}});return out;})()`;
@@ -273,7 +275,7 @@ async function studio(w, family, extra) {
   await w.till('the page of the Studio', () => w.js('typeof send==="function"&&location.pathname==="/frame.html"'));
   await w.js(`localStorage.clear();localStorage.setItem('fids_langs_manual','de,it');log.length=0;f.src='/${family}.html?ap=YQM&studio=1&holiday=none${extra || ''}'`);
   const ready = await w.till(family + ' ready', () => w.js("log.filter(function(m){return m.event==='ready';})[0]"));
-  const inside = (e) => w.js(`f.contentWindow.eval(${JSON.stringify(e)})`);
+  const inside = (e) => w.js(`f.contentWindow.eval(${asCode(e)})`);
   await w.till(family + ' drawn', () => inside('!!(' + READY[family] + ')'));
   let rev = 0;
   const s = { ready, inside,
@@ -750,7 +752,7 @@ async function preview(w, family, ap, extra) {
   await w.till('the page of the Studio', () => w.js('typeof send==="function"&&location.pathname==="/frame.html"'));
   await w.js(`localStorage.clear();log.length=0;f.src='/${family}.html?ap=${ap}&studio=1&holiday=none${extra || ''}'`);
   await w.till(ap + ' ready', () => w.js("log.some(function(m){return m.event==='ready';})"));
-  return (e) => w.js(`f.contentWindow.eval(${JSON.stringify(e)})`);
+  return (e) => w.js(`f.contentWindow.eval(${asCode(e)})`);
 }
 test('the examples of a preview are the flights of its airport, every row with its weather, and every address it asks is known', { timeout: 150000 }, async (t) => {
   const w = await open(t); if (!w) return;

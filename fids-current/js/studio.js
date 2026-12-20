@@ -2013,7 +2013,7 @@
     const lang = previewLanguage;
     const meta = Schema.LANGUAGES.find(function (item) { return item.code === lang; }) || Schema.LANGUAGES[0];
     const shown = escapeHTML(wordIn(value, lang));
-    const attrs = ' data-prop="' + key + '" lang="' + lang + '" dir="' + meta.direction + '" placeholder="' + (placeholder || '') + '"';
+    const attrs = ' data-prop="' + key + '" lang="' + escapeHTML(lang) + '" dir="' + meta.direction + '" placeholder="' + (placeholder || '') + '"';
     const input = multiline ? '<textarea' + attrs + '>' + shown + '</textarea>' : '<input' + attrs + ' value="' + shown + '">';
     const strip = '<div class="word-langs" role="group" aria-label="' + escapeHTML(label) + ' in each language">' + Schema.LANGUAGES.map(function (item) {
       const done = !!wordIn(value, item.code);
@@ -3485,7 +3485,7 @@
     const colour = /^#[0-9a-f]{6}$/i.test(now || '') ? now.toLowerCase() : '';
     return '<div class="easy-swatches" role="group">' + COLOURS.map(function (item) {
       return '<button type="button" class="easy-swatch" data-swatch="' + name + '" data-colour="' + item[0] + '" style="background:' + item[0] + '" title="' + item[1] + '" aria-label="' + item[1] + '" aria-pressed="' + (item[0] === colour) + '"></button>';
-    }).join('') + '<label class="easy-swatch easy-any" title="Any colour"><input type="color" data-any-colour="' + name + '" aria-label="Any colour" value="' + (colour || '#ffffff') + '"></label></div>';
+    }).join('') + '<label class="easy-swatch easy-any" title="Any colour"><input type="color" data-any-colour="' + name + '" aria-label="Any colour" value="' + escapeHTML(colour || '#ffffff') + '"></label></div>';
   }
 
   function choiceRow(name, items, now) {

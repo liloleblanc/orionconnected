@@ -1115,7 +1115,7 @@ test('the safe area is where the templates are: touching a part never makes it n
 });
 
 test('every tab, section and button of More tools does something: no promise, no stand-in', () => {
-  const seen = STUDIO.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|\s)\/\/[^\n]*/g, '') + HTML.replace(/<!--[\s\S]*?-->/g, '');
+  const seen = STUDIO.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|\s)\/\/[^\n]*/g, '') + HTML.split('<!--').map((piece, i) => (i ? piece.slice(piece.indexOf('-->') + 3) : piece)).join('');
   assert.doesNotMatch(seen, /coming soon|arrives? (?:with|in) |will connect|publishing phase|not (?:yet )?available|next phase|Validation<\/|Create a module/i);
   // Blocks: each free block, with a button that adds it
   const blocks = lift(STUDIO, 'renderModulesPane');

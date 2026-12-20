@@ -1265,8 +1265,10 @@
 
   function studioStart() {
     quiet();
-    // the example flights, beside this file and of its stamp, before the board
-    try { doc.write('<script src="' + doc.currentScript.src.replace('board-design.js', 'studio-examples.js') + '"><\/script>'); } catch (e) {}
+    // the example flights, beside this file and of its stamp, before the board;
+    // of the address of this file only the number of the stamp is taken over
+    var stamp = Number((/[?&]v=(\d+)/.exec((doc.currentScript || {}).src || '') || [])[1]) || 0;
+    try { doc.write('<script src="js/studio-examples.js?v=' + stamp + '"><\/script>'); } catch (e) {}
     // the board reads its address as it starts: the example flights, one gate
     // that stays, no line to follow and no design of its own to fetch
     try {

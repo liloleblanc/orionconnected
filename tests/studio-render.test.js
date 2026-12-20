@@ -67,6 +67,9 @@ function context(overrides) {
   }, overrides || {});
 }
 
+// the words of a piece of a page, without its tags
+const textOf = (html) => html.split('<').map((piece, i) => (i ? piece.slice(piece.indexOf('>') + 1) : piece)).join('');
+
 test('the canvas is painted entirely from the document model', () => {
   const document = Schema.newDocument({ family: 'fids' });
   const html = Render.canvasHTML(document, context());
@@ -425,7 +428,7 @@ test('check-in: each flight has its time in the language, its gate once known an
 });
 
 test('check-in: the counters that were given, open or closed as staff set them, in all nine languages', () => {
-  const cells = (part) => [...part.matchAll(/<div class="ck-counter is-(open|closed)"><b>(\d+)<\/b><small[^>]*>([\s\S]*?)<\/small>/g)].map((m) => [m[1], m[2], m[3].replace(/<[^>]*>/g, '')]);
+  const cells = (part) => [...part.matchAll(/<div class="ck-counter is-(open|closed)"><b>(\d+)<\/b><small[^>]*>([\s\S]*?)<\/small>/g)].map((m) => [m[1], m[2], textOf(m[3])]);
   for (const language of NINE) {
     const open = Strings.bs('counterOpen', language), shut = Strings.bs('counterClosed', language);
     assert.ok(shut && shut !== open && (language === 'en' || shut !== 'Closed'), language);
@@ -451,7 +454,7 @@ test('check-in: no waiting time that nobody measured: a TV shows the words staff
   assert.ok(!desk({}, { strictWords: false }).html.includes('data-module-type="queue-guidance"'));
   const editor = desk({}, { strictWords: false, editing: true }).part('queue-guidance');
   assert.match(editor, /ck-example/);
-  assert.equal(editor.slice(editor.indexOf('ck-line')).replace(/^[^>]*>/, '').replace(/<[^>]*>/g, '').trim().slice(0, 20), 'Words for the queue?', 'a question, and nothing that reads like the truth');
+  assert.equal(textOf('<' + editor.slice(editor.indexOf('ck-line'))).trim().slice(0, 20), 'Words for the queue?', 'a question, and nothing that reads like the truth');
 });
 
 test('a part that is picked stays where it is in the pile: its frame is above the picture, not the part', () => {

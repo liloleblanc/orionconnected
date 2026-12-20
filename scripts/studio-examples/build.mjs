@@ -181,7 +181,7 @@ for (const a of AIRPORTS) if (!flights[a.iata] && areas[area(a)]) areas[area(a)]
 // an airport whose general set flies to another airport of its own city
 const twins = {};
 for (const a of AIRPORTS) if (!flights[a.iata]) for (const far of new Set(GENERAL[area(a)].flat().map((one) => one.split(' ')[1]))) if (far !== a.iata && CITY[far] === CITY[a.iata]) twins[a.iata] = [...(twins[a.iata] || []), far];
-const q = (v) => "'" + v.replace(/'/g, "\\'") + "'";
+const q = (v) => "'" + v.replace(/[\\']/g, '\\$&') + "'";
 const pairs = (t) => '[' + q(t[0].join(',')) + ', ' + q(t[1].join(',')) + ']';
 const body = `  // <examples>
   // written by scripts/studio-examples/build.mjs, not by hand

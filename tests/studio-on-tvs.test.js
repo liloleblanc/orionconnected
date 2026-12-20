@@ -979,9 +979,9 @@ test('a check-in TV plays its design with the next departures of its airline, li
   assert.match(html, />AIR CANADA</, 'the name of the airline, as the boards write it');
   assert.ok(html.indexOf('8821') !== -1 && html.indexOf('8821') < html.indexOf('8655'), 'its next flights, in order');
   assert.doesNotMatch(html, /3355|8800/, 'no flight of another airline, none that has left');
-  const desks = html.slice(html.indexOf('data-module-type="counter-status"')).replace(/<(?!\/?(b|small)\b)[^>]*>/g, '').replace(/<small[^>]*>/g, '<small>');
-  assert.match(desks, /<b>7<\/b><small>Fermé<\/small>/);
-  assert.match(desks, /<b>5<\/b><small>Ouvert<\/small>/);
+  const desks = Object.fromEntries([...html.slice(html.indexOf('data-module-type="counter-status"')).matchAll(/<b>(\d+)<\/b><small[^>]*>([\s\S]*?)<\/small>/g)]
+    .map((m) => [m[1], m[2].split('<').map((piece, i) => (i ? piece.slice(piece.indexOf('>') + 1) : piece)).join('')]));
+  assert.deepEqual([desks[5], desks[7]], ['Ouvert', 'Fermé']);
   assert.doesNotMatch(html, /minutes|AC 1983/, 'no waiting time, no sample flight');
   // before the rows are in, nothing is said of the flights
   let shown = null;

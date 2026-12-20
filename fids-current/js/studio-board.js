@@ -760,9 +760,12 @@
       if (!placing) { box.innerHTML = ''; return; }
       const free = freePlaces(doc(), placing.type);
       const real = size();
-      box.innerHTML = places.filter(function (item) { return free.indexOf(item.place) !== -1; }).map(function (item) {
+      // the names are the Studio's own; of what the board says only the numbers are used
+      box.innerHTML = free.map(function (name) {
+        const item = places.find(function (each) { return each.place === name; });
+        if (!item) return '';
         const r = item.rect;
-        return '<button type="button" data-place="' + item.place + '" style="left:' + r.x / real.w * 100 + '%;top:' + r.y / real.h * 100 + '%;width:' + r.w / real.w * 100 + '%;height:' + r.h / real.h * 100 + '%"><span>' + PLACE_NAMES[item.place] + '</span></button>';
+        return '<button type="button" data-place="' + name + '" style="left:' + r.x / real.w * 100 + '%;top:' + r.y / real.h * 100 + '%;width:' + r.w / real.w * 100 + '%;height:' + r.h / real.h * 100 + '%"><span>' + PLACE_NAMES[name] + '</span></button>';
       }).join('');
       $$('button', box).forEach(function (button) { button.addEventListener('click', function () { if (placing) place(placing.type, placing.props, button.dataset.place); }); });
     }
