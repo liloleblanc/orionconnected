@@ -651,7 +651,16 @@ test('the editor of the real boards, in a browser', { timeout: 600000 * PACE }, 
     await type('en', 'Hello there');
     d = await s.now();
     assert.deepEqual(d.modules[0].props.text, { en: 'Hello there', fr: 'BIENVENUE À MONCTON' });
-    assert.match((await s.state()).panel, /In 2 of 9 languages\. A TV needs all 9\./);
+    assert.match((await s.state()).panel, /In every language of this screen\./, 'two languages are enough here');
+    await type('fr', '');
+    assert.match((await s.state()).panel, /This screen still needs Français\./);
+    await type('fr', 'Bonjour');
+    // the others, only if somebody likes
+    await s.press('Other languages'); await s.window('The same words in other languages');
+    assert.deepEqual(await s.js(`[].map.call(document.querySelectorAll('dialog[open] [data-nine]'),function(n){return n.dataset.nine;})`), NINE);
+    await s.js(`(function(n){n.value='مرحبا';n.dispatchEvent(new Event('input',{bubbles:true}));})(document.querySelector('dialog[open] [data-nine="ar"]'))`);
+    await s.press('Done', 'dialog[open]');
+    assert.deepEqual((await s.now()).modules[0].props.text, { en: 'Hello there', fr: 'Bonjour', ar: 'مرحبا' });
     assert.equal(await s.js(`document.querySelector('[data-word="en"]').maxLength`), 60, 'as many letters as its place takes');
     await s.press('Two thirds'); assert.deepEqual([(await s.now()).modules[0].span, await s.js(`document.querySelector('[data-word="en"]').maxLength`)], [2, 120]);
     await s.press('One third'); await s.press('Right');

@@ -1245,6 +1245,21 @@ function airportLangsOf(v, code) {
   return { value: out };
 }
 __name(airportLangsOf, "airportLangsOf");
+// v24278 — the one or two languages the boards of an airport show, from its
+// record as it is read: resolveLangs and pairLangs of board-strings.js. With
+// none on record the usual ones: French and English in Québec, English and
+// Spanish at these airports, English and French elsewhere
+// (tests/airport-board-languages.test.js holds them equal).
+const BOARD_EN_ES = new Set([
+  "MCO", "MIA", "FLL", "TPA", "ATL", "JFK", "BOS", "ORD", "DFW", "LAX", "SFO", "SEA", "CUN", "SJU",
+  "LPB", "VVI", "CBB", "SRZ", "UYU", "TJA", "SRE", "POI", "TDD", "CIJ", "RIB", "GYA", "BVL"
+]);
+function boardLangsOf(code, cfg) {
+  const kept = (cfg && Array.isArray(cfg.langs) ? cfg.langs : []).map((l) => String(l || "").toLowerCase()).filter((l, i, all) => SCREEN_LANGS.indexOf(l) !== -1 && all.indexOf(l) === i);
+  const langs = kept.length ? kept : BOARD_EN_ES.has(code) ? ["en", "es"] : ["en", "fr"];
+  return (SCREEN_FR_FIRST.has(code) && langs.indexOf("fr") > 0 ? ["fr", ...langs.filter((l) => l !== "fr")] : langs).slice(0, 2);
+}
+__name(boardLangsOf, "boardLangsOf");
 // v24277 — how often a video plays on the gate screens of an airport, as
 // fidsVideoEvery (fids-core.js) and the choice on the settings page read it
 const VIDEO_EVERY = ["", "always", "10", "15", "30", "60", "off"];
@@ -2835,9 +2850,11 @@ __name(handleDeleteScreen, "handleDeleteScreen");
 // what the request sends, field by field (studioCleanDocument): known modules
 // only, numbers clamped, colours in hex, no markup or script in any text,
 // pictures by their address in the asset or media library and never pasted
-// in, and 256 KB at most. Publishing also asks for every passenger word in
-// all nine board languages (studioMissingWords), so a design never puts a
-// line on a screen in one language only.
+// in, and 256 KB at most. Publishing also asks for every word that staff
+// typed in the languages the screen shows (studioMissingWords): those of the
+// design, else those of its airport. The other languages of the boards may be
+// there too; a screen that shows others than the words have shows them in the
+// languages they have. What the boards say by themselves is in all nine.
 const STUDIO_DOC_MAX_BYTES = 256 * 1024;
 const STUDIO_DOCS_PER_AIRPORT = 60;
 const STUDIO_HISTORY_KEEP = 5;
@@ -2938,8 +2955,8 @@ const STUDIO_AIRPORT_TZ = {
 };
 const STUDIO_SCENE_CONDITIONS = ["any-boarding", "any-delayed", "any-cancelled", "no-flights", "arrivals-active"];
 // The words staff type that a passenger reads, by module (studio-render.js).
-// Each is a map of the nine languages; a plain string from an older design
-// is one language only. An airline name on a check-in screen is a name.
+// Each is a map of languages; a plain string from an older design does not
+// say which it is in. An airline name on a check-in screen is a name.
 const STUDIO_WORD_PROPS = {
   text: ["text"],
   advertisement: ["headline", "body"],
@@ -3425,9 +3442,10 @@ function studioCleanDocument(raw, ap, id) {
 __name(studioCleanDocument, "studioCleanDocument");
 
 /**
- * What a design still lacks before it may go on a TV: each passenger word
- * that is not in all nine board languages, and each picture block with no
- * picture. [{ module, type, prop, scene, missing: [codes] }]
+ * What a design still lacks before it may go on a TV: each word that staff
+ * typed and that is not in every language the screen shows (langs,
+ * studioScreenLangs), and each picture block with no picture.
+ * [{ module, type, prop, scene, missing: [codes] }]
  *
  * Every state the design can show is read as the canvas draws it
  * (studio-render.js effectiveModules): a module switched off in the design
@@ -3435,7 +3453,7 @@ __name(studioCleanDocument, "studioCleanDocument");
  * its words are asked for too. A word is listed once, under the state it is
  * written in ("" for the design itself). studio.js missingWords asks the same.
  */
-function studioMissingWords(doc) {
+function studioMissingWords(doc, langs) {
   const out = [];
   const listed = Object.create(null);
   const own = (o, k) => !!o && Object.prototype.hasOwnProperty.call(o, k);
@@ -3458,14 +3476,13 @@ function studioMissingWords(doc) {
         const v = fromState ? over[k] : base[k];
         if (v === undefined || v === "") continue;
         const have = typeof v === "string" ? {} : v;
-        const missing = STUDIO_LANGS.filter((l) => !have[l]);
-        // a translation left as the English, in a language with its own script
-        const en = String(have.en || "").replace(/\{[a-z.]+\}/gi, "");
-        if (/\p{Ll}{3,}/u.test(en)) for (const l of ["ja", "zh", "ar"]) if (have[l] && have[l] === have.en && missing.indexOf(l) === -1) missing.push(l);
+        // also a translation left as the English, in a language with its own script
+        const en = /\p{Ll}{3,}/u.test(String(have.en || "").replace(/\{[a-z.]+\}/gi, ""));
+        const missing = langs.filter((l) => !have[l] || en && ["ja", "zh", "ar"].indexOf(l) !== -1 && have[l] === have.en);
         if (missing.length) add(m, k, fromState ? st.id : "", missing);
       }
       // on the real board an added text with no words would be an empty place
-      if (doc.base === STUDIO_BASE && m.type === "text" && !base.text) add(m, "text", "", STUDIO_LANGS.slice());
+      if (doc.base === STUDIO_BASE && m.type === "text" && !base.text) add(m, "text", "", langs.slice());
       if (m.type === "image") {
         const fromState = !!over && own(over, "src");
         if (!(fromState ? over.src : base.src)) add(m, "src", fromState ? st.id : "", ["picture"]);
@@ -3475,6 +3492,19 @@ function studioMissingWords(doc) {
   return out;
 }
 __name(studioMissingWords, "studioMissingWords");
+
+// The languages the screen of a design shows (languagesOf, studio-render.js):
+// its own, else those of its airport. A drawn design that names all nine has
+// none of its own.
+async function studioScreenLangs(env, ap, doc) {
+  const named = doc.base === STUDIO_BASE ? doc.changes && doc.changes.langs : doc.languages && doc.languages.enabled;
+  const own = Array.isArray(named) && named.length < STUDIO_LANGS.length ? named : [];
+  if (own.length) return own;
+  let cfg = null;
+  try { cfg = JSON.parse((await env.FIDS_USERS.get("airport:" + ap)) || "null"); } catch (e) { cfg = null; }
+  return boardLangsOf(ap, cfg);
+}
+__name(studioScreenLangs, "studioScreenLangs");
 
 function studioAp(code) {
   const ap = String(code || "").toUpperCase();
@@ -3625,7 +3655,7 @@ async function handleStudioSave(request, env, payload, origin, code, id) {
   index.docs[id] = { id, name: doc.name, family: doc.family, ...(doc.base ? { base: doc.base } : {}), updatedAt: Date.now(), updatedBy: payload.sub || "", published: was && was.published || null };
   index.v = 1;
   await studioPut(env, "studio:index:" + ap, JSON.stringify(index));
-  return jsonResponse({ success: true, id, airport: ap, document: doc, published: index.docs[id].published, updatedAt: index.docs[id].updatedAt, missing: studioMissingWords(doc) }, 200, origin);
+  return jsonResponse({ success: true, id, airport: ap, document: doc, published: index.docs[id].published, updatedAt: index.docs[id].updatedAt, missing: studioMissingWords(doc, await studioScreenLangs(env, ap, doc)) }, 200, origin);
 }
 __name(handleStudioSave, "handleStudioSave");
 
@@ -3657,7 +3687,7 @@ async function handleStudioPublish(request, env, payload, origin, code, id) {
   const ap = studioAp(code);
   if (!ap || !STUDIO_ID_RE.test(id)) return jsonResponse({ error: "Bad design address" }, 400, origin);
   if (!canChangeAirport(payload, ap)) return airportRefused(origin);
-  const missingRefusal = (missing, updatedAt) => jsonResponse({ error: "Not published: every word a passenger reads needs all nine languages (en, fr, es, de, it, pt, ja, zh, ar), and every picture block a picture", missing, updatedAt }, 422, origin);
+  const missingRefusal = (missing, updatedAt) => jsonResponse({ error: "Not published: words lack a language of this screen, or a picture is missing", missing, updatedAt }, 422, origin);
   const tooBig = Number(request.headers.get("content-length") || 0) > STUDIO_DOC_MAX_BYTES;
   const sent = tooBig ? "" : await request.text().catch(() => "");
   if (tooBig || sent.trim()) {
@@ -3667,7 +3697,7 @@ async function handleStudioPublish(request, env, payload, origin, code, id) {
     const took = await studioTake(env, origin, ap, id, got.body);
     if (took instanceof Response) return took;
     const { doc, index, was } = took;
-    const missing = studioMissingWords(doc);
+    const missing = studioMissingWords(doc, await studioScreenLangs(env, ap, doc));
     if (missing.length) {
       // not published, and the working copy is kept: one write of each key
       await studioPut(env, "studio:doc:" + ap + ":" + id, JSON.stringify(doc));
@@ -3684,7 +3714,7 @@ async function handleStudioPublish(request, env, payload, origin, code, id) {
   let clean;
   try { clean = studioCleanDocument(doc, ap, id); }
   catch (e) { if (e instanceof StudioRefused) return jsonResponse({ error: e.message }, 400, origin); throw e; }
-  const missing = studioMissingWords(clean);
+  const missing = studioMissingWords(clean, await studioScreenLangs(env, ap, clean));
   if (missing.length) return missingRefusal(missing);
   const noPic = await studioPicsRefused(env, origin, clean);
   if (noPic) return noPic;

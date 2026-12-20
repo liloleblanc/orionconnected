@@ -21,8 +21,8 @@
   // note kept here so the board does not send it straight back (for ten
   // minutes). On a TV the flights are the live rows of the airport only,
   // never the samples of the preview or the test flights of the editor, the
-  // words are the design's own in each language (never one language for
-  // all), and nothing of the operator is drawn. ?design= without ?screen= is
+  // words are the design's own, each marked with the language it is written
+  // in, and nothing of the operator is drawn. ?design= without ?screen= is
   // the same published design for staff to look at.
   const API = 'https://fids-proxy.n-leblanc1984.workers.dev';
   const SCREEN_RE = /^[A-HJ-NP-Z2-9]{6}$/;
@@ -174,28 +174,20 @@
   }
 
   // the languages the canvas turns through: the TV's own (its line in the
-  // Screens list), else the design's, French first at a Quebec airport
+  // Screens list), else the design's, else those of the airport (its record,
+  // as a board reads them), French first at a Quebec airport
   function languagesShown() {
-    const own = tvLanguages && tvLanguages.length ? tvLanguages : documentModel.languages.enabled;
-    const list = own.length ? own : ['en'];
-    return liveDesign ? BoardStrings.frenchFirst(list, airport.iata) : list;
+    return tvLanguages && tvLanguages.length ? BoardStrings.frenchFirst(tvLanguages, airport.iata) : Render.languagesOf(documentModel, airport.iata);
   }
 
   // v24277 — A CHECK-IN SCREEN SPEAKS TWO LANGUAGES AT A TIME, as the boards
-  // do: those of this TV, or those the design was narrowed to, else those of
-  // the airport (its record, as a board reads them), French first in Quebec.
-  // With more than two, pairs take turns; every other kind shows one.
+  // do. With more than two, pairs take turns; every other kind shows one.
   function languageTurns() {
     const list = languagesShown();
     if (documentModel.family !== 'checkin') return list.map(function (code) { return [code]; });
     if (fixedLanguage) return [[fixedLanguage]];
-    let own = list;
-    if (!(tvLanguages && tvLanguages.length) && documentModel.languages.enabled.length >= Schema.LANGUAGES.length) {
-      own = BoardStrings.resolveLangs({ iata: airport.iata, configured: Render.airportRecord(airport.iata).langs }).langs;
-    }
-    own = BoardStrings.frenchFirst(own, airport.iata);
     const turns = [];
-    for (let at = 0; at < own.length; at += 2) turns.push(own.slice(at, at + 2));
+    for (let at = 0; at < list.length; at += 2) turns.push(list.slice(at, at + 2));
     return turns;
   }
   function activeLanguages() {
@@ -329,6 +321,7 @@
       canvas: canvas,
       language: language.code,
       languages: activeLanguages(),
+      turns: languagesShown(),
       direction: language.direction,
       scene: scene,
       // the scene's name is the operator's; the canvas shows it only in the

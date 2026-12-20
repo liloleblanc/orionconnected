@@ -452,8 +452,10 @@
       var w = clean(m.text[l]);
       if (w && !out.some(function (o) { return o.w === w; })) out.push({ l: l, w: w });
     });
-    // a draft in the Studio, not yet in the languages of the board: what there is
-    if (!out.length) BoardStrings.LANGS.some(function (l) { var w = clean(m.text[l]); if (w) out.push({ l: l, w: w }); return !!w; });
+    // the board turns to languages these words do not have (the airport or the
+    // TV has others than the design): the ones they have, never an empty place
+    var has = out.length ? [] : BoardStrings.LANGS.filter(function (l) { return clean(m.text[l]); });
+    if (has.length) BoardStrings.pairLangs(has, AP).forEach(function (l) { out.push({ l: l, w: clean(m.text[l]) }); });
     return out;
   }
   function wordsHtml(m) {

@@ -28,7 +28,7 @@
     { id: 'carousel-baggage', family: 'bids', name: 'Carousel Baggage', description: 'Arrivals, belt assignments and passenger claim messages.', format: '16:9 · HD' },
     { id: 'common-use-checkin', family: 'checkin', name: 'Common-use Check-in', description: 'Airline branding, counters, queues and multilingual guidance.', format: 'Landscape + portrait' },
     { id: 'ramp-baggage', family: 'baggage', name: 'Ramp Baggage Ops', description: 'Unload milestones, transfers, priority bags and system health.', format: 'Ultrawide' },
-    { id: 'emergency-override', family: 'fids', name: 'Emergency', description: 'A red screen that says to follow the staff, in nine languages.', format: '16:9 · HD' }
+    { id: 'emergency-override', family: 'fids', name: 'Emergency', description: 'A red screen that says to follow the staff.', format: '16:9 · HD' }
   ];
 
   // what a starter makes
@@ -514,7 +514,7 @@
   }
 
   function nextLanguageLabel() {
-    const enabled = documentModel.languages.enabled;
+    const enabled = Render.languagesOf(documentModel);
     if (enabled.length < 2) return '';
     const index = enabled.indexOf(previewLanguage);
     const next = enabled[(index + 1 + enabled.length) % enabled.length];
@@ -557,6 +557,7 @@
       canvas: documentModel.canvas,
       language: language.code,
       languages: shown || undefined,
+      turns: Render.languagesOf(documentModel),
       direction: language.direction,
       scene: activeScene,
       sceneLabel: view !== 'full' ? '' : scene ? scene.label : 'Default',
@@ -901,9 +902,9 @@
         Render.tokenReference().map(function (token) { return '<button class="token-chip" data-token="{' + token + '}">{' + token + '}</button>'; }).join('') + '</div></section>' +
         '<section class="inspector-section"><h3>Connection & fallback</h3><p style="color:var(--muted);font-size:10px;line-height:1.5">' + escapeHTML(dataView.detail) + '</p></section>';
     } else if (selectedTab === 'languages') {
-      html = wordsReadiness() + '<section class="inspector-section"><h3>' + documentModel.languages.enabled.length + ' enabled languages</h3><div class="language-grid">' +
+      html = wordsReadiness() + '<section class="inspector-section"><h3>This screen shows ' + languageNames(Render.languagesOf(documentModel)) + '</h3><div class="language-grid">' +
         Schema.LANGUAGES.map(function (language) { return '<button class="language-chip ' + (language.code === previewLanguage ? 'is-active' : '') + '" data-language="' + language.code + '">' + language.code.toUpperCase() + '</button>'; }).join('') +
-        '</div><p class="inspector-note">Click one to see the canvas in it, and to write its words.</p>' +
+        '</div><p class="inspector-note">Click one to see the canvas in it, and to write its words. Only the languages of this screen are needed.</p>' +
         '<div class="field"><label>Seconds in each language</label><input data-rotation type="number" min="4" max="60" value="' + (Number(documentModel.languages.rotationSeconds) || 12) + '"></div>' +
         '<p class="inspector-note">A TV shows its languages one after the other, as long as this each.</p></section>';
     } else if (!module) {
@@ -1657,7 +1658,7 @@
     $('#easyName').value = documentModel.name;
     $('#studioFamilyTitle').textContent = familyTitles[documentModel.family];
     $('#studioFormat').textContent = documentModel.canvas.width + ' × ' + documentModel.canvas.height;
-    $('#studioSiteStatus').textContent = documentModel.languages.enabled.length + ' languages · ' + documentModel.airport.iata + ' · ' + documentModel.airport.siteHost;
+    $('#studioSiteStatus').textContent = languageNames(Render.languagesOf(documentModel)) + ' · ' + documentModel.airport.iata + ' · ' + documentModel.airport.siteHost;
     updateDataStatus();
     renderFamilies(); renderModulesPane(); renderScenes(); renderCanvas(); renderInspector();
   }
@@ -1944,8 +1945,8 @@
   // this browser" with the same button until it is. An Admin, or a Manager of
   // the airport, saves and publishes; a User opens and looks. A picture is
   // kept by its address in the media library or the asset library, never
-  // pasted into the design. A design goes on a TV with every word a
-  // passenger reads in all nine board languages, or not at all.
+  // pasted into the design. A design goes on a TV with the words staff typed
+  // in every language its screen shows (Render.languagesOf), or not at all.
   const API = 'https://fids-proxy.n-leblanc1984.workers.dev';
   const OFFERED_KEY = 'orion_studio_offered:v1';
   const SAVE_DELAY_MS = 1500;
@@ -2054,7 +2055,8 @@
    * What a design still lacks before it can go on a TV (the server asks the
    * same, studioMissingWords): every state it can show, read as the canvas
    * draws it, so a module a state switches on is asked for its words too. A
-   * word is listed once, under the state it is written in ('' for the design).
+   * word is listed once, under the state it is written in ('' for the design),
+   * with the languages of its screen that it lacks (languagesLeft).
    */
   function missingWords(doc) {
     const out = [];
@@ -2078,10 +2080,7 @@
           const fromState = !!over && own(over, key);
           const value = fromState ? over[key] : base[key];
           if (value === undefined || value === '') return;
-          const have = value && typeof value === 'object' ? value : {};
-          const missing = NINE.filter(function (code) { return !have[code]; });
-          const english = String(have.en || '').replace(/\{[a-z.]+\}/gi, '');
-          if (/\p{Ll}{3,}/u.test(english)) ['ja', 'zh', 'ar'].forEach(function (code) { if (have[code] && have[code] === have.en && missing.indexOf(code) === -1) missing.push(code); });
+          const missing = languagesLeft(value, doc);
           if (missing.length) add(module, key, fromState ? state.id : '', missing);
         });
         if (module.type === 'image') {
@@ -2106,9 +2105,10 @@
     const shown = escapeHTML(wordIn(value, lang));
     const attrs = ' data-prop="' + key + '" lang="' + escapeHTML(lang) + '" dir="' + meta.direction + '" placeholder="' + (placeholder || '') + '"';
     const input = multiline ? '<textarea' + attrs + '>' + shown + '</textarea>' : '<input' + attrs + ' value="' + shown + '">';
+    const needed = Render.languagesOf(documentModel);
     const strip = '<div class="word-langs" role="group" aria-label="' + escapeHTML(label) + ' in each language">' + Schema.LANGUAGES.map(function (item) {
       const done = !!wordIn(value, item.code);
-      return '<button type="button" class="word-lang' + (done ? ' is-done' : '') + (item.code === lang ? ' is-active' : '') + '" data-word-lang="' + item.code + '" title="' + escapeHTML(item.label) + (done ? '' : ' · missing') + '">' + item.code.toUpperCase() + '</button>';
+      return '<button type="button" class="word-lang' + (done ? ' is-done' : '') + (item.code === lang ? ' is-active' : '') + '" data-word-lang="' + item.code + '" title="' + escapeHTML(item.label) + (done ? '' : needed.indexOf(item.code) === -1 ? ' · not needed here' : ' · missing') + '">' + item.code.toUpperCase() + '</button>';
     }).join('') + '</div>';
     return '<div class="field"' + (spaced ? ' style="margin-top:9px"' : '') + '><label>' + escapeHTML(label) + ' · ' + escapeHTML(meta.label) + '</label>' + input + strip + '</div>';
   }
@@ -2120,9 +2120,9 @@
 
   /** The Lang tab: what is still missing before a TV can play the design. */
   function wordsReadiness() {
-    const missing = missingWords(documentModel);
-    if (!missing.length) return '<section class="inspector-section"><h3>Words in nine languages</h3><p class="words-ready">● Every word a passenger reads is there in all nine languages.</p></section>';
-    return '<section class="inspector-section"><h3>Words still missing</h3><p style="color:var(--muted);font-size:10px;line-height:1.5;margin:0 0 8px">A design goes on a TV with every word a passenger reads in all nine languages. Click one to fill it in.</p><div class="words-missing">' +
+    const missing = missingWords(documentModel), names = languageNames(Render.languagesOf(documentModel));
+    if (!missing.length) return '<section class="inspector-section"><h3>The words of this screen</h3><p class="words-ready">● Every word is there in ' + names + '.</p></section>';
+    return '<section class="inspector-section"><h3>Words still missing</h3><p style="color:var(--muted);font-size:10px;line-height:1.5;margin:0 0 8px">Every word needs ' + names + '. Click one to fill it in.</p><div class="words-missing">' +
       missing.map(function (item) {
         const scene = item.scene ? ' (' + escapeHTML((documentModel.scenes.find(function (entry) { return entry.id === item.scene; }) || { label: item.scene }).label) + ')' : '';
         const what = item.prop === 'src' ? 'no picture chosen' : escapeHTML(item.prop) + ': ' + item.missing.map(function (code) { return code.toUpperCase(); }).join(' ');
@@ -2448,7 +2448,7 @@
     const reason = !cloud.signedIn ? 'Sign in as an Admin, or a Manager of ' + iata + ', to publish.'
       : !cloud.canChange ? 'Only an Admin, or a Manager of ' + iata + ', can publish. You can look.'
       : !validation.valid ? validation.errors[0]
-      : missing.length ? 'Not yet: every word a passenger reads needs all nine languages (and every image block a picture). What is missing is listed below.'
+      : missing.length ? 'Not yet: every word needs ' + languageNames(Render.languagesOf(documentModel)) + ', and every image block a picture. What is missing is listed below.'
       : pasted ? 'Not yet: ' + pasted + ' cannot go on a TV. Pick the picture again.'
       : '';
     const missingList = missing.length ? '<div class="words-missing in-dialog">' + missing.map(function (item) {
@@ -2460,8 +2460,8 @@
       ['Published now', live ? 'v' + live.version + ' · ' + escapeHTML(new Date(live.publishedAt).toLocaleString()) : 'Not yet'],
       ['Schema & module contracts', validation.valid ? 'Passed' : escapeHTML(validation.errors[0])],
       ['States & rules', documentModel.scenes.length + ' states · TVs follow the rules'],
-      ['Languages', documentModel.languages.enabled.length + ' taking turns'],
-      ['Words in nine languages', missing.length ? missing.length + ' to fill in' : 'All there'],
+      ['Languages', languageNames(Render.languagesOf(documentModel))],
+      ['Words in these languages', missing.length ? missing.length + ' to fill in' : 'All there'],
       ['Plays on', playing.length ? playing.map(function (screen) { return escapeHTML(screen.name); }).join(', ') : 'No TV yet: pick it as the Design of a TV in Displays']
     ], missingList + '<div id="studioVersions" class="studio-versions"></div><div class="dialog-actions"><button class="button button-secondary" value="close">Keep editing</button>' +
       (!cloud.signedIn ? '<button class="button button-primary" type="button" id="studioPublishSignIn">Sign in</button>' : '') +
@@ -2842,9 +2842,9 @@
   // "Put it on a TV" is one window that asks one thing at a time: the sign-in
   // (only when signed out), the words a language still lacks, which TV. Esc
   // closes what is on top, then goes one page back, as the Back buttons do.
-  // The words of a passenger stay in nine languages or off the TV: a ready
-  // message fills all nine, typed ones are filled in by a person, and nothing
-  // here translates.
+  // Words that staff type need the languages the screen shows, and no others
+  // (Render.languagesOf): a ready message fills all nine, typed ones are
+  // filled in by a person, and nothing here translates.
 
   const VIEW_KEY = 'orion_studio_view:v1';
   const ALL_AIRLINES_KEY = 'orion_studio_all_airlines:v1';
@@ -3507,7 +3507,7 @@
     });
   }
 
-  /* Words in nine languages ---------------------------------------------- */
+  /* Words and their languages -------------------------------------------- */
 
   // the ready messages: the ones the settings page offers (TICKER_MESSAGES)
   // and two of the boards' own, all in nine languages in board-strings.js
@@ -3538,16 +3538,33 @@
     return !!value && typeof value === 'object' && readyList(READY_MESSAGES.concat(['appArr', 'appDep'])).some(function (map) { return NINE.every(function (lang) { return map[lang] === value[lang]; }); });
   }
 
-  // the languages a word still lacks, as missingWords counts them
-  function languagesLeft(value) {
+  // the languages of its screen that a word still lacks: not there, or left as
+  // the English in a language with its own script
+  function languagesLeft(value, doc) {
     const have = value && typeof value === 'object' ? value : {};
-    const english = String(have.en || '').replace(/\{[a-z.]+\}/gi, '');
-    return NINE.filter(function (lang) {
-      return !have[lang] || /\p{Ll}{3,}/u.test(english) && ['ja', 'zh', 'ar'].indexOf(lang) !== -1 && have[lang] === have.en;
+    const english = /\p{Ll}{3,}/u.test(String(have.en || '').replace(/\{[a-z.]+\}/gi, ''));
+    return Render.languagesOf(doc || documentModel).filter(function (lang) {
+      return !have[lang] || english && ['ja', 'zh', 'ar'].indexOf(lang) !== -1 && have[lang] === have.en;
     });
   }
+  // English, or English and French, or English, French and Spanish
+  function languageNames(codes) {
+    const names = codes.map(function (code) { return languageOf(code).label; });
+    return names.length < 2 ? names.join('') : names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1];
+  }
+  // one short line: which languages of this screen the words still lack
+  function wordsLine(value) {
+    const left = languagesLeft(value);
+    if (!NINE.some(function (code) { return wordIn(value, code); })) return 'No words yet.';
+    return left.length ? 'This screen still needs ' + languageNames(left) + '.' : 'In every language of this screen.';
+  }
 
-  function mainLanguage() { if (onBoard() && boardEditor) return boardEditor.mainLanguage(); return NINE.indexOf(documentModel.languages.primary) !== -1 ? documentModel.languages.primary : 'en'; }
+  // the language the words are typed in: one that the screen shows
+  function mainLanguage() {
+    if (onBoard() && boardEditor) return boardEditor.mainLanguage();
+    const shown = Render.languagesOf(documentModel), own = documentModel.languages.primary;
+    return shown.indexOf(own) !== -1 ? own : shown[0];
+  }
   function languageOf(code) { return Schema.LANGUAGES.find(function (item) { return item.code === code; }) || { label: code, direction: 'ltr' }; }
 
   // What typing makes of a word. Typed over a ready message, the other eight
@@ -3581,8 +3598,7 @@
       if (module.type === 'passenger-message') return module.props.body ? 'Empty: only the words below show.' : 'Empty: it says Welcome, in all 9 languages.';
       return module.type === 'text' ? 'No words yet.' : module.type === 'advertisement' && key === 'body' ? 'Empty.' : key === 'brandName' ? 'Empty: the name of the airport.' : 'Empty: the usual words, in all 9 languages.';
     }
-    const left = languagesLeft(value).length;
-    return left ? 'In ' + (9 - left) + ' of 9 languages' : 'In all 9 languages';
+    return wordsLine(value);
   }
 
   function wordControl(module, key) {
@@ -3595,7 +3611,7 @@
       '<p class="easy-langs' + (left ? ' is-short' : '') + '" data-langs="' + key + '">' + languageLine(module, key) + '</p>' +
       // a ready message is a message: not the name of the airport, not a title
       '<div class="easy-row">' + (key === 'brandName' || key === 'counters' || module.type === 'airport-header' ? '' : '<button type="button" class="easy-button" data-easy-ready="' + key + '">Pick a ready message</button>') +
-      '<button type="button" class="easy-button" data-easy-nine="' + key + '"' + (value ? '' : ' hidden') + '>9 languages</button></div></div>';
+      '<button type="button" class="easy-button" data-easy-nine="' + key + '"' + (value ? '' : ' hidden') + '>Other languages</button></div></div>';
   }
 
   // the list of ready messages, in this window; done(map) or back
@@ -3609,14 +3625,18 @@
     $$('#easyDialogBody [data-ready]').forEach(function (button) { button.addEventListener('click', function () { done(Object.assign({}, list[Number(button.dataset.ready)])); }); });
   }
 
-  // the nine fields, one under the other; put(map or '') keeps them as typed
-  function nineFields(codes, value, put, most) {
+  // a field for each of these languages, one under the other, then the ones
+  // nobody has to fill in (more); put(map or '') keeps them as typed
+  function wordFields(codes, value, put, most, more) {
     const now = value && typeof value === 'object' ? Object.assign({}, value) : {};
-    return {
-      html: '<div class="easy-nine">' + codes.map(function (code) {
+    const list = function (some) {
+      return '<div class="easy-nine">' + some.map(function (code) {
         const language = languageOf(code);
         return '<label class="easy-field"><span>' + escapeHTML(language.label) + '</span><textarea data-nine="' + code + '" rows="2" maxlength="' + (most || 400) + '" lang="' + code + '" dir="' + language.direction + '">' + escapeHTML(wordIn(value, code)) + '</textarea></label>';
-      }).join('') + '</div>',
+      }).join('') + '</div>';
+    };
+    return {
+      html: list(codes) + (more && more.length ? '<h3>Only if you like</h3><p>This screen does not show these languages now.</p>' + list(more) : ''),
       bind: function () {
         $$('#easyDialogBody [data-nine]').forEach(function (field) {
           field.addEventListener('input', function () {
@@ -3629,10 +3649,11 @@
     };
   }
 
-  function nineWindow(module, key) {
-    const fields = nineFields(NINE, module.props[key], function (map) { commitProp(module, key, map); renderCanvas(); keepSoon(); });
-    const done = function () { easyClose(); saveDraft(); renderEasyPanel(true); };
-    easyWindow('The same words in nine languages', '<p>Type them, or ask someone who speaks the language. Nothing is translated for you.</p>' + fields.html, [['Done', done, 'go']]);
+  // the same words in the languages of the screen, then in all the others
+  function languagesWindow(value, put, done, most) {
+    const shown = Render.languagesOf(documentModel);
+    const fields = wordFields(shown, value, put, most, NINE.filter(function (code) { return shown.indexOf(code) === -1; }));
+    easyWindow('The same words in other languages', '<p>Type them, or ask someone who speaks the language. Nothing is translated for you.</p>' + fields.html, [['Done', function () { easyClose(); done(); }, 'go']]);
     fields.bind();
   }
 
@@ -3984,7 +4005,10 @@
     on('[data-easy-ready]', 'click', function (button) {
       pickReady(function (map) { commitProp(module, button.dataset.easyReady, map); easyClose(); shown(); }, easyClose);
     });
-    on('[data-easy-nine]', 'click', function (button) { nineWindow(module, button.dataset.easyNine); });
+    on('[data-easy-nine]', 'click', function (button) {
+      const key = button.dataset.easyNine;
+      languagesWindow(module.props[key], function (map) { commitProp(module, key, map); renderCanvas(); keepSoon(); }, function () { saveDraft(); renderEasyPanel(true); });
+    });
     const colour = function (name, value) {
       if (name === 'background') documentModel.canvas.background = value; else commitProp(module, name, value);
     };
@@ -4068,7 +4092,7 @@
     return best ? { x: best.x, y: best.y } : { x: Math.max(0, (100 - w) / 2), y: Math.max(0, (100 - h) / 2) };
   }
 
-  // New words say Welcome in nine languages until other words take their
+  // New words say Welcome in every language until other words take their
   // place; a picture is picked first: never an empty block on the picture.
   function newWords() {
     return { text: readyWords('greetBoard', airportContext.iata, window.BoardStrings, {}) || { en: 'Welcome' }, size: WORD_SIZES.text.medium };
@@ -4230,13 +4254,13 @@
     const value = home[item.prop];
     const said = wordIn(value, mainLanguage()) || NINE.map(function (code) { return wordIn(value, code); }).filter(Boolean)[0] || '';
     const most = onBoard() ? Boards.mostLetters(module) : 0;
-    const fields = nineFields(item.missing, value, function (map) { home[item.prop] = map || { }; keepSoon(); }, most);
-    easyWindow('Some words are missing' + count, '<p>Passengers read this screen in nine languages. Fill in the ones below, or pick a ready message.</p>' +
+    const fields = wordFields(item.missing, value, function (map) { home[item.prop] = map || { }; keepSoon(); }, most);
+    easyWindow('Some words are missing' + count, '<p>This screen shows ' + languageNames(Render.languagesOf(documentModel)) + '. Fill in what is missing, or pick a ready message.</p>' +
       (said ? '<blockquote>' + escapeHTML(said) + '</blockquote>' : '') + errorLine(error) +
       '<div class="easy-row"><button type="button" class="easy-button" data-tv="ready">Pick a ready message</button><button type="button" class="easy-button" data-tv="off">Take these words off</button></div>' + fields.html,
       [['Back', back], ['Next', function () {
         const left = languagesLeft(home[item.prop]);
-        if (left.length) tvWords('Still to fill in: ' + left.map(function (code) { return languageOf(code).label; }).join(', ') + '.'); else next();
+        if (left.length) tvWords('Still to fill in: ' + languageNames(left) + '.'); else next();
       }, 'go']]);
     fields.bind();
     $('#easyDialogBody [data-tv="ready"]').addEventListener('click', function () { pickReady(function (map) { home[item.prop] = map; next(); }, function () { tvWords(''); }, most); });
@@ -4496,7 +4520,7 @@
         historySnapshot = now;
         updateHistoryButtons(); persistDraft(); render(); renderEasyPanel(true); scheduleCloudSave();
       },
-      language: languageOf, wordIn: wordIn, languagesLeft: languagesLeft, isReady: isReady, nineFields: nineFields, pickReady: pickReady,
+      language: languageOf, wordIn: wordIn, languagesLeft: languagesLeft, wordsLine: wordsLine, languagesWindow: languagesWindow, isReady: isReady, pickReady: pickReady,
       readyWords: function (key) { return readyWords(key, airportContext.iata, window.BoardStrings, window.FIDS_SHARED_CITY); },
       pickPicture: function (then, allowed) { openAssetPicker(then, '', allowed); },
       library: function (then) { readLibrary().then(then); },

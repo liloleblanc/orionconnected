@@ -11,8 +11,9 @@
 //                    TV that did not take it is asked again without publishing
 //                    again; every failure says what to do and keeps the work
 //   Esc              closes what is on top, then goes one page back
-//   the words        nine languages or off the TV, as before: a ready message
-//                    fills all nine, typed ones are filled in by a person
+//   the words        the languages the screen shows, and no others, before a
+//                    TV: a ready message fills all nine, typed ones are filled
+//                    in by a person
 //   nothing lost     a name, a typed word, a change of somebody who may only
 //                    look; what was not saved says why
 //
@@ -32,6 +33,7 @@ const read = (...p) => fs.readFileSync(path.join(ROOT, ...p), 'utf8');
 const STUDIO = read('fids-current', 'js', 'studio.js');
 const HTML = read('fids-current', 'studio', 'index.html');
 const CSS = read('fids-current', 'css', 'studio.css');
+const BOARD_EDITOR = read('fids-current', 'js', 'studio-board.js');
 const CORE = read('fids-current', 'js', 'fids-core.js');
 const SETTINGS = read('settings-site', 'public', 'settings.js');
 const Strings = require('../fids-current/js/board-strings.js');
@@ -127,7 +129,7 @@ function page() {
 // what the TV step, its windows and its way back are made of, with a server
 // that answers as told and a store that counts what is kept
 const TV_STEP = ['easyWindow', 'easyClose', 'easyBusy', 'errorLine', 'plainRefusal', 'tvNext', 'tvWords', 'tvWhich', 'tvAdd', 'newTvProblem', 'putItOn', 'publishOnce', 'publishedNow', 'notPublished', 'tvDone', 'offDone', 'askOff', 'offWhich', 'tvsWith', 'screensHere',
-  'putNormalBack', 'normalLine', 'normalWords', 'tvLine', 'showsNow', 'loadScreensList', 'wordHome', 'nineFields', 'languagesLeft', 'wordIn', 'mainLanguage', 'languageOf', 'missingWords', 'keepSoon', 'keepNow', 'playAddress', 'lookAddress', 'wireEasyWay', 'signInWindow', 'showHere', 'typedInWindow',
+  'putNormalBack', 'normalLine', 'normalWords', 'tvLine', 'showsNow', 'loadScreensList', 'wordHome', 'wordFields', 'languageNames', 'wordsLine', 'languagesLeft', 'wordIn', 'mainLanguage', 'languageOf', 'missingWords', 'keepSoon', 'keepNow', 'playAddress', 'lookAddress', 'wireEasyWay', 'signInWindow', 'showHere', 'typedInWindow',
   'neverChosen', 'tvAsk', 'tvBack', 'inDesign', 'airlineNow', 'setAirline', 'sayAllAirlines', 'allAirlinesSaid', 'airlineOptions', 'airlinesOf', 'airlineKey', 'noFlightsLine', 'airlineChoices', 'countersOf', 'counterRange', 'commitProp', 'overrideTargetScene', 'overrideEntry'];
 const store = (kept) => ({ getItem: (k) => (k in kept ? kept[k] : null), setItem(k, v) { kept[k] = String(v); }, removeItem(k) { delete kept[k]; } });
 function tvStep(doc, screens, given) {
@@ -397,7 +399,7 @@ test('Esc: a window nobody typed in closes at the first; typed in, it says so fi
 // ═══ THE SIMPLE VIEW ══════════════════════════════════════════════════════
 
 const panelBox = (doc) => studio(
-  ['partControls', 'wordControl', 'languageLine', 'languagesLeft', 'wordIn', 'logoControl', 'swatches', 'choiceRow', 'sizeNow', 'nearestSize', 'countersOf', 'counterRange', 'counterControls', 'airlineOptions', 'airlinesOf', 'airlineKey', 'noFlightsLine', 'airlineChoices', 'airlineNow', 'mainLanguage', 'languageOf', 'hiddenParts'],
+  ['partControls', 'wordControl', 'languageLine', 'wordsLine', 'languageNames', 'languagesLeft', 'wordIn', 'logoControl', 'swatches', 'choiceRow', 'sizeNow', 'nearestSize', 'countersOf', 'counterRange', 'counterControls', 'airlineOptions', 'airlinesOf', 'airlineKey', 'noFlightsLine', 'airlineChoices', 'airlineNow', 'mainLanguage', 'languageOf', 'hiddenParts'],
   ['PLAIN_NAMES', 'WORD_LABELS', 'PART_LABELS', 'COLOURS', 'SIZES', 'WORD_SIZES', 'BOX_SIZES', 'COUNTERS_MOST', 'MAIN_CODES', 'STAYS_PUT'],
   { documentModel: doc, escapeHTML: Render.escapeHTML, previewLanguage: 'en', window: SHARED }
 );
@@ -588,8 +590,8 @@ test('the picture window: two plain headings, a whole name a person can read und
 
 // ═══ THE WORDS ════════════════════════════════════════════════════════════
 
-const words = (extra) => studio(['readyWords', 'readyList', 'isReady', 'languagesLeft', 'typedWords'], ['READY_MESSAGES', 'CITY_IN_FRENCH'],
-  Object.assign({ airportContext: AIR, window: { BoardStrings: Strings, FIDS_SHARED_CITY: SHARED.FIDS_SHARED_CITY } }, extra));
+const words = (extra) => studio(['readyWords', 'readyList', 'isReady', 'languagesLeft', 'missingWords', 'languageNames', 'wordsLine', 'wordIn', 'languageOf', 'typedWords'], ['READY_MESSAGES', 'CITY_IN_FRENCH'],
+  Object.assign({ airportContext: AIR, documentModel: design('gids', 'A', 'a'), window: { BoardStrings: Strings, FIDS_SHARED_CITY: SHARED.FIDS_SHARED_CITY } }, extra));
 
 test('every ready message is whole in nine languages, straight from the word store, the settings page list included', () => {
   const box = words();
@@ -622,16 +624,44 @@ test('the welcome names the city as the boards do, its French name in French', (
   assert.match(box.readyWords('tickerPickWelcome', 'YQB', Strings, SHARED.FIDS_SHARED_CITY).fr, /QUÉBEC/);
 });
 
-test('"In N of 9 languages" counts as the check before a TV does', () => {
-  const missing = vm.runInNewContext('(' + lift(STUDIO, 'missingWords') + ')', { NINE, Render: { WORD_PROPS: Render.WORD_PROPS } });
-  const box = words();
-  const same = Object.fromEntries(NINE.map((l) => [l, 'Welcome']));
-  for (const value of [{ en: 'Welcome' }, { en: 'Welcome', fr: 'Bienvenue' }, same, Object.fromEntries(NINE.map((l) => [l, 'AC 305'])), nine('Hello'), { fr: 'Salut' }]) {
-    const asked = missing({ modules: [{ id: 't', type: 'text', enabled: true, props: { text: value } }], scenes: [] });
-    assert.deepEqual(plain(box.languagesLeft(value)).sort(), plain(asked[0] ? asked[0].missing : []).sort(), JSON.stringify(value));
-    const board = missing({ base: 'board', family: 'fids', modules: [{ id: 't', type: 'text', enabled: true, place: 'left', span: 1, props: { text: value } }], scenes: [] });
-    assert.deepEqual(plain(board), plain(asked), 'the same on a real board');
+test('only the languages the screen shows are asked for: those of the design, else those of the airport; one short line says which lack', () => {
+  const box = words(), at = (iata) => ({ iata });
+  const drawn = (text, langs, iata) => ({ airport: at(iata || 'YQM'), languages: { enabled: langs || NINE }, modules: [{ id: 't', type: 'text', enabled: true, props: { text } }], scenes: [] });
+  const board = (text, langs, iata) => ({ base: 'board', family: 'fids', airport: at(iata || 'YQM'), languages: { enabled: NINE }, changes: langs ? { v: 1, langs } : { v: 1 }, modules: [{ id: 't', type: 'text', enabled: true, place: 'left', span: 1, props: { text } }], scenes: [] });
+  const same = Object.fromEntries(NINE.map((l) => [l, 'Welcome'])), both = { en: 'Welcome', fr: 'Bienvenue' };
+  for (const [text, langs, iata, lack] of [
+    [{ en: 'Welcome' }, null, 'YQM', ['fr']], [both, null, 'YQM', []], [{ fr: 'Salut' }, null, 'YQM', ['en']], [{ es: 'Hola' }, null, 'YQM', ['en', 'fr']], [{}, null, 'YQM', ['en', 'fr']],
+    // another airport, and one of Quebec with French first
+    [both, null, 'MIA', ['es']], [{}, null, 'YUL', ['fr', 'en']],
+    // the languages of the design go before those of the airport
+    [both, ['en', 'es'], 'YQM', ['es']], [{ en: 'Welcome' }, ['en'], 'YQM', []],
+    // the English left in a language with its own script is no translation; a flight number is the same everywhere
+    [same, ['en', 'ja'], 'YQM', ['ja']], [Object.fromEntries(NINE.map((l) => [l, 'AC 305'])), ['en', 'ja'], 'YQM', []], [same, null, 'YQM', []]
+  ]) for (const make of [drawn, board]) {
+    const doc = make(text, langs, iata), asked = box.missingWords(doc), what = make.name + ' ' + iata + ' ' + JSON.stringify([text, langs]);
+    assert.deepEqual(plain(asked[0] ? asked[0].missing : []), lack, what);
+    assert.deepEqual(plain(box.languagesLeft(text, doc)), lack, what + ', the line');
+    box.documentModel = doc;
+    assert.equal(box.wordsLine(text), !Object.keys(text).length ? 'No words yet.' : lack.length ? 'This screen still needs ' + lack.map((code) => Schema.LANGUAGES.find((l) => l.code === code).label).join(' and ') + '.' : 'In every language of this screen.', what);
   }
+  assert.equal(box.languageNames(['en', 'fr', 'es']), 'English, Français and Español');
+});
+
+test('the other languages can be filled in under the words, whenever somebody likes, on a drawn screen and on a real board', () => {
+  for (const [doc, first] of [[design('checkin', 'A', 'a'), ['en', 'fr']], [Object.assign(design('checkin', 'A', 'a'), { airport: { iata: 'YUL' } }), ['fr', 'en']], [Boards.newDocument(Schema, { airport: AIR, family: 'fids', name: 'A' }), ['en', 'fr']]]) {
+    const p = page(), kept = [];
+    const box = studio(['languagesWindow', 'wordFields', 'easyWindow', 'easyClose', 'wordIn', 'languageOf'], [], { $: p.$, $$: p.$$, escapeHTML: Render.escapeHTML, documentModel: doc });
+    box.languagesWindow({ en: 'Keep left' }, (map) => kept.push(plain(map)), () => kept.push('done'), 60);
+    assert.deepEqual(plain(p.$$('[data-nine]').map((field) => field.dataset.nine)), first.concat(NINE.filter((code) => !first.includes(code))), 'those of the screen first, then every other one');
+    assert.match(p.says(), /Only if you like This screen does not show these languages now\./);
+    p.$('[data-nine="fr"]').type('Serrez à gauche'); p.$('[data-nine="ar"]').type('ابق على اليسار');
+    assert.deepEqual(kept.pop(), { en: 'Keep left', fr: 'Serrez à gauche', ar: 'ابق على اليسار' });
+    p.button('Done').click();
+    assert.equal(kept.pop(), 'done');
+  }
+  // a real board opens the same window
+  assert.match(BOARD_EDITOR, /host\.languagesWindow\(now\.props\.text, /);
+  assert.match(STUDIO, /wordsLine: wordsLine, languagesWindow: languagesWindow,/);
 });
 
 test('typing over a ready message drops the other eight languages; emptied, the word goes whole; nothing is translated', () => {
@@ -645,10 +675,10 @@ test('typing over a ready message drops the other eight languages; emptied, the 
   const doc = design('gids', 'A', 'a');
   const line = panelBox(doc);
   const part = { type: 'text', props: { text: { en: 'Wave goodbye' } } };
-  assert.equal(line.languageLine(part, 'text'), 'In 1 of 9 languages');
-  assert.equal(line.languageLine({ type: 'text', props: { text: nine('x') } }, 'text'), 'In all 9 languages');
+  assert.equal(line.languageLine(part, 'text'), 'This screen still needs Français.');
+  assert.equal(line.languageLine({ type: 'text', props: { text: nine('x') } }, 'text'), 'In every language of this screen.');
   assert.match(line.wordControl(part, 'text'), /data-easy-ready="text">Pick a ready message</);
-  assert.match(line.wordControl(part, 'text'), /data-easy-nine="text">9 languages</);
+  assert.match(line.wordControl(part, 'text'), /data-easy-nine="text">Other languages</);
 });
 
 // ═══ A CHECK-IN SCREEN ════════════════════════════════════════════════════
@@ -998,15 +1028,19 @@ test('while the server works, Esc and the × do not close the window', async () 
 const worded = () => { const doc = whole('checkin', 'Desk', 'a'); doc.modules.push(Schema.normalizeModule({ id: 'w', type: 'text', order: 9, props: { text: { en: 'Have your passport ready' } }, layout: { x: 5, y: 5, w: 40, h: 10 } }, 'checkin', 9)); return doc; };
 
 test('Next does not go on while a language is missing, and says which ones', async () => {
-  const doc = worded(), step = tvStep(doc, TVS());
+  const doc = worded();
+  doc.languages.enabled = ['en', 'fr', 'es'];
+  const step = tvStep(doc, TVS());
   step.box.tvNext();
   assert.equal(step.title(), 'Some words are missing');
+  assert.match(step.says(), /This screen shows English, Français and Español\. Fill in what is missing, or pick a ready message\./);
+  assert.deepEqual(plain(step.$$('#easyDialogBody [data-nine]').map((field) => field.dataset.nine)), ['fr', 'es'], 'the languages of this screen and no others');
   step.$('#easyDialogBody [data-nine="fr"]').type('Passeport en main');
   step.button('Next').click();
   assert.equal(step.title(), 'Some words are missing');
-  assert.match(step.says(), /Still to fill in: Español, Deutsch, Italiano, Português, 日本語, 中文, العربية\./);
+  assert.match(step.says(), /Still to fill in: Español\./);
   assert.deepEqual(step.sent, [], 'nothing is published');
-  for (const code of NINE) if (code !== 'en') step.$('#easyDialogBody [data-nine="' + code + '"]').type('Passport ' + code);
+  step.$('#easyDialogBody [data-nine="es"]').type('Pasaporte en mano');
   step.button('Next').click(); await soon();
   assert.equal(step.title(), 'Which TV?');
 });
@@ -1166,7 +1200,7 @@ test('a check-in message: the sentence first, the words after it on the same lin
   part.props = { title: nine('Passport ready'), body: nine('Bags at counter 3') };
   assert.match(drawn(), /Passport ready en · Bags at counter 3 en/, 'one line, the message first');
   part.props = { title: nine('Passport ready') };
-  assert.match(panel(), /In all 9 languages.*More words after it .*Empty: only the message shows\./);
+  assert.match(panel(), /In every language of this screen\. .*More words after it .*Empty: only the message shows\./);
   assert.doesNotMatch(panel(), /usual words/);
   assert.match(drawn(), /Passport ready en/);
   assert.doesNotMatch(drawn(), /Sunday, December 20/, 'no date beside the sentence');

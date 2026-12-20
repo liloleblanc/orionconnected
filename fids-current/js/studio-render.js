@@ -282,10 +282,10 @@
 
   function headerContent(module, context) {
     const title = module.props.title
-      ? resolveTokens(module.props.title, context)
+      ? typed(module, 'title', context)
       : escapeHTML(defaultTitle(context));
     const airportName = module.props.brandName
-      ? resolveTokens(module.props.brandName, context)
+      ? typed(module, 'brandName', context)
       : escapeHTML(airportSaid(context));
     const brandLogo = context.brandLogo
       ? '<img class="fx-brand-logo" src="' + escapeHTML(context.brandLogo) + '" alt="">'
@@ -427,23 +427,23 @@
     if (picture) {
       // the picture fills the zone; words typed for it sit on it, in the
       // language on screen (no greeting over a picture nobody captioned)
-      const words = (module.props.headline ? '<b>' + resolveTokens(module.props.headline, context) + '</b>' : '') +
-        (module.props.body ? '<span>' + resolveTokens(module.props.body, context) + '</span>' : '');
+      const words = (module.props.headline ? '<b>' + typed(module, 'headline', context) + '</b>' : '') +
+        (module.props.body ? '<span>' + typed(module, 'body', context) + '</span>' : '');
       return '<div class="fx-image fx-ad-picture" style="position:relative">' +
         '<img src="' + escapeHTML(picture) + '" alt="" style="object-fit:cover">' +
         (words ? '<div class="mod-band" style="position:absolute;left:0;right:0;bottom:0;height:auto;padding:.7em 3%;border-radius:0;background:rgba(6,16,31,.84)">' + words + '</div>' : '') + '</div>';
     }
     // v23970 — an ad with no copy yet greets in the screen's language; the
     // English sample lines it carried showed on any screen left unedited.
-    const headline = module.props.headline ? resolveTokens(module.props.headline, context) : escapeHTML(T('greetBoard', context));
-    const body = module.props.body ? resolveTokens(module.props.body, context) : '';
+    const headline = module.props.headline ? typed(module, 'headline', context) : escapeHTML(T('greetBoard', context));
+    const body = module.props.body ? typed(module, 'body', context) : '';
     return '<div class="preview-ad mod-fill" data-fit><small class="ad-label">' + escapeHTML(TU('advertisement', context)) + '</small><b class="ad-head">' + headline + '</b><small class="ad-body">' + body + '</small></div>';
   }
 
   function weatherFooterContent(module, context) {
     const weather = context.weather || {};
     const temperature = weather.temperature != null ? weather.temperature + '°' + (weather.unit || 'C') : '—';
-    const ticker = module.props.ticker ? resolveTokens(module.props.ticker, context)
+    const ticker = module.props.ticker ? typed(module, 'ticker', context)
       : escapeHTML(T('greetBoard', context)) + ' · ' + resolveTokens('{airport.name}', context);
     const chip = context.nextLanguage ? escapeHTML(context.nextLanguage) : escapeHTML(String(context.language || 'EN').toUpperCase());
     return '<div class="fx-footer"><span class="fx-temp">' + wxIconHTML(weather) + escapeHTML(temperature) + '<small>' + escapeHTML(wxWord(weather, context)) + '</small></span>' +
@@ -479,7 +479,7 @@
   function boardingStateContent(module, context) {
     const departure = firstRow(context, 'departures');
     const text = module.props.body
-      ? resolveTokens(module.props.body, context)
+      ? typed(module, 'body', context)
       : escapeHTML(departure[0]) + ' · ' + escapeHTML(statusText(departure[4], context)) + ' · ' + escapeHTML(T('gateWord', context)) + ' ' + escapeHTML(departure[2]);
     return '<div class="mod-band" data-fit>' + text + '</div>';
   }
@@ -493,8 +493,8 @@
 
   function messageContent(module, context, fallbackTitle, fallbackBody) {
     // the fallbacks are store keys; a body may carry a {token} for the data
-    const title = resolveTokens(module.props.title || T(fallbackTitle, context), context);
-    const body = resolveTokens(module.props.body || TF(fallbackBody, context, { BELT: '{arrival.belt}' }), context);
+    const title = module.props.title ? typed(module, 'title', context) : resolveTokens(T(fallbackTitle, context), context);
+    const body = module.props.body ? typed(module, 'body', context) : resolveTokens(TF(fallbackBody, context, { BELT: '{arrival.belt}' }), context);
     return '<div class="mod-band" data-fit><b>' + title + '</b><span>' + body + '</span></div>';
   }
 
@@ -783,6 +783,17 @@
     }
     return kept.record || {};
   }
+  // THE LANGUAGES THE SCREEN OF A DESIGN SHOWS: its own, else those of its
+  // airport, French first in Quebec. A drawn design that names all nine has
+  // none of its own. Words staff type are needed in these and no others
+  // before the design goes on a TV (missingWords in studio.js, and
+  // studioMissingWords in fids-proxy.js, which holds the same rule).
+  function languagesOf(doc, iata) {
+    const code = iata || doc && doc.airport && doc.airport.iata || '';
+    const named = doc && doc.base ? doc.changes && doc.changes.langs : doc && doc.languages && doc.languages.enabled;
+    const own = Array.isArray(named) && named.length < Strings.LANGS.length ? named.filter(Strings.isLang) : [];
+    return own.length ? Strings.frenchFirst(own, code) : Strings.pairLangs(Strings.resolveLangs({ iata: code, configured: airportRecord(code).langs }).langs, code);
+  }
   // whether the record of an airport is in, with something in it or not
   function ckKnown(iata) { const kept = ckRecords[String(iata || '').toUpperCase()]; return !!(kept && kept.record); }
 
@@ -826,11 +837,16 @@
     }));
   }
   // what staff typed, in each language it was typed in, its tokens filled in
-  function ckTyped(value, context) {
-    return ckHalves(ckLangs(context).map(function (lang) {
+  // (langs: which of them, when another line has to say the same)
+  function ckTyped(value, context, langs) {
+    const typed = typedLangs(value);
+    const said = typed.length ? langs || spokenOf(typed, ckLangs(context), context) : ckLangs(context);
+    return ckHalves(said.map(function (lang) {
       const own = ckIn(context, lang);
       const text = wordsFor(value, own);
-      return { lang: lang, text: text, html: text ? resolveTokens(text, own) : '' };
+      const html = text ? resolveTokens(text, own) : '';
+      // on a screen that reads from the right, words that read from the left
+      return { lang: lang, text: text, html: html && context.direction === 'rtl' && wayOf(lang) === 'ltr' ? '<bdi dir="ltr">' + html + '</bdi>' : html };
     }));
   }
   // side by side with the bar of the boards between, or one over the other
@@ -1609,8 +1625,14 @@
   // opens is the rule of each airline, so staff type it.
   function passengerMessageContent(module, context) {
     const props = module.props || {};
-    const title = props.title ? ckTyped(props.title, context) : [];
-    const body = props.body ? ckTyped(props.body, context) : [];
+    let title = props.title ? ckTyped(props.title, context) : [];
+    let body = props.body ? ckTyped(props.body, context) : [];
+    // a screen in other languages than its words, and the two lines have no
+    // language together in what is shown: both in one they were both typed in
+    if (title.length && body.length && !title.some(function (half) { return body.some(function (other) { return other.lang === half.lang; }); })) {
+      const both = typedLangs(props.title).filter(function (lang) { return typedLangs(props.body).indexOf(lang) !== -1; });
+      if (both.length) { const langs = spokenOf(both, [], context); title = ckTyped(props.title, context, langs); body = ckTyped(props.body, context, langs); }
+    }
     const lines = title.length ? title : body.length ? [] : ckWord('greetBoard', context);
     const halves = lines.length && body.length
       ? lines.map(function (half) { const more = body.find(function (other) { return other.lang === half.lang; }); return more ? { lang: half.lang, text: half.text + ' · ' + more.text, html: half.html + ' · ' + more.html } : half; })
@@ -1672,7 +1694,7 @@
     // the placeholder is for the editor only; a published screen shows nothing
     // the editor's hint for an empty block, never on a passenger screen — i18n-ok: operator
     const text = props.text || (context.editing ? 'Text block — edit me' : '');
-    return '<div class="fx-text" data-fit style="' + style + '">' + resolveTokens(text, context) + '</div>';
+    return '<div class="fx-text" data-fit style="' + style + '">' + (props.text ? typed(module, 'text', context) : resolveTokens(text, context)) + '</div>';
   }
 
   function boxBlockContent(module) {
@@ -1712,11 +1734,12 @@
   // ── WORDS STAFF TYPE (v24237) ───────────────────────────────────────────
   // A word a passenger reads that staff typed (a headline, a message, a
   // text block) is a map of the board languages, { en, fr, ... }, and the
-  // canvas shows the one for the language on screen. A plain string, from a
-  // design made before, is in one language only: the editor shows it, a TV
-  // (context.strictWords) never does, so no line reaches a passenger in one
-  // language while the rest of the screen reads in another. The Studio and
-  // the server ask for all nine before a design goes on a TV.
+  // canvas shows the one for the language on screen. The Studio and the
+  // server ask for the languages the screen shows (languagesOf) before a
+  // design goes on a TV. Its airport or its TV can have others by then: the
+  // words are shown in the languages they have, marked as such, and never an
+  // empty place. A plain string, from a design made before, says no language:
+  // the editor shows it, a TV (context.strictWords) never does.
   const WORD_PROPS = Object.freeze({
     text: ['text'],
     advertisement: ['headline', 'body'],
@@ -1729,26 +1752,54 @@
     'airline-brand': ['counters']
   });
 
+  function wayOf(lang) { return Strings && Strings.META[lang] && Strings.META[lang].dir === 'rtl' ? 'rtl' : 'ltr'; }
+  // the languages a word was typed in
+  function typedLangs(value) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return [];
+    return (Strings ? Strings.LANGS : Object.keys(value)).filter(function (lang) { return typeof value[lang] === 'string' && value[lang]; });
+  }
+  // those of the screen that they were typed in, else two they have
+  function spokenOf(typed, screen, context) {
+    const here = screen.filter(function (lang) { return typed.indexOf(lang) !== -1; });
+    if (here.length || !Strings || !typed.length) return here.length ? here : typed;
+    return Strings.pairLangs(typed, context && context.airport && context.airport.iata);
+  }
+  // Which language a word is shown in: the one on screen, else one it has. A
+  // screen that turns through several it lacks (context.turns) takes the ones
+  // it has in turn.
+  function spokenIn(value, context) {
+    const lang = langOf(context), typed = typedLangs(value);
+    if (!typed.length || typed.indexOf(lang) !== -1) return typed.length ? lang : '';
+    const turns = context && Array.isArray(context.turns) && context.turns.length ? context.turns : [lang];
+    const spoken = spokenOf(typed, turns, context);
+    const lacking = turns.filter(function (code) { return typed.indexOf(code) === -1; });
+    return spoken[Math.max(0, lacking.indexOf(lang)) % spoken.length];
+  }
   function wordsFor(value, context) {
-    if (value && typeof value === 'object' && !Array.isArray(value)) {
-      const lang = langOf(context);
-      if (typeof value[lang] === 'string' && value[lang]) return value[lang];
-      if (context && context.strictWords) return '';
-      // the editor, a language not filled in yet: the first there is
-      const first = Object.keys(value).find(function (key) { return typeof value[key] === 'string' && value[key]; });
-      return first ? value[first] : '';
-    }
     if (typeof value === 'string') return context && context.strictWords ? '' : value;
-    return '';
+    const lang = spokenIn(value, context);
+    return lang ? value[lang] : '';
+  }
+  // what staff typed, its tokens filled in; in another language than the rest
+  // of the screen it says which, and reads the way that one is written
+  function typed(module, key, context) {
+    const lang = module.spoken && module.spoken[key];
+    if (!lang) return resolveTokens(module.props[key], context);
+    return '<span class="bs-h" lang="' + lang + '" dir="' + wayOf(lang) + '">' + resolveTokens(module.props[key], ckIn(context, lang)) + '</span>';
   }
 
   function withWords(module, context) {
     const keys = WORD_PROPS[module.type];
     const props = module.props || {};
     if (!keys || !keys.some(function (key) { return props[key] !== undefined; })) return module;
-    const shown = Object.assign({}, props);
-    keys.forEach(function (key) { if (props[key] !== undefined) shown[key] = wordsFor(props[key], context); });
-    return Object.assign({}, module, { props: shown });
+    const shown = Object.assign({}, props), spoken = {};
+    keys.forEach(function (key) {
+      if (props[key] === undefined) return;
+      const lang = spokenIn(props[key], context);
+      shown[key] = wordsFor(props[key], context);
+      if (lang && lang !== langOf(context)) spoken[key] = lang;
+    });
+    return Object.assign({}, module, { props: shown, spoken: spoken });
   }
 
   function moduleContent(module, context) {
@@ -2046,6 +2097,7 @@
     counterRange,
     countersChosen,
     airportRecord,
+    languagesOf,
     newYear: function (airport, nowMs) { return ckNewYear({ airport: airport, nowMs: nowMs }); },
     newYearTick,
     // what is copied from the boards, for the test that holds it equal to them

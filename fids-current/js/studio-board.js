@@ -960,8 +960,8 @@
         html += spoken.map(function (lang) {
           const meta = host.language(lang);
           return '<div class="easy-field"><label for="boardWord-' + lang + '">' + esc(meta.label) + '</label><textarea id="boardWord-' + lang + '" data-word="' + lang + '" rows="2" maxlength="' + most + '" lang="' + lang + '" dir="' + meta.direction + '" placeholder="Type your words">' + esc(host.wordIn(p.text, lang)) + '</textarea></div>';
-        }).join('') + '<p class="easy-langs' + (left.length ? ' is-short' : '') + '" data-left>' + leftLine(p.text) + '</p>' + noteSpot(now.id) +
-          '<div class="easy-row"><button type="button" class="easy-button" data-act="ready">Ready messages</button><button type="button" class="easy-button" data-act="nine">All 9 languages</button></div>';
+        }).join('') + '<p class="easy-langs' + (left.length ? ' is-short' : '') + '" data-left>' + host.wordsLine(p.text) + '</p>' + noteSpot(now.id) +
+          '<div class="easy-row"><button type="button" class="easy-button" data-act="ready">Ready messages</button><button type="button" class="easy-button" data-act="nine">Other languages</button></div>';
       }
       if (now.type === 'image') {
         html += '<p class="board-logo"><img src="' + esc(p.src) + '" alt=""></p>' + noteSpot(now.id) + '<div class="easy-row"><button type="button" class="easy-button" data-act="picture">Choose another picture</button></div><h3>In its place</h3>' + choices('fit', [['contain', 'Show all of it'], ['cover', 'Fill the place']], p.fit || 'contain');
@@ -979,10 +979,6 @@
           row('Height', choices('foot', [['small', 'Low'], ['medium', 'Medium'], ['large', 'High']], doc().changes.foot || 'medium'));
       }
       return html + '<div class="easy-row easy-part-foot"><button type="button" class="easy-button easy-bad" data-act="out">Take it out</button></div>';
-    }
-    function leftLine(text) {
-      const left = host.languagesLeft(text).length;
-      return left === 9 ? 'No words yet.' : left ? 'In ' + (9 - left) + ' of 9 languages. A TV needs all 9.' : 'In all 9 languages.';
     }
 
     function panel(always) {
@@ -1184,9 +1180,7 @@
       },
       nine: function () {
         const now = moduleOf(module);
-        const fields = host.nineFields(now.props.text, function (map) { now.props.text = map || {}; show(); host.keepSoon(); }, mostLetters(now));
-        host.window('The same words in nine languages', '<p>Type them, or ask someone who speaks the language. Nothing is translated for you.</p>' + fields.html, [['Done', function () { host.close(); done(); }, 'go']]);
-        fields.bind();
+        host.languagesWindow(now.props.text, function (map) { now.props.text = map || {}; show(); host.keepSoon(); }, done, mostLetters(now));
       },
       picture: function () { const now = moduleOf(module); host.pickPicture(function (src) { now.props.src = src; done(); }, picture); },
       fit: function (value) { moduleOf(module).props.fit = value; done(); },
@@ -1254,7 +1248,7 @@
         now.props.text = map;
         show(); lines();
         const line = $('#easyPanel [data-left]');
-        line.textContent = leftLine(map);
+        line.textContent = host.wordsLine(map);
         line.classList.toggle('is-short', host.languagesLeft(map).length > 0);
         host.keepSoon();
       }
