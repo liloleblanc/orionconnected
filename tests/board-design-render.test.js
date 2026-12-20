@@ -448,6 +448,29 @@ test('on a TV: a published design plays, follows a new version without a reload,
   assert.deepEqual(w.errors, []);
 });
 
+// The ready set "Dark" of the Studio on the real flight list, in every state a
+// flight can have: each piece of words against the row behind it, with what it
+// is faded by.
+const Board = require('../fids-current/js/studio-board.js');
+test('the ready set Dark: every word reads on it, whatever the state of the flight', { timeout: 120000 * PACE }, async (t) => {
+  const w = await open(t); if (!w) return;
+  const s = await studio(w, 'fids', '&langs=en,fr');
+  const answer = await s.show(design('fids', { theme: 'custom', customColors: Board.DARK.paint })); assert.deepEqual([answer.event, answer.notes], ['applied', []], 'the board takes it, and corrects nothing');
+  const read = `(function(){var out=[];[].forEach.call(document.querySelectorAll('#fidsTable tr'),function(tr){var t=document.createTreeWalker(tr,NodeFilter.SHOW_TEXT),n;while((n=t.nextNode())){if(!/[\\p{L}\\d]/u.test(n.data))continue;var e=n.parentElement,b=e.getBoundingClientRect(),c=getComputedStyle(e);if(b.width<2||c.visibility==='hidden')continue;
+var seen=1,g=null;for(var p=e;p;p=p.parentElement){var a=getComputedStyle(p);if(p!==tr&&!p.contains(tr))seen*=+a.opacity;if(!g&&p.tagName!=='TH'){var m=a.backgroundColor.match(/[\\d.]+/g).map(Number);if(m.length<4||m[3]===1)g=m.slice(0,3);}}if(tr.parentElement.tagName!=='THEAD')out.push({words:n.data.trim().slice(0,24),row:tr.className,ink:c.color,ground:g,seen:seen});}});return JSON.stringify(out);})()`;
+  const STATES = { dep: ['departed', 'final', 'boarding', 'delayed', 'ontime', 'cancelled', 'diverted', 'early', 'expected', 'ontime'], arr: ['arrived', 'landed', 'delayed', 'cancelled', 'diverted', 'early', 'expected', 'ontime', 'ontime'] };
+  for (const side of ['dep', 'arr']) {
+    await w.js(`send({action:'dir',dir:'${side}'})`);
+    await w.till('the list', () => s.inside(`mode==='${side}'&&document.querySelectorAll('#fidsTable tbody tr').length>5`));
+    await s.inside(`(function(){var l=${JSON.stringify(STATES[side])};data.${side}.forEach(function(f,i){if(l[i])f.status=l[i];});render();})();1`);
+    w.keep('dark-' + side, await w.still(true));
+    const all = JSON.parse(await s.inside(read)); assert.ok(all.length > 50, side);
+    assert.ok(new Set(all.map((x) => x.row)).size >= 4, 'rows of several states: ' + [...new Set(all.map((x) => x.row))]);
+    for (const x of all) { const at = ratio(rgbOf(x.ink).map((v, i) => v * x.seen + x.ground[i] * (1 - x.seen)), x.ground); assert.ok(at >= 4.5, side + ' ' + at.toFixed(2) + ' ' + JSON.stringify(x)); }
+  }
+  assert.deepEqual(w.errors, []);
+});
+
 test('what is added stays in its place and can be read: words on either side, dates, two clocks, a box behind', { timeout: 240000 * PACE }, async (t) => {
   const w = await open(t); if (!w) return;
   let s = await studio(w, 'fids');

@@ -96,6 +96,21 @@ test('the ready sets of the belt read without a correction, and own colours begi
   assert.deepEqual(Board.readable(dark), dark, 'what reads is left as it is');
 });
 
+test('the ready set Dark is darker than every other one and than the board of Moncton, and all of it reads', () => {
+  const dark = Board.DARK.paint, light = (hex) => Board.apart(hex, '#000000');
+  assert.equal(Board.DARK.label, 'Dark');
+  assert.deepEqual(Object.keys(dark), plain(Board.COLOUR_KEYS.fids), 'whole colours, as a design keeps them');
+  for (const { label, paint } of Board.LOOKS.concat({ label: 'Moncton', paint: RECORD.customColors })) for (const key of ['bg', 'rowOdd', 'rowEven']) assert.ok(light(dark[key]) < light(paint[key]), label + ' ' + key);
+  for (const row of ['rowOdd', 'rowEven', 'bg']) assert.ok(Board.apart(dark.text, dark[row]) >= 4.5, row);
+  assert.ok(Board.apart(dark.hdrText, dark.bg) >= 4.5);
+  assert.deepEqual(Board.readable(dark), dark);
+  // it is a look the boards have: the colours stand in their stylesheet
+  const css = read('fids-current', 'css', 'flight-display.css');
+  for (const [where, colour] of [['', dark.bg], [' #fidsTable tbody tr', dark.rowOdd], [' #fidsTable tbody tr:nth-child\\(even\\)', dark.rowEven]]) assert.match(css, new RegExp('body\\[data-fids-theme="midnight"\\]' + where + '\\s*\\{ background: ' + colour + ' !important'));
+  // the belt has a dark one already
+  assert.ok(Board.BELT_LOOKS.some((look) => look.label === 'Night' && light(look.paint.rowOdd) < 1.4));
+});
+
 // ═══ A DESIGN ═════════════════════════════════════════════════════════════
 
 test('a change taken back leaves nothing behind: the key is out, and what hung on it', () => {
@@ -482,9 +497,11 @@ test('the editor of the real boards, in a browser', { timeout: 600000 * PACE }, 
   await t.test('the flight list: every change has its control, is sent, kept, undone and redone', async () => {
     await s.make('fids');
     const tried = new Set();
+    const fields = () => s.js(`[].map.call(document.querySelectorAll('#easyPanel .board-colours label'),function(n){return n.textContent;})`), lit = () => s.js(`[].map.call(document.querySelectorAll('#easyPanel .board-tile[aria-pressed="true"]'),function(n){return n.textContent;}).join()`);
     const was = await walk([
       ['theme', async () => { await s.part('Colours'); await s.press('Deep teal'); }, 'tus-teal-deep'],
-      ['customColors', async () => { await s.press('My own colours'); }, (d) => { assert.equal(d.changes.theme, 'custom'); assert.deepEqual(Object.keys(d.changes.customColors), Board.COLOUR_KEYS.fids); }],
+      ['customColors', async () => { await s.press('Dark'); assert.deepEqual(await fields(), [], 'a ready set is one press'); assert.equal(await lit(), 'Dark'); }, (d) => assert.deepEqual([d.changes.theme, d.changes.customColors], ['custom', plain(Board.DARK.paint)])],
+      ['customColors', async () => { await s.press('My own colours'); assert.deepEqual(await fields(), ['Rows 1, 3, 5', 'Rows 2, 4, 6', 'Words in the rows', 'Column titles', 'Behind the rows']); assert.equal(await lit(), 'My own colours'); }, (d) => { assert.equal(d.changes.theme, 'custom'); assert.deepEqual(Object.keys(d.changes.customColors), Board.COLOUR_KEYS.fids); }],
       ['customColors', () => s.colour('[data-colour="part"][data-key="rowOdd"]', ['#111111', '#102a43']), (d) => assert.equal(d.changes.customColors.rowOdd, '#102a43')],
       ['customColors', async () => { await s.press('Colour sets saved for YQM'); await s.press('Harbour', 'dialog[open]'); }, RECORD.presets[0].colors],
       ['font', async () => { await s.part('Letters'); await s.press('Cabinet'); }, 'cabinet'],

@@ -169,6 +169,10 @@
     { value: 'tus-teal-deep', label: 'Deep teal', paint: { bg: '#0a5563', rowOdd: '#117c8a', rowEven: '#2da4c4', text: '#ffffff', hdrText: '#ffffff' } },
     { value: 'mist', label: 'Light', paint: { bg: '#c7d2dd', rowOdd: '#e7e3dd', rowEven: '#ddd7d0', text: '#16283c', hdrText: '#ffffff' } }
   ];
+  // one more ready set, darker than the board of any airport: the black look
+  // the boards have in their stylesheet. A design names only the three above,
+  // so it is laid on as colours of one's own, and called by its name here.
+  const DARK = { value: 'dark', label: 'Dark', paint: { bg: '#000000', rowOdd: '#050505', rowEven: '#0a0a0a', text: '#ffffff', hdrText: '#ffffff' } };
   // the belt sign has no looks of its own: sets that read well on it
   const BELT_USUAL = { bg: '#dce5ee', rowOdd: '#ffffff', rowEven: '#f4f7fa', text: '#0d2440', hdr: '#0f2e52', hdrText: '#bcd2ea' };
   const BELT_LOOKS = [
@@ -177,7 +181,7 @@
     { value: 'night', label: 'Night', paint: { bg: '#08111f', rowOdd: '#12223a', rowEven: '#1b2f4d', text: '#ffffff', hdr: '#050b15', hdrText: '#ffffff' } }
   ];
   const COLOUR_NAMES = {
-    rowOdd: 'First row, third row and so on', rowEven: 'Second row, fourth row and so on', text: 'Words in the rows', hdrText: 'Column titles', hdr: 'Behind the column titles', bg: 'Behind the rows'
+    rowOdd: 'Rows 1, 3, 5', rowEven: 'Rows 2, 4, 6', text: 'Words in the rows', hdrText: 'Column titles', hdr: 'Behind the column titles', bg: 'Behind the rows'
   };
   const COLOUR_ORDER = ['rowOdd', 'rowEven', 'text', 'hdrText', 'hdr', 'bg'];
   // The letters, by family, and the cuts each one has: every font key of the
@@ -390,7 +394,7 @@
     let rev = 0, sent = '', docs = {}, good = '', shownAt = 0;
     let page = '', picked = '', hover = '', module = '', placing = null;
     let upright = false, night = false, empty = false, noFlight = false, arrivals = false;
-    let ownOpen = false;                        // the single colours of a belt set are being changed
+    let ownOpen = false;                        // the single colours of a ready set are being changed
     let library = null;
 
     function doc() { return host.document(); }
@@ -829,7 +833,7 @@
     // what a page of the list is now, in one or two words
     function state(name) {
       const c = doc().changes, u = facts();
-      if (name === 'colours') return doc().family === 'bids' ? c.customColors ? beltLook(c.customColors) : 'The usual' : c.theme === 'custom' ? 'My own' : c.theme ? lookName(c.theme) : 'The usual';
+      if (name === 'colours') return doc().family === 'bids' ? c.customColors ? beltLook(c.customColors) : 'The usual' : c.theme === 'custom' ? ownName(c.customColors) : c.theme ? lookName(c.theme) : 'The usual';
       if (name === 'letters') return c.font ? lettersOf(c.font).label : 'The usual';
       if (name === 'langs') return langs().map(function (lang) { return host.language(lang).label; }).join(', ');
       if (name === 'rows') return c.rowSize ? SIZE_NAMES[c.rowSize] : 'The usual';
@@ -846,6 +850,8 @@
     // as the clock field beside it writes it, in the way of this computer
     function hourName(time) { const at = time.split(':'); return new Date(2000, 0, 1, Number(at[0]), Number(at[1])).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); }
     function lookName(value) { const hit = LOOKS.filter(function (item) { return item.value === value; })[0]; return hit ? hit.label : value === 'custom' ? 'My own' : 'The usual'; }
+    function isDark(paint) { return !!paint && same(inOrder(paint, COLOUR_KEYS.fids), DARK.paint); }
+    function ownName(paint) { return isDark(paint) ? DARK.label : 'My own'; }
     function beltLook(paint) { const hit = BELT_LOOKS.concat([{ label: 'As the flight list', paint: beltOfList(facts().listPaint) }]).filter(function (item) { return same(inOrder(item.paint, COLOUR_KEYS.bids), paint); })[0]; return hit ? hit.label : 'My own'; }
     function pagesHere() { return PAGES[doc().family].filter(function (item) { return item[0] !== 'bottom' || !OWN_FLOOR[iata]; }); }
 
@@ -865,13 +871,13 @@
     }
 
     function coloursPart() {
-      const c = doc().changes, u = facts(), belt = doc().family === 'bids';
+      const c = doc().changes, u = facts(), belt = doc().family === 'bids', dark = !belt && c.theme === 'custom' && !ownOpen && isDark(c.customColors);
       const tiles = belt ? [tile('belt', '', paintPicture(u.paint), 'The usual', !c.customColors)].concat([{ value: 'list', label: 'As the flight list', paint: beltOfList(u.listPaint) }].concat(BELT_LOOKS).map(function (item) {
         return tile('belt', item.value, paintPicture(item.paint), item.label, !ownOpen && !!c.customColors && same(inOrder(item.paint, COLOUR_KEYS.bids), c.customColors));
       })) : [tile('look', '', paintPicture(u.paint), 'The usual', !c.theme)].concat(LOOKS.filter(function (item) { return item.value !== u.theme; }).map(function (item) {
         return tile('look', item.value, paintPicture(item.paint), item.label, c.theme === item.value);
-      }));
-      const own = belt ? !!c.customColors && (ownOpen || beltLook(c.customColors) === 'My own') : c.theme === 'custom';
+      })).concat(isDark(u.paint) ? [] : [tile('look', DARK.value, paintPicture(DARK.paint), DARK.label, dark)]);
+      const own = belt ? !!c.customColors && (ownOpen || beltLook(c.customColors) === 'My own') : c.theme === 'custom' && !dark;
       return '<div class="board-tiles">' + tiles.join('') + tile('own', '', paintPicture(own ? c.customColors : paintOf(doc(), u)).replace('class="board-paint"', 'class="board-paint is-own"'), 'My own colours', own) + '</div>' +
         (own ? '<div class="board-colours">' + COLOUR_ORDER.filter(function (key) { return c.customColors[key]; }).map(function (key) {
           return '<label><span>' + COLOUR_NAMES[key] + '</span><input type="color" data-colour="part" data-key="' + key + '" value="' + c.customColors[key] + '"></label>';
@@ -1124,14 +1130,18 @@
     function inkOf(module, value) { if (value) module.props.color = value; else delete module.props.color; doc().modules = tidyModules(doc().modules); }
 
     const acts = {
-      look: function (value) { setChange(doc(), 'theme', value || undefined); done(); },
+      look: function (value) {
+        ownOpen = false;
+        if (value === DARK.value) setColours(DARK.paint); else setChange(doc(), 'theme', value || undefined);
+        done();
+      },
       belt: function (value) {
         ownOpen = false;
         const hit = value === 'list' ? { paint: beltOfList(facts().listPaint) } : BELT_LOOKS.filter(function (item) { return item.value === value; })[0];
         setChange(doc(), 'customColors', hit ? inOrder(hit.paint, COLOUR_KEYS.bids) : undefined); done();
       },
       own: function () {
-        if (doc().family === 'fids' && doc().changes.theme === 'custom') return;
+        if (doc().family === 'fids' && doc().changes.theme === 'custom' && (ownOpen || !isDark(doc().changes.customColors))) return;
         setColours(readable(paintOf(doc(), facts())));
         ownOpen = true;
         done();
@@ -1554,7 +1564,7 @@
 
   return {
     colourSets,
-    FAMILIES, KEYS, PLACES, MOST, LOOKS, BELT_LOOKS, LETTERS, MESSAGES, PARTS, PAGES, COLOUR_KEYS,
+    FAMILIES, KEYS, PLACES, MOST, LOOKS, DARK, BELT_LOOKS, LETTERS, MESSAGES, PARTS, PAGES, COLOUR_KEYS,
     isBoard, normalize, newDocument, lookKey, changed, setChange, tidyChanges, tidyModules, picture, libraryId, fitFor, freePlaces, startFor, swapFor, moveTo, fits, mostLetters, longest,
     usualOf, paintOf, oldFloor, beltOfList, apart, readable, noteWords, refusedLine, shownDocument, partAt, editor, frozen
   };
