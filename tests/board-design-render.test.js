@@ -461,6 +461,10 @@ test('what is added stays in its place and can be read: words on either side, da
     await s.show(design('fids', { langs }, [say('left', 1, { align }), say('middle', 2, { align }, 'wide')]));
     const { c } = await cells(langs + ' ' + align, []); assert.equal(c.length, 2);
   }
+  // a board in languages the words do not have: the ones they have, each marked, inside their place
+  await s.show(design('fids', { langs: ['ja', 'ar'] }, [{ id: 'other', type: 'text', place: 'left', span: 1, props: { text: { en: 'Keep left!', fr: 'Serrez à gauche!' } } }]));
+  await cells('words in other languages', []);
+  assert.deepEqual(JSON.parse(await s.inside("JSON.stringify([].map.call(document.querySelectorAll('#ocDesignFoot .bs-h'),function(n){return [n.lang,getComputedStyle(n).direction,n.textContent];}))")), [['en', 'ltr', 'Keep left!'], ['fr', 'ltr', 'Serrez à gauche!']]);
   // a date of two languages in one third of the strip, at each of its heights
   for (const foot of ['small', 'medium', 'large']) for (const align of ['left', 'right']) {
     await s.show(design('fids', { langs: ['de', 'pt'], foot }, [hour('left', 1, { align }), box('middle', 2, '#ffcc33'), hour('middle', 2, {}, 'wide')]));
