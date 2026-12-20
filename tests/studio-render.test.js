@@ -406,6 +406,19 @@ test('check-in: the airline that was picked, by the art and name of the boards; 
   assert.match(words.part('passenger-message'), />PD 2294</);
 });
 
+// Air Canada flies here under AC, and its partners fly for it under QK, RV, ZX
+// and 9L: one name on the boards, so one check-in screen.
+test('check-in: the screen of an airline has every flight the boards show under its name, under whichever code it was picked', () => {
+  const names = SHARED.FIDS_SHARED_AIRLINE, byName = {};
+  for (const code of Object.keys(names)) if (/^[A-Z0-9]{2}$/.test(code) && names[code]) (byName[String(names[code]).trim().toLowerCase()] = byName[String(names[code]).trim().toLowerCase()] || []).push(code);
+  const shared = Object.values(byName).filter((codes) => codes.length > 1);
+  assert.ok(shared.some((codes) => ['AC', 'QK', 'RV', 'ZX'].every((code) => codes.includes(code))));
+  for (const codes of shared) {
+    const rows = codes.map((code, i) => [code + ' ' + (100 + i), 'Halifax (YHZ)', '1', '1:05 PM', 'On time']);
+    for (const code of codes) assert.deepEqual(flightsOf(desk({ 'airline-brand': { airline: code } }, { rows: { departures: rows.concat([['Z9 999', 'Ottawa (YOW)', '1', '2:05 PM', 'On time']]), arrivals: [] } }).part('flight-assignment')), rows.map((row) => row[0].replace(' ', '')), names[code] + ' as ' + code);
+  }
+});
+
 test('check-in: each flight has its time in the language, its gate once known and its status in the words of the boards; none left says so in all nine', () => {
   const de = desk({ 'airline-brand': { airline: 'AC' } }, { language: 'de' }).part('flight-assignment');
   assert.match(de, /05:30/); assert.match(de, /Pünktlich/); assert.match(de, /Annulliert/);

@@ -3577,28 +3577,53 @@
   }
 
   // The airlines to pick from: every airline of the boards' table that carries
-  // passengers, by name. From the table alone: the Studio asks for no flights.
-  function airlineChoices(names, off) {
-    return Object.keys(names || {}).filter(function (code) { return /^[A-Z0-9]{2}$/.test(code) && !!names[code] && (off || []).indexOf(code) === -1; })
-      .map(function (code) { return { code: code, name: String(names[code]).trim() }; })
-      .sort(function (a, b) { return a.name.localeCompare(b.name, 'en') || (a.code < b.code ? -1 : 1); });
+  // passengers, by name, each name once. From the table alone: the Studio asks
+  // for no flights.
+  // A NAME WITH MORE THAN ONE CODE (the airline, and those that fly for it)
+  // keeps the code that most of the example flights carry, `seen` (the codes
+  // of all of them); a name none of them has keeps its main code. The flights
+  // of the screen are found by the name (rowsOfAirline, studio-render.js), so
+  // the code decides the art alone.
+  const MAIN_CODES = ['DY', 'HV', 'AK', 'H2'];
+  function airlineChoices(names, off, seen) {
+    const flights = {}, best = {};
+    (seen || []).forEach(function (code) { flights[code] = (flights[code] || 0) + 1; });
+    const weight = function (code) { return flights[code] || (MAIN_CODES.indexOf(code) !== -1 ? 0.5 : 0); };
+    Object.keys(names || {}).filter(function (code) { return /^[A-Z0-9]{2}$/.test(code) && !!names[code] && (off || []).indexOf(code) === -1; }).forEach(function (code) {
+      const name = String(names[code]).trim(), key = name.toLowerCase();
+      if (!best[key] || weight(code) > weight(best[key].code)) best[key] = { code: code, name: name };
+    });
+    return Object.keys(best).map(function (key) { return best[key]; }).sort(function (a, b) { return a.name.localeCompare(b.name, 'en') || (a.code < b.code ? -1 : 1); });
   }
 
-  // The airlines seen at this airport (the table of the example flights), so the
-  // few that fly here stand first in a list of hundreds.
-  function airlinesHere() {
-    const table = window.OrionStudioExamples ? window.OrionStudioExamples.of(documentModel.airport.iata) : null;
-    return table && table.known ? table.dep.concat(table.arr).map(function (flight) { return flight.airline; }) : [];
+  // The codes on the example flights: of one airport (none where the table does
+  // not know it), or of all of them.
+  function airlinesOf(iata) {
+    const Examples = window.OrionStudioExamples;
+    return (!Examples ? [] : iata ? [iata] : Examples.airports()).reduce(function (list, one) {
+      const table = Examples.of(one);
+      return table.known ? list.concat(table.dep, table.arr) : list;
+    }, []).map(function (flight) { return flight.airline; });
+  }
+  // the name an airline has on the boards, in small letters: of its code, or as
+  // an older design holds it
+  function airlineKey(value) { return String((window.FIDS_SHARED_AIRLINE || {})[value] || value || '').trim().toLowerCase(); }
+  // One line where the flights of this airport are known, and none is of it.
+  function noFlightsLine(value) {
+    const here = airlinesOf(documentModel.airport.iata).map(airlineKey);
+    return value && value !== '?' && here.length && here.indexOf(airlineKey(value)) === -1 ? 'We know no flight of this airline at ' + documentModel.airport.iata + '.' : '';
   }
 
-  // null: nobody said yet, so the first line of the list is a question
+  // Null: nobody said yet, so the first line of the list is a question. The few
+  // that fly here stand first in a list of hundreds.
   function airlineOptions(now) {
-    const choices = airlineChoices(window.FIDS_SHARED_AIRLINE || {}, window.FIDS_SHARED_OFF_BOARD);
-    const known = !now || choices.some(function (item) { return item.code === now; });
-    const here = airlinesHere(), near = choices.filter(function (item) { return here.indexOf(item.code) !== -1; });
-    const lines = function (list) { return list.map(function (item) { return '<option value="' + escapeHTML(item.code) + '"' + (item.code === now ? ' selected' : '') + '>' + escapeHTML(item.name) + ' (' + escapeHTML(item.code) + ')</option>'; }).join(''); };
+    const choices = airlineChoices(window.FIDS_SHARED_AIRLINE || {}, window.FIDS_SHARED_OFF_BOARD, airlinesOf(''));
+    // a design may hold another code of the same name
+    const picked = now && choices.find(function (item) { return item.name.toLowerCase() === airlineKey(now); });
+    const here = airlinesOf(documentModel.airport.iata).map(airlineKey), near = choices.filter(function (item) { return here.indexOf(item.name.toLowerCase()) !== -1; });
+    const lines = function (list) { return list.map(function (item) { return '<option value="' + escapeHTML(item.code) + '"' + (item === picked ? ' selected' : '') + '>' + escapeHTML(item.name) + ' (' + escapeHTML(item.code) + ')</option>'; }).join(''); };
     const group = function (title, list) { return '<optgroup label="' + escapeHTML(title) + '">' + lines(list) + '</optgroup>'; };
-    return (now === null ? '<option value="?" selected disabled>Pick one</option>' : '') + '<option value="">All airlines</option>' + (known ? '' : '<option value="' + escapeHTML(now) + '" selected>' + escapeHTML(now) + '</option>') +
+    return (now === null ? '<option value="?" selected disabled>Pick one</option>' : '') + '<option value="">All airlines</option>' + (picked || !now ? '' : '<option value="' + escapeHTML(now) + '" selected>' + escapeHTML((window.FIDS_SHARED_AIRLINE || {})[now] || now) + '</option>') +
       (near.length ? group('At ' + documentModel.airport.iata, near) + group('Every other airline', choices.filter(function (item) { return near.indexOf(item) === -1; })) : lines(choices));
   }
 
@@ -3695,7 +3720,7 @@
     if (type === 'belt-hero') html += '<p class="easy-line">Shows the next flight with bags, and its belt.</p>';
     if (type === 'destination-weather') html += '<p class="easy-line">Shows the weather where the next flight goes.</p>';
     if (type === 'airline-brand' || type === 'flight-assignment') {
-      html += '<div class="easy-field"><label for="easyAirline">' + (type === 'airline-brand' ? 'Which airline?' : 'Flights of which airline?') + '</label><select id="easyAirline" data-airline>' + airlineOptions(airlineNow()) + '</select></div>';
+      html += '<div class="easy-field"><label for="easyAirline">' + (type === 'airline-brand' ? 'Which airline?' : 'Flights of which airline?') + '</label><select id="easyAirline" data-airline>' + airlineOptions(airlineNow()) + '</select><p class="easy-line easy-under" data-no-flights>' + escapeHTML(noFlightsLine(airlineNow())) + '</p></div>';
     }
     if (type === 'counter-status') html += counterControls(props);
     (Render.WORD_PROPS[type] || []).forEach(function (key) {
@@ -3804,7 +3829,7 @@
       commitProp(module, 'maxRows', Math.min(12, Math.max(3, (Number(module.props.maxRows) || 5) + Number(button.dataset.rows))));
       shown(); again('[data-rows="' + button.dataset.rows + '"]');
     });
-    on('[data-airline]', 'change', function (select) { setAirline(select.value); renderCanvas(); saveDraft(); });
+    on('[data-airline]', 'change', function (select) { setAirline(select.value); $('[data-no-flights]', box).textContent = noFlightsLine(select.value); renderCanvas(); saveDraft(); });
     if (module) bindCounters(box, module, shown);
     on('[data-ad-out]', 'click', function (button) {
       const pictures = Render.adPictures(module.props);
@@ -3958,12 +3983,13 @@
     const next = function () { saveDraft(); if (view === 'simple') { renderCanvas(); renderEasyPanel(true); } tv.asked += 1; tvNext(); };
     if (what === 'airline') {
       const now = airlineNow() || (allAirlinesSaid().indexOf(documentModel.id) === -1 ? null : '');
-      easyWindow('Which airline checks in here?', '<p>The TV shows its flights.</p><label class="easy-field"><span>Airline</span><select id="tvAirline" data-first>' + airlineOptions(now) + '</select></label>' + errorLine(error), [['Back', tvBack], ['Next', function () {
+      easyWindow('Which airline checks in here?', '<p>The TV shows its flights.</p><label class="easy-field"><span>Airline</span><select id="tvAirline" data-first>' + airlineOptions(now) + '</select></label><p class="easy-line" data-no-flights>' + escapeHTML(noFlightsLine(now)) + '</p>' + errorLine(error), [['Back', tvBack], ['Next', function () {
         const picked = $('#tvAirline').value;
         if (picked === '?' || picked === undefined) { tvAsk('Pick an airline, or All airlines.'); return; }
         inDesign(function () { setAirline(picked); });
         next();
       }, 'go']]);
+      $('#tvAirline').addEventListener('change', function () { $('#easyDialogBody [data-no-flights]').textContent = noFlightsLine($('#tvAirline').value); });
       return;
     }
     const desks = documentModel.modules.filter(function (module) { return module.type === 'counter-status'; });

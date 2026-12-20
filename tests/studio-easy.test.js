@@ -128,11 +128,11 @@ function page() {
 // that answers as told and a store that counts what is kept
 const TV_STEP = ['easyWindow', 'easyClose', 'easyBusy', 'errorLine', 'plainRefusal', 'tvNext', 'tvWords', 'tvWhich', 'tvAdd', 'newTvProblem', 'putItOn', 'publishOnce', 'publishedNow', 'notPublished', 'tvDone', 'offDone', 'askOff', 'offWhich', 'tvsWith', 'screensHere',
   'putNormalBack', 'normalLine', 'normalWords', 'tvLine', 'showsNow', 'loadScreensList', 'wordHome', 'nineFields', 'languagesLeft', 'wordIn', 'mainLanguage', 'languageOf', 'missingWords', 'keepSoon', 'keepNow', 'playAddress', 'lookAddress', 'wireEasyWay', 'signInWindow', 'showHere',
-  'neverChosen', 'tvAsk', 'tvBack', 'inDesign', 'airlineNow', 'setAirline', 'sayAllAirlines', 'allAirlinesSaid', 'airlineOptions', 'airlinesHere', 'airlineChoices', 'countersOf', 'counterRange', 'commitProp', 'overrideTargetScene', 'overrideEntry'];
+  'neverChosen', 'tvAsk', 'tvBack', 'inDesign', 'airlineNow', 'setAirline', 'sayAllAirlines', 'allAirlinesSaid', 'airlineOptions', 'airlinesOf', 'airlineKey', 'noFlightsLine', 'airlineChoices', 'countersOf', 'counterRange', 'commitProp', 'overrideTargetScene', 'overrideEntry'];
 const store = (kept) => ({ getItem: (k) => (k in kept ? kept[k] : null), setItem(k, v) { kept[k] = String(v); }, removeItem(k) { delete kept[k]; } });
 function tvStep(doc, screens, given) {
   const p = page(), sent = [], saves = [];
-  const box = studio(TV_STEP, ['publishedAs', 'BOARD_WORDS', 'SHOWS', 'COUNTERS_MOST', 'ALL_AIRLINES_KEY'], Object.assign({
+  const box = studio(TV_STEP, ['publishedAs', 'BOARD_WORDS', 'SHOWS', 'COUNTERS_MOST', 'MAIN_CODES', 'ALL_AIRLINES_KEY'], Object.assign({
     selectedScene: 'default', localStorage: store({}),
     $: p.$, $$: p.$$, escapeHTML: Render.escapeHTML, documentModel: doc, airportContext: AIR, Sign: { token: 't' }, view: 'simple', selectedModuleId: null, keepTimer: null, hushed: false, window: { addEventListener() {} }, document: { addEventListener() {} },
     tv: { asks: null, asked: 0, words: null, at: 0, code: '', change: null, added: '', error: '' }, cloud: { loaded: true, signedIn: true, canChange: true, docs: {}, refused: {}, error: '', screens: null },
@@ -329,8 +329,8 @@ test('Esc in a field only leaves the field; an open window closes itself', () =>
 // ═══ THE SIMPLE VIEW ══════════════════════════════════════════════════════
 
 const panelBox = (doc) => studio(
-  ['partControls', 'wordControl', 'languageLine', 'languagesLeft', 'wordIn', 'logoControl', 'swatches', 'choiceRow', 'sizeNow', 'nearestSize', 'countersOf', 'counterRange', 'counterControls', 'airlineOptions', 'airlinesHere', 'airlineChoices', 'airlineNow', 'mainLanguage', 'languageOf', 'hiddenParts'],
-  ['PLAIN_NAMES', 'WORD_LABELS', 'PART_LABELS', 'COLOURS', 'SIZES', 'WORD_SIZES', 'BOX_SIZES', 'COUNTERS_MOST'],
+  ['partControls', 'wordControl', 'languageLine', 'languagesLeft', 'wordIn', 'logoControl', 'swatches', 'choiceRow', 'sizeNow', 'nearestSize', 'countersOf', 'counterRange', 'counterControls', 'airlineOptions', 'airlinesOf', 'airlineKey', 'noFlightsLine', 'airlineChoices', 'airlineNow', 'mainLanguage', 'languageOf', 'hiddenParts'],
+  ['PLAIN_NAMES', 'WORD_LABELS', 'PART_LABELS', 'COLOURS', 'SIZES', 'WORD_SIZES', 'BOX_SIZES', 'COUNTERS_MOST', 'MAIN_CODES'],
   { documentModel: doc, escapeHTML: Render.escapeHTML, previewLanguage: 'en', window: SHARED }
 );
 
@@ -391,7 +391,7 @@ test('counters: from, to, the ones that are closed, in the names the TVs read; 1
 });
 
 test('airlines: every passenger airline of the boards by name, and All airlines; the Studio asks no flight list for them', () => {
-  const { airlineChoices } = studio(['airlineChoices'], [], {});
+  const { airlineChoices } = studio(['airlineChoices'], ['MAIN_CODES'], {});
   const choices = plain(airlineChoices(SHARED.FIDS_SHARED_AIRLINE, SHARED.FIDS_SHARED_OFF_BOARD)), codes = choices.map((a) => a.code);
   assert.ok(codes.length > 150 && ['AC', 'PD', 'WS'].every((code) => codes.includes(code)));
   assert.ok(!codes.includes('5X') && !codes.some((code) => SHARED.FIDS_SHARED_OFF_BOARD.includes(code)), 'cargo stays out');
@@ -1135,7 +1135,7 @@ test('More tools has the airline and the counters of a check-in screen, as the s
   const doc = design('checkin', 'A', 'a');
   const brand = doc.modules.find((m) => m.type === 'airline-brand'), desk = doc.modules.find((m) => m.type === 'counter-status');
   brand.props.airline = 'PD'; desk.props = { counterFrom: 5, counterTo: 7, closedCounters: [6] };
-  const box = studio(['propsFields', 'counterControls', 'countersOf', 'counterRange', 'airlineOptions', 'airlinesHere', 'airlineChoices'], ['COUNTERS_MOST'],
+  const box = studio(['propsFields', 'counterControls', 'countersOf', 'counterRange', 'airlineOptions', 'airlinesOf', 'airlineKey', 'noFlightsLine', 'airlineChoices'], ['COUNTERS_MOST', 'MAIN_CODES'],
     { documentModel: doc, escapeHTML: Render.escapeHTML, window: SHARED, wordField: (m, k) => '[' + k + ']' });
   assert.match(box.propsFields(brand), /<select data-airline>[\s\S]*<option value="PD" selected>/);
   assert.doesNotMatch(box.propsFields(brand), /\[counters\]/, 'the words of an older design only where it has them');
@@ -1149,7 +1149,7 @@ test('the airlines seen at the airport stand first in the list, each airline onc
   const Examples = require('../fids-current/js/studio-examples.js');
   const list = (iata, now) => {
     const doc = design('checkin', 'A', 'a'); doc.airport.iata = iata;
-    const html = studio(['airlineOptions', 'airlineChoices', 'airlinesHere'], [], { documentModel: doc, escapeHTML: Render.escapeHTML, window: Object.assign({}, SHARED, { OrionStudioExamples: Examples }) }).airlineOptions(now);
+    const html = studio(['airlineOptions', 'airlineChoices', 'airlinesOf', 'airlineKey'], ['MAIN_CODES'], { documentModel: doc, escapeHTML: Render.escapeHTML, window: Object.assign({}, SHARED, { OrionStudioExamples: Examples }) }).airlineOptions(now);
     return { html, codes: [...html.matchAll(/<option value="([A-Z0-9]{2})"/g)].map((m) => m[1]), groups: [...html.matchAll(/<optgroup label="([^"]+)">([\s\S]*?)<\/optgroup>/g)].map((m) => [m[1], [...m[2].matchAll(/value="([A-Z0-9]{2})"/g)].map((x) => x[1])]) };
   };
   const here = list('YQM', 'PD');
@@ -1160,6 +1160,37 @@ test('the airlines seen at the airport stand first in the list, each airline onc
   // an airport the table does not know: one list, as long as before
   const far = list('ZZZ', null);
   assert.deepEqual(far.groups, []); assert.deepEqual(far.codes.slice().sort(), here.codes.slice().sort());
+});
+
+// Five lines said AIR CANADA, and the first of them gave a screen with no flights.
+test('every name is in the airline list once, under one code of a known rule', () => {
+  const Examples = require('../fids-current/js/studio-examples.js');
+  const names = SHARED.FIDS_SHARED_AIRLINE, key = (code) => String(names[code]).trim().toLowerCase();
+  const doc = design('checkin', 'A', 'a');
+  const box = studio(['airlineOptions', 'airlineChoices', 'airlinesOf', 'airlineKey', 'noFlightsLine'], ['MAIN_CODES'], { documentModel: doc, escapeHTML: Render.escapeHTML, window: Object.assign({}, SHARED, { OrionStudioExamples: Examples }) });
+  const flown = {};
+  for (const code of box.airlinesOf('')) flown[code] = (flown[code] || 0) + 1;
+  const kept = plain(box.airlineChoices(names, SHARED.FIDS_SHARED_OFF_BOARD, box.airlinesOf('')));
+  assert.equal(new Set(kept.map((a) => a.name.toLowerCase())).size, kept.length, 'each name once');
+  const codes = Object.keys(names).filter((code) => /^[A-Z0-9]{2}$/.test(code) && names[code] && !SHARED.FIDS_SHARED_OFF_BOARD.includes(code));
+  assert.equal(kept.length, new Set(codes.map(key)).size, 'and no name is lost');
+  const twice = {};
+  for (const one of kept) {
+    const all = codes.filter((code) => key(code) === one.name.toLowerCase());
+    if (all.length < 2) continue;
+    twice[one.name] = one.code;
+    const most = Math.max(...all.map((code) => flown[code] || 0));
+    if (most) assert.equal(flown[one.code], most, one.name + ': the code most of its flights carry');
+    else assert.match(STUDIO.match(/const MAIN_CODES = (.*);/)[1], new RegExp("'" + one.code + "'"), one.name + ': no flight says which, so its main code is written down');
+  }
+  assert.deepEqual(twice, { 'AIR CANADA': 'AC', 'AIRASIA': 'AK', 'AMERICAN': 'AA', 'BRITISH AIRWAYS': 'BA', 'Chair Airlines': 'CS', 'DELTA': 'DL', 'LATAM': 'LA', 'NORWEGIAN': 'DY', 'PAL AIRLINES': 'PB', 'SKY AIRLINE': 'H2', 'TRANSAVIA': 'HV', 'WASAYA': 'WP' });
+  // a design with another code of the name still opens on that name
+  for (const code of ['QK', 'RV', 'ZX', '9L', 'Air Canada']) assert.match(box.airlineOptions(code), /<option value="AC" selected>AIR CANADA \(AC\)</, code);
+  // one that does not fly here is said so, and can be picked
+  assert.equal(box.noFlightsLine('LH'), 'We know no flight of this airline at YQM.');
+  for (const none of ['AC', 'QK', '', null, '?']) assert.equal(box.noFlightsLine(none), '', String(none));
+  doc.airport.iata = 'ZZZ';
+  assert.equal(box.noFlightsLine('LH'), '', 'of an airport the table does not know nothing is said');
 });
 
 test('in a state, the counters and the airline of that state only', () => {

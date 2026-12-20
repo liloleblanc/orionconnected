@@ -527,10 +527,12 @@
     return { code: '', name: text };
   }
 
-  /** The rows of an airline. A typed name that no airline has filters nothing. */
+  /** The rows of an airline: every flight the boards show under its name, the
+      ones its partners fly for it too (the same name under another code). A
+      typed name that no airline has filters nothing. */
   function rowsOfAirline(rows, airline) {
     if (!airline) return rows;
-    if (airline.code) return rows.filter(function (row) { return airlineCode(row[0]) === airline.code; });
+    if (airline.code) return rows.filter(function (row) { return airlineCode(row[0]) === airline.code || (!!airline.name && airlineFromFlight(row[0]).name === airline.name); });
     const wanted = airline.name.toLowerCase();
     const names = page && page.FIDS_SHARED_AIRLINE || {};
     if (!Object.keys(names).some(function (code) { return String(names[code]).trim().toLowerCase() === wanted; })) return rows;
