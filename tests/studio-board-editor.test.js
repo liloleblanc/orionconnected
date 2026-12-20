@@ -595,7 +595,10 @@ test('the editor of the real boards, in a browser', { timeout: 420000 }, async (
     d = await s.now();
     assert.deepEqual([d.modules[0].props.align, d.modules[0].props.color], ['left', '#f9c20b']);
     await s.press('The usual colour'); assert.equal((await s.now()).modules[0].props.color, undefined);
-    await s.press('← All parts'); await s.press('Colour box'); await s.lit(3); await s.press('Right', '.board-places'); await s.press('All of it');
+    await s.press('← All parts'); await s.press('Colour box'); await s.lit(3);
+    // the words that stand there do not run through the name of the place
+    assert.match(await s.js(`getComputedStyle(document.querySelector('.board-places [data-place="right"]')).backgroundColor`), /^rgb\(/);
+    await s.press('Right', '.board-places'); await s.press('All of it');
     d = await s.now();
     assert.deepEqual(d.modules.map((m) => [m.type, m.place, m.span]), [['text', 'right', 1], ['box', 'left', 3]], 'the colour lies under the words');
     await s.press('Red'); assert.equal((await s.now()).modules[1].props.fill, '#a52a2a');
