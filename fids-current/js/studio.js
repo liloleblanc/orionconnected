@@ -4106,6 +4106,12 @@
     boardEditor = Boards.editor({
       airport: airportContext, document: function () { return documentModel; }, view: function () { return view; }, escape: escapeHTML, toast: toast,
       keep: saveDraft, keepSoon: keepSoon, window: easyWindow, close: easyClose,
+      // a key pressed while the board in its frame had the focus: the board
+      // holds it back and says which, so it acts here once, as the same key here
+      key: function (name) {
+        if (view === 'start' || $('#easyDialog').open || $('#studioDialog').open) return;
+        if (name === 'Escape') stepBack(); else if (!anyWindowOpen()) { if (name === 'undo') undo(); else redo(); }
+      },
       // the last design the board took, and the step it refused out of the history
       goBack: function (good) {
         documentModel = Schema.normalizeDocument(good);

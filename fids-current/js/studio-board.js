@@ -354,6 +354,7 @@
     const $$ = function (selector, parent) { return Array.from((parent || document).querySelectorAll(selector)); };
     const esc = host.escape;
     const MSG = 'oc-board-design';
+    const BOARD_KEYS = ['Escape', 'undo', 'redo'];      // the keys a board sends up
     const iata = host.airport.iata;
     const Strings = window.BoardStrings;
     const WAIT_MS = 12000;
@@ -361,7 +362,7 @@
     let usual = null, usualConfig = null;       // the settings of the airport
     let frame = null, frameFamily = '', ready = false, waitTimer = null, late = false;
     let parts = [], places = [], notes = [];
-    let rev = 0, sent = '', docs = {}, good = '', shownAt = 0, bottom = '', leaving = null;
+    let rev = 0, sent = '', docs = {}, good = '', shownAt = 0;
     let page = '', picked = '', hover = '', module = '', placing = null;
     let upright = false, night = false, empty = false, noFlight = false, arrivals = false;
     let ownOpen = false;                        // the single colours of a belt set are being changed
@@ -415,40 +416,34 @@
     }
 
     // one board page at a time: the one of the design that is open
-    // `still`: the picture of before stays up until the board is there again
-    function open(again, still) {
+    function open(again) {
       const family = doc().family;
       if (frame && frameFamily === family && !again) return;
       if (!$('.board-view', stage())) build();
-      const old = still && !leaving ? frame : null;
-      if (old) frame = null;
       close();
-      leaving = old;
       frameFamily = family;
       frame = document.createElement('iframe');
       // the board is looked at through the Studio: it takes no click and no
-      // key itself, so Esc and Undo work wherever the person clicked last
+      // key itself. Esc, undo and redo pressed in it all the same are sent up
+      // (the event `key`), so they work wherever the person clicked last
       frame.inert = true;
       frame.tabIndex = -1;
       frame.setAttribute('aria-hidden', 'true');
       frame.title = 'The board';
-      $('.board-frame', stage()).insertBefore(frame, leaving);
+      $('.board-frame', stage()).appendChild(frame);
       frame.addEventListener('load', keepFocus);
       frame.src = addressOf(family);
-      waiting(leaving ? '' : 'Opening your board…');
+      waiting('Opening your board…');
       waitTimer = setTimeout(function () {
         late = true;
-        gone();
         waiting('Your board does not open just now. Your design is safe. Check the internet, then try again.', 'Try again');
       }, WAIT_MS);
       layout();
     }
-    function gone() { if (leaving) leaving.remove(); leaving = null; }
     function close() {
       clearTimeout(waitTimer);
-      gone();
       if (frame) frame.remove();
-      frame = null; frameFamily = ''; bottom = ''; ready = false; late = false; parts = []; places = []; notes = []; sent = ''; docs = {}; good = '';
+      frame = null; frameFamily = ''; ready = false; late = false; parts = []; places = []; notes = []; sent = ''; docs = {}; good = '';
     }
     function waiting(words, button) {
       const node = $('.board-wait', stage());
@@ -488,10 +483,6 @@
       if (!frame || !frame.contentWindow) return;
       frame.contentWindow.postMessage(Object.assign({ type: MSG, v: 1 }, message), location.origin);
     }
-    // The Earth does not come back by itself on a board that showed the map or
-    // a picture (fids-earth.js): that board is opened again.
-    function bottomOf(design) { return design.family !== 'fids' ? '' : design.changes.floor || (plain(usualConfig) && usualConfig.floor === 'classic' ? 'classic' : 'earth'); }
-    function earthAgain(was, now) { return !!was && was !== 'earth' && now === 'earth'; }
     // the whole design, every time it looks different from what the board has
     function show() {
       if (!ready) return;
@@ -499,9 +490,6 @@
       const shown = shownDocument(now, night);
       const key = JSON.stringify([shown.changes, shown.modules]);
       if (key === sent) return;
-      const was = bottom;
-      bottom = bottomOf(now);
-      if (earthAgain(was, bottom)) { open(true, true); return; }
       sent = key;
       rev += 1;
       shownAt = Date.now();
@@ -526,7 +514,6 @@
           Object.keys(docs).forEach(function (key) { if (Number(key) < m.rev) delete docs[key]; });
         }
         if (m.rev !== rev && rev) return;
-        if (leaving) setTimeout(gone, 600);
         notes = Array.isArray(m.notes) ? m.notes : [];
         sayNotes();
       } else if (m.event === 'refused') refused(m);
@@ -535,7 +522,8 @@
         places = Array.isArray(m.places) ? m.places : [];
         lines();
         bottomRoom();
-      } else if (m.event === 'click' && plain(m)) press({ x: Number(m.x), y: Number(m.y) });
+      } else if (m.event === 'click') press({ x: Number(m.x), y: Number(m.y) });
+      else if (m.event === 'key' && BOARD_KEYS.indexOf(m.key) !== -1) host.key(m.key);
     }
     // A refused design never stays: the last one the board took is back, and
     // the panel says why.
@@ -1385,8 +1373,12 @@
       window.removeEventListener('message', worker.heard);
       worker = null;
     }
+    function bottomIs(page, design) {
+      const earth = (design.changes.floor || usualOf('fids', iata, usualConfig, window.BoardStrings).floor) === 'earth';
+      return design.family !== 'fids' || !!OWN_FLOOR[iata] || !page || (page.documentElement.getAttribute('data-fids-floor') === 'earth') === earth;
+    }
     function take(design) {
-      if (worker && (worker.family !== design.family || earthAgain(worker.bottom, bottomOf(design)))) rest();
+      if (worker && worker.family !== design.family) rest();
       return new Promise(function (give) {
         const started = Date.now();
         let quiet = null, end = null;
@@ -1400,11 +1392,14 @@
         callOff = function () { finish(null); };
         end = setTimeout(function () { if (worker.ready) snap(); else { finish(''); rest(); } }, WAIT_MS);
         // the board goes on saying where its parts are while it draws: the
-        // picture is taken once it has been quiet for a moment (longer when its
-        // bottom changes: the board looks at that once a second)
-        let calm = 700;
-        const settle = function () { clearTimeout(quiet); quiet = setTimeout(snap, Date.now() - started > 4000 ? 50 : calm); };
-        const ask = function () { if ((worker.bottom || bottomOf({ family: design.family, changes: {} })) !== bottomOf(design)) calm = 1400; worker.rev += 1; worker.bottom = bottomOf(design); worker.frame.contentWindow.postMessage({ type: MSG, v: 1, action: 'show', rev: worker.rev, document: shownDocument(design, false) }, location.origin); };
+        // picture is taken once it has been quiet for a moment, and once the
+        // Earth has come or gone (the board looks at that once a second)
+        const settle = function () {
+          clearTimeout(quiet);
+          const spent = Date.now() - started;
+          quiet = setTimeout(function () { if (spent < 8000 && !bottomIs(worker.frame.contentDocument, design)) settle(); else snap(); }, spent > 4000 ? 50 : 700);
+        };
+        const ask = function () { worker.rev += 1; worker.frame.contentWindow.postMessage({ type: MSG, v: 1, action: 'show', rev: worker.rev, document: shownDocument(design, false) }, location.origin); };
         if (!worker) {
           const made = document.createElement('iframe');
           made.className = 'board-worker'; made.inert = true; made.tabIndex = -1; made.title = ''; made.setAttribute('aria-hidden', 'true');
@@ -1454,6 +1449,7 @@
     const twins = [copy].concat(Array.from(copy.querySelectorAll('*')));      // `all` begins with the page itself
     all.forEach(function (node, index) {
       const twin = twins[index];
+      if (node.id === 'ocFloor') moving.delete(node);      // the Earth still coming in: whole, as it will be
       if (moving.has(node)) {
         const now = win.getComputedStyle(node);
         twin.style.setProperty('transform', now.transform, 'important');
