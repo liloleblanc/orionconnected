@@ -2608,14 +2608,15 @@ test('the headers: no inline script, one server to talk to, never framed, kept o
   assert.equal(csp['script-src'], "'self'");
   assert.equal(csp['style-src'], "'self'");
   assert.doesNotMatch(HEADERS, /unsafe-|\*\.|data:|blob:/);
-  // v24279 — the boards' address too, for the two things of theirs the page
-  // shows or reads: a logo (its colours) and the pictures of the airlines
+  // v24279 — two addresses of the boards too, and nothing else of theirs: the
+  // one that hands out a logo (its colours are read there) and the folder of
+  // the airlines' pictures the sample shows
   const boards = addresses.BOARDS.replace(/\/$/, '');
   assert.equal(boards, 'https://fids.orionconnected.com');
-  assert.equal(csp['connect-src'], addresses.API + ' ' + boards);
+  assert.equal(csp['connect-src'], addresses.API + ' ' + boards + '/logoimg');
   assert.equal(addresses.API, /FIDS_API_BASE\s*=\s*[^;]*?'(https:[^']+)'/.exec(CORE)[1], 'the server the boards use');
-  assert.equal(csp['img-src'], "'self' " + addresses.PICTURES.replace(/\/$/, '') + ' ' + boards);
-  assert.equal(HEADERS.split(boards).length, 3, 'in those two places and no other');
+  assert.equal(csp['img-src'], "'self' " + addresses.PICTURES.replace(/\/$/, '') + ' ' + boards + '/logoimg ' + boards + '/logos/airline-tiles/');
+  assert.equal(HEADERS.split(boards).length, 4, 'in those three places and no other');
   assert.equal(csp['media-src'], addresses.PICTURES.replace(/\/$/, ''));
   assert.ok(WORKER.includes(addresses.PICTURES.replace(/\/$/, '')), 'the store the server writes to');
   for (const none of ['form-action', 'base-uri', 'frame-ancestors', 'trusted-types']) assert.equal(csp[none], "'none'", none);
