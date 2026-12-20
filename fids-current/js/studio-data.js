@@ -58,7 +58,7 @@
   function exampleWeather(iata, timezone) {
     const table = exampleTable(), place = root.AIRPORT_COORDS && root.AIRPORT_COORDS[iata], words = root.BoardStrings;
     const read = table && place ? metWeather(table.weather(place[0], place[1], Date.now()), words && words.tempUnit ? words.tempUnit('', timezone) : 'C') : null;
-    return read || { temperature: 22, unit: 'C', condition: 'Clear' }; // i18n-ok: data
+    return read || { temperature: 22, unit: 'C', key: 'wxClear', code: 0 };
   }
 
   function clone(value) { return JSON.parse(JSON.stringify(value)); }
