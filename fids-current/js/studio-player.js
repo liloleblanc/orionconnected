@@ -21,13 +21,15 @@
   // note kept here so the board does not send it straight back (for ten
   // minutes). On a TV the flights are the live rows of the airport only,
   // never the samples of the preview or the test flights of the editor, the
-  // words are the design's own in each language (never one language for
-  // all), and nothing of the operator is drawn. ?design= without ?screen= is
+  // words are the design's own, each marked with the language it is written
+  // in, and nothing of the operator is drawn. ?design= without ?screen= is
   // the same published design for staff to look at.
   const API = 'https://fids-proxy.n-leblanc1984.workers.dev';
   const SCREEN_RE = /^[A-HJ-NP-Z2-9]{6}$/;
   const DESIGN_RE = /^[A-Za-z0-9_-]{3,64}$/;
   const OFF_KEY = 'oc_screen_design_off';
+  // v24278 — a TV can be a check-in screen too
+  const TV_BOARD_RE = /^(fids|gids|bids|checkin)$/;
   const FOLLOW_MS = 30000;
   const DESIGN_MS = 60000;
   const DOCK_MS = 300000;
@@ -70,7 +72,7 @@
   // the TV's line as its address carries it (the board, its gate or belt):
   // where it goes when nothing could be read at the start, offline, rather
   // than the pairing page; the line read from the server replaces it
-  let tvLine = tvMode && /^(fids|gids|bids)$/.test(params.get('board') || '') ? {
+  let tvLine = tvMode && TV_BOARD_RE.test(params.get('board') || '') ? {
     provisional: true, claimed: true, airport: liveAirport.toUpperCase(), board: params.get('board'),
     gate: /^[A-Z]?[0-9]{1,3}[A-Z]?$/i.test(params.get('gate') || '') ? params.get('gate') : '',
     belt: /^[A-Z0-9]{1,3}(-[A-Z0-9]{1,3})?$/i.test(params.get('belt') || '') ? params.get('belt') : ''
@@ -160,7 +162,8 @@
       if (belt && direction === 'arrivals') rows = rows.filter(function (flight) { return StudioData.samePlace(flight.belt, belt); });
       // and keeps them as the boards keep them: by time, the gone ones off
       const family = documentModel && documentModel.family;
-      const kind = family === 'gids' && direction !== 'arrivals' ? 'gate' : family === 'bids' && direction === 'arrivals' ? 'belt' : 'board';
+      // (v24278: a check-in screen too lists flights still to leave)
+      const kind = (family === 'gids' || family === 'checkin') && direction !== 'arrivals' ? 'gate' : family === 'bids' && direction === 'arrivals' ? 'belt' : 'board';
       rows = StudioData.tvRows(rows, kind, Date.now());
     }
     if (flightRowsLoaded) return rows.map(function (flight) {
@@ -171,26 +174,69 @@
   }
 
   // the languages the canvas turns through: the TV's own (its line in the
-  // Screens list), else the design's, French first at a Quebec airport
+  // Screens list), else the design's, else those of the airport (its record,
+  // as a board reads them), French first at a Quebec airport
   function languagesShown() {
-    const own = tvLanguages && tvLanguages.length ? tvLanguages : documentModel.languages.enabled;
-    const list = own.length ? own : ['en'];
-    return liveDesign ? BoardStrings.frenchFirst(list, airport.iata) : list;
+    return tvLanguages && tvLanguages.length ? BoardStrings.frenchFirst(tvLanguages, airport.iata) : Render.languagesOf(documentModel, airport.iata);
   }
 
+  // v24277 — A CHECK-IN SCREEN SPEAKS TWO LANGUAGES AT A TIME, as the boards
+  // do. With more than two, pairs take turns; every other kind shows one.
+  function languageTurns() {
+    const list = languagesShown();
+    if (documentModel.family !== 'checkin') return list.map(function (code) { return [code]; });
+    if (fixedLanguage) return [[fixedLanguage]];
+    const turns = [];
+    for (let at = 0; at < list.length; at += 2) turns.push(list.slice(at, at + 2));
+    return turns;
+  }
+  function activeLanguages() {
+    const turns = languageTurns();
+    return turns[languageIndex % turns.length];
+  }
   function activeLanguage() {
-    if (fixedLanguage) return fixedLanguage;
-    const enabled = languagesShown();
-    return enabled[languageIndex % enabled.length];
+    return fixedLanguage || activeLanguages()[0];
+  }
+  // ── A TV HUNG ON ITS SIDE (v24278) ───────────────────────────────────────
+  // Its line in the Screens list may say that its picture is turned (90 to the
+  // right, 270 to the left), and a check-in screen turns as the boards do
+  // (fids.html, css/display-overrides.css html.fids-rot90): drawn upright, then
+  // painted on its side. As there, ?rot= or ?orient= in the address decides
+  // before the line, and before the line is read the choices this browser kept
+  // for the TV stand. "up" is a TV that turns its own picture: its window is
+  // upright already, and an upright window is never turned a second time.
+  function turnedBy() {
+    if (!documentModel || documentModel.family !== 'checkin' || window.innerHeight > window.innerWidth) return '';
+    let turned = params.get('rot') || '';
+    if (!turned && !params.get('orient') && tvMode) {
+      let own = tvLine && !tvLine.provisional ? tvLine.choices : null;
+      if (!tvLine || tvLine.provisional) {
+        try {
+          const kept = JSON.parse(localStorage.getItem('oc_screen_choices') || 'null');
+          if (kept && kept.id === tvScreen) own = kept.choices;
+        } catch (error) {}
+      }
+      turned = own && own.turned || '';
+    }
+    return turned === '90' || turned === '270' ? turned : '';
+  }
+  // A check-in screen fills the TV it is on: its canvas takes the shape of
+  // the screen, 16:10 or upright, as a board does. The design is not changed.
+  function canvasShown(turned) {
+    const canvas = documentModel.canvas;
+    const ratio = turned ? window.innerHeight / window.innerWidth : window.innerWidth / window.innerHeight;
+    if (documentModel.family !== 'checkin' || !(ratio >= 0.5 && ratio <= 2.4)) return canvas;
+    const width = ratio < 1 ? 1080 : 1920;
+    return Object.assign({}, canvas, { width: width, height: Math.round(width / ratio) });
   }
 
   function nextLanguageLabel() {
     if (fixedLanguage) return '';
-    const enabled = languagesShown();
-    if (enabled.length < 2) return '';
+    const turns = languageTurns();
+    if (turns.length < 2) return '';
     // the next language's code alone: the footer chip is on the passenger
     // screen, and 'FR in 12s' was English whatever was showing
-    return enabled[(languageIndex + 1) % enabled.length].toUpperCase();
+    return turns[(languageIndex + 1) % turns.length][0].toUpperCase();
   }
 
   function dataBadge() {
@@ -204,9 +250,34 @@
   // again only when one of them changes
   let sceneDrawn = 'default';
   let turnsDrawn = '';
+  let partsOn = {};   // since when each part is on the screen (renderFrame)
   function turnsAt(scene, rows, nowMs) {
     const context = { family: documentModel.family, rows: rows, nowMs: nowMs };
     return Render.effectiveModules(documentModel, scene).map(function (module) { return Render.turnOf(module, context); }).join('|');
+  }
+
+  // What does not fit its box is made smaller, never cut (studio-render.js).
+  // It compares boxes as they stand on the page, so a picture on its side is
+  // measured upright and put back: nothing is painted in between.
+  function fitFrame(frame) {
+    const turn = frame && frame.style && frame.style.transform || '';
+    if (turn) frame.style.transform = 'none';
+    Render.fitText(frame);
+    if (turn) frame.style.transform = turn;
+  }
+
+  // The countdown of 31 December on the band of a check-in screen, and the turn
+  // of the year (studio-render.js, NEW YEAR): looked at as each second begins,
+  // on those two days only.
+  let yearTimer = 0;
+  function followYear() {
+    if (yearTimer || !documentModel || documentModel.family !== 'checkin' || !Render.newYear(documentModel.airport, Date.now())) return;
+    yearTimer = setTimeout(function () {
+      yearTimer = 0;
+      if (!documentModel || leaving) return;
+      if (Render.newYearTick($('#playerFrame'), { airport: documentModel.airport, nowMs: Date.now() })) drawFrame();
+      followYear();
+    }, 1020 - Date.now() % 1000);
   }
 
   function renderFrame() {
@@ -221,7 +292,9 @@
     turnsDrawn = turnsAt(scene, rows, nowMs);
     const sceneEntry = documentModel.scenes.find(function (item) { return item.id === scene; });
     const badge = dataBadge();
-    const ratio = documentModel.canvas.width / documentModel.canvas.height;
+    const turned = turnedBy();
+    const canvas = canvasShown(turned);
+    const ratio = canvas.width / canvas.height;
     frame.hidden = false;
     $('#playerSetup').hidden = true;
     frame.dataset.direction = language.direction;
@@ -229,17 +302,26 @@
     // direction, so Japanese, Chinese and Arabic take their own fonts and
     // Arabic reads right to left (the frame sat under the page's lang="en")
     try { BoardStrings.setLang(frame, language.code); } catch (eL) {}
-    frame.style.aspectRatio = documentModel.canvas.width + ' / ' + documentModel.canvas.height;
-    frame.style.width = 'min(100vw, calc(100vh * ' + ratio.toFixed(4) + '))';
+    frame.style.aspectRatio = canvas.width + ' / ' + canvas.height;
+    frame.style.width = turned ? 'min(100vh, calc(100vw * ' + ratio.toFixed(4) + '))' : 'min(100vw, calc(100vh * ' + ratio.toFixed(4) + '))';
+    frame.style.position = turned ? 'absolute' : '';
+    frame.style.left = frame.style.top = turned ? '50%' : '';
+    frame.style.transform = turned ? 'translate(-50%, -50%) rotate(' + (turned === '90' ? 90 : -90) + 'deg)' : '';
     // v24237 — the canvas's own width in design pixels: every module is
     // sized in them (css/studio-modules.css --dp), so a 1920-wide TV draws
     // the type of the boards, whatever size the editor showed it at
-    if (typeof frame.style.setProperty === 'function') frame.style.setProperty('--canvas-w', String(documentModel.canvas.width));
+    if (typeof frame.style.setProperty === 'function') frame.style.setProperty('--canvas-w', String(canvas.width));
+    partsOn = Render.partsSince(partsOn, documentModel, scene, nowMs);
     frame.innerHTML = Render.canvasHTML(documentModel, {
+      // since when each part is on: how it comes on is drawn once (the Motion
+      // tab of the Studio)
+      since: partsOn,
       airport: documentModel.airport,
       family: documentModel.family,
-      canvas: documentModel.canvas,
+      canvas: canvas,
       language: language.code,
+      languages: activeLanguages(),
+      turns: languagesShown(),
       direction: language.direction,
       scene: scene,
       // the scene's name is the operator's; the canvas shows it only in the
@@ -252,6 +334,9 @@
       destinationWeather: liveDesign ? underSky(destinationWeather) : undefined,
       gate: liveDesign && tvLine && tvLine.board === 'gids' ? tvLine.gate || '' : '',
       feedDown: liveDesign && flightsDown,
+      // v24278 — the rows have not come in yet: a check-in screen then says
+      // nothing of its flights, rather than that there are none
+      rowsPending: liveDesign && !flightRowsLoaded,
       rows: rows,
       nextLanguage: nextLanguageLabel(),
       brandLogo: documentModel.brand && documentModel.brand.logo || '',
@@ -262,8 +347,8 @@
       showGrid: false,
       showSafe: false
     });
-    // what does not fit its box is made smaller, never cut (studio-render.js)
-    Render.fitText(frame);
+    fitFrame(frame);
+    followYear();
     const badgeNode = $('#playerBadge');
     badgeNode.hidden = false;
     badgeNode.className = 'player-badge' + (badge.fallback ? ' is-fallback' : '');
@@ -291,7 +376,7 @@
     const namesReady = new Promise(function (done) {
       if (window.FIDS_SHARED_OFF_BOARD) { done(); return; }
       const names = document.createElement('script');
-      names.src = '../js/shared-names.js?v=24277';
+      names.src = '../js/shared-names.js?v=24278';
       names.async = true;
       names.addEventListener('load', function () { done(); });
       names.addEventListener('error', function () { done(); });
@@ -299,7 +384,7 @@
     });
     pilotRouterPromise = new Promise(function (resolve, reject) {
       const script = document.createElement('script');
-      script.src = '../js/feed-router.js?v=24277';
+      script.src = '../js/feed-router.js?v=24278';
       script.async = true;
       script.addEventListener('load', function () {
         if (typeof window.adbFetch === 'function') namesReady.then(function () { resolve(window.adbFetch); });
@@ -356,10 +441,16 @@
   }
 
   function boardAddress(line) {
-    const page = line.board === 'fids' ? 'fids.html' : line.board === 'bids' ? 'bids.html' : 'gids.html';
+    // the normal board of a check-in TV is the departures of its airport
+    // (the same page as fids-core.js _fidsScreenBoardPage)
+    const page = line.board === 'fids' || line.board === 'checkin' ? 'fids.html' : line.board === 'bids' ? 'bids.html' : 'gids.html';
     let address = '/' + page + '?ap=' + encodeURIComponent(line.airport) + '&screen=' + encodeURIComponent(tvScreen);
     if (line.gate) address += '&gate=' + encodeURIComponent(line.gate);
     if (line.belt && line.board === 'bids') address += '&belt=' + encodeURIComponent(line.belt);
+    // a design made on the real board (boardDesign) is played by the
+    // board page itself, which reads it by the id in its address
+    // (js/board-design.js; the same address as screen.html boardUrl)
+    if (/^[A-Za-z0-9_-]{3,64}$/.test(String(line.boardDesign || ''))) address += '&design=' + encodeURIComponent(line.boardDesign);
     return address;
   }
 
@@ -400,12 +491,15 @@
       tvLine = line;
       const langs = line.choices && Array.isArray(line.choices.langs) ? line.choices.langs.filter(function (code) { return BoardStrings.isLang(code); }) : [];
       tvLanguages = langs.length ? langs : null;
-      const moved = !line.design || line.design !== liveDesign || String(line.airport || '').toUpperCase() !== airport.iata;
+      // a design made on the real board is never played here: straight to the
+      // board, also when it has the id this page was opened with
+      const onBoard = !!line.boardDesign;
+      const moved = onBoard || !line.design || line.design !== liveDesign || String(line.airport || '').toUpperCase() !== airport.iata;
       if (moved) {
-        if (line.design && line.airport) {
+        if (line.design && line.airport && !onBoard) {
           leaving = true;
           let next = '/studio/player.html?ap=' + encodeURIComponent(line.airport) + '&screen=' + encodeURIComponent(tvScreen) + '&design=' + encodeURIComponent(line.design);
-          if (/^(fids|gids|bids)$/.test(line.board || '')) next += '&board=' + encodeURIComponent(line.board);
+          if (TV_BOARD_RE.test(line.board || '')) next += '&board=' + encodeURIComponent(line.board);
           if (line.gate) next += '&gate=' + encodeURIComponent(line.gate);
           if (line.belt && line.board === 'bids') next += '&belt=' + encodeURIComponent(line.belt);
           location.replace(next);
@@ -425,6 +519,17 @@
       if (!answer) return false;                                    // offline: keep what is on screen
       if (answer.same && documentModel && answer.version === documentVersion) return false;
       if (answer.missing || !answer.document) { if (tvMode) toBoard(tvLine, true); return false; }
+      // v24278: a design made on a real board is played by that board, and
+      // nothing of it is drawn here. A TV whose line could not be read goes
+      // there by what the design says; one whose line was read and does not say
+      // so would be sent back here by the board, so it keeps its normal board.
+      const family = answer.document.base === 'board' && /^(fids|gids|bids)$/.test(answer.document.family) ? answer.document.family : '';
+      if (family) {
+        if (!tvMode) location.replace('/' + family + '.html?ap=' + encodeURIComponent(airport.iata) + '&design=' + encodeURIComponent(liveDesign));
+        else if (tvLine && (!tvLine.provisional || tvLine.board !== family)) toBoard(tvLine, true);
+        else toBoard(Object.assign({ provisional: true, claimed: true, airport: airport.iata, board: family }, tvLine, { boardDesign: liveDesign }), false);
+        return false;
+      }
       let next = null, validation = { valid: false };
       try {
         next = Schema.normalizeDocument(answer.document);
@@ -555,6 +660,12 @@
     }
   }
 
+  // the screen of a check-in design changed its shape, or the record of its
+  // airport came in (studio-render.js airportRecord)
+  window.addEventListener('resize', function () {
+    if (documentModel && documentModel.family === 'checkin') drawFrame();
+  });
+
   window.addEventListener('storage', function (event) {
     if (!event.key || liveDesign) return;
     if (event.key.indexOf(PUBLISHED_KEY) === 0) reloadDocument();
@@ -578,11 +689,11 @@
   let rotationCounter = 0;
   setInterval(function () {
     if (!documentModel || fixedLanguage) return;
-    if (languagesShown().length < 2) return;
+    if (languageTurns().length < 2) return;
     rotationCounter += 1;
     if (rotationCounter < (documentModel.languages.rotationSeconds || 12)) return;
     rotationCounter = 0;
-    languageIndex = (languageIndex + 1) % languagesShown().length;
+    languageIndex = (languageIndex + 1) % languageTurns().length;
     drawFrame();
   }, 1000);
 
@@ -593,7 +704,7 @@
   // (and a language's own font when its turn first comes): what was fitted
   // with the fonts before them is fitted again
   try {
-    const refit = function () { Render.fitText($('#playerFrame')); };
+    const refit = function () { fitFrame($('#playerFrame')); };
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(refit);
     if (document.fonts && typeof document.fonts.addEventListener === 'function') document.fonts.addEventListener('loadingdone', refit);
   } catch (error) {}

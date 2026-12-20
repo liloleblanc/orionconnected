@@ -9,8 +9,9 @@
       el() below, and words go in as text.
    2. A change sends its own field and no other, then compares what the server
       kept with what was sent. "Saved" is printed only when they agree.
-   3. One press of Esc closes everything that is open, and never leaves the
-      page. The phone Back button does the same.
+   3. One press of Esc closes everything that is open, and so does the phone
+      Back button. With nothing open, Esc goes back to the board, as the
+      button at the top does, and asks first when something is not saved.
    4. Every choice offered is a value the server accepts and a board reads.
    5. A control that cannot reach every screen is not here. No "coming soon".
    ========================================================================== */
@@ -36,10 +37,16 @@
 
   var SESSION_KEY = 'settings_session';
   var AIRPORT_KEY = 'settings_airport';
+  // which board this tab was opened from, for as long as the tab is open
+  var FROM_KEY = 'settings_from';
+  // The boards this page can go back to. An address says one of these names
+  // and no more: it is never itself an address to go to.
+  var BOARD_PAGES = { fids: 'fids', gids: 'gids', bids: 'bids' };
 
   // The server keeps each record in a store that takes one write a second.
   // checkMs: how often a page left open asks whether its sign-in still stands.
-  var tuning = { writeGapMs: 1100, againMs: 1300, checkMs: 60000 };
+  // closeMs: how long a tab that was told to close may take to do so.
+  var tuning = { writeGapMs: 1100, againMs: 1300, checkMs: 60000, closeMs: 300 };
 
   // ── WHAT CAN BE CHOSEN ────────────────────────────────────────────────────
   // Every airport whose boards run: FIDS_LIVE_AIRPORTS in fids-core.js.
@@ -206,7 +213,8 @@
   var SCREEN_BOARDS = [
     { value: 'fids', label: 'Departures and arrivals' },
     { value: 'gids', label: 'Gate' },
-    { value: 'bids', label: 'Baggage' }
+    { value: 'bids', label: 'Baggage' },
+    { value: 'checkin', label: 'Check-in' }   // v24278
   ];
   // v24231 — what one TV can do differently from the others: the values the
   // server takes for a screen's own choices (screenChoicesOf in the worker),
@@ -704,8 +712,12 @@
     if (!(change.airport ? canChange(change.airport) : isAdmin())) { report(change, 'bad', notSavedLine(403, '', change.airport)); return Promise.resolve(false); }
     if (state.session.ends <= Date.now()) { signedOut(change); return Promise.resolve(false); }
     report(change, 'busy', change.busy || 'Saving...');
-    return inTurn(change.record, function () { return attempt(change, true); });
+    sending++;
+    var over = function (ok) { sending--; return ok; };
+    return inTurn(change.record, function () { return attempt(change, true); }).then(over, function (e) { over(); throw e; });
   }
+  // how many changes are on their way: leaving the page now could lose them
+  var sending = 0;
   function attempt(change, mayRepeat) {
     // Nothing goes without a sign-in: a change that waited its turn while the
     // person was signed out waits for the sign-in instead.
@@ -1156,13 +1168,13 @@
     var who = state.session.user;
     fill(byId('app'), [
       el('header', { class: 'top' },
+        backButton('back-to-board', 'on-navy'),
         el('div', { class: 'brand' }, el('span', { class: 'brand-mark' }, icon('brand')), el('span', { class: 'brand-word' }, 'Settings')),
         finder({
           id: 'airport', class: 'airport', label: 'Airport', hint: 'Type a name or code', shown: place(state.airport),
           options: AIRPORTS, none: 'No airport of ours by that name or code.', pick: changeAirport
         }),
         el('div', { class: 'top-right' },
-          el('span', { class: 'esc' }, el('kbd', {}, 'Esc'), ' closes everything'),
           el('a', { id: 'old-menu-top', class: 'old-menu', href: oldMenuAddress(state.airport), target: '_blank', rel: 'noopener noreferrer', title: 'Opens a departures board of ' + place(state.airport) + ' in a new tab, where you sign in again' }, 'Old staff menu'),
           el('span', { class: 'who' }, el('span', { class: 'who-words' }, 'Signed in as '), el('b', {}, who.shown || who.name), ' (' + roleLabel(who.role) + ')'),
           button('Sign out', { id: 'sign-out', on: { click: signOut } }, 'on-navy'))),
@@ -1222,6 +1234,78 @@
   function unsaved() {
     return airportUnsaved() || Object.keys(state.roleDrafts).length > 0 || layers.some(function (l) { return !!(l.typed && l.typed()); });
   }
+
+  // ── BACK TO THE BOARD (v24278) ────────────────────────────────────────────
+  // Esc with nothing open, the button at the top, and the one of the sign-in
+  // box, all the same. Before, Esc did nothing here and no button led away.
+  // A link of a board says which board it is on (?from=, and the gate): the
+  // tab it opened is closed, and the board is there behind it. When the
+  // browser keeps the tab open, or nobody came from a board, the tab itself
+  // goes to the board of the airport picked.
+  var leaving = false;
+  /** Where this tab came from: { from, gate, ap }, or null. */
+  function cameFrom() {
+    try {
+      var kept = plainObject(JSON.parse(root.sessionStorage.getItem(FROM_KEY) || 'null'));
+      if (!Object.prototype.hasOwnProperty.call(BOARD_PAGES, kept.from)) return null;
+      return { from: kept.from, gate: GATE.test(String(kept.gate || '')) ? String(kept.gate) : '', ap: String(kept.ap || '') };
+    } catch (e) { return null; }
+  }
+  function boardAddress() {
+    var came = cameFrom() || { from: 'fids', gate: '', ap: '' };
+    return BOARDS + BOARD_PAGES[came.from] + '?ap=' + encodeURIComponent(state.airport)
+      // a gate belongs to its own airport
+      + (came.from === 'gids' && came.gate && came.ap === state.airport ? '&gate=' + encodeURIComponent(came.gate) : '');
+  }
+  function goToBoard() {
+    if (leaving) return;
+    leaving = true;
+    closeAll();
+    var to = boardAddress(), depart = function () {
+      // the step of a panel just closed goes first (keepStep): it would stop the way out
+      if (step || stepping) { root.setTimeout(depart, 30); return; }
+      root.location.assign(to);
+      // still here (the board could not be reached): the button works again
+      root.setTimeout(function () { leaving = false; }, 4000);
+    };
+    if (!cameFrom()) { root.setTimeout(depart, 0); return; }
+    try { root.close(); } catch (e) {}
+    root.setTimeout(function () { if (!root.closed) depart(); }, tuning.closeMs);
+  }
+  function backToBoard() {
+    if (leaving) return;
+    if (!state.session) { backFromSignIn(); return; }
+    if (!unsaved() && !sending) { goToBoard(); return; }
+    question({
+      title: 'Leave without saving?', plain: true,
+      body: unsaved() ? 'You picked or typed something and did not save it. It is lost if you go back to the board now.' : 'A change is still being saved. It can be lost if you go back to the board now.',
+      no: 'Stay here', yes: 'Leave without saving', run: goToBoard
+    });
+  }
+  function backButton(id, look) {
+    return el('button', { type: 'button', id: id, class: 'btn back' + (look ? ' ' + look : ''), 'aria-keyshortcuts': 'Escape', on: { click: backToBoard } },
+      el('span', {}, '\u2190 Back to the board'), el('kbd', { 'aria-hidden': 'true' }, 'Esc'));
+  }
+  /** Typing somewhere? Then Esc leaves the field, and the next one the page. */
+  function inField(node) {
+    if (!node || node === doc.body) return false;
+    var tag = String(node.tagName || '').toUpperCase();
+    if (tag === 'TEXTAREA' || tag === 'SELECT' || node.isContentEditable === true) return true;
+    return tag === 'INPUT' && !/^(radio|checkbox|button|submit|reset|file|image|range|color)$/i.test(String(node.type || node.getAttribute('type') || 'text'));
+  }
+  function pressedEsc(e) {
+    // Whatever is open, all of it, at once.
+    if (state.session && closeAll()) { e.preventDefault(); e.stopPropagation(); return; }
+    // A key held down closes and no more; an accent being composed is the
+    // keyboard's own.
+    if (e.isComposing) return;
+    e.preventDefault();
+    if (e.repeat) return;
+    if (inField(doc.activeElement)) { doc.activeElement.blur(); return; }
+    if (byId('signin-stay')) { showSignIn(''); return; }     // its question: Esc is Stay here
+    backToBoard();
+  }
+
   function changeAirport(code) {
     if (code === state.airport || !airportName(code)) { redrawTop(); return; }
     var go = function () {
@@ -1894,14 +1978,15 @@
   // where an Admin or a Manager of that airport saves and publishes and
   // everyone else looks. Which design a TV plays is chosen on its line under
   // Screens. Nothing here saves.
-  function studioAddress(code) { return BOARDS + 'studio/?ap=' + encodeURIComponent(code); }
+  function studioAddress(code) { return BOARDS + 'studio/?ap=' + encodeURIComponent(code) + '&from=settings'; }
   function designView() {
     var code = state.airport;
     return [el('h1', {}, 'Design'),
-      el('p', { class: 'lede' }, 'The tool that builds what a screen shows. It opens in a new tab.'),
+      el('p', { class: 'lede' }, 'Make your own screen: what it says, its pictures and its colours.'),
       el('div', { class: 'cards single' },
         card('Display Studio', null, [
-          el('p', {}, 'Departures, gate, baggage claim, check-in and baggage office screens, with states, rules and nine languages, saved for ' + place(code) + '. Pick which TVs play a design under Screens.'),
+          el('p', {}, 'Make a flight list, a gate screen, a baggage belt screen or a check-in screen for ' + place(code) + ', and put it on a TV. Your designs are kept there.'),
+          el('p', {}, 'To change which TV shows a design, or to go back to the normal board, open Screens here and press Choices beside the TV.'),
           el('p', { class: 'hint' }, el('a', { id: 'open-studio', href: studioAddress(code), target: '_blank', rel: 'noopener noreferrer' }, 'Open the Display Studio in a new tab'))
         ], 'card-open-studio'))];
   }
@@ -1968,7 +2053,7 @@
   function pickLogoSize(code, size) {
     if (size === logoSize()) return Promise.resolve(true);
     // the baggage and air traffic bands follow the size too (display-overrides.css)
-    var change = airportChange('logo-size', code, {}, 'the departures, arrivals, baggage and air traffic boards at ' + place(code));
+    var change = airportChange('logo-size', code, {}, 'the departures, arrivals, baggage, check-in and air traffic boards at ' + place(code));
     change.send = function () {
       return readAirport(code).then(function (cfg) {
         var old = plainObject(cfg.logo), logo = {};
@@ -2344,9 +2429,15 @@
     var d = plainObject(list[id]);
     return d.name ? '"' + d.name + '"' : '(' + id + ')';
   }
+  /** v24278 — the line a TV had before a design of another kind took it (the
+   *  server keeps it as `before`): its normal board, or null. */
+  function lineBefore(s) {
+    var b = plainObject(plainObject(s.stored).before);
+    return labelOf(SCREEN_BOARDS, b.board) ? { board: b.board, gate: String(b.gate || ''), belt: String(b.belt || ''), choices: b.choices || null } : null;
+  }
   /** The Design choice of a TV: Normal board, or a published design that fits. */
   function designChoice(s, draft, may, keep) {
-    if (['fids', 'gids', 'bids'].indexOf(s.board) === -1) return null;
+    if (!labelOf(SCREEN_BOARDS, s.board)) return null;
     var id = 'design-of-' + s.code, box = state.designs[s.airport];
     if (!box) loadDesigns(s.airport);
     if (!ready(box)) {
@@ -2355,7 +2446,10 @@
           el('p', { class: 'quiet' }, 'Reading the Studio designs...'));
     }
     var list = plainObject(box.data);
-    var options = [{ value: '', label: 'Normal board' }];
+    // v24278 — a check-in TV has no board of its own without a design
+    var before = s.design ? lineBefore(s) : null, desk = s.board === 'checkin' && !before;
+    var usual = desk ? 'No design (the departures board)' : before ? 'Normal board (' + showsWords(before) + ')' : 'Normal board';
+    var options = [{ value: '', label: usual }];
     Object.keys(list).forEach(function (k) {
       var d = plainObject(list[k]), live = plainObject(d.published);
       if (d.family === s.board && live.version) options.push({ value: k, label: String(d.name || k) + ' (version ' + live.version + ')' });
@@ -2366,7 +2460,10 @@
     pick.value = draft.design || '';
     return el('div', { class: 'ask' }, el('label', { for: id }, 'Design'), pick,
       el('p', { class: 'hint' }, options.length > 1
-        ? 'Normal board is the usual board. A design is made and published in the Display Studio; a TV that cannot play it shows its normal board.'
+        ? (desk ? 'Pick the check-in design this TV shows. With none, or one it cannot play, it shows the departures of ' + place(s.airport) + '.'
+          : before ? 'Normal board puts back what this TV showed before the design.'
+          : 'Normal board is the usual board. A design is made and published in the Display Studio; a TV that cannot play it shows its normal board.')
+        : desk ? 'No check-in design is published at ' + place(s.airport) + ' yet, so this TV shows the departures. Make one in the Display Studio (Design, in the list of sections).'
         : 'No design for this kind of screen is published at ' + place(s.airport) + ' yet. Designs are made and published in the Display Studio.'));
   }
   function choicesArea(s) {
@@ -2432,11 +2529,15 @@
     // v24237 — the design goes only when it changed: left out, the TV keeps it
     var design = draft.design === undefined ? s.design : (draft.design || '');
     if (design !== s.design) body.design = design || null;
+    // v24278 — off a TV that was something else before it: that board again.
+    // Its belt and its choices are left out: the server puts them back with it
+    var before = s.design && !design ? lineBefore(s) : null, choices = before ? before.choices : body.choices;
+    if (before) { body.board = before.board; body.gate = before.gate; belt = before.belt; delete body.belt; delete body.choices; }
     save({
       line: 'choices-' + s.code, record: 'screens', airport: s.airport, where: 'screen ' + s.name + ' (' + s.code + ')', when: 'The TV changes within 2 minutes.',
       why: function (a) { return a.status === 403 && !isAdmin() && canChange(s.airport) ? 'Not saved: that TV is a screen of another airport now, so it is not yours to change. An Admin can.' : ''; },
       send: function () { return { method: 'PUT', path: '/api/screens/' + s.code, body: body }; },
-      kept: function (a) { var k = plainObject(a.screen); return k.board === body.board && String(k.belt || '') === belt && sameThing(k.choices || null, body.choices) && String(k.design || '') === design; },
+      kept: function (a) { var k = plainObject(a.screen); return k.board === body.board && String(k.belt || '') === belt && sameThing(k.choices || null, choices) && String(k.design || '') === design; },
       done: function (a) { state.screens.data[s.code] = a.screen; state.screens = fresher(state.screens.data); delete state.screenDrafts[s.code]; }
     });
   }
@@ -2488,6 +2589,7 @@
           text('screen-name', 'Name', 'name', 'For you, so you know which TV it is.', { maxlength: '48', placeholder: 'Gate 4' }),
           el('div', { class: 'ask' }, el('span', { class: 'over' }, 'What it shows'),
             choice({ id: 'screen-board', label: 'What it shows', options: SCREEN_BOARDS, value: f.board, pick: function (v) { f.board = v; panel.draw(); } })),
+          f.board === 'checkin' ? el('p', { class: 'hint' }, 'It shows the departures until you give it a check-in design: press Choices beside it after you save.') : null,
           f.board === 'gids' ? text('screen-gate', 'Gate', 'gate', 'Like 4, A4, C77 or 12B. Left empty, the TV picks a gate by itself.', { maxlength: '5' }) : null,
           el('div', { class: 'ask' }, el('label', { for: 'screen-airport' }, 'Airport'),
             finder({ id: 'screen-airport', label: 'Airport of this screen', hint: 'Type a name or code', shown: place(f.airport), options: AIRPORTS.filter(function (a) { return canChange(a[0]); }), none: 'None of your airports by that name or code.', pick: function (c) { f.airport = c; panel.draw(); } })),
@@ -3220,11 +3322,22 @@
       el('div', { class: 'ask' }, el('label', { for: 'signin-name' }, 'Name'), name),
       el('div', { class: 'ask' }, el('label', { for: 'signin-pass' }, 'Password'), pass),
       el('div', { id: 'signin-again-box' }),
-      said, go));
+      said, go, backButton('signin-back')));
     paintAgain();
     byId('signin').hidden = false;
     doc.title = 'Sign in - Settings';
     (state.resend ? pass : name).focus();
+  }
+  /** Back to the board from the sign-in box: what was not saved before the sign-in ended is asked about first. */
+  function backFromSignIn() {
+    var left = state.resend && (state.resend.changes.length || lookDrafts() || nameTyped() || tidy(state.setName) || Object.keys(state.roleDrafts).length);
+    if (!left) { goToBoard(); return; }
+    fill(byId('signin'), el('div', { class: 'signin', role: 'alertdialog', 'aria-labelledby': 'signin-ask' },
+      el('h2', { id: 'signin-ask' }, 'Leave without saving?'),
+      el('p', {}, 'You were signed out before something was saved. It is lost if you go back to the board now.'),
+      button('Stay here', { id: 'signin-stay', on: { click: function () { showSignIn(''); } } }, 'primary'),
+      button('Leave without saving', { id: 'signin-leave', on: { click: goToBoard } })));
+    byId('signin-stay').focus();
   }
   /** The tick for the changes that wait, however many came in since. */
   function paintAgain() {
@@ -3347,10 +3460,7 @@
   function start() {
     doc = root.document;
     doc.addEventListener('keydown', function (e) {
-      if (e.key !== 'Escape') return;
-      if (!state.session) return;
-      // Whatever is open, all of it, at once. With nothing open, nothing.
-      if (closeAll()) { e.preventDefault(); e.stopPropagation(); }
+      if (e.key === 'Escape') pressedEsc(e);
     }, true);
     doc.addEventListener('pointerdown', function (e) {
       var top = layers[layers.length - 1];
@@ -3358,7 +3468,7 @@
     });
     root.addEventListener('popstate', wentBack);
     root.addEventListener('storage', otherTab);
-    root.addEventListener('beforeunload', function (e) { if (state.session && unsaved()) { e.preventDefault(); e.returnValue = ''; } });
+    root.addEventListener('beforeunload', function (e) { if (!leaving && state.session && unsaved()) { e.preventDefault(); e.returnValue = ''; } });
     doc.addEventListener('visibilitychange', function () {
       // back in view after a minute or more: ask the server first
       if (!doc.hidden && state.session && Date.now() - checkedAt >= tuning.checkMs) checkAccount();
@@ -3381,7 +3491,14 @@
         state.airport = ours[0];
         root.localStorage.setItem(AIRPORT_KEY, state.airport);
       }
-      if (asked) root.history.replaceState(root.history.state, '', String(root.location.pathname || '/') + String(root.location.hash || ''));
+      // v24278 — and which board it is (?from=), with its gate, kept for this tab
+      var from = /[?&]from=([a-z]{1,10})(?:&|$)/.exec(String(root.location.search || ''));
+      if (from && Object.prototype.hasOwnProperty.call(BOARD_PAGES, from[1])) {
+        var gate = /[?&]gate=([A-Za-z0-9]{1,5})(?:&|$)/.exec(String(root.location.search || ''));
+        gate = gate ? gate[1].toUpperCase() : '';
+        root.sessionStorage.setItem(FROM_KEY, JSON.stringify({ from: from[1], gate: GATE.test(gate) ? gate : '', ap: ours ? ours[0] : '' }));
+      }
+      if (asked || from) root.history.replaceState(root.history.state, '', String(root.location.pathname || '/') + String(root.location.hash || ''));
     } catch (e) {}
     var hash = String((root.location && root.location.hash) || '').slice(1);
     if (sectionOf(hash)) state.section = hash;

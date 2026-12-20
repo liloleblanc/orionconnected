@@ -87,6 +87,13 @@ test('the page, the server and the boards have the same nine languages, the same
   // airport the page offers and every one the boards know a pair for
   const known = new Set([...lists.AIRPORTS.map((a) => a[0]), ...BS.FR_FIRST, ...Object.keys(BS.LANG_DEFAULTS), ...BS.ES_AIRPORTS, 'OGG', 'LHR', 'SYD', 'KEF']);
   for (const code of known) assert.deepEqual(words.usualLangs(code), BS.defaultLangs(code), code);
+  // the server reads them too, for the words of a Studio design: with a record
+  // of the airport and without one, as the boards resolve their pair
+  const served = vm.runInNewContext('const __name = () => {};\n' + /const SCREEN_LANGS = .*/.exec(WORKER)[0] + '\n' + fr[0] + '\n' +
+    WORKER.slice(WORKER.indexOf('const BOARD_EN_ES = '), WORKER.indexOf('__name(boardLangsOf')) + '\nboardLangsOf', {});
+  for (const code of known) for (const langs of [undefined, null, [], ['es'], ['en', 'fr'], ['de', 'it', 'ja'], ['EN', 'xx', 'en', 'ar'], 'fr']) {
+    assert.deepEqual([...served(code, langs === undefined ? null : { langs })], BS.pairLangs(BS.resolveLangs({ iata: code, configured: langs }).langs, code), code + ' ' + JSON.stringify(langs));
+  }
 });
 
 // ═══ THE SERVER ═══════════════════════════════════════════════════════════

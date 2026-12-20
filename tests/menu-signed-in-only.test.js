@@ -1262,6 +1262,37 @@ test('signed out on a wide screen, the top edge brings the visitor bar: Display,
   assert.equal(body.classList.contains('mbar-hidden'), true, 'then it folds');
 });
 
+// The Studio card stood under everything else in Customize: the bottom of the
+// dropdown cut it, and a person who looked for the Studio did not find it.
+test('Customize begins with the Display Studio card, for Managers and Admins only, and the rest of the panel is seen by whom it was', () => {
+  const seen = (token) => {
+    const p = boardPage({ local: token ? { fids_token: token } : {} });
+    p.run(ROLES);
+    p.ctx.EditorRoles.apply();
+    const panel = p.dom.document.getElementById('smTab_customize');
+    const out = cssHides(1200);
+    const shown = panel.children.filter((e) => e.getAttribute('data-er-hidden') !== '1' && !out(e));
+    return { first: panel.children[0], has: (id) => shown.some((e) => e.id === id), labels: shown.filter((e) => e.classList.contains('sm-label')).map((e) => e.textContent.split(/ \(/)[0].trim()) };
+  };
+  const nobody = seen(''), viewer = seen(jwt('viewer', 3600)), manager = seen(OPERATOR), admin = seen(ADMIN);
+  for (const who of [nobody, viewer, manager, admin]) assert.equal(who.first.id, 'cuStudioLink', 'the card is first in the panel');
+  assert.equal(nobody.has('cuStudioLink'), false, 'a visitor');
+  assert.equal(viewer.has('cuStudioLink'), false, 'a viewer');
+  assert.equal(manager.has('cuStudioLink'), true, 'a Manager');
+  assert.equal(admin.has('cuStudioLink'), true, 'an Admin');
+  // what stands under it has kept its own rule
+  assert.deepEqual(nobody.labels, []);
+  assert.deepEqual(viewer.labels, ['Theme and colours']);
+  assert.deepEqual(manager.labels.slice(0, 3), ['Theme and colours', 'Font', 'Row size']);
+  assert.ok(admin.labels.length >= manager.labels.length);
+  // one line that says what it does
+  const line = /class="studio-menu-card-sub">([^<]*)</.exec(MENU_HTML)[1];
+  assert.equal(line, 'Change a screen, then put it on a TV.');
+  // on a light board the menu bar turns every word navy: not on the blue of the card
+  assert.match(MENUBAR, /body\.fids-light-board \.mbar-panel \.sm-tab-content \*\{color:#16283C !important;\}/);
+  assert.match(MENU_CSS, /body\.fids-light-board \.mbar-panel #cuStudioLink \* \{ color: #ffffff !important; \}/);
+});
+
 test('when the session ends every dropdown shuts and the bar folds, and no staff dropdown outlives it', () => {
   const p = boardPage({ local: { fids_token: ADMIN } });
   const d = p.dom.document, body = p.dom.body;
@@ -1624,16 +1655,18 @@ test('Videos at the gates in Display: an airport not read yet is read first; one
 });
 
 // v24266 — the settings page opens on the airport of the board the link is on
-test('every link of the menu to the settings page names the airport of this board when it is pressed', () => {
+// v24278 — and knows which board it was (?from=, and the gate), to come back to it
+test('every link of the menu to the settings page names the airport and the board it is on when it is pressed', () => {
   const PAGE = 'https://settings.orionconnected.com/';
   const p = boardPage({ local: { fids_token: ADMIN } });
   const d = p.dom.document;
-  const at = /\n  function settingsAddress\(href\) \{[\s\S]*?\n  \['pointerdown', 'focusin', 'click'\]\.forEach\(function \(t\) \{ document\.addEventListener\(t, settingsForThisBoard, true\); \}\);\n/.exec(MENUBAR);
+  const at = /\n  function boardNow\(\) \{[\s\S]*?\n  function settingsAddress\(href\) \{[\s\S]*?\n  \['pointerdown', 'focusin', 'click'\]\.forEach\(function \(t\) \{ document\.addEventListener\(t, settingsForThisBoard, true\); \}\);\n/.exec(MENUBAR);
   assert.ok(at, 'written on the press, before the browser follows the link, whatever pressed it');
-  const on = {}, sel = { value: 'YHZ' };
-  const doc = { getElementById: (id) => (id === 'apSel' ? sel : null), addEventListener: (t, f, capture) => { assert.equal(capture, true); on[t] = f; } };
+  const on = {}, sel = { value: 'YHZ' }, sub = { value: '' }, shown = { page: '', type: 'main' };
+  const doc = { getElementById: (id) => (id === 'apSel' ? sel : id === 'subScreenSel' ? sub : null), body: { getAttribute: () => shown.page || null }, addEventListener: (t, f, capture) => { assert.equal(capture, true); on[t] = f; } };
   const none = { getItem: () => null };
-  new Function('document', 'SETTINGS_PAGE', 'sessionStorage', 'localStorage', at[0])(doc, PAGE, none, none);
+  // screenType is the board's own (fids-core.js), read at each press
+  new Function('document', 'SETTINGS_PAGE', 'sessionStorage', 'localStorage', 'shown', at[0].replace(/\bscreenType\b/g, 'shown.type'))(doc, PAGE, none, none, shown);
   assert.deepEqual(Object.keys(on), ['pointerdown', 'focusin', 'click']);
   const press = (href, t) => { const a = { href }; on[t || 'click']({ target: { closest: (s) => (s === 'a[href]' ? a : null) } }); return a.href; };
   // the links that are there: the bar and the console
@@ -1643,15 +1676,24 @@ test('every link of the menu to the settings page names the airport of this boar
   for (const href of links) {
     const hash = href.slice(PAGE.length);
     assert.match(hash, /^(#[a-z]+)?$/, href);
-    for (const t of Object.keys(on)) assert.equal(press(href, t), PAGE + '?ap=YHZ' + hash);
+    for (const t of Object.keys(on)) assert.equal(press(href, t), PAGE + '?ap=YHZ&from=fids' + hash);
   }
   // pressed again after the board changed airport
   const first = press(PAGE + '#look');
   sel.value = 'YQM';
-  assert.equal(press(first), PAGE + '?ap=YQM#look');
-  // no airport known: the plain address; any other link is left alone
+  assert.equal(press(first), PAGE + '?ap=YQM&from=fids#look');
+  // the board: what is shown, or a gate or belt page before its flights are in
+  for (const [page, type, gate, want] of [
+    ['', 'main', '', 'from=fids'], ['', 'gate', '4', 'from=gids&gate=4'], ['gids', 'main', '', 'from=gids'], ['gids', 'gate', 'C77', 'from=gids&gate=C77'],
+    ['gids', 'gate', 'AC 1983 x', 'from=gids'], ['bids', 'main', '', 'from=bids'], ['bids', 'baggage', '2', 'from=bids'], ['traffic', 'traffic', '', 'from=fids']
+  ]) {
+    Object.assign(shown, { page, type }); sub.value = gate;
+    assert.equal(press(PAGE + '#look'), PAGE + '?ap=YQM&' + want + '#look', page + ' ' + type);
+  }
+  Object.assign(shown, { page: '', type: 'main' }); sub.value = '';
+  // no airport known: only the board; any other link is left alone
   sel.value = '';
-  assert.equal(press(PAGE + '#look'), PAGE + '#look');
+  assert.equal(press(PAGE + '#look'), PAGE + '?from=fids#look');
   sel.value = 'YQM';
   for (const href of ['https://fids.orionconnected.com/studio/?ap=YUL', 'https://settings.orionconnected.com.example/', '/fids']) assert.equal(press(href), href);
   assert.doesNotThrow(() => on.click({ target: d }));

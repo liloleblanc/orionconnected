@@ -5,16 +5,48 @@
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Orion Airport Display Studio</title>
-  <link rel="stylesheet" href="../css/studio.css?v=8">
-  <link rel="stylesheet" href="../css/studio-modules.css?v=7">
-  <link rel="stylesheet" href="../css/studio-sections.css?v=9">
+  <link rel="stylesheet" href="../css/studio.css?v=10">
+  <link rel="stylesheet" href="../css/studio-modules.css?v=8">
+  <link rel="stylesheet" href="../css/studio-sections.css?v=10">
   <link rel="stylesheet" href="../css/studio-pilot.css?v=2">
-  <link rel="stylesheet" href="../css/studio-canvas.css?v=8">
+  <link rel="stylesheet" href="../css/studio-canvas.css?v=9">
 </head>
 <body>
-  <div class="studio-app" id="studioApp">
+  <!-- v24278: what the page opens on: what to make, and the designs there are -->
+  <div class="easy-start" id="easyStart">
+    <header class="easy-top">
+      <a class="easy-link" id="easyLeave" href="../fids">← Back to the board</a>
+      <span class="easy-where" id="easyWhere"></span>
+      <button type="button" class="easy-button" id="easyAccount">Sign in</button>
+    </header>
+    <main class="easy-page">
+      <h1 id="easyStartTitle" tabindex="-1">What do you want to make?</h1>
+      <div class="easy-kinds" id="easyKinds"></div>
+      <p class="easy-line easy-empty"><button type="button" class="easy-link" id="easyBlank">Or start with an empty screen</button></p>
+      <h2>Your designs</h2>
+      <div id="easyDesigns"></div>
+    </main>
+  </div>
+
+  <div class="studio-app" id="studioApp" hidden>
+
+    <!-- the simple view's one bar; the full view has the bars below -->
+    <header class="easy-bar">
+      <button type="button" class="easy-link" id="easyHome">← All screens</button>
+      <label class="easy-name"><input id="easyName" maxlength="80" aria-label="Name of this screen" title="Click to change the name" spellcheck="false"></label>
+      <span class="easy-saved" id="easySaved" role="status"></span>
+      <button type="button" class="easy-button" id="easyUndo" disabled>Undo</button>
+      <button type="button" class="easy-button" id="easyRedo" disabled>Redo</button>
+      <button type="button" class="easy-button" id="easyFull">Full screen</button>
+      <button type="button" class="easy-button easy-go" id="easyPutOn">Put it on a TV</button>
+      <!-- not saved: why, and what to do -->
+      <p class="easy-problem" id="easyProblem" role="alert" hidden><span id="easyProblemText"></span> <button type="button" class="easy-link" id="easyProblemGo" hidden>Try now</button></p>
+      <!-- changed since it was put on a TV -->
+      <p class="easy-line" id="easyBehind" role="status" style="flex:1 0 100%;order:9" hidden><span id="easyBehindText"></span> <button type="button" class="easy-link" id="easyBehindGo"></button></p>
+    </header>
 
     <header class="studio-topbar">
+      <button type="button" class="easy-button" id="studioSimple">← Simple view</button>
       <a class="studio-brand" href="../index.html" aria-label="Return to Orion Connected">
         <span class="studio-orbit" aria-hidden="true"></span>
         <span>ORION <b>DISPLAY STUDIO</b></span>
@@ -28,7 +60,7 @@
       </nav>
       <div class="studio-document">
         <small>DISPLAY DOCUMENT</small>
-        <input id="studioName" value="YQM Departures · Master" aria-label="Display document name">
+        <input id="studioName" aria-label="Display document name">
       </div>
     </header>
 
@@ -67,6 +99,9 @@
         </div>
         <section class="canvas-area">
           <div class="display-canvas" id="studioCanvas"></div>
+          <!-- a design on the real board: the board itself, in a frame -->
+          <div class="board-stage" id="boardStage" hidden></div>
+          <p class="easy-example">Example flights. The TV shows the real ones.</p>
         </section>
         <section class="studio-section-view" id="studioSectionView" hidden></section>
       </main>
@@ -76,16 +111,18 @@
         <div class="inspector-tabs" id="studioInspectorTabs"><button data-tab="build">Build</button><button class="is-active" data-tab="design">Design</button><button data-tab="data">Data</button><button data-tab="languages">Lang</button><button data-tab="motion">Motion</button></div>
         <div id="studioBuildPane" hidden>
           <div class="library-tabs" role="tablist"><button class="is-active" data-library-tab="modules">Modules</button><button data-library-tab="blocks">Blocks</button><button data-library-tab="layers">Layers</button></div>
-          <label class="search-field"><span>⌕</span><input id="studioSearch" placeholder="Search modules"></label>
+          <label class="search-field"><span>⌕</span><input id="studioSearch" placeholder="Search here" aria-label="Search the modules and blocks"></label>
           <div class="module-list" id="studioModules"></div>
-          <button class="create-module" id="studioCreateModule"><small>EXTENSIBLE PLATFORM</small><strong>Create a module</strong><span>＋</span></button>
+          <button class="create-module" id="studioAddHere"><span>＋</span><strong>Add to this display</strong></button>
         </div>
         <div id="studioInspectorBody"></div>
       </aside>
+
+      <aside class="easy-panel" id="easyPanel" aria-label="Change the screen"></aside>
     </div>
 
     <footer class="studio-bottombar">
-      <a class="exit-designer" href="../index.html">← Exit designer</a>
+      <button type="button" class="exit-designer" id="studioExit">← All screens</button>
       <span class="data-status is-preview" id="studioDataStatus"><i></i><span>Preview data</span></span>
       <span class="bottom-meta" id="studioSiteStatus">9 languages · YQM</span>
       <span class="bottom-meta" id="studioAutosave">Autosaved just now</span>
@@ -101,6 +138,11 @@
     </footer>
   </div>
 
+  <!-- the window of the easy way: one question at a time -->
+  <dialog id="easyDialog" class="easy-dialog" aria-labelledby="easyDialogTitle">
+    <button type="button" class="dialog-close" id="easyDialogClose" aria-label="Close">×</button>
+    <div id="easyDialogBody"></div>
+  </dialog>
   <dialog id="studioDialog" class="studio-dialog">
     <form method="dialog">
       <button class="dialog-close" value="close" aria-label="Close">×</button>
@@ -110,15 +152,22 @@
   <div class="studio-toast" id="studioToast" role="status"></div>
 
   <!-- the one store for passenger words: a screen speaks the language it shows -->
-  <script src="../js/board-strings.js?v=24277"></script>
-  <script src="../js/studio-airports.js?v=24277"></script>
-  <script src="../js/studio-data.js?v=24277"></script>
-  <script src="../js/studio-schema.js?v=10"></script>
+  <script src="../js/board-strings.js?v=24278"></script>
+  <script src="../js/studio-airports.js?v=24278"></script>
+  <!-- the example flights of the previews: the airport's own airlines, cities and gates (a TV never loads them) -->
+  <script src="../js/studio-examples.js?v=24278"></script>
+  <script src="../js/studio-data.js?v=24278"></script>
+  <script src="../js/studio-schema.js?v=11"></script>
   <!-- the tables of the boards (fids-core.js AIRLINE_NAME and the art of its rows): a Studio row names its airline as the boards do -->
-  <script src="../js/shared-names.js?v=24277"></script>
-  <script src="../js/studio-render.js?v=24277"></script>
+  <script src="../js/shared-names.js?v=24278"></script>
+  <!-- the places of the boards (fids-core.js COORDS), for the example weather of the airport -->
+  <script src="../js/airport-coords.js?v=24278"></script>
+  <script src="../js/airport-colours.js?v=24278"></script>
+  <script src="../js/studio-render.js?v=24278"></script>
+  <!-- the editor of the designs on the real boards -->
+  <script src="../js/studio-board.js?v=24278"></script>
   <!-- the sign-in of the boards: designs are saved for the airport (v24254) -->
-  <script src="../js/auth.js?v=24277"></script>
-  <script src="../js/studio.js?v=24277"></script>
+  <script src="../js/auth.js?v=24278"></script>
+  <script src="../js/studio.js?v=24278"></script>
 </body>
 </html>

@@ -69,9 +69,12 @@ const PASSENGER_SCRIPTS = [
   'fids-current/js/gate-visual-integrity.js',
   'fids-current/js/feed-router.js',
   'fids-current/js/gids-layout.js',
+  'fids-current/js/board-design.js',
   'fids-current/js/gids-mobile-nav.js',
+  // the colours of an airport's logo and the light behind it: no words
+  'fids-current/js/airport-colours.js',
   'fids-current/js/studio-render.js',
-  'fids-current/js/studio-data.js',
+  'fids-current/js/studio-examples.js', 'fids-current/js/studio-data.js',
   'fids-current/js/studio-player.js',
   'fids-current/js/heritage-board.js',
   'fids-current/js/heritage-index.js',
@@ -135,6 +138,9 @@ const NON_PASSENGER = {
   'fids-current/js/studio-schema.js': 'operator: the Studio document schema and editor labels',
   // loaded only by the Studio editor (studio/index.html), an operator page
   'fids-current/js/studio.js': 'operator: the Studio editor',
+  // the same editor, for the designs on the real boards (studio/index.html
+  // alone loads it); the words it puts on a board are the store's
+  'fids-current/js/studio-board.js': 'operator: the Studio editor',
   'fids-current/css/studio.css': 'operator: the Studio editor',
   'fids-current/css/studio-pilot.css': 'operator: the Studio editor',
   'fids-current/css/studio-sections.css': 'operator: the Studio editor',

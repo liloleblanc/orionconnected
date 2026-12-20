@@ -72,6 +72,7 @@ class Element extends Node {
   removeAttribute(k) { this.attributes.delete(k); }
   addEventListener(t, f) { (this.listeners[t] = this.listeners[t] || []).push(f); }
   focus() { this.ownerDocument.activeElement = this; }
+  blur() { if (this.ownerDocument.activeElement === this) this.ownerDocument.activeElement = this.ownerDocument.body; }
   scrollIntoView() {}
   // Writing markup is what a page must never do with a name from the server.
   set innerHTML(v) { throw new Error('innerHTML was used: ' + v); }
@@ -80,7 +81,7 @@ class Element extends Node {
 }
 function* walk(n) { yield n; for (const c of n.childNodes) yield* walk(c); }
 
-function browser({ fetch, storage = {}, hash = '', search = '' }) {
+function browser({ fetch, storage = {}, hash = '', search = '', closable = false }) {
   const doc = new Node(null, '#document');
   doc.ownerDocument = doc; doc.listeners = {}; doc.hidden = false; doc.title = '';
   doc.addEventListener = (t, f) => { (doc.listeners[t] = doc.listeners[t] || []).push(f); };
@@ -91,13 +92,19 @@ function browser({ fetch, storage = {}, hash = '', search = '' }) {
   const body = doc.createElement('body'); doc.body = body; doc.activeElement = body; doc.appendChild(body);
   for (const id of ['signin', 'app', 'layers', 'announcer']) { const d = doc.createElement('div'); d.setAttribute('id', id); body.appendChild(d); }
   const store = new Map(Object.entries(storage));
+  const tab = new Map(), went = [], closes = [];
   const steps = [{ state: null, hash, search }]; let at = 0;
   const listeners = {};
   const fire = (t, e) => (listeners[t] || []).forEach((f) => f(e || {}));
   const win = {
     document: doc, setTimeout, clearTimeout, atob, scrollTo() {}, crypto: globalThis.crypto,
     localStorage: { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => { store.set(k, String(v)); }, removeItem: (k) => { store.delete(k); } },
-    get location() { return { hash: steps[at].hash, search: steps[at].search, pathname: '/' }; },
+    sessionStorage: { getItem: (k) => (tab.has(k) ? tab.get(k) : null), setItem: (k, v) => { tab.set(k, String(v)); }, removeItem: (k) => { tab.delete(k); } },
+    // going to another address, as a browser does it: it asks first
+    // (beforeunload), and a step back under way would stop it
+    get location() { return { hash: steps[at].hash, search: steps[at].search, pathname: '/', assign(url) { const e = { preventDefault() { e.stopped = true; } }; fire('beforeunload', e); went.push({ url, asked: !!e.stopped, at }); } }; },
+    // a tab a link opened can be closed while it has one step in its history
+    close() { closes.push(steps.length); if (closable && steps.length === 1) win.closed = true; }, closed: false,
     history: {
       get state() { return steps[at].state; },
       pushState(s) { steps.splice(at + 1); steps.push({ state: s, hash: steps[at].hash, search: steps[at].search }); at++; },
@@ -111,7 +118,7 @@ function browser({ fetch, storage = {}, hash = '', search = '' }) {
     addEventListener(t, f) { (listeners[t] = listeners[t] || []).push(f); },
     fetch, left: false
   };
-  return { win, doc, store, fire, steps, where: () => at };
+  return { win, doc, store, tab, went, closes, fire, steps, where: () => at };
 }
 
 /** An event that starts at `node` and climbs, as a browser's does. */
@@ -200,12 +207,12 @@ async function server(password, more) {
   };
 }
 
-async function open({ who = 'admin', section = 'look', signIn = true, more = null, tuning = {}, search = '', storage = {} } = {}) {
+async function open({ who = 'admin', section = 'look', signIn = true, more = null, tuning = {}, search = '', storage = {}, closable = false } = {}) {
   const password = crypto.randomBytes(9).toString('hex');
   const api = await server(password, more);
-  const b = browser({ fetch: api.fetch, hash: '#' + section, search, storage });
+  const b = browser({ fetch: api.fetch, hash: '#' + section, search, storage, closable });
   const page = make(b.win);
-  page.tuning.writeGapMs = 0; page.tuning.againMs = 0;
+  page.tuning.writeGapMs = 0; page.tuning.againMs = 0; page.tuning.closeMs = 20;
   Object.assign(page.tuning, tuning);
   page.start();
   const $ = (id) => { const n = b.doc.getElementById(id); assert.ok(n, 'nothing on the page is called #' + id); return n; };
@@ -224,7 +231,7 @@ async function open({ who = 'admin', section = 'look', signIn = true, more = nul
     click: (id) => { const n = $(id); assert.ok(!n.disabled, '#' + id + ' is switched off'); return send(n, 'click'); },
     choose: (id) => { const n = $(id); assert.ok(!n.disabled, '#' + id + ' is switched off'); n.checked = true; return send(n, 'change'); },
     type: (id, text) => { const n = $(id); n.value = text; return send(n, 'input'); },
-    key: (k, node) => send(node || b.doc.activeElement || b.doc.body, 'keydown', { key: k }),
+    key: (k, node, extra) => send(node || b.doc.activeElement || b.doc.body, 'keydown', { key: k, ...extra }),
     line: async (id, start) => { await ui.until(() => ui.has('line-' + id) && start.test(ui.text('line-' + id)), 'line ' + id + ' to read ' + start + ', it reads: ' + (ui.has('line-' + id) ? ui.text('line-' + id) : '(gone)')); return ui.text('line-' + id); },
     panels: () => $('layers').childNodes.length,
     words: () => $('main').textContent,
@@ -635,7 +642,7 @@ test('Airport: the logo size is sent with the rest of the logo as it is, and a n
   cfg.logo = { url: addresses.PICTURES + 'airports/yqm/logo.png?v=1', r2Key: 'airports/yqm/logo.png', position: 'center', maxHeight: 80, uploadedAt: 5 };
   ui.api.env.FIDS_USERS.m.set('airport:YQM', JSON.stringify(cfg));
   ui.choose('logo-size-2');
-  assert.equal(await ui.line('logo-size', /^Saved/), 'Saved for the departures, arrivals, baggage and air traffic boards at Moncton (YQM). Screens change within 2 minutes.');
+  assert.equal(await ui.line('logo-size', /^Saved/), 'Saved for the departures, arrivals, baggage, check-in and air traffic boards at Moncton (YQM). Screens change within 2 minutes.');
   const small = { ...cfg.logo, size: 'small' };
   const w = ui.api.writes().pop();
   assert.deepEqual([w.method, w.path, w.body], ['PUT', '/api/airport-config/YQM', { logo: small }], 'the logo as it is, with the size');
@@ -2335,7 +2342,7 @@ test('uploads: each hint says exactly what the server takes for that kind, the c
 
 // ═══ ESC, BACK, AND OUTSIDE ═══════════════════════════════════════════════
 
-test('one press of Esc closes everything that is open, and leaves the page where it was', async () => {
+test('one press of Esc closes everything that is open, and leaves the page where it was; the next one goes back to the board', async () => {
   const ui = await open({ section: 'media' });
   const start = ui.where();
   ui.click('item-pic'); ui.click('delete-item');
@@ -2346,8 +2353,12 @@ test('one press of Esc closes everything that is open, and leaves the page where
   await ui.settled();
   assert.equal(ui.where(), start, 'and the browser is back on its own step');
   assert.ok(!ui.$('app').getAttribute('inert') && ui.$('app').getAttribute('inert') !== '', 'the page behind can be used again');
-  ui.key('Escape'); ui.key('Escape'); await ui.settled();
-  assert.equal(ui.win.left, false, 'with nothing open, Esc does nothing');
+  assert.deepEqual(ui.went, [], 'and still on the page');
+  // a key held down closes and no more
+  ui.click('item-pic'); ui.key('Escape'); for (let i = 0; i < 5; i++) ui.key('Escape', null, { repeat: true });
+  await ui.settled();
+  assert.equal(ui.panels(), 0);
+  assert.deepEqual(ui.went, [], 'holding the key does not leave');
   assert.equal(ui.win.location.hash, '#media');
   assert.deepEqual(ui.api.writes(), [], 'and it never counts as a yes');
 
@@ -2362,6 +2373,133 @@ test('one press of Esc closes everything that is open, and leaves the page where
   send(ui.$('airport'), 'click'); ui.key('Escape', ui.$('airport'));
   assert.equal(ui.$('airport-list').hidden, true);
   assert.equal(ui.$('airport').value, 'Moncton (YQM)');
+  // with nothing open and nothing in a field, Esc is the way back (v24278)
+  ui.$('main').focus();
+  await ui.settled();
+  ui.key('Escape'); await ui.settled();
+  assert.deepEqual(ui.went.map((w) => w.url), ['https://fids.orionconnected.com/fids?ap=YQM']);
+});
+
+// ═══ BACK TO THE BOARD (v24278) ═══════════════════════════════════════════
+// Esc with nothing open did nothing here, and no button led back to a board.
+const BOARD = 'https://fids.orionconnected.com/';
+
+test('Back to the board: Esc with nothing open, the button at the top and the one of the sign-in box all go to the board of the airport picked', async () => {
+  const ui = await open({ section: 'media' });
+  assert.match(ui.text('back-to-board'), /^\u2190 Back to the board/);
+  ui.$('main').focus();
+  ui.key('Escape'); await ui.settled();
+  assert.deepEqual(ui.went, [{ url: BOARD + 'fids?ap=YQM', asked: false, at: 0 }]);
+  assert.deepEqual(ui.closes, [], 'a tab nobody opened from a board is never closed');
+  // the button, on an airport picked since
+  const two = await open({ section: 'media' });
+  send(two.$('airport'), 'click'); two.type('airport', 'YHZ'); two.key('Enter', two.$('airport')); await two.settled(40);
+  two.click('back-to-board'); two.click('back-to-board'); await two.settled();
+  assert.deepEqual(two.went.map((w) => w.url), [BOARD + 'fids?ap=YHZ'], 'pressed twice, gone once');
+  // in a field the first Esc leaves the field, what was typed stays
+  const three = await open({ section: 'media' });
+  three.$('library-words').focus(); three.type('library-words', 'fil');
+  const e = three.key('Escape'); await three.settled();
+  assert.equal(e.defaultPrevented, true, 'a search field is not emptied');
+  assert.notEqual(three.doc.activeElement, three.$('library-words'));
+  assert.equal(three.$('library-words').value, 'fil');
+  assert.deepEqual(three.went, []);
+  three.key('Escape'); await three.settled();
+  assert.equal(three.went.length, 1);
+  // an accent being composed is the keyboard's
+  const four = await open({ section: 'media' });
+  four.$('main').focus(); four.key('Escape', null, { isComposing: true }); await four.settled();
+  assert.deepEqual(four.went, []);
+  // signed out: the field first, then the board; and the button
+  const out = await open({ signIn: false });
+  assert.equal(out.doc.activeElement.id, 'signin-name');
+  out.key('Escape'); await out.settled(); assert.deepEqual(out.went, []);
+  out.key('Escape'); await out.settled(); assert.deepEqual(out.went.map((w) => w.url), [BOARD + 'fids?ap=YQM']);
+  const box = await open({ signIn: false });
+  assert.match(box.text('signin-back'), /^\u2190 Back to the board/);
+  // drawn at every width: no rule of the page hides it, and the picker beside it keeps its room
+  assert.doesNotMatch(CSS.replace(/\.btn\.back kbd/g, ''), /(\.back|#back-to-board|#signin-back|\.top \.btn|\.on-navy)\s*\{[^}]*(display:\s*none|visibility:\s*hidden)/);
+  assert.match(CSS, /\.finder\.airport \{[^}]*min-width: 220px/);
+  box.click('signin-back'); await box.settled();
+  assert.deepEqual(box.went.map((w) => w.url), [BOARD + 'fids?ap=YQM']);
+});
+
+test('Back to the board asks first when something is not saved, or is still on its way', async () => {
+  const ui = await open();
+  ui.choose('size-2'); ui.$('main').focus();
+  ui.key('Escape');
+  assert.equal(ui.panels(), 1);
+  assert.match(ui.text('layers'), /Leave without saving\?/);
+  ui.key('Escape'); await ui.settled();
+  assert.equal(ui.panels(), 0, 'Esc is Stay here');
+  assert.deepEqual(ui.went, []);
+  assert.ok(ui.has('save-size'), 'the pick is still there');
+  ui.click('back-to-board'); ui.click('answer-no'); await ui.settled();
+  assert.deepEqual(ui.went, []);
+  ui.click('back-to-board'); ui.click('answer-yes'); await ui.settled(120);
+  assert.deepEqual(ui.went, [{ url: BOARD + 'fids?ap=YQM', asked: false, at: 0 }], 'asked once, not again by the browser, and after the step of the question is gone');
+  assert.deepEqual(ui.api.writes(), [], 'and nothing is saved by leaving');
+  // a save under way
+  const two = await open({ tuning: { againMs: 150 } });
+  let once = true;
+  two.api.breaks((m, p) => (m === 'PUT' && once ? ((once = false), 'offline') : null));
+  two.choose('size-2'); two.click('save-size'); two.$('main').focus();
+  await new Promise((r) => setTimeout(r, 30));
+  two.click('back-to-board');
+  assert.match(two.text('layers'), /Leave without saving\?/);
+  two.click('answer-no');
+  await two.line('size', /^Saved/);
+  two.click('back-to-board'); await two.settled();
+  assert.equal(two.went.length, 1, 'saved: no question');
+  // signed out by the server with a change waiting: the sign-in box asks
+  const three = await open();
+  three.choose('size-2');
+  three.api.breaks((m) => (m === 'PUT' ? { status: 401, error: 'no' } : null));
+  three.click('save-size'); await three.until(() => three.has('signin-back'), 'the sign-in box');
+  await three.settled();
+  three.click('signin-back');
+  assert.match(three.text('signin'), /Leave without saving\?/);
+  three.key('Escape');
+  assert.ok(three.has('signin-pass'), 'Esc is Stay here');
+  assert.ok(three.has('signin-again'), 'and the change still waits');
+  three.click('signin-back'); three.click('signin-leave'); await three.settled();
+  assert.deepEqual(three.went.map((w) => w.url), [BOARD + 'fids?ap=YQM']);
+});
+
+test('opened from a board (?from=): the tab closes, or goes to that board; the address is never taken from the link', async () => {
+  // the browser closes it: the board is behind it
+  const ui = await open({ search: '?ap=YHZ&from=gids&gate=4', section: 'media', closable: true });
+  assert.equal(ui.win.location.search, '', 'it leaves the address');
+  assert.equal(ui.win.location.hash, '#media');
+  ui.$('main').focus(); ui.key('Escape'); await ui.settled(60);
+  assert.equal(ui.win.closed, true);
+  assert.deepEqual(ui.went, []);
+  // the browser keeps it open: that board, at that gate
+  const kept = await open({ search: '?ap=YHZ&from=gids&gate=c77', section: 'media' });
+  kept.click('back-to-board'); await kept.settled(60);
+  assert.equal(kept.closes.length, 1);
+  assert.deepEqual(kept.went.map((w) => w.url), [BOARD + 'gids?ap=YHZ&gate=C77']);
+  // another airport picked since: its gate board, not the gate of the other one
+  const moved = await open({ search: '?ap=YHZ&from=gids&gate=4', section: 'media' });
+  send(moved.$('airport'), 'click'); moved.type('airport', 'YQM'); moved.key('Enter', moved.$('airport')); await moved.settled(40);
+  moved.click('back-to-board'); await moved.settled(60);
+  assert.deepEqual(moved.went.map((w) => w.url), [BOARD + 'gids?ap=YQM']);
+  const belt = await open({ search: '?ap=YHZ&from=bids', section: 'media' });
+  belt.click('back-to-board'); await belt.settled(60);
+  assert.deepEqual(belt.went.map((w) => w.url), [BOARD + 'bids?ap=YHZ']);
+  // signed out, from a board: the same way back
+  const out = await open({ search: '?ap=YHZ&from=bids', signIn: false });
+  out.click('signin-back'); await out.settled(60);
+  assert.deepEqual([out.closes.length, out.went.map((w) => w.url)], [1, [BOARD + 'bids?ap=YHZ']]);
+  // anything else is no board: never closed, and the departures board
+  for (const bad of ['https://example.com/', 'javascript:alert(1)', 'constructor', 'toString', 'settings', 'studio', '//example.com', '']) {
+    const p = await open({ search: '?ap=YHZ&from=' + encodeURIComponent(bad), signIn: false });
+    p.click('signin-back'); await p.settled(60);
+    assert.deepEqual([p.closes.length, p.went.map((w) => w.url)], [0, [BOARD + 'fids?ap=YHZ']], bad);
+  }
+  const gate = await open({ search: '?ap=YHZ&from=gids&gate=' + encodeURIComponent('4&x=1'), signIn: false });
+  gate.click('signin-back'); await gate.settled(60);
+  assert.deepEqual(gate.went.map((w) => w.url), [BOARD + 'gids?ap=YHZ']);
 });
 
 test('Back on a phone closes what is open, all of it, and stays on the page', async () => {
@@ -2479,7 +2617,7 @@ test('looks, airline column, boards, roles, media kinds and limits are theirs to
   assert.deepEqual(all(lists.TICKER_MESSAGES), [...listOf(WORKER, /const TICKER_MESSAGE_IDS = (\[[^\]]*\])/, 'the messages')].sort());
   assert.match(CORE, /airlineStyle === 'emblem'/);
   assert.deepEqual(all(lists.AIRLINE_COLUMN), ['emblem', 'full']);
-  assert.deepEqual(all(lists.SCREEN_BOARDS), [...listOf(WORKER, /(\["fids", ?"gids", ?"bids"\])\.indexOf\(board\)/, 'the boards')].sort());
+  assert.deepEqual(all(lists.SCREEN_BOARDS), [...listOf(WORKER, /const SCREEN_BOARDS = (\[[^\]]*\])/, 'the boards')].sort());
   assert.deepEqual(all(lists.ROLES), ['admin', 'operator', 'viewer']);
   for (const r of all(lists.ROLES)) assert.match(WORKER, new RegExp('["\']' + r + '["\']'));
   const kinds = listOf(WORKER, /ALLOWED_CATEGORIES = (\[[^\]]*\])/, 'the media kinds');
@@ -2602,7 +2740,7 @@ test('Design links the Display Studio alone, for the airport, for every role, in
     ui.click('nav-design'); await ui.settled(40);
     const links = {};
     for (const n of walk(ui.$('main'))) if (n instanceof Element && n.tagName === 'a') links[n.id] = n;
-    assert.match(links['open-studio'].getAttribute('href'), /^https:\/\/fids\.orionconnected\.com\/studio\/\?ap=[A-Z0-9]{3,4}$/, String(who));
+    assert.match(links['open-studio'].getAttribute('href'), /^https:\/\/fids\.orionconnected\.com\/studio\/\?ap=[A-Z0-9]{3,4}&from=settings$/, String(who));
     assert.equal(links['open-designer'], undefined, String(who));
     for (const a of Object.values(links)) { assert.equal(a.getAttribute('target'), '_blank'); assert.match(a.getAttribute('rel'), /noopener/); }
     assert.deepEqual(ui.api.writes(), []);

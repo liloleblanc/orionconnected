@@ -1245,6 +1245,21 @@ function airportLangsOf(v, code) {
   return { value: out };
 }
 __name(airportLangsOf, "airportLangsOf");
+// v24278 — the one or two languages the boards of an airport show, from its
+// record as it is read: resolveLangs and pairLangs of board-strings.js. With
+// none on record the usual ones: French and English in Québec, English and
+// Spanish at these airports, English and French elsewhere
+// (tests/airport-board-languages.test.js holds them equal).
+const BOARD_EN_ES = new Set([
+  "MCO", "MIA", "FLL", "TPA", "ATL", "JFK", "BOS", "ORD", "DFW", "LAX", "SFO", "SEA", "CUN", "SJU",
+  "LPB", "VVI", "CBB", "SRZ", "UYU", "TJA", "SRE", "POI", "TDD", "CIJ", "RIB", "GYA", "BVL"
+]);
+function boardLangsOf(code, cfg) {
+  const kept = (cfg && Array.isArray(cfg.langs) ? cfg.langs : []).map((l) => String(l || "").toLowerCase()).filter((l, i, all) => SCREEN_LANGS.indexOf(l) !== -1 && all.indexOf(l) === i);
+  const langs = kept.length ? kept : BOARD_EN_ES.has(code) ? ["en", "es"] : ["en", "fr"];
+  return (SCREEN_FR_FIRST.has(code) && langs.indexOf("fr") > 0 ? ["fr", ...langs.filter((l) => l !== "fr")] : langs).slice(0, 2);
+}
+__name(boardLangsOf, "boardLangsOf");
 // v24277 — how often a video plays on the gate screens of an airport, as
 // fidsVideoEvery (fids-core.js) and the choice on the settings page read it
 const VIDEO_EVERY = ["", "always", "10", "15", "30", "60", "off"];
@@ -2413,6 +2428,11 @@ const SCREEN_ID_RE = /^[A-HJ-NP-Z2-9]{6}$/;   // no I/O/0/1 — they are read wr
 // stored. A request that leaves `belt` or `choices` out keeps what the
 // screen has (the old menu sends neither), minus what the board it is given
 // does not have. Who may change them is who may change the screen.
+// What a TV can show. v24278 — and a check-in screen: a design of the Display
+// Studio of the check-in kind. It has no page of its own, so with no design,
+// or one that cannot play, the TV shows the departures of its airport
+// (fids.html, departures only: handleGetScreen).
+const SCREEN_BOARDS = ["fids", "gids", "bids", "checkin"];
 const SCREEN_LANGS = ["en", "fr", "es", "de", "it", "pt", "ja", "zh", "ar"];   // BoardStrings.LANGS
 const SCREEN_VIEWS = ["dep", "arr"];
 const SCREEN_TURNS = ["up", "90", "270"];
@@ -2569,6 +2589,53 @@ function screenChoicesFor(choices, board) {
 }
 __name(screenChoicesFor, "screenChoicesFor");
 
+// v24278 — WHAT A TV SHOWED BEFORE A DESIGN OF ANOTHER KIND. A check-in design
+// put on a gate TV makes its line a check-in line: the gate, the belt and the
+// choices of the gate board went, and once the design was taken off the TV was
+// left on the departures. The line it had stays with it as `before`, set here
+// and never by a request, while a design of another kind plays: the Studio and
+// the settings page put it back, and so does deleting the design.
+function screenLineBefore(was, airport, board, design) {
+  if (!was || !design || was.airport !== airport) return null;
+  const first = was.design && was.before ? was.before : was;
+  if (!first.board || first.board === board) return null;
+  const line = { board: first.board };
+  for (const k of ["gate", "belt", "choices"]) if (first[k]) line[k] = first[k];
+  return line;
+}
+__name(screenLineBefore, "screenLineBefore");
+
+/** The TV's line without its design: the one from before, else its own board. */
+function screenWithoutDesign(scr) {
+  const { design, designBase, before, ...line } = scr;
+  if (!before || !before.board) return line;
+  delete line.belt;
+  delete line.choices;
+  return { ...line, gate: "", ...before };
+}
+__name(screenWithoutDesign, "screenWithoutDesign");
+
+// v24278 — A DESIGN MADE ON THE REAL BOARD IS KEPT AND SENT AS `boardDesign`,
+// never as `design`. A page or a worker from before it plays whatever
+// `design` names in the Studio player, which draws nothing of such a design
+// but its added words: after a step back to an earlier version those TVs
+// would stand nearly empty. Under a name of its own they know nothing of it
+// and show the normal board. Inside this worker, and to the signed-in pages,
+// the line says design and designBase.
+function screenKept(line) {
+  if (!line || typeof line !== "object" || !line.design || line.designBase !== STUDIO_BASE) return line;
+  const { design, designBase, ...rest } = line;
+  return { ...rest, boardDesign: design };
+}
+__name(screenKept, "screenKept");
+function screenRead(line) {
+  if (!line || typeof line !== "object" || !line.boardDesign) return line;
+  const { boardDesign, ...rest } = line;
+  return { ...rest, design: boardDesign, designBase: STUDIO_BASE };
+}
+__name(screenRead, "screenRead");
+const screensEach = (doc, turn) => ({ ...doc, screens: Object.fromEntries(Object.entries(doc.screens).map(([id, line]) => [id, turn(line)])) });
+
 async function _screensDoc(env) {
   const raw = await env.FIDS_USERS.get("screens");
   if (!raw) return { v: 1, screens: {}, updatedAt: null };
@@ -2577,7 +2644,7 @@ async function _screensDoc(env) {
     if (!d || typeof d !== "object" || !d.screens || typeof d.screens !== "object") {
       return { v: 1, screens: {}, updatedAt: null };
     }
-    return d;
+    return screensEach(d, screenRead);
   } catch (e) { return null; }   // corrupt: the caller decides, never silently empty
 }
 
@@ -2597,9 +2664,18 @@ async function handleGetScreen(env, origin, id) {
     gate: scr.gate || "", belt: scr.belt || "",
     choices: screenChoicesFor(scr.choices, scr.board) || {}
   };
+  // v24278 — the normal board of a check-in TV is the departures of its
+  // airport, and arrivals never take a turn there. Sent as a choice of the
+  // TV, which the board reads as it starts, and not kept on the line: the
+  // same TV set to Departures and arrivals shows both again.
+  if (scr.board === "checkin") out.choices = { ...out.choices, view: "dep" };
   // v24237 — a Studio design the TV plays instead of its normal board (the
   // TV reads it from /api/studio/live, studio/player.html). Only when set.
-  if (typeof scr.design === "string" && scr.design) out.design = scr.design;
+  if (typeof scr.design === "string" && scr.design) {
+    // one made on the real board plays on the board itself, not in the player
+    if (scr.designBase === STUDIO_BASE) out.boardDesign = scr.design;
+    else out.design = scr.design;
+  }
   return jsonResponse(out, 200, origin);
 }
 __name(handleGetScreen, "handleGetScreen");
@@ -2633,8 +2709,8 @@ async function handlePutScreen(request, env, payload, origin, id) {
   const board = String(body.board || "").trim().toLowerCase();
   const name = String(body.name || "").trim().slice(0, 48);
   if (!/^[A-Z0-9]{3,4}$/.test(airport)) return jsonResponse({ error: "airport must be an IATA code" }, 400, origin);
-  if (["fids", "gids", "bids"].indexOf(board) === -1) {
-    return jsonResponse({ error: "board must be fids, gids or bids" }, 400, origin);
+  if (SCREEN_BOARDS.indexOf(board) === -1) {
+    return jsonResponse({ error: "board must be fids, gids, bids or checkin" }, 400, origin);
   }
   if (!name) return jsonResponse({ error: "name is required" }, 400, origin);
   // v23799 — WHICH gate. A gate board with no gate picks one itself, which is
@@ -2675,11 +2751,13 @@ async function handlePutScreen(request, env, payload, origin, id) {
   }
 
   if (!canChangeAirport(payload, airport)) return airportRefused(origin);
+  let designBase = "";
   if (design) {
     const index = await studioIndex(env, airport);
     const entry = index && index.docs[design];
     if (!entry || !entry.published) return jsonResponse({ error: "That design is not published for " + airport }, 400, origin);
     if (STUDIO_BOARD_FAMILY[board] !== entry.family) return jsonResponse({ error: "That design is made for another kind of screen" }, 400, origin);
+    designBase = entry.base || "";
   }
   // v24246 — the pictures of a custom background are pictures of the library
   if (choices && choices.bg && choices.bg.pics) {
@@ -2695,9 +2773,12 @@ async function handlePutScreen(request, env, payload, origin, id) {
 
   const was = doc.screens[id];
   if (was && !canChangeAirport(payload, was.airport)) return airportRefused(origin);
-  if (belt === undefined) belt = (was && board === "bids" && typeof was.belt === "string") ? was.belt : "";
+  // v24278 — back to the kind it was before the design of another kind: its
+  // belt and its choices are the ones of that line
+  const had = was && was.design && was.before && was.before.board === board ? was.before : was;
+  if (belt === undefined) belt = (had && board === "bids" && typeof had.belt === "string") ? had.belt : "";
   if (choices === undefined) {
-    choices = was ? screenChoicesFor(was.choices, board) : null;
+    choices = had ? screenChoicesFor(had.choices, board) : null;
     // A line moved to a Québec airport drops languages without French: the
     // TV then speaks as the airport does, French first.
     if (choices && choices.langs && SCREEN_FR_FIRST.has(airport) && choices.langs.indexOf("fr") === -1) {
@@ -2708,7 +2789,10 @@ async function handlePutScreen(request, env, payload, origin, id) {
   } else if (choices && choices.langs && SCREEN_FR_FIRST.has(airport) && choices.langs.indexOf("fr") === -1) {
     return jsonResponse({ error: "A TV at a Québec airport keeps French: pick French as one of its two languages" }, 400, origin);
   }
-  if (design === undefined) design = (was && was.airport === airport && was.board === board && typeof was.design === "string") ? was.design : "";
+  if (design === undefined) {
+    design = (was && was.airport === airport && was.board === board && typeof was.design === "string") ? was.design : "";
+    designBase = design && was.designBase || "";
+  }
   doc.screens[id] = {
     name, airport, board, gate,
     claimedAt: (was && was.claimedAt) || Date.now(),
@@ -2718,11 +2802,14 @@ async function handlePutScreen(request, env, payload, origin, id) {
   if (belt) doc.screens[id].belt = belt;
   if (choices) doc.screens[id].choices = choices;
   if (design) doc.screens[id].design = design;
+  if (design && designBase) doc.screens[id].designBase = designBase;
+  const before = screenLineBefore(was, airport, board, design);
+  if (before) doc.screens[id].before = before;
   doc.v = 1;
   doc.updatedAt = Date.now();
   // the Studio's Displays list and the settings page may send two lines
   // inside a second: a write refused as too soon is tried once more
-  await studioPut(env, "screens", JSON.stringify(doc));
+  await studioPut(env, "screens", JSON.stringify(screensEach(doc, screenKept)));
   return jsonResponse({ success: true, id, screen: doc.screens[id] }, 200, origin);
 }
 __name(handlePutScreen, "handlePutScreen");
@@ -2737,7 +2824,7 @@ async function handleDeleteScreen(env, payload, origin, id) {
   if (!canChangeAirport(payload, doc.screens[id].airport)) return airportRefused(origin);
   delete doc.screens[id];
   doc.updatedAt = Date.now();
-  await env.FIDS_USERS.put("screens", JSON.stringify(doc));
+  await env.FIDS_USERS.put("screens", JSON.stringify(screensEach(doc, screenKept)));
   // The TV goes back to showing its code. Nothing is pushed to it; it finds out
   // on its next poll, which is the only way a screen ever learns anything.
   return jsonResponse({ success: true, id, removed: true }, 200, origin);
@@ -2763,9 +2850,11 @@ __name(handleDeleteScreen, "handleDeleteScreen");
 // what the request sends, field by field (studioCleanDocument): known modules
 // only, numbers clamped, colours in hex, no markup or script in any text,
 // pictures by their address in the asset or media library and never pasted
-// in, and 256 KB at most. Publishing also asks for every passenger word in
-// all nine board languages (studioMissingWords), so a design never puts a
-// line on a screen in one language only.
+// in, and 256 KB at most. Publishing also asks for every word that staff
+// typed in the languages the screen shows (studioMissingWords): those of the
+// design, else those of its airport. The other languages of the boards may be
+// there too; a screen that shows others than the words have shows them in the
+// languages they have. What the boards say by themselves is in all nine.
 const STUDIO_DOC_MAX_BYTES = 256 * 1024;
 const STUDIO_DOCS_PER_AIRPORT = 60;
 const STUDIO_HISTORY_KEEP = 5;
@@ -2773,8 +2862,10 @@ const STUDIO_HISTORY_KEEP = 5;
 const STUDIO_ID_RE = /^(?!(?:__proto__|constructor|prototype|hasOwnProperty|toString|valueOf)$)[A-Za-z0-9_-]{3,64}$/;
 const STUDIO_LANGS = SCREEN_LANGS;
 const STUDIO_FAMILIES = ["fids", "gids", "bids", "checkin", "baggage"];
-// the board a family plays on: a check-in or ramp design has no TV board yet
-const STUDIO_BOARD_FAMILY = { fids: "fids", gids: "gids", bids: "bids" };
+// The board a family plays on. v24278 — a check-in design plays on a TV set to
+// Check-in. A baggage office design has no board and is refused: nothing
+// measures the numbers it shows (bags, milestones, belt health).
+const STUDIO_BOARD_FAMILY = { fids: "fids", gids: "gids", bids: "bids", checkin: "checkin" };
 // studio-schema.js MODULE_REGISTRY and BUILDING_BLOCKS (a test keeps them equal)
 const STUDIO_MODULE_TYPES = {
   fids: ["airport-header", "flight-table", "advertisement", "weather"],
@@ -2864,8 +2955,8 @@ const STUDIO_AIRPORT_TZ = {
 };
 const STUDIO_SCENE_CONDITIONS = ["any-boarding", "any-delayed", "any-cancelled", "no-flights", "arrivals-active"];
 // The words staff type that a passenger reads, by module (studio-render.js).
-// Each is a map of the nine languages; a plain string from an older design
-// is one language only. An airline name on a check-in screen is a name.
+// Each is a map of languages; a plain string from an older design does not
+// say which it is in. An airline name on a check-in screen is a name.
 const STUDIO_WORD_PROPS = {
   text: ["text"],
   advertisement: ["headline", "body"],
@@ -2878,6 +2969,7 @@ const STUDIO_WORD_PROPS = {
   "airline-brand": ["counters"]
 };
 const STUDIO_WORD_MAX = 400;
+const STUDIO_COUNTERS_MAX = 12;   // on one check-in screen (studio-render.js COUNTERS_MAX)
 // The other properties, and what each may hold. A text or clock block's
 // size (cqw of the canvas) is 1 at least, as the renderer draws it and the
 // editor offers it (studio-render.js textBlockContent, clockBlockContent):
@@ -2897,7 +2989,9 @@ const STUDIO_PROP_RULES = {
   columns: { columns: ["logo", "airline", "destination", "flight", "gate", "time", "status"] },
   src: { picture: true },
   gate: { gate: true },
-  airline: { name: 48 }
+  airline: { name: 48 },
+  // v24278 — how a part comes on, and in how long (the Motion tab)
+  entrance: { one: ["", "fade", "slide"] }, entranceMs: { min: 200, max: 3000 }
 };
 const STUDIO_HEX_RE = /^#[0-9a-fA-F]{3,8}$/;
 // markup, a script address, or an inline picture inside text
@@ -2932,11 +3026,13 @@ function studioNum(v, min, max, fallback) {
 }
 __name(studioNum, "studioNum");
 
-/** Plain text: control characters out, no markup, at most `cap` characters. */
+/** Plain text: control characters out, with the hidden marks that turn the
+ *  order of letters round (U+202A to 202E, U+2066 to 2069: the boards set the
+ *  direction of each language themselves), no markup, at most `cap` characters. */
 function studioText(v, cap, where) {
   if (v === undefined || v === null) return "";
   if (typeof v !== "string" && typeof v !== "number") studioRefuse(where + " must be text");
-  const s = String(v).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "").trim();
+  const s = String(v).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\u202A-\u202E\u2066-\u2069]/g, "").trim();
   if (STUDIO_MARKUP_RE.test(s)) studioRefuse(where + " has markup or a script in it. Type plain words only");
   if (s.length > cap) studioRefuse(where + " is longer than " + cap + " characters");
   return s;
@@ -2986,7 +3082,25 @@ function studioProps(raw, type, where) {
     const v = raw[k];
     const at = where + " " + k;
     if (words.indexOf(k) !== -1) { const w = studioWords(v, at); if (w) out[k] = w; continue; }
-    if (k === "counters" && type === "counter-status") { out.counters = Math.round(studioNum(v, 2, 8, 4)); continue; }
+    if (type === "counter-status") {
+      // v24278 — which counters (counterFrom to counterTo, 12 at most), and
+      // the ones that are closed. `counters` is the count of an older design.
+      if (k === "counters") { out.counters = Math.round(studioNum(v, 2, 8, 4)); continue; }
+      if (k === "counterFrom" || k === "counterTo") {
+        if (v === undefined || v === null || v === "") continue;
+        if (!Number.isFinite(Number(v))) studioRefuse(at + " must be a number from 1 to 99");
+        out[k] = Math.round(studioNum(v, 1, 99, 1));
+        continue;
+      }
+      if (k === "closedCounters") {
+        if (v === undefined || v === null || v === "") continue;
+        if (!Array.isArray(v)) studioRefuse(at + " must be a list of counter numbers");
+        const shut = v.map((n) => (typeof n === "number" || typeof n === "string") && n !== "" ? Number(n) : NaN);
+        if (shut.some((n) => !Number.isInteger(n) || n < 1 || n > 99)) studioRefuse(at + " can only hold counter numbers from 1 to 99");
+        out[k] = [...new Set(shut)].sort((a, b) => a - b);
+        continue;
+      }
+    }
     const rule = STUDIO_PROP_RULES[k];
     if (!rule) continue;                      // an unknown setting is left out
     if (v === undefined || v === null || v === "") continue;
@@ -3012,6 +3126,10 @@ function studioProps(raw, type, where) {
       out[k] = g;
     } else if (rule.name) out[k] = studioText(v, rule.name, at);
   }
+  if (out.counterFrom && out.counterTo) {
+    if (out.counterTo < out.counterFrom) [out.counterFrom, out.counterTo] = [out.counterTo, out.counterFrom];
+    out.counterTo = Math.min(out.counterTo, out.counterFrom + STUDIO_COUNTERS_MAX - 1);
+  }
   return out;
 }
 __name(studioProps, "studioProps");
@@ -3032,6 +3150,180 @@ function studioModuleId(v, where) {
 }
 __name(studioModuleId, "studioModuleId");
 
+// ── A DESIGN ON THE REAL BOARD (base: "board") ─────────────────────────────
+// Such a design is the board itself with a list of changes (`changes`), and
+// what is added to it (`modules`, each in a named place of the board). The
+// board reads it with js/board-design.js, whose check() holds the same lists
+// (tests/board-design.test.js keeps the two equal): a design kept here is one
+// a TV can draw. Nothing is mended in silence: a value that is not one of the
+// lists is refused with the reason, so what staff saw is what is kept.
+const STUDIO_BASE = "board";
+const STUDIO_CHANGE_KEYS = {
+  fids: ["v", "langs", "font", "theme", "customColors", "rowSize", "band", "logo", "floor", "floorPics", "hideWeather", "tickerMessages", "dayNight", "foot"],
+  gids: ["v", "langs", "font", "blocks", "bg"],
+  bids: ["v", "langs", "font", "customColors", "foot"]
+};
+const STUDIO_CHANGE_COLOURS = { fids: ["bg", "rowOdd", "rowEven", "text", "hdrText"], bids: ["bg", "rowOdd", "rowEven", "text", "hdr", "hdrText"] };
+const STUDIO_CHANGE_THEMES = ["tus-teal", "tus-teal-deep", "mist", "custom"];
+const STUDIO_CHANGE_FLOORS = ["earth", "classic", "pictures"];
+const STUDIO_CHANGE_SIZES = ["small", "medium", "large"];
+const STUDIO_PLACES = ["left", "middle", "right"];
+const STUDIO_PLACED_MAX = 12;
+// the most letters a text may have in one language, by how many thirds of the
+// strip it takes; the last is the turn in the advert box of a gate
+const STUDIO_PLACED_LETTERS = { 1: 60, 2: 120, 3: 180, card: 160 };
+const STUDIO_HEX6_RE = /^#[0-9a-fA-F]{6}$/;
+
+/** The changes as kept, for this kind of board and this airport. */
+function studioChanges(raw, family, ap) {
+  if (raw === undefined || raw === null) return { v: 1 };
+  if (typeof raw !== "object" || Array.isArray(raw)) studioRefuse("The changes must be an object");
+  const known = STUDIO_CHANGE_KEYS[family];
+  for (const k of Object.keys(raw)) if (known.indexOf(k) === -1) studioRefuse("This board cannot change " + String(k).slice(0, 30));
+  if (raw.v !== undefined && raw.v !== 1) studioRefuse("The design was made by a newer Studio");
+  const set = (k) => raw[k] !== undefined && raw[k] !== null;
+  const colour = (v, what) => (typeof v === "string" && STUDIO_HEX6_RE.test(v)) ? v.toLowerCase() : studioRefuse(what + " must be a colour written like #1a2b3c");
+  const one = (v, list, what) => list.indexOf(v) !== -1 ? v : studioRefuse(what + " must be one of: " + list.join(", "));
+  const out = { v: 1 };
+  if (set("langs")) {
+    const l = airportLangsOf(raw.langs, ap);
+    if (l.error) studioRefuse(l.error);
+    if (l.value) out.langs = l.value;
+  }
+  if (set("font")) {
+    if (typeof raw.font !== "string" || !BULK_FONT_KEYS.has(raw.font)) studioRefuse("The boards do not have that typeface");
+    out.font = raw.font;
+  }
+  if (set("theme")) out.theme = one(raw.theme, STUDIO_CHANGE_THEMES, "The colours");
+  if (set("customColors")) {
+    const c = raw.customColors, keys = STUDIO_CHANGE_COLOURS[family];
+    if (typeof c !== "object" || Array.isArray(c)) studioRefuse("The colours must be an object");
+    for (const k of Object.keys(c)) if (keys.indexOf(k) === -1) studioRefuse("This board has no colour named " + String(k).slice(0, 20));
+    out.customColors = {};
+    for (const k of keys) out.customColors[k] = colour(c[k], "The colour " + k);
+  }
+  if (out.theme === "custom" && !out.customColors) studioRefuse("Own colours need each colour chosen");
+  if (set("rowSize")) out.rowSize = one(raw.rowSize, STUDIO_CHANGE_SIZES, "The row size");
+  if (set("band")) out.band = colour(raw.band, "The colour of the band");
+  if (set("logo")) {
+    const l = raw.logo;
+    if (typeof l !== "object" || Array.isArray(l) || Object.keys(l).some((k) => k !== "url" && k !== "size")) studioRefuse("The logo can only be a picture and its size");
+    const logo = {};
+    if (l.url !== undefined && l.url !== null && l.url !== "") logo.url = studioPicture(l.url, "The logo");
+    if (l.size !== undefined && l.size !== null && l.size !== "") logo.size = one(l.size, AIRPORT_LOGO_SIZES, "The logo size");
+    if (Object.keys(logo).length) out.logo = logo;
+  }
+  if (set("floor")) out.floor = one(raw.floor, STUDIO_CHANGE_FLOORS, "The bottom of the board");
+  if (set("floorPics")) {
+    // the same list, and the same limits, as the pictures of a gate background
+    const g = screenChoicesOf({ bg: { mode: "custom", pics: raw.floorPics } }, "gids");
+    if (g.error) studioRefuse("The bottom of the board: " + g.error);
+    out.floorPics = g.choices.bg.pics;
+  }
+  if ((out.floor === "pictures") !== !!out.floorPics) studioRefuse("Pictures at the bottom of the board need the pictures chosen, and only then");
+  if (set("hideWeather")) {
+    if (typeof raw.hideWeather !== "boolean") studioRefuse("hideWeather must be true or false");
+    out.hideWeather = raw.hideWeather;
+  }
+  if (set("tickerMessages")) {
+    const t = tickerMessagesOf(raw.tickerMessages);
+    if (!t) studioRefuse("The messages of the bar must be ready-made ones, each once");
+    out.tickerMessages = t;
+  }
+  if (set("dayNight")) {
+    const d = dayNightOf(raw.dayNight);
+    if (d.error) studioRefuse(d.error);
+    if (!d.value.enabled) studioRefuse("A design without a night look leaves dayNight out");
+    if ((d.value.day === "custom" || d.value.night === "custom") && !out.customColors) studioRefuse("Own colours need each colour chosen");
+    out.dayNight = d.value;
+  }
+  if (set("foot")) out.foot = one(raw.foot, STUDIO_CHANGE_SIZES, "The height of the strip");
+  if (set("blocks") || set("bg")) {
+    const c = screenChoicesOf({ blocks: raw.blocks, bg: raw.bg }, "gids");
+    if (c.error) studioRefuse(c.error);
+    const got = c.choices || {};
+    if (got.blocks) {
+      if (!got.blocks.aircraft || !got.blocks.media) studioRefuse("A gate design keeps the flight and the picture box: only the map can be taken off");
+      out.blocks = got.blocks;
+    }
+    if (got.bg) out.bg = got.bg;
+  }
+  return out;
+}
+__name(studioChanges, "studioChanges");
+
+/** What is added to the board, each thing in its place: one in a place, a
+ *  coloured box under one, nothing over another. */
+function studioPlaced(raw, family) {
+  if (raw === undefined || raw === null) return [];
+  if (!Array.isArray(raw)) studioRefuse("The modules must be a list");
+  if (raw.length > STUDIO_PLACED_MAX) studioRefuse("A design can add " + STUDIO_PLACED_MAX + " things at most");
+  const ids = Object.create(null), took = Object.create(null);
+  return raw.map((m, i) => {
+    const at = "Module " + (i + 1);
+    if (!m || typeof m !== "object" || Array.isArray(m)) studioRefuse(at + " is not a module");
+    if (STUDIO_BLOCK_TYPES.indexOf(m.type) === -1) studioRefuse(at + " is of a kind that cannot be added to the board: " + String(m.type).slice(0, 30));
+    for (const k of Object.keys(m)) if (["id", "type", "enabled", "order", "place", "span", "props"].indexOf(k) === -1) studioRefuse(at + " has a field the board does not know: " + String(k).slice(0, 20));
+    const id = studioModuleId(m.id, at);
+    if (ids[id]) studioRefuse("Two modules have the same id");
+    ids[id] = 1;
+    const enabled = m.enabled !== false, gate = family === "gids";
+    const span = m.span === undefined || m.span === null ? 1 : m.span;
+    const from = STUDIO_PLACES.indexOf(m.place);
+    if (gate ? m.place !== "card" || span !== 1 : from === -1 || [1, 2, 3].indexOf(span) === -1 || from + span > 3) studioRefuse(at + " is in a place the board does not have");
+    if (enabled) {
+      const cells = gate ? [m.type] : STUDIO_PLACES.slice(from, from + span).map((p) => p + (m.type === "box" ? " box" : ""));
+      for (const c of cells) { if (took[c]) studioRefuse(gate ? "A gate design adds one " + m.type + " at most" : at + " is in a place that is taken"); took[c] = 1; }
+    }
+    const p = m.props === undefined || m.props === null ? {} : m.props;
+    if (typeof p !== "object" || Array.isArray(p)) studioRefuse(at + " settings must be an object");
+    const may = { text: ["text", "color", "align"], image: ["src", "fit"], clock: ["color", "align", "showDate"], box: ["fill"] }[m.type];
+    for (const k of Object.keys(p)) if (may.indexOf(k) === -1) studioRefuse(at + " has a setting the board does not know: " + String(k).slice(0, 20));
+    const hex = (v, what) => (typeof v === "string" && STUDIO_HEX6_RE.test(v)) ? v.toLowerCase() : studioRefuse(at + " " + what + " must be a colour written like #1a2b3c");
+    const props = {};
+    if (m.type === "text") {
+      const w = studioWords(p.text, at + " text"), max = STUDIO_PLACED_LETTERS[gate ? "card" : span];
+      for (const t of typeof w === "string" ? [w] : Object.values(w)) if ([...t].length > max) studioRefuse(at + " is too long for its place: " + max + " letters at most in each language");
+      props.text = w;
+    }
+    if (m.type === "image") {
+      props.src = studioPicture(p.src, at + " picture");
+      if (p.fit !== undefined && p.fit !== "" && p.fit !== "contain" && p.fit !== "cover") studioRefuse(at + " fit must be contain or cover");
+      props.fit = p.fit === "cover" ? "cover" : "contain";
+    }
+    if (m.type === "box") props.fill = hex(p.fill, "colour");
+    if (p.color !== undefined && p.color !== null && p.color !== "") props.color = hex(p.color, "colour");
+    if (m.type === "text" || m.type === "clock") {
+      if (p.align !== undefined && ["", "left", "center", "right"].indexOf(p.align) === -1) studioRefuse(at + " align must be left, center or right");
+      props.align = p.align || "center";
+    }
+    if (m.type === "clock") {
+      if (p.showDate !== undefined && typeof p.showDate !== "boolean") studioRefuse(at + " showDate must be true or false");
+      props.showDate = p.showDate !== false;
+    }
+    return { id, type: m.type, enabled, order: i, place: m.place, span, props };
+  });
+}
+__name(studioPlaced, "studioPlaced");
+
+/** The library pictures a design on the real board names by their id. */
+function studioLibraryPics(doc) {
+  const c = doc && doc.changes || {};
+  return (c.floorPics || []).concat(c.bg && c.bg.pics || []);
+}
+__name(studioLibraryPics, "studioLibraryPics");
+
+/** A Response when one of them is not a picture of the library; else null. */
+async function studioPicsRefused(env, origin, doc) {
+  const pics = studioLibraryPics(doc);
+  if (!pics.length) return null;
+  const missing = await screenBgPicsMissing(env, pics);
+  if (missing === null) return jsonResponse({ error: "The library could not be read: nothing was changed" }, 500, origin);
+  if (missing.length) return jsonResponse({ error: "Not a picture in the library: " + missing.join(", ") }, 400, origin);
+  return null;
+}
+__name(studioPicsRefused, "studioPicsRefused");
+
 /**
  * The design as stored: rebuilt from what was sent, field by field. Throws
  * StudioRefused with the reason a person can act on.
@@ -3041,6 +3333,10 @@ function studioCleanDocument(raw, ap, id) {
   studioNoBadKeys(raw, 0);
   const family = STUDIO_FAMILIES.indexOf(raw.family) !== -1 ? raw.family : studioRefuse("The design has an unknown display type");
   const name = studioText(raw.name, 80, "The name") || studioRefuse("The design needs a name");
+  if (raw.base !== undefined && raw.base !== null && raw.base !== "" && raw.base !== STUDIO_BASE) studioRefuse("The design is made on something the boards do not know");
+  const onBoard = raw.base === STUDIO_BASE;
+  if (onBoard && !Object.prototype.hasOwnProperty.call(STUDIO_CHANGE_KEYS, family)) studioRefuse("This display type has no board to change");
+  if (!onBoard && raw.changes !== undefined && raw.changes !== null) studioRefuse("Changes go with a design made on the real board only");
   const a = raw.airport && typeof raw.airport === "object" ? raw.airport : {};
   // the airport's own zone first (STUDIO_AIRPORT_TZ); UTC is no airport's
   const sentTz = typeof a.timezone === "string" && /^[A-Za-z_]+(\/[A-Za-z0-9_+-]+){0,2}$/.test(a.timezone) && a.timezone !== "UTC" ? a.timezone : "";
@@ -3080,8 +3376,9 @@ function studioCleanDocument(raw, ap, id) {
     fallback: STUDIO_LANGS.indexOf(lg.fallback) !== -1 ? lg.fallback : "en"
   };
   const types = STUDIO_MODULE_TYPES[family].concat(STUDIO_BLOCK_TYPES);
+  if (onBoard && Array.isArray(raw.scenes) && raw.scenes.length) studioRefuse("A design on the real board has no states of its own: the board follows the flights");
   if (raw.modules !== undefined && !Array.isArray(raw.modules)) studioRefuse("The modules must be a list");
-  const rawModules = Array.isArray(raw.modules) ? raw.modules : [];
+  const rawModules = Array.isArray(raw.modules) && !onBoard ? raw.modules : [];
   if (rawModules.length > 60) studioRefuse("A design can have 60 modules at most");
   // v24237 — no prototype under the lookups: a module id like isPrototypeOf
   // or a state that names toString finds nothing here but its own entry
@@ -3132,7 +3429,8 @@ function studioCleanDocument(raw, ap, id) {
   return {
     schema: "orion.airport-display-studio", schemaVersion: 1, id, name, family, airport,
     deployment: { siteMode: "airport-subdomain", host: host, displayGroupIds: [] },
-    status: "draft", canvas, brand, languages, scenes, data: { flights }, modules,
+    status: "draft", canvas, brand, languages, scenes, data: { flights },
+    ...(onBoard ? { base: STUDIO_BASE, changes: studioChanges(raw.changes, family, ap), modules: studioPlaced(raw.modules, family) } : { modules }),
     compatibility: {
       legacyFallback: cp.legacyFallback !== false,
       legacyTemplateId: typeof cp.legacyTemplateId === "string" && STUDIO_ID_RE.test(cp.legacyTemplateId) ? cp.legacyTemplateId : null,
@@ -3144,9 +3442,10 @@ function studioCleanDocument(raw, ap, id) {
 __name(studioCleanDocument, "studioCleanDocument");
 
 /**
- * What a design still lacks before it may go on a TV: each passenger word
- * that is not in all nine board languages, and each picture block with no
- * picture. [{ module, type, prop, scene, missing: [codes] }]
+ * What a design still lacks before it may go on a TV: each word that staff
+ * typed and that is not in every language the screen shows (langs,
+ * studioScreenLangs), and each picture block with no picture.
+ * [{ module, type, prop, scene, missing: [codes] }]
  *
  * Every state the design can show is read as the canvas draws it
  * (studio-render.js effectiveModules): a module switched off in the design
@@ -3154,7 +3453,7 @@ __name(studioCleanDocument, "studioCleanDocument");
  * its words are asked for too. A word is listed once, under the state it is
  * written in ("" for the design itself). studio.js missingWords asks the same.
  */
-function studioMissingWords(doc) {
+function studioMissingWords(doc, langs) {
   const out = [];
   const listed = Object.create(null);
   const own = (o, k) => !!o && Object.prototype.hasOwnProperty.call(o, k);
@@ -3177,12 +3476,13 @@ function studioMissingWords(doc) {
         const v = fromState ? over[k] : base[k];
         if (v === undefined || v === "") continue;
         const have = typeof v === "string" ? {} : v;
-        const missing = STUDIO_LANGS.filter((l) => !have[l]);
-        // a translation left as the English, in a language with its own script
-        const en = String(have.en || "").replace(/\{[a-z.]+\}/gi, "");
-        if (/\p{Ll}{3,}/u.test(en)) for (const l of ["ja", "zh", "ar"]) if (have[l] && have[l] === have.en && missing.indexOf(l) === -1) missing.push(l);
+        // also a translation left as the English, in a language with its own script
+        const en = /\p{Ll}{3,}/u.test(String(have.en || "").replace(/\{[a-z.]+\}/gi, ""));
+        const missing = langs.filter((l) => !have[l] || en && ["ja", "zh", "ar"].indexOf(l) !== -1 && have[l] === have.en);
         if (missing.length) add(m, k, fromState ? st.id : "", missing);
       }
+      // on the real board an added text with no words would be an empty place
+      if (doc.base === STUDIO_BASE && m.type === "text" && !base.text) add(m, "text", "", langs.slice());
       if (m.type === "image") {
         const fromState = !!over && own(over, "src");
         if (!(fromState ? over.src : base.src)) add(m, "src", fromState ? st.id : "", ["picture"]);
@@ -3192,6 +3492,19 @@ function studioMissingWords(doc) {
   return out;
 }
 __name(studioMissingWords, "studioMissingWords");
+
+// The languages the screen of a design shows (languagesOf, studio-render.js):
+// its own, else those of its airport. A drawn design that names all nine has
+// none of its own.
+async function studioScreenLangs(env, ap, doc) {
+  const named = doc.base === STUDIO_BASE ? doc.changes && doc.changes.langs : doc.languages && doc.languages.enabled;
+  const own = Array.isArray(named) && named.length < STUDIO_LANGS.length ? named : [];
+  if (own.length) return own;
+  let cfg = null;
+  try { cfg = JSON.parse((await env.FIDS_USERS.get("airport:" + ap)) || "null"); } catch (e) { cfg = null; }
+  return boardLangsOf(ap, cfg);
+}
+__name(studioScreenLangs, "studioScreenLangs");
 
 function studioAp(code) {
   const ap = String(code || "").toUpperCase();
@@ -3319,6 +3632,11 @@ async function studioTake(env, origin, ap, id, body) {
   const was = index.docs[id];
   if (!was && Object.keys(index.docs).length >= STUDIO_DOCS_PER_AIRPORT) return jsonResponse({ error: "This airport has " + STUDIO_DOCS_PER_AIRPORT + " designs. Delete one first" }, 409, origin);
   if (was && was.family !== doc.family && was.published) return jsonResponse({ error: "A published design keeps its display type. Duplicate it instead" }, 409, origin);
+  // a TV is told with its line which page plays its design: a published one
+  // never changes from the canvas to the real board, or back, under it
+  if (was && was.published && (was.base || "") !== (doc.base || "")) return jsonResponse({ error: "A published design stays what it was made on. Make a new design instead" }, 409, origin);
+  const noPic = await studioPicsRefused(env, origin, doc);
+  if (noPic) return noPic;
   return { doc, index, was };
 }
 __name(studioTake, "studioTake");
@@ -3334,15 +3652,17 @@ async function handleStudioSave(request, env, payload, origin, code, id) {
   if (took instanceof Response) return took;
   const { doc, index, was } = took;
   await studioPut(env, "studio:doc:" + ap + ":" + id, JSON.stringify(doc));
-  index.docs[id] = { id, name: doc.name, family: doc.family, updatedAt: Date.now(), updatedBy: payload.sub || "", published: was && was.published || null };
+  index.docs[id] = { id, name: doc.name, family: doc.family, ...(doc.base ? { base: doc.base } : {}), updatedAt: Date.now(), updatedBy: payload.sub || "", published: was && was.published || null };
   index.v = 1;
   await studioPut(env, "studio:index:" + ap, JSON.stringify(index));
-  return jsonResponse({ success: true, id, airport: ap, document: doc, published: index.docs[id].published, updatedAt: index.docs[id].updatedAt, missing: studioMissingWords(doc) }, 200, origin);
+  return jsonResponse({ success: true, id, airport: ap, document: doc, published: index.docs[id].published, updatedAt: index.docs[id].updatedAt, missing: studioMissingWords(doc, await studioScreenLangs(env, ap, doc)) }, 200, origin);
 }
 __name(handleStudioSave, "handleStudioSave");
 
 // Writes live, the kept versions and the index, each once. The working copy
-// (doc), when given, is written first: the one place a publish saves.
+// (doc), when given, is written first: the one place a publish saves. The
+// design and its version have one time: a later one in the list says that the
+// design was saved since (tvsBehind, studio.js).
 async function studioPutLive(env, ap, id, index, doc, version, by, working) {
   const publishedAt = Date.now();
   const live = { version, publishedAt, document: { ...doc, status: "published" } };
@@ -3352,7 +3672,7 @@ async function studioPutLive(env, ap, id, index, doc, version, by, working) {
   if (working) await studioPut(env, "studio:doc:" + ap + ":" + id, JSON.stringify(working));
   await studioPut(env, "studio:live:" + ap + ":" + id, JSON.stringify(live));
   await studioPut(env, "studio:hist:" + ap + ":" + id, JSON.stringify({ versions: versions.slice(0, STUDIO_HISTORY_KEEP) }));
-  index.docs[id] = { ...(index.docs[id] || { id }), name: doc.name, family: doc.family, published: { version, publishedAt }, updatedAt: Date.now(), updatedBy: by || "" };
+  index.docs[id] = { ...(index.docs[id] || { id }), name: doc.name, family: doc.family, ...(doc.base ? { base: doc.base } : {}), published: { version, publishedAt }, updatedAt: publishedAt, updatedBy: by || "" };
   index.v = 1;
   await studioPut(env, "studio:index:" + ap, JSON.stringify(index));
   return live;
@@ -3367,7 +3687,7 @@ async function handleStudioPublish(request, env, payload, origin, code, id) {
   const ap = studioAp(code);
   if (!ap || !STUDIO_ID_RE.test(id)) return jsonResponse({ error: "Bad design address" }, 400, origin);
   if (!canChangeAirport(payload, ap)) return airportRefused(origin);
-  const missingRefusal = (missing, updatedAt) => jsonResponse({ error: "Not published: every word a passenger reads needs all nine languages (en, fr, es, de, it, pt, ja, zh, ar), and every picture block a picture", missing, updatedAt }, 422, origin);
+  const missingRefusal = (missing, updatedAt) => jsonResponse({ error: "Not published: words lack a language of this screen, or a picture is missing", missing, updatedAt }, 422, origin);
   const tooBig = Number(request.headers.get("content-length") || 0) > STUDIO_DOC_MAX_BYTES;
   const sent = tooBig ? "" : await request.text().catch(() => "");
   if (tooBig || sent.trim()) {
@@ -3377,11 +3697,11 @@ async function handleStudioPublish(request, env, payload, origin, code, id) {
     const took = await studioTake(env, origin, ap, id, got.body);
     if (took instanceof Response) return took;
     const { doc, index, was } = took;
-    const missing = studioMissingWords(doc);
+    const missing = studioMissingWords(doc, await studioScreenLangs(env, ap, doc));
     if (missing.length) {
       // not published, and the working copy is kept: one write of each key
       await studioPut(env, "studio:doc:" + ap + ":" + id, JSON.stringify(doc));
-      index.docs[id] = { id, name: doc.name, family: doc.family, updatedAt: Date.now(), updatedBy: payload.sub || "", published: was && was.published || null };
+      index.docs[id] = { id, name: doc.name, family: doc.family, ...(doc.base ? { base: doc.base } : {}), updatedAt: Date.now(), updatedBy: payload.sub || "", published: was && was.published || null };
       index.v = 1;
       await studioPut(env, "studio:index:" + ap, JSON.stringify(index));
       return missingRefusal(missing, index.docs[id].updatedAt);
@@ -3394,8 +3714,10 @@ async function handleStudioPublish(request, env, payload, origin, code, id) {
   let clean;
   try { clean = studioCleanDocument(doc, ap, id); }
   catch (e) { if (e instanceof StudioRefused) return jsonResponse({ error: e.message }, 400, origin); throw e; }
-  const missing = studioMissingWords(clean);
+  const missing = studioMissingWords(clean, await studioScreenLangs(env, ap, clean));
   if (missing.length) return missingRefusal(missing);
+  const noPic = await studioPicsRefused(env, origin, clean);
+  if (noPic) return noPic;
   const index = await studioIndex(env, ap);
   if (!index) return jsonResponse({ error: "The list of designs is unreadable, refusing to overwrite it" }, 500, origin);
   const was = index.docs[id] && index.docs[id].published;
@@ -3426,21 +3748,26 @@ async function handleStudioRollback(request, env, payload, origin, code, id) {
 __name(handleStudioRollback, "handleStudioRollback");
 
 // DELETE /api/studio/designs/{AP}/{id} — the design, its versions, and the
-// screens that played it go back to their normal board.
-async function handleStudioDelete(env, payload, origin, code, id) {
+// screens that played it go back to their normal board (screenWithoutDesign).
+// ?as={updatedAt}: only while it is still the one saved then and on no TV. The
+// Studio clears away a design put back as it was made by itself, and a page
+// open for a while does not know what a colleague has done with it since.
+async function handleStudioDelete(env, payload, origin, code, id, as) {
   const ap = studioAp(code);
   if (!ap || !STUDIO_ID_RE.test(id)) return jsonResponse({ error: "Bad design address" }, 400, origin);
   if (!canChangeAirport(payload, ap)) return airportRefused(origin);
   const index = await studioIndex(env, ap);
   if (!index) return jsonResponse({ error: "The list of designs is unreadable, refusing to overwrite it" }, 500, origin);
+  const now = index.docs[id];
+  if (as && now && (now.published || String(now.updatedAt) !== as)) return jsonResponse({ error: "The design has changed since", doc: now }, 409, origin);
   const screens = await _screensDoc(env);
   if (screens) {
     let changed = false;
     for (const sid of Object.keys(screens.screens)) {
       const s = screens.screens[sid];
-      if (s && s.airport === ap && s.design === id) { delete s.design; changed = true; }
+      if (s && s.airport === ap && s.design === id) { screens.screens[sid] = screenWithoutDesign(s); changed = true; }
     }
-    if (changed) { screens.updatedAt = Date.now(); await studioPut(env, "screens", JSON.stringify(screens)); }
+    if (changed) { screens.updatedAt = Date.now(); await studioPut(env, "screens", JSON.stringify(screensEach(screens, screenKept))); }
   }
   delete index.docs[id];
   await studioPut(env, "studio:index:" + ap, JSON.stringify(index));
@@ -17281,7 +17608,7 @@ var fids_proxy_default = {
         const sd = path.match(/^\/api\/studio\/designs\/([A-Za-z0-9]{3,4})\/([A-Za-z0-9_-]{3,64})(\/publish|\/rollback)?$/);
         if (sd && !sd[3] && request.method === "GET") return studioSafe(origin, () => handleStudioGet(env, payload, origin, sd[1], sd[2]));
         if (sd && !sd[3] && request.method === "PUT") return studioSafe(origin, () => handleStudioSave(request, env, payload, origin, sd[1], sd[2]));
-        if (sd && !sd[3] && request.method === "DELETE") return studioSafe(origin, () => handleStudioDelete(env, payload, origin, sd[1], sd[2]));
+        if (sd && !sd[3] && request.method === "DELETE") return studioSafe(origin, () => handleStudioDelete(env, payload, origin, sd[1], sd[2], url.searchParams.get("as")));
         if (sd && sd[3] === "/publish" && request.method === "POST") return studioSafe(origin, () => handleStudioPublish(request, env, payload, origin, sd[1], sd[2]));
         if (sd && sd[3] === "/rollback" && request.method === "POST") return studioSafe(origin, () => handleStudioRollback(request, env, payload, origin, sd[1], sd[2]));
       }

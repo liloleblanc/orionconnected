@@ -711,14 +711,19 @@
             var off = dock.docked.concat(Array.isArray(dock.auto) ? dock.auto : [])
               .map(function (c) { return String(c || '').toUpperCase(); });
             if (off.indexOf(ap) !== -1) return;                 // still docked: keep touring
-            var page = doc.board === 'fids' ? 'fids.html' : doc.board === 'bids' ? 'bids.html' : 'gids.html';
+            // v24278 — the normal board of a check-in TV is the departures of
+            // its airport (the same page as _fidsScreenBoardPage, fids-core.js)
+            var page = doc.board === 'fids' || doc.board === 'checkin' ? 'fids.html' : doc.board === 'bids' ? 'bids.html' : 'gids.html';
             var u = '/' + page + '?ap=' + encodeURIComponent(ap) + '&screen=' + encodeURIComponent(_homeScreen);
             if (doc.gate) u += '&gate=' + encodeURIComponent(doc.gate);
             // v24231 — and the belt a baggage screen shows (its line in the list)
             if (doc.belt && doc.board === 'bids') u += '&belt=' + encodeURIComponent(doc.belt);
+            // BOARD DESIGN HOOK (js/board-design.js): a design made on the real
+            // board (boardDesign) is played by the board page itself
             // v24237 — a line that names a Studio design goes back to it (the
             // player falls back to the board above if it cannot play it)
-            if (typeof doc.design === 'string' && /^[A-Za-z0-9_-]{3,64}$/.test(doc.design)) {
+            if (typeof doc.boardDesign === 'string' && /^[A-Za-z0-9_-]{3,64}$/.test(doc.boardDesign)) u += '&design=' + encodeURIComponent(doc.boardDesign);
+            else if (typeof doc.design === 'string' && /^[A-Za-z0-9_-]{3,64}$/.test(doc.design)) {
               u = '/studio/player.html?ap=' + encodeURIComponent(ap) + '&screen=' + encodeURIComponent(_homeScreen) + '&design=' + encodeURIComponent(doc.design) + '&board=' + encodeURIComponent(doc.board);
               if (doc.gate) u += '&gate=' + encodeURIComponent(doc.gate);
               if (doc.belt && doc.board === 'bids') u += '&belt=' + encodeURIComponent(doc.belt);

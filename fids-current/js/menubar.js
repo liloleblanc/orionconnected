@@ -39,12 +39,26 @@
   // pressed (by mouse, finger or key), so a board that changed airport since
   // the menu loaded opens the right one, and every link has it: those of the
   // bar here and those of the console in menu.html.
+  // v24278 — and which board it is (?from=, with the gate of a gate board), so
+  // Esc and Back to the board on the settings page come back to this one.
+  function boardNow() {
+    var kind = '', page = '', gate = '';
+    try { kind = typeof screenType !== 'undefined' && screenType ? String(screenType) : ''; } catch (e) {}
+    try { page = String(document.body.getAttribute('data-page') || ''); } catch (e) {}
+    // a gate or belt page is main until its flights are in
+    var from = kind === 'gate' ? 'gids' : kind === 'baggage' ? 'bids' : (page === 'gids' || page === 'bids') ? page : 'fids';
+    if (from === 'gids') {
+      try { gate = String((document.getElementById('subScreenSel') || {}).value || ''); } catch (e) {}
+      if (!/^[A-Za-z]?[0-9]{1,3}[A-Za-z]?$/.test(gate)) gate = '';
+    }
+    return 'from=' + from + (gate ? '&gate=' + encodeURIComponent(gate) : '');
+  }
   function settingsAddress(href) {
     var ap = '';
     try { ap = String((document.getElementById('apSel') || {}).value || sessionStorage.getItem('fids_airport') || localStorage.getItem('fids_airport') || ''); } catch (e) {}
     ap = ap.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4);
     var at = String(href || '').indexOf('#');
-    return SETTINGS_PAGE + (ap.length >= 3 ? '?ap=' + encodeURIComponent(ap) : '') + (at < 0 ? '' : String(href).slice(at));
+    return SETTINGS_PAGE + '?' + (ap.length >= 3 ? 'ap=' + encodeURIComponent(ap) + '&' : '') + boardNow() + (at < 0 ? '' : String(href).slice(at));
   }
   function settingsForThisBoard(e) {
     try {

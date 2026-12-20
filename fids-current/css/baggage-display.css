@@ -810,6 +810,10 @@ html.fids-day #baggageView .b5 .b5-scrim {
 html.fids-day #baggageView .b5 .b5-wxi > .b5-wxi-d { opacity: 1; }
 html.fids-day #baggageView .b5 .b5-wxi > .b5-wxi-n { opacity: 0; }
 #baggageView .b5 .b5-wxi img, #baggageView .b5 .b5-wxi .fids-wx-cell { width: 100% !important; height: 100% !important; }
+/* v24278 — by day the card is white and so are the clouds of the weather
+   icons (#f3f7fe): snow was three flakes with no cloud. The day icon has an
+   edge of the blue of the card's words; by night the card is dark. */
+#baggageView .b5 .b5-wxi > .b5-wxi-d img { filter: drop-shadow(0 0 1px rgba(22, 58, 104, .75)) drop-shadow(0 1px 2px rgba(22, 58, 104, .35)); }
 #baggageView .b5 .b5-deg { font-size: calc(48 * var(--u)); font-weight: 580; line-height: 1; font-variant-numeric: tabular-nums; white-space: nowrap; }
 #baggageView .b5 .b5-wxw { display: flex; flex-direction: column; align-items: flex-end; gap: calc(5 * var(--u)); text-align: end; flex: none; max-width: calc(330 * var(--u)); }
 #baggageView .b5 .b5-wxc { font-size: calc(22 * var(--u)); font-weight: 560; white-space: nowrap; }
@@ -819,6 +823,12 @@ html.fids-day #baggageView .b5 .b5-wxi > .b5-wxi-n { opacity: 0; }
 #baggageView .b5.b5-port .b5-clockwx { flex-direction: column; align-items: stretch; gap: calc(12 * var(--u)); padding: calc(16 * var(--u)) calc(24 * var(--u)); max-width: 48%; }
 #baggageView .b5.b5-port .b5-clock { font-size: calc(60 * var(--u)); }
 #baggageView .b5.b5-port .b5-wx { border-inline-start: 0; padding-inline-start: 0; border-top: 1.5px solid var(--b5-clockline); padding-top: calc(12 * var(--u)); justify-content: space-between; }
+/* v24278 - on an upright screen the weather has its own line in a card held to
+   48% of the band: its words give way to what the icon and the temperature
+   leave of it (the fitter then makes them smaller, or one language a line).
+   They kept their own width, and 'Heavy Snow | Starker Schneefall' ran 45px
+   past the card, white card and all. */
+#baggageView .b5.b5-port .b5-wxw { flex: 0 1 auto; min-width: 0; }
 
 /* ── the body: list ~60%, map ~40% (portrait: map, then list) ─────────── */
 #baggageView .b5 .b5-body { display: grid; grid-template-columns: minmax(0, 1136fr) minmax(0, 744fr); gap: calc(16 * var(--u));
@@ -841,6 +851,9 @@ html.fids-day #baggageView .b5 .b5-wxi > .b5-wxi-n { opacity: 0; }
   background: var(--b5-cols-bg); color: var(--b5-cols-ink); font-size: calc(17 * var(--u)); font-weight: 620; }
 #baggageView .b5 .b5-h { min-width: 0; white-space: nowrap; line-height: 1.1; }
 #baggageView .b5 .b5-h-belt { text-align: center; }
+#baggageView .b5 .b5-hw { white-space: nowrap; }
+#baggageView .b5 .b5-h-main.fx-wrap > .b5-dot:not(.fx-brk-off) { display: inline !important; }
+#baggageView .b5 .b5-h-main.fx-wrap > .fx-brk-off + .b5-hw::before { content: "\A"; white-space: pre; }
 #baggageView .b5 .b5-cols .b5-sep, #baggageView .b5 .b5-dot { color: var(--b5-cols-sep); opacity: 1; }
 #baggageView .b5 .b5-dot { margin: 0 .3em; }
 #baggageView .b5 .b5-pages { position: relative; flex: 1 1 auto; min-height: 0; }

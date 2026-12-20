@@ -172,7 +172,7 @@ test('the old staff menu carries one link, Open the Display Studio, for the airp
   assert.match(read('fids-current', 'css', 'menu.css'), /\.studio-menu-card \{/);
   assert.doesNotMatch(read('fids-current', 'css', 'menu.css'), /dgn-/);
   // its address, made when it is pressed
-  const ctx = { document: { getElementById: () => null }, sessionStorage: mem(), localStorage: mem() };
+  const ctx = { document: { getElementById: () => null }, sessionStorage: mem(), localStorage: mem(), URLSearchParams };
   vm.createContext(ctx);
   vm.runInContext(lift(MENU, 'cuStudioAddress') + '\n' + lift(MENU, '_cuWireStudioLink'), ctx);
   assert.equal(ctx.cuStudioAddress(), 'studio/', 'no airport known: the Studio decides');
@@ -182,6 +182,25 @@ test('the old staff menu carries one link, Open the Display Studio, for the airp
   assert.equal(ctx.cuStudioAddress(), 'studio/?ap=YQM', 'the board shown wins');
   ctx.document.getElementById = (id) => (id === 'apSel' ? { value: 'Y"><x' } : null);
   assert.equal(ctx.cuStudioAddress(), 'studio/', 'nothing but letters and digits reaches the address');
+  // and where it is opened from: the board, and the gate of a gate board
+  ctx.document.getElementById = (id) => (id === 'apSel' ? { value: 'YQM' } : null);
+  const from = (pathname, search) => { ctx.location = { pathname, search: search || '' }; return ctx.cuStudioAddress(); };
+  assert.equal(from('/gids.html', '?ap=YQM&gate=4'), 'studio/?ap=YQM&from=gids&gate=4');
+  assert.equal(from('/gids', '?gate=E53'), 'studio/?ap=YQM&from=gids&gate=E53');
+  assert.equal(from('/gids', '?gate=%22%3E'), 'studio/?ap=YQM&from=gids', 'a gate is a gate, or left out');
+  assert.equal(from('/bids', '?gate=4'), 'studio/?ap=YQM&from=bids', 'a belt board has no gate');
+  // a board that picked its gate itself, or moved to another one: the gate it shows
+  const boxed = (gate) => { ctx.document.getElementById = (id) => (id === 'apSel' ? { value: 'YQM' } : id === 'subScreenSel' ? { value: gate } : null); };
+  boxed('3');
+  assert.equal(from('/gids.html', '?ap=YQM'), 'studio/?ap=YQM&from=gids&gate=3', 'no gate in its address');
+  assert.equal(from('/gids.html', '?ap=YQM&gate=4'), 'studio/?ap=YQM&from=gids&gate=3', 'the one on the screen, not the one it was opened with');
+  assert.equal(from('/bids'), 'studio/?ap=YQM&from=bids', 'the belt of a belt board is no gate');
+  boxed('');
+  assert.equal(from('/gids.html', '?ap=YQM&gate=4'), 'studio/?ap=YQM&from=gids&gate=4', 'before the box has one, the address');
+  ctx.document.getElementById = (id) => (id === 'apSel' ? { value: 'YQM' } : null);
+  assert.equal(from('/fids.html'), 'studio/?ap=YQM&from=fids');
+  assert.equal(from('/home.html'), 'studio/?ap=YQM', 'no other page is a way back');
+  delete ctx.location;
   // wired on the link, before the browser follows it
   ctx.document.getElementById = (id) => (id === 'apSel' ? { value: 'YHZ' } : null);
   const heard = {};
@@ -198,7 +217,7 @@ test('the old staff menu carries one link, Open the Display Studio, for the airp
 test('the settings page Design section is one link to the Studio, for the airport chosen there', () => {
   assert.doesNotMatch(SETTINGS, /open-designer|BOARDS \+ 'designer'/);
   assert.match(SETTINGS, /sub: 'Display Studio', view: designView/);
-  assert.match(lift(SETTINGS, 'studioAddress'), /return BOARDS \+ 'studio\/\?ap=' \+ encodeURIComponent\(code\);/);
+  assert.match(lift(SETTINGS, 'studioAddress'), /return BOARDS \+ 'studio\/\?ap=' \+ encodeURIComponent\(code\) \+ '&from=settings';/);
   const view = lift(SETTINGS, 'designView');
   assert.match(view, /el\('a', \{ id: 'open-studio', href: studioAddress\(code\), target: '_blank', rel: 'noopener noreferrer' \}, 'Open the Display Studio in a new tab'\)/);
   assert.equal((view.match(/el\('a', /g) || []).length, 1, 'one link');
@@ -481,7 +500,7 @@ test('designs kept at fids.orionconnected.com/studio/ before move to the airport
   }
   assert.ok(PLAYER.includes("const PUBLISHED_KEY = '" + Schema.PUBLISHED_KEY + "';"));
   // the changed files are asked for again
-  for (const page of ['index.html', 'player.html']) assert.match(read('fids-current', 'studio', page), /studio-schema\.js\?v=10"/, page);
+  for (const page of ['index.html', 'player.html']) assert.match(read('fids-current', 'studio', page), /studio-schema\.js\?v=11"/, page);
 });
 
 test('the player opens for the airport the Studio opens for, and its list keeps it', () => {
@@ -528,7 +547,7 @@ test('the words over an ad\'s picture are as big as a plain ad\'s', () => {
   assert.ok(css.includes('.fx-ad-picture .mod-band b{font-size:1.75em}'), 'the headline as a plain ad\'s (3.2 x 1.75 = 5.6)');
   assert.ok(css.includes('.fx-ad-picture .mod-band span{font-size:.8125em}'), 'the line as a plain ad\'s (3.2 x .8125 = 2.6)');
   assert.match(css, /\.fx-ad-picture \.mod-band\{flex-wrap:wrap;/, 'on two lines rather than cut');
-  for (const page of ['index.html', 'player.html']) assert.match(read('fids-current', 'studio', page), /studio-canvas\.css\?v=8"/, page);
+  for (const page of ['index.html', 'player.html']) assert.match(read('fids-current', 'studio', page), /studio-canvas\.css\?v=9"/, page);
 });
 
 test('the canvas background: a colour and a picture under every module, nothing when unset', () => {
@@ -649,7 +668,16 @@ test('the server keeps an ad\'s pictures, a 24-hour clock and the canvas backgro
 test('what was dropped on purpose stays out: no map, no per-element font, no renamed statuses, no screen copy', () => {
   const RENDER = read('fids-current', 'js', 'studio-render.js');
   assert.doesNotMatch(RENDER, /L\.map\(|tileLayer/, 'no map in a design (the gate board draws its own)');
-  assert.doesNotMatch(RENDER, /fontFamily|font-family/, 'the boards\' own fonts, so every language has its letters');
+  // one typeface is set, on the check-in screen (v24277): the one the airport's
+  // boards have, from its record, an approved stack with the letters of every
+  // language. Words and a clock on it, and on a screen made from empty, are in
+  // the same letters (v24278). A design still has no font of its own.
+  const faces = RENDER.match(/(?:fontFamily|font-family).{0,32}/g);
+  assert.deepEqual([...new Set(faces)], ["font-family:' + escapeHTML(ckFont(context))"], 'the boards\' own fonts, so every language has its letters');
+  assert.equal(faces.length, 3, 'the check-in screen, words, a clock');
+  const face = RENDER.slice(RENDER.indexOf('  function ckFont(context)'), RENDER.indexOf('\n  }', RENDER.indexOf('  function ckFont(context)')));
+  assert.match(face, /airportRecord\(/); assert.match(face, /CK_FONTS/); assert.match(face, /Strings\.withScripts\(/);
+  assert.doesNotMatch(face, /props|module|design/, 'never from a part of a design');
   assert.doesNotMatch(RENDER, /remarksMap|statusColors/, 'statuses keep the boards\' nine-language words and colours');
   assert.doesNotMatch(read('workers', 'fids-proxy.js'), /remarksMap|statusColors|fontFamily: \{/);
   assert.doesNotMatch(MENU_SHOWN, /captureScreenToTemplate|Copy this screen/);

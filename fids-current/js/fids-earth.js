@@ -156,7 +156,7 @@
   var BLOB_BUDGET = 8e6;            // compressed pictures kept at hand, bytes
   var RETRY_MS = 600000;            // a floor with no picture is tried again after this
   var WAIT_MS = 60000;              // a planet not up by then: the old backdrop meanwhile
-  var PLACES_URL = '/js/earth-places.js?v=24277';   // every other place's position and zone (loadPlaces)
+  var PLACES_URL = '/js/earth-places.js?v=24278';   // every other place's position and zone (loadPlaces)
   var PLACES_WAIT_MS = 6000;        // the most a floor waits for them before it is drawn without
   var HALO = '#020a1c';
 
@@ -1804,7 +1804,8 @@
   try { var _fq = new URLSearchParams(root.location.search).get('floor'); if (_fq === 'classic' || _fq === 'earth') urlFloor = _fq; } catch (e) {}
   function wanted() {
     if (urlFloor) return urlFloor === 'earth';
-    return HTML.getAttribute('data-fids-floor-pref') !== 'classic';
+    // (pictures: the bottom shows the pictures of a design, js/board-design.js)
+    return HTML.getAttribute('data-fids-floor-pref') !== 'classic' && HTML.getAttribute('data-fids-floor-pref') !== 'pictures';
   }
 
   // ── work in slices: never hold the page more than SLICE_MS at a time ──────
@@ -2433,8 +2434,11 @@
     if (e && (e.ready || !e.failed)) {
       stats.cacheHits++;
       cur = e;
-      if (e.ready && e.day) { showCanvas(e); drawOverlay(); shade(e, function () { if (cur === e) drawOverlay(); }); return; }
-      if (e.ready && e.stale) { showCanvas(e); drawOverlay(); rebuild(e); return; }
+      // v24278: a floor of the store says it is up, as a new one does. The map
+      // or the pictures had taken the planet down (teardown), and it came back
+      // drawn but never shown.
+      if (e.ready && e.day) { showCanvas(e); drawOverlay(); becomeReady(); shade(e, function () { if (cur === e) drawOverlay(); }); return; }
+      if (e.ready && e.stale) { showCanvas(e); drawOverlay(); becomeReady(); rebuild(e); return; }
       return;   // still being lit: the floor on screen stays until it is
     }
     if (Date.now() < retryAt) { cur = null; blank(); return; }

@@ -6,10 +6,13 @@
   // The page itself (window; globalThis under node): the tables of the
   // boards that js/shared-names.js puts on it are read off it as a row is
   // drawn (AIRLINES, below).
-  const api = factory(schema, strings, root);
+  // The colours and the light of an airport's logo, as the flight list has
+  // them (js/airport-colours.js), loaded before this file too.
+  const colours = root && root.OrionAirportColours || (typeof require === 'function' ? require('./airport-colours.js') : null);
+  const api = factory(schema, strings, root, colours);
   if (typeof module === 'object' && module.exports) module.exports = api;
   if (root) root.OrionStudioRender = api;
-})(typeof globalThis !== 'undefined' ? globalThis : this, function (Schema, Strings, page) {
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (Schema, Strings, page, Colours) {
   'use strict';
 
   // ── PASSENGER WORDS ─────────────────────────────────────────────────────
@@ -22,6 +25,15 @@
     return Strings && Strings.isLang(l) ? l : 'en';
   }
   function T(key, context) { return Strings ? Strings.bs(key, langOf(context)) : ''; }
+  // The airport in the language on screen: where the boards have its name in
+  // nine languages (apHdr and its code) and the design has that same airport,
+  // a French screen writes it in French. Any other name stays as it is.
+  function airportSaid(context) {
+    const name = context.airport.name || '';
+    const key = name && Strings ? Strings.keyForEnglish(name, 'apHdr' + context.airport.iata) : '';
+    if (key) return T(key, context);
+    return name || TF('airportNamed', context, { IATA: context.airport.iata });
+  }
   // v23995 — the weather's condition in the canvas's language: the store's
   // weather word (a key the data names, or the store entry whose English the
   // data's condition is). An unknown condition shows nothing, never the
@@ -183,7 +195,7 @@
     const weather = context.weather || {};
     return {
       'airport.iata': context.airport.iata,
-      'airport.name': context.airport.name || TF('airportNamed', context, { IATA: context.airport.iata }),
+      'airport.name': airportSaid(context),
       'airport.host': context.airport.siteHost || '',
       'time': context.clock.time,
       'date': context.clock.date,
@@ -222,6 +234,11 @@
       'flight.gate', 'flight.time', 'flight.status', 'gate', 'arrival.flight', 'arrival.belt', 'weather.temp', 'weather.condition'];
   }
 
+  // which parts take the Surface setting: the tables and the gate panel have
+  // it as their ground, words and a clock get one behind them. The others are
+  // drawn with their own; the setting is not offered for them (studio.js)
+  const SURFACED = ['flight-table', 'claim-table', 'gate-flight', 'text', 'clock'];
+  function takesSurface(type) { return SURFACED.indexOf(type) !== -1; }
   function surfaceClass(module) {
     const surface = module.props && module.props.surface;
     if (surface === 'glass') return ' mod-surface-glass';
@@ -268,11 +285,11 @@
 
   function headerContent(module, context) {
     const title = module.props.title
-      ? resolveTokens(module.props.title, context)
+      ? typed(module, 'title', context)
       : escapeHTML(defaultTitle(context));
     const airportName = module.props.brandName
-      ? resolveTokens(module.props.brandName, context)
-      : escapeHTML(context.airport.name || TF('airportNamed', context, { IATA: context.airport.iata }));
+      ? typed(module, 'brandName', context)
+      : escapeHTML(airportSaid(context));
     const brandLogo = context.brandLogo
       ? '<img class="fx-brand-logo" src="' + escapeHTML(context.brandLogo) + '" alt="">'
       : '<span class="fx-orbit"></span>';
@@ -413,23 +430,23 @@
     if (picture) {
       // the picture fills the zone; words typed for it sit on it, in the
       // language on screen (no greeting over a picture nobody captioned)
-      const words = (module.props.headline ? '<b>' + resolveTokens(module.props.headline, context) + '</b>' : '') +
-        (module.props.body ? '<span>' + resolveTokens(module.props.body, context) + '</span>' : '');
+      const words = (module.props.headline ? '<b>' + typed(module, 'headline', context) + '</b>' : '') +
+        (module.props.body ? '<span>' + typed(module, 'body', context) + '</span>' : '');
       return '<div class="fx-image fx-ad-picture" style="position:relative">' +
         '<img src="' + escapeHTML(picture) + '" alt="" style="object-fit:cover">' +
         (words ? '<div class="mod-band" style="position:absolute;left:0;right:0;bottom:0;height:auto;padding:.7em 3%;border-radius:0;background:rgba(6,16,31,.84)">' + words + '</div>' : '') + '</div>';
     }
     // v23970 — an ad with no copy yet greets in the screen's language; the
     // English sample lines it carried showed on any screen left unedited.
-    const headline = module.props.headline ? resolveTokens(module.props.headline, context) : escapeHTML(T('greetBoard', context));
-    const body = module.props.body ? resolveTokens(module.props.body, context) : '';
+    const headline = module.props.headline ? typed(module, 'headline', context) : escapeHTML(T('greetBoard', context));
+    const body = module.props.body ? typed(module, 'body', context) : '';
     return '<div class="preview-ad mod-fill" data-fit><small class="ad-label">' + escapeHTML(TU('advertisement', context)) + '</small><b class="ad-head">' + headline + '</b><small class="ad-body">' + body + '</small></div>';
   }
 
   function weatherFooterContent(module, context) {
     const weather = context.weather || {};
     const temperature = weather.temperature != null ? weather.temperature + '°' + (weather.unit || 'C') : '—';
-    const ticker = module.props.ticker ? resolveTokens(module.props.ticker, context)
+    const ticker = module.props.ticker ? typed(module, 'ticker', context)
       : escapeHTML(T('greetBoard', context)) + ' · ' + resolveTokens('{airport.name}', context);
     const chip = context.nextLanguage ? escapeHTML(context.nextLanguage) : escapeHTML(String(context.language || 'EN').toUpperCase());
     return '<div class="fx-footer"><span class="fx-temp">' + wxIconHTML(weather) + escapeHTML(temperature) + '<small>' + escapeHTML(wxWord(weather, context)) + '</small></span>' +
@@ -465,7 +482,7 @@
   function boardingStateContent(module, context) {
     const departure = firstRow(context, 'departures');
     const text = module.props.body
-      ? resolveTokens(module.props.body, context)
+      ? typed(module, 'body', context)
       : escapeHTML(departure[0]) + ' · ' + escapeHTML(statusText(departure[4], context)) + ' · ' + escapeHTML(T('gateWord', context)) + ' ' + escapeHTML(departure[2]);
     return '<div class="mod-band" data-fit>' + text + '</div>';
   }
@@ -479,35 +496,1350 @@
 
   function messageContent(module, context, fallbackTitle, fallbackBody) {
     // the fallbacks are store keys; a body may carry a {token} for the data
-    const title = resolveTokens(module.props.title || T(fallbackTitle, context), context);
-    const body = resolveTokens(module.props.body || TF(fallbackBody, context, { BELT: '{arrival.belt}' }), context);
+    const title = module.props.title ? typed(module, 'title', context) : resolveTokens(T(fallbackTitle, context), context);
+    const body = module.props.body ? typed(module, 'body', context) : resolveTokens(TF(fallbackBody, context, { BELT: '{arrival.belt}' }), context);
     return '<div class="mod-band" data-fit><b>' + title + '</b><span>' + body + '</span></div>';
   }
 
-  function airlineBrandContent(module, context) {
-    const airline = escapeHTML(module.props.airline || 'AIR CANADA');
-    const counters = escapeHTML(module.props.counters || TF('countersRange', context, { RANGE: '01–04' }).toLocaleUpperCase());
-    return '<div class="mod-header mod-checkin" data-fit><div><h2>' + airline + '</h2><small>' + escapeHTML(context.airport.name || '') + '</small></div><div></div><div><h2>' + counters + '</h2><small>' + escapeHTML(context.clock.time) + '</small></div></div>';
+  // ── CHECK-IN: ONLY WHAT IS KNOWN (v24278) ───────────────────────────────
+  // A check-in screen named Air Canada when nobody had picked an airline,
+  // put the first departure of any airline under that name, called every
+  // counter open, and gave a waiting time that nothing measures. Now:
+  //   - the airline is the one staff picked (props.airline, its two-letter
+  //     code; an older design may hold a name, shown as it was typed). None
+  //     picked is all the airlines, under the name of the airport;
+  //   - the flights are the next departures of that airline, from the rows of
+  //     the screen, and a line of the store says when there are none;
+  //   - the counters are the ones staff gave (counterFrom to counterTo; the
+  //     count of an older design is 1 to n), closed where staff closed them
+  //     (closedCounters);
+  //   - a line about the queue is what staff typed. With nothing typed it is
+  //     not drawn: the editor alone shows where it goes, with no number.
+  const COUNTERS_MAX = 12;       // on one screen (the server keeps the same)
+  const CHECKIN_FLIGHTS_MAX = 8;
+
+  /** null for all the airlines, else { code, name } (code '' for a typed name). */
+  function airlineOf(value) {
+    const text = String(value == null ? '' : value).trim();
+    if (!text) return null;
+    const code = text.toUpperCase();
+    if (/^([A-Z]{2}|[A-Z][0-9]|[0-9][A-Z])$/.test(code)) {
+      const name = page ? ownValue(page.FIDS_SHARED_AIRLINE, code) : undefined;
+      return { code: code, name: typeof name === 'string' ? name.trim() : '' };
+    }
+    return { code: '', name: text };
   }
+
+  /** The rows of an airline: every flight the boards show under its name, the
+      ones its partners fly for it too (the same name under another code). A
+      typed name that no airline has filters nothing. */
+  function rowsOfAirline(rows, airline) {
+    if (!airline) return rows;
+    if (airline.code) return rows.filter(function (row) { return airlineCode(row[0]) === airline.code || (!!airline.name && airlineFromFlight(row[0]).name === airline.name); });
+    const wanted = airline.name.toLowerCase();
+    const names = page && page.FIDS_SHARED_AIRLINE || {};
+    if (!Object.keys(names).some(function (code) { return String(names[code]).trim().toLowerCase() === wanted; })) return rows;
+    return rows.filter(function (row) { return airlineFromFlight(row[0]).name.toLowerCase() === wanted; });
+  }
+
+  function counterNumber(value) {
+    const number = Math.round(Number(value));
+    return value !== undefined && value !== null && value !== '' && number >= 1 && number <= 99 ? number : null;
+  }
+
+  /** The counters of the screen, { from, to }: 12 at most. */
+  function counterRange(props) {
+    let from = counterNumber(props.counterFrom);
+    let to = counterNumber(props.counterTo);
+    if (from === null && to === null) return { from: 1, to: Math.min(8, Math.max(2, Math.round(Number(props.counters)) || 4)) };
+    if (from === null) from = Math.max(1, to - COUNTERS_MAX + 1);
+    if (to === null) to = from;
+    if (to < from) { const first = to; to = from; from = first; }
+    return { from: from, to: Math.min(to, from + COUNTERS_MAX - 1) };
+  }
+
+  // Did staff say which counters? With none chosen a TV has no counter strip
+  // (the flights take its place) and the editor asks: 1 to 4 was a guess.
+  function countersChosen(props) {
+    return !!props && (counterNumber(props.counterFrom) !== null || counterNumber(props.counterTo) !== null || counterNumber(props.counters) !== null);
+  }
+
+  // ── CHECK-IN: A SISTER OF THE GATE AND THE FLIGHT LIST (v24277) ──────────
+  // The screen hangs beside the boards, so it is drawn with what they are
+  // drawn with: the typeface and the languages of the airport, the band of
+  // the gate sign in the colours of the airline (with no airline, the band of
+  // the departures list), the rows and the status colours of that list, the
+  // cards of the gate, and the winter snow in December.
+  //
+  // What is in a file both pages load is read from it (shared-names.js,
+  // board-strings.js, css/font.css, the art). What the boards keep inside
+  // fids-core.js, which is far too big for a TV stick to load for this, is
+  // copied below; tests/studio-checkin-look.test.js holds every copy equal.
+
+  // The carrier colours of the gate sign: the colour of the tab at its right
+  // (AIRLINE_ACCENT), then its dark (BANNER_COLOR_SPEC with
+  // data/airline-colors.js over it), where it has one.
+  const CK_COLOURS = Object.freeze({
+    '0N': '#B01117', '2L': '#CF0018', '3H': '#231F20 #231F20', '3U': '#D8000F', '4C': '#1B0088 #1B0088', '4N': '#F47B21 #0F2A55', '4T': '#222832 #1C2026',
+    '4Y': '#003E7B', '5J': '#FEEC68', '5T': '#BA0C2F #BA0C2F', '6E': '#001B94', '8P': '#0C3473', '9E': '#003366', '9K': '#1F4FA2 #1F4FA2', '9L': '#D82F2E',
+    '9M': '#D42E12 #B52720', '9X': '#ED030F', A3: '#002677', AA: '#0078D2 #101820', AC: '#D82F2E #0A0A0A', AD: '#040042', AF: '#051039 #051039', AH: '#E2231A',
+    AI: '#C82E32', AK: '#E32526', AM: '#0B2343 #0B2343', AN: '#313E64 #0C233F', AR: '#0078BE', AS: '#01426A #01426A', AT: '#C20831 #690A22', AV: '#FF0000 #202020',
+    AY: '#0C0243', AZ: '#0171CF', B6: '#003876 #003876', BA: '#2E5DA4 #075AAA', BF: '#00ACE7', BG: '#00803E', BI: '#645138 #412D12', BQ: '#1F5FBF #1B2A4A',
+    BR: '#00A64F', BT: '#152649', BW: '#813F98', BY: '#70CBF4', CA: '#002569', CI: '#3E62AD', CJ: '#2E5DA4', CM: '#0032A0 #0032A0', CS: '#FF0000', CX: '#005D63',
+    CZ: '#0093D0', D7: '#E32526 #8D1414', D8: '#EB0324', DE: '#F08200', DI: '#EB0324', DL: '#003366 #003366', DM: '#520E77 #520E77', DY: '#EB0324', EC: '#FF6600',
+    EI: '#006472', EK: '#D71921 #D71921', ET: '#5E8F4D', EW: '#B4175E', EY: '#C4921B', F8: '#7AFF94 #1C1C1C', F9: '#0F6744 #0E5FB0', FB: '#DCDDDE', FC: '#007DC8',
+    FD: '#E32526 #8D1414', FI: '#001B71', FJ: '#473729', FR: '#073590', G3: '#FF7020', G4: '#1166FF', G6: '#001A2A #001A2A', GA: '#008B99', GF: '#A38E5D',
+    GM: '#FF0000', GS: '#ED1C24', H2: '#50015C', H8: '#50015C', HA: '#4B2D89 #4B286D', HF: '#027031 #027031', HO: '#7C0044', HU: '#E60012', HV: '#05CE78',
+    HX: '#DA2129', HY: '#254A88', I2: '#D71920', IB: '#DC1C2E #D7192D', JD: '#EA4237', JJ: '#1B0088', JL: '#CC0000', JQ: '#FF5115', JU: '#0C2752',
+    JV: '#910028 #910028', JX: '#996A4E', KC: '#1C2B4F', KE: '#051766', KG: '#004B85 #072F67', KL: '#00A1DE #003876', KM: '#AA0000', KP: '#6C321A #6C321A',
+    KQ: '#ED1C24', KU: '#1C2A5B', KX: '#419629', LA: '#1B0088 #1B0088', LF: '#003082 #003082', LH: '#0A1D3D #05164D', LL: '#00B7C8', LM: '#E2241C', LO: '#252668',
+    LS: '#E2231A', LX: '#E60005', LY: '#1B358F', ME: '#007B5E', MF: '#008CD5', MH: '#174887', MO: '#250E5C #10243F', MQ: '#0078D2', MS: '#00265D', MU: '#1B1D80',
+    MX: '#001633', N0: '#20417C', NH: '#0B318F', NO: '#279BD4', NZ: '#231F20', OB: '#0D2B60 #0D2B60', OH: '#0078D2', OM: '#164194', OO: '#1C4E9C', OS: '#D81E05',
+    OU: '#19386E', OZ: '#D60815', P6: '#1F5FBF', PB: '#183677 #183677', PC: '#FDC33C', PD: '#254D87 #152C53', PK: '#064D2F', PR: '#001F60', PT: '#0078D2',
+    PX: '#D83A4E', Q6: '#000000', QF: '#DF0000', QK: '#D82F2E #0A0A0A', QN: '#62142E', QR: '#5C0931 #5C0931', QS: '#004289', QX: '#01426A', QZ: '#E32526',
+    RJ: '#6B6969', RK: '#073590', RO: '#1E3A5F', RV: '#D82F2E #0A0A0A', S4: '#002857', SA: '#003DA5', SB: '#353E75', SG: '#E51937', SK: '#000066', SN: '#E5002B',
+    SP: '#183677 #183677', SQ: '#FCB130', SV: '#0A6937', SY: '#034484', TB: '#70CBF4', TG: '#330066', TK: '#C8102E', TN: '#2DCCD3', TO: '#05CE78', TP: '#46A41A',
+    TR: '#FFE900', TS: '#00B3F0 #0F4C81', U2: '#FF6600', UA: '#0033A0 #0033A0', UL: '#B5D5F1', UP: '#1F6BA6', UX: '#2D69E1', VA: '#E10A0A', VJ: '#D91A21 #6F0000',
+    VL: '#05164D #05164D', VN: '#005E80', VS: '#DA0530', VY: '#FFCC00', W4: '#D3007F', W6: '#D3007F', WB: '#005DAF', WG: '#F7941D #0B1F3A', WK: '#CF0A2C',
+    WL: '#0A2D79 #0A2D79', WN: '#304CB2 #304CB2', WP: '#CD342B', WR: '#00B2A9', WS: '#00B2A9 #003366', WT: '#CD342B #CD342B', WY: '#00728E', X3: '#70CBF4',
+    XC: '#EB2227', XP: '#502E90', XQ: '#EE5F2A', XR: '#EB2227', XY: '#00BBB4', Y4: '#000000', YN: '#272626 #272626', YP: '#0B3D91 #1C3050', YV: '#13294B',
+    Z0: '#20417C', ZH: '#CC0327', ZL: '#003F74', ZX: '#D82F2E'
+  });
+  // The cards of the gate sign of each airline: the plate, the colour of the
+  // discs, the ink on them, the emblem in the first disc, the line under the
+  // labels (_gateCardPaint, _gateColumnLook, _gateOrbParts, the third colour of
+  // data/airline-colors.js). A point, or nothing more, is the rule: the plate of
+  // fine lines in a shade of its colour, discs in its colour, white ink, its
+  // tile of shared-names.js filling the disc, a line in its colour. An emblem:
+  // F fills the disc, M stands inside it in its own colours, I inside it in
+  // white, E and W the same two from edge to edge, O has a ring of its own for
+  // the edge; then its file (.svg, and ~ is the folder of the tiles), or with no
+  // file its emblem of shared-names.js. A dash: none, its code in letters.
+  const CK_GATE = Object.freeze({
+    '0N': '. #FFFFFF #B01117', '2L': '. #FFFFFF #CF0018 M/logos/symbols/airlines/2L',
+    '3H': '. #FFFFFF #F1471D F/logos/airlines/canadian-regional/airinuit-emblem #4A4A4D', '3U': 'black-faint-waves',
+    '4C': '. #FFFFFF #1B0088 M/logos/symbols/airlines/LA', '4N': '. . #0F2A55 F', '4T': '. #FFFFFF #222832 . #3FB3E2', '4Y': '. #FFFFFF #003E7B M',
+    '5J': 'grey-wave . #1B2430', '5T': '. . . F', '6E': '. #FFFFFF #001B94 M/logos/symbols/airlines/6E', '8P': 'grey-wave . . F',
+    '9E': 'dl-waves #E01933 . F/logos/airlines/us-major/delta-glossy-orb.png?v=23225', '9K': 'grey-wave #A6D5EC #1F4FA2 . #A6D5EC',
+    '9L': 'ac-front-black . . I/logos/airlines/canadian/AC.TO', '9M': 'black-faint-waves . . . #927635', '9X': 'grey-wave . . I', A3: 'grey-wave',
+    AA: 'aa-gradient #FFFFFF #0078D2 M', AC: 'ac-front-black . . I/logos/airlines/canadian/AC.TO', AD: 'grey-wave',
+    AF: 'af-navy-lines #FFFFFF #051039 M/logos/airlines/european/air-france-emblem.svg?v=2', AH: 'grey-wave', AI: 'black-faint-waves', AK: 'grey-wave',
+    AM: '. #FFFFFF #0B2343 M/logos/symbols/airlines/AM', AN: '. #FFFFFF #313E64 M/logos/airlines/us-regional/advanced-air-symbol-blue.png #97BEE5',
+    AR: 'grey-wave . . I/logos/symbols/airlines/AR', AS: 'teal-gold . . F~ASA-orb-glossy', AT: 'black-faint-waves . . . #B49360', AV: 'grey-wave', AY: 'grey-wave',
+    AZ: 'black-faint-waves', B6: 'grey-wave', BA: '. #FFFFFF #2E5C99 M/logos/airlines/european/british-airways-speedmarque', BF: 'grey-wave . #1B2430',
+    BG: 'black-faint-waves', BI: 'black-faint-waves . . . #FFE600', BQ: 'black-faint-waves', BR: 'brown-layers', BT: '. #CDDA32 #152649', BW: '. #FFFFFF #813F98 M',
+    BY: 'grey-wave . #1B2430', CA: '. #C6C6D1 #002569', CI: 'black-faint-waves', CJ: '. #FFFFFF #2E5C99 M/logos/airlines/european/british-airways-speedmarque',
+    CM: 'grey-wave', CS: '. . . M', CX: 'brown-layers', CZ: 'grey-wave', D7: 'grey-wave', D8: 'grey-wave . . -', DE: 'black-faint-waves . #111111', DI: 'grey-wave',
+    DL: 'dl-waves #E01933 . F/logos/airlines/us-major/delta-glossy-orb.png?v=23225', DM: '. #FFFFFF #520E77 M #FEC404', DY: 'grey-wave', EC: 'grey-wave . #1B2430',
+    EI: 'brown-layers', EK: 'black-fine-lines', ET: '. #FFFFFF #2E7D32 M/logos/symbols/airlines/ET', EW: 'black-faint-waves', EY: 'grey-wave #BD8B13',
+    F8: 'ac-lines-plate . #1C1C1C -', F9: 'black-faint-waves . . I', FB: '. . #1B2430', FC: 'grey-wave', FD: 'grey-wave',
+    FI: '. #FFFFFF #001B71 M/logos/airlines/european/icelandair-fin', FJ: '. #FFFFFF #473729 M/logos/symbols/airlines/FJ',
+    FR: '. . #F1C933 M/logos/symbols/airlines/FR', G3: 'grey-wave . #1B2430', G4: 'black-faint-waves', G6: '. #FFFFFF #0096DB . #0096DB', GA: 'grey-wave',
+    GF: 'grey-wave', GM: '. . . M', GS: 'grey-wave', H2: 'grey-wave', H8: 'grey-wave', HA: '. #FFFFFF #4B2D89 M', HF: 'black-faint-waves . . . #BF5613',
+    HO: '. #FFFFFF #7C0044', HU: 'black-faint-waves', HV: 'grey-wave . #1B2430', HX: 'black-faint-waves #E60012', HY: '. #F8DA55 #254A88',
+    I2: 'black-faint-waves #DC1C2E', IB: 'black-faint-waves', JD: 'grey-wave #ED1C24', JJ: '. #FFFFFF #1B0088 M/logos/symbols/airlines/LA',
+    JL: 'black-faint-waves #E50012', JQ: 'grey-wave #FF5111', JU: '. #FFFFFF #0C2752 M/logos/symbols/airlines/JU', JV: '. #FFFFFF #910028',
+    JX: '. #FFFFFF #996A4E M/logos/symbols/airlines/JX', KC: '. #FFFFFF #1C2B4F M/logos/symbols/airlines/KC',
+    KE: 'grey-wave #FFFFFF #051766 O/logos/symbols/airlines/KE', KG: 'black-faint-waves . . . #52A221', KL: 'brown-waves #009FD9 #072B45', KM: 'black-faint-waves',
+    KP: '. #FFFFFF #6C321A . #F2A41E', KQ: 'black-faint-waves', KU: '. #FFFFFF #1C2A5B M/logos/symbols/airlines/KU', KX: 'grey-wave',
+    LA: '. #FFFFFF #1B0088 M/logos/symbols/airlines/LA', LF: 'grey-wave . . . #0097D9', LH: 'gold-wave . . W/logos/symbols/airlines/LH', LL: 'grey-wave . #1B2430 F',
+    LM: 'grey-wave', LO: 'grey-wave #FFFFFF #252668 E/logos/symbols/airlines/LO', LS: 'grey-wave', LY: '. #FFFFFF #1B358F M', ME: 'black-faint-waves',
+    MF: 'grey-wave . . I/logos/symbols/airlines/MF', MH: '. #FFFFFF #174887 M/logos/symbols/airlines/MH', MO: 'grey-wave',
+    MQ: 'aa-gradient #FFFFFF #0078D2 M/logos/airlines/us-major/american-flight-symbol', MS: 'grey-wave', MX: 'grey-wave', N0: 'grey-wave #C0DBF9 #20417C',
+    NH: 'grey-wave', NO: 'grey-wave', NZ: '. . . F~NZ-Emblem', OB: 'grey-wave', OH: 'aa-gradient #FFFFFF #0078D2 M/logos/airlines/us-major/american-flight-symbol',
+    OM: 'grey-wave', OO: 'black-faint-waves', OS: 'black-faint-waves', OU: 'grey-wave', OZ: '. #FFFFFF #E60013 M/logos/symbols/airlines/OZ', P6: 'black-faint-waves',
+    PB: '. #FCA404 #183677 I~PB-arrow.svg?v=3', PC: 'grey-shapes . #323A47', PD: 'pd-lines-gray #FFFFFF #152C53 M/logos/airlines/canadian/porter/porter-p-navy',
+    PK: 'grey-wave', PR: '. #FFFFFF #001F60 M/logos/symbols/airlines/PR', PT: 'aa-gradient #FFFFFF #0078D2 M/logos/airlines/us-major/american-flight-symbol',
+    PX: 'grey-wave', Q6: 'grey-wave . . F~VOI', QF: 'black-faint-waves . . I/logos/symbols/airlines/QF-mono', QK: 'ac-front-black . . I/logos/airlines/canadian/AC.TO',
+    QN: '. #FFFFFF #62142E', QR: 'wave #FFFFFF #5C0931', QS: 'grey-wave', QX: 'teal-gold . . F~ASA-orb-glossy', QZ: 'grey-wave', RJ: 'black-faint-waves',
+    RK: '. . #F1C933 M/logos/symbols/airlines/FR', RO: 'grey-wave #FFFFFF #1E3A5F E/logos/symbols/airlines/RO',
+    RV: 'ac-front-black . . I/logos/airlines/canadian/AC.TO', S4: 'grey-wave #6ECEF0 #002857', SA: 'grey-wave', SB: 'black-faint-waves #1D498A', SG: 'grey-wave',
+    SK: 'grey-wave #2B3087', SN: 'black-faint-waves', SP: '. #FCA404 #183677 I~PB-arrow.svg?v=3', SQ: '. #1D4886', SV: 'black-faint-waves', SY: 'grey-wave',
+    TB: 'grey-wave . #1B2430', TG: '. #FFFFFF #330066 M/logos/symbols/airlines/TG', TK: '. . . F/logos/symbols/airlines/TK', TN: 'grey-wave . #1B2430',
+    TO: 'grey-wave . #1B2430', TP: 'grey-wave', TR: 'black-faint-waves . #000000', TS: 'ts-wing . . M~TSC-star-white', U2: 'grey-wave . #1B2430',
+    UA: 'blue-modern . . F #69B3E7', UL: 'grey-wave . #1B2430', UP: 'black-faint-waves', UX: 'black-faint-waves . . I/logos/symbols/airlines/UX',
+    VA: 'black-faint-waves', VJ: 'black-faint-waves . . . #FBB612', VL: '. #FFAD00 #05164D . #6E8BB7', VN: 'black-faint-waves',
+    VS: 'black-faint-waves . . M/logos/symbols/airlines/VS', VY: 'grey-shapes . #4D4D4D', W4: 'black-faint-waves', W6: 'black-faint-waves', WB: '. #F9E20E #1C4E9D',
+    WG: 'grey-wave . #1B2430', WK: 'black-faint-waves', WL: 'grey-wave . . . #65A050', WN: '. #FFFFFF #304CB2 M/logos/symbols/airlines/WN', WP: '. #FFFFFF #CD342B',
+    WS: 'ws-arcs . . I/logos/symbols/airlines/WS-mono', WT: '. #FFFFFF #CD342B', WY: 'black-faint-waves', X3: 'grey-wave . #1B2430', XC: 'grey-wave', XP: '. . . M',
+    XQ: 'grey-wave', XR: 'grey-wave', XY: 'grey-wave . #1B2430', Y4: 'grey-wave', YN: '. #FDD49A #272626 . #FDD49A', YP: 'grey-wave', YV: 'grey-wave',
+    Z0: 'grey-wave #C0DBF9 #20417C', ZH: 'black-faint-waves', ZL: 'grey-wave', ZP: '. #FFFFFF #0033A1 E/logos/symbols/airlines/ZP',
+    ZX: 'ac-front-black . . I/logos/airlines/canadian/AC.TO'
+  });
+  const CK_HOW = Object.freeze({ F: 'is-fill', M: 'is-mark', I: 'is-ink', E: 'is-full', W: 'is-full-ink', O: 'is-over' });
+  // The plates (textures/): the file, the colour under it, the ink of the
+  // words (a point: white), then of On time, Delayed and Cancelled
+  // (css/display-overrides.css).
+  const CK_PLATES = Object.freeze({
+    'ac-front-black': 'ac-front-black.jpg?v=22905 #0B0E14', 'ac-lines-plate': 'ac-lines-plate.jpg?v=23130 #101214',
+    'aa-gradient': 'plate-aa-gradient.jpg?v=23098 #7BA5BE #002745 #056F4A #B45309 #A51D1D', 'af-navy-lines': 'plate-af-navy-lines.jpg?v=24215 #051039',
+    'black-faint-waves': 'plate-black-faint-waves.jpg?v=24155 #0E0F11', 'black-fine-lines': 'plate-black-fine-lines.jpg?v=24155 #161616',
+    'blue-modern': 'plate-blue-modern.jpg?v=22904 #0B0E14', 'brown-layers': 'plate-brown-layers.jpg?v=24155 #291A0D', 'brown-waves': 'plate-brown-waves.jpg?v=24155 #2E1D0A',
+    'dl-waves': 'plate-dl-waves.jpg?v=23112 #061152', 'gold-wave': 'plate-gold-wave.jpg?v=22904 #0B0E14 #12161D #056F4A #E8A400 #A51D1D',
+    'grey-shapes': 'plate-grey-shapes.jpg?v=24155 #37343A . #5CDCAD #FBBF24 #FBB6B6', 'grey-wave': 'plate-grey-wave.jpg?v=24155 #3E403F . #34D399 #FBBF24 #FA9E9E',
+    'pd-lines-gray': 'plate-pd-lines-gray.jpg?v=23128 #313C50', 'teal-gold': 'plate-teal-gold.jpg?v=22904 #0B0E14', 'ts-wing': 'plate-ts-wing.jpg?v=23003 #12192A',
+    wave: 'plate-wave.jpg?v=22904 #0B0E14 #12161D #056F4A #E8A400 #A51D1D', 'ws-arcs': 'plate-ws-arcs.jpg?v=23021 #0E2438'
+  });
+  // The tabs of the labels that are not the colour of the airline with white
+  // words: top, foot, words, and the line where it is another one.
+  const CK_LABELS = Object.freeze({
+    AC: '#CFCBC2 #B6B1A7 #14171B', QK: '#CFCBC2 #B6B1A7 #14171B', RV: '#CFCBC2 #B6B1A7 #14171B', WS: '#003366 #003366 #FFFFFF #FFFFFF', PD: '#F4EEE2 #E7DECB #152C53',
+    F8: '#8CFF9E #6FE886 #0E1512', AF: '#FFF #EEF2F7 #051039', DL: '#003366 #003366 #FFFFFF #C8102E'
+  });
+  // The gates whose band has no folds in its paper.
+  const CK_FLAT_BANDS = 'PD DL F8';
+  // The lettering that stands alone on a light band (STAR_ALLIANCE_LOCKUP,
+  // logos/airlines/star-lockups/), the files of carriers whose lettering
+  // needs another cut there (BANNER_LIGHT_LOGO), and the carriers whose
+  // lettering is their whole mark (_NO_BANNER_EMBLEM).
+  const CK_LOCKUPS = 'AC MS LH UA TK SK OS LX A3 NZ CM SQ SN RV ZX 9L';
+  const CK_LIGHT_ART = Object.freeze({
+    '5T': '/logos/airlines/canadian-regional/canadian-north.svg',
+    WR: '/logos/airlines/canadian/westjet-2025/WestJet-Encore-logo-colour.svg',
+    YP: '/logos/airlines/canadian-regional/Perimeter_Aviation_Logo.svg',
+    F8: '/logos/airlines/canadian/flair-mark-black.png',
+    '4N': '/logos/airlines/canadian-regional/airnorth.svg',
+    MO: '/logos/airlines/canadian-regional/calmair.svg',
+    BQ: '/logos/airlines/canadian-regional/pascan-wordmark-color.svg',
+    P6: '/logos/airlines/canadian-regional/pascan-wordmark-color.svg',
+    '3H': '/logos/airlines/canadian-regional/airinuit.svg',
+    BA: '/logos/airlines/european/british-airways-stacked.svg'
+  });
+  const CK_LETTERING_ALONE = 'PD';
+  // The fonts an airport may have (FIDS_APPROVED_FONT_STACKS); the board's own
+  // is Bricolage Grotesque. The faces are css/font.css.
+  const CK_FONTS = Object.freeze({
+    cabinet: "'Cabinet Grotesk', -apple-system, BlinkMacSystemFont, sans-serif",
+    'cabinet-light': "'Cabinet Grotesk Light', -apple-system, BlinkMacSystemFont, sans-serif",
+    'cabinet-medium': "'Cabinet Grotesk Medium', -apple-system, BlinkMacSystemFont, sans-serif",
+    'cabinet-bold': "'Cabinet Grotesk Bold', -apple-system, BlinkMacSystemFont, sans-serif",
+    'cabinet-extrabold': "'Cabinet Grotesk Extrabold', -apple-system, BlinkMacSystemFont, sans-serif",
+    'cabinet-black': "'Cabinet Grotesk Black', -apple-system, BlinkMacSystemFont, sans-serif",
+    bricolage: "'Bricolage Grotesque', -apple-system, BlinkMacSystemFont, sans-serif",
+    'bricolage-semicond': "'Bricolage Grotesque SemiCond', -apple-system, BlinkMacSystemFont, sans-serif",
+    'bricolage-cond': "'Bricolage Grotesque Cond', -apple-system, BlinkMacSystemFont, sans-serif",
+    possibility: "'Possibility', 'Bricolage Grotesque', -apple-system, BlinkMacSystemFont, sans-serif",
+    'ac-nord-display': "'AC Nord Display', 'AC Nord Text', -apple-system, BlinkMacSystemFont, sans-serif",
+    'ac-nord-text': "'AC Nord Text', -apple-system, BlinkMacSystemFont, sans-serif",
+    'ac-nord-display-regular': "'AC Nord Display Regular', 'AC Nord Display', sans-serif",
+    'ac-nord-display-medium': "'AC Nord Display Medium', 'AC Nord Display', sans-serif",
+    'ac-nord-display-bold': "'AC Nord Display Bold', 'AC Nord Display', sans-serif",
+    'ac-nord-display-heavy': "'AC Nord Display Heavy', 'AC Nord Display', sans-serif",
+    'ac-nord-text-light': "'AC Nord Text Light', 'AC Nord Text', sans-serif",
+    'ac-nord-text-regular': "'AC Nord Text Regular', 'AC Nord Text', sans-serif",
+    'ac-nord-text-italic': "'AC Nord Text Italic', 'AC Nord Text', sans-serif",
+    'ac-nord-text-medium': "'AC Nord Text Medium', 'AC Nord Text', sans-serif",
+    'ac-nord-text-bold': "'AC Nord Text Bold', 'AC Nord Text', sans-serif",
+    'ac-nord-text-heavy': "'AC Nord Text Heavy', 'AC Nord Text', sans-serif"
+  });
+  // The airports whose mark the gate sign has (gids.html .octb-apmark); the
+  // others have their code in letters there.
+  const CK_AIRPORT_MARKS = Object.freeze({ YQM: '/logos/airports/mark-CYQM-colour.svg', SYD: '/logos/airports/mark-YSSY-colour.svg' });
+  // The ground of a whole row, by its status, as the departures list paints it
+  // (css/flight-display.css, css/display-overrides.css); any other status is a
+  // plain row in the colours of the list.
+  const CK_STATE = Object.freeze({ 'Final call': 'final', 'Gate closed': 'shut', 'Departed': 'shut', 'Delayed': 'late', 'Cancelled': 'off', 'Diverted': 'away' });
+  // The looks of the departures list for an airport with no palette of its own
+  // (css/flight-display.css, css/display-overrides.css): the two rows, what is
+  // behind them, their ink.
+  const CK_LOOKS = Object.freeze({ 'tus-teal': '#1E7EB8 #2DA4C4 #0D4D8B #FFFFFF', 'tus-teal-deep': '#117C8A #2DA4C4 #0A5563 #FFFFFF', mist: '#E7E3DD #DDD7D0 #C7D2DD #16283C' });
+  // The countries with no winter snow in December (_fidsChristmasOn). A design
+  // does not always say its country: the airports with the snow are then those
+  // with New Year below, but for these two short lists.
+  const CK_NO_CHRISTMAS = 'AE BH KW OM QA SA DZ MA TN EG ET IL TR CN JP TH VN TW IR AF LY MV YE';
+  // New Year, 31 December and 1 January: the countries without it
+  // (_fidsNewYearOn), and the airports of the boards that have it whose country
+  // a design does not say (every one but those of Canada and the United States,
+  // which ckCountry knows).
+  const CK_NO_NEW_YEAR = 'EG ET IL IN LK OM QA SA PK IR AF';
+  const CK_SNOW_ONLY = 'BLR BOM CMB DEL ISB';
+  const CK_YEAR_ONLY = 'ADB ALG AUH BAH BKK CAN CMN DMK DWC DXB HAN HND IST ITM KIX KWI NRT PEK PKX PVG SAW SHA TAO TPE TUN';
+  const CK_NEW_YEAR_AT = 'ABV ABZ ACE ADB AEP AGP AKL ALC ALG AMM AMS ARN ATH AUA AUH BAH BCM BCN BDS BER BFS BGY BHD BHX BIO BKK BLL BLQ BMA BNE BOG BOJ BRS BRU BSL BUD BVA ' +
+    'CAN CBR CDG CFN CFU CGH CGK CIA CLJ CMN CPH CPT CUN CWL DMK DND DUB DUS DWC DXB EDI EMA EXT EZE FAO FCO FLR FRA GCI GCM GIG GLA GMP GRO GRU GUA GVA ' +
+    'HAJ HAM HAN HBA HEL HKG HND IBZ ICN INV IOM IST ITM JER JNB KEF KGL KIN KIR KIX KRK KUL KWI LBA LCA LCJ LCY LDY LGW LHR LIM LIN LIS LOS LPB LPL LST ' +
+    'LTN LUX LYS MAD MAN MBJ MEL MEX MLA MNL MRS MUC MXP NAP NAS NBO NCE NCL NRT NTE OPO ORK ORY OSL OTP PDL PEK PKX PMI POS PRG PSA PUJ PVG PVR REU RIX ' +
+    'RMO RMU SAL SAW SCL SCQ SDU SHA SIN SJD SJO SNN SOF SOU SPU STN STR SVQ SXM SYD TAO TIA TLS TPE TRS TUN VCE VIE VLC VRA VRN WAW ZAG ZRH';
+  const CK_NEW_YEAR_ART = '/holidays/new-year/';
+
+  // ── THE AIRPORT'S OWN RECORD: its languages, its typeface, its logo and the
+  // colours of its rows, from the address the boards read it at. It is asked
+  // for when a check-in screen is first drawn, kept ten minutes, and the page
+  // draws again when it comes in or has changed (both pages draw on resize).
+  // With no answer the screen has what a board has with no record.
+  const CK_RECORDS = 'https://fids-proxy.n-leblanc1984.workers.dev/api/airport-config/';
+  const CK_RECORD_MS = 10 * 60000;
+  const ckRecords = Object.create(null);
+  function airportRecord(iata) {
+    const code = String(iata || '').toUpperCase();
+    if (!/^[A-Z0-9]{3,4}$/.test(code)) return {};
+    const kept = ckRecords[code] || (ckRecords[code] = { record: null, next: 0 });
+    if (page && page.document && typeof page.fetch === 'function' && Date.now() >= kept.next) {
+      kept.next = Date.now() + CK_RECORD_MS;
+      try {
+        kept.asked = Promise.resolve(page.fetch(CK_RECORDS + code, { cache: 'no-store' })).then(function (response) {
+          if (response && response.ok) return response.json();
+          if (response && response.status === 404) return {};
+          throw new Error('no answer');
+        }).then(function (record) {
+          if (!record || typeof record !== 'object' || Array.isArray(record)) return;
+          const was = JSON.stringify(kept.record || {});
+          kept.record = record;
+          if (JSON.stringify(record) !== was) ckDrawAgain();
+        }).catch(function () { kept.next = Date.now() + 60000; });
+      } catch (error) { kept.next = Date.now() + 60000; }
+    }
+    return kept.record || {};
+  }
+  // Read again now: the server named languages that this page does not know of.
+  function airportRecordAgain(iata) {
+    const code = String(iata || '').toUpperCase();
+    if (ckRecords[code]) ckRecords[code].next = 0;
+    airportRecord(code);
+    return Promise.resolve(ckRecords[code] && ckRecords[code].asked);
+  }
+  // THE LANGUAGES THE SCREEN OF A DESIGN SHOWS: its own, else those of its
+  // airport, French first in Quebec. A drawn design that names all nine has
+  // none of its own. Words staff type are needed in these and no others
+  // before the design goes on a TV (missingWords in studio.js, and
+  // studioMissingWords in fids-proxy.js, which holds the same rule).
+  function languagesOf(doc, iata) {
+    const code = iata || doc && doc.airport && doc.airport.iata || '';
+    const named = doc && doc.base ? doc.changes && doc.changes.langs : doc && doc.languages && doc.languages.enabled;
+    const own = Array.isArray(named) && named.length < Strings.LANGS.length ? named.filter(Strings.isLang) : [];
+    return own.length ? Strings.frenchFirst(own, code) : Strings.pairLangs(Strings.resolveLangs({ iata: code, configured: airportRecord(code).langs }).langs, code);
+  }
+  // whether the record of an airport is in, with something in it or not
+  function ckKnown(iata) { const kept = ckRecords[String(iata || '').toUpperCase()]; return !!(kept && kept.record); }
+  // Both pages draw again on resize: something the screen is drawn from came in.
+  function ckDrawAgain() {
+    if (page && typeof page.dispatchEvent === 'function' && typeof page.Event === 'function') page.dispatchEvent(new page.Event('resize'));
+  }
+
+  // ── THE COLOURS OF ITS LOGO, read as the flight list reads them
+  // (js/airport-colours.js): null while the logo is read, and for a logo with
+  // no colours of its own.
+  const ckPalettes = Object.create(null);
+  function ckPalette(iata) {
+    const code = String(iata || '').toUpperCase();
+    const logo = airportRecord(code).logo;
+    const url = logo && typeof logo.url === 'string' ? logo.url : '';
+    if (!Colours || !url || !page || !page.document || typeof page.Image !== 'function') return null;
+    const key = code + '|' + url;
+    const before = ckPalettes[key];
+    if (!before || before.next && Date.now() >= before.next) {
+      const kept = Colours.kept(code, url), tries = before ? before.tries + 1 : 0;
+      ckPalettes[key] = { four: kept, tries: tries, next: 0 };
+      if (!kept) Colours.read(code, url, function (four, from) {
+        // the read of another logo of this airport was under way: asked again
+        if (from !== url) { delete ckPalettes[key]; ckDrawAgain(); return; }
+        ckPalettes[key].four = four || null;
+        if (four) ckDrawAgain();
+        // not read (a TV that starts before its network), or a logo with no
+        // colours: asked again after a minute, then less and less often
+        else ckPalettes[key].next = Date.now() + Math.min(600000, 60000 * Math.pow(2, tries));
+      });
+    }
+    return ckPalettes[key].four;
+  }
+
+  // ── THE SHAPE OF ITS LOGO: how wide it is for its height, known once the
+  // picture is in. The light of the band is as wide as the logo.
+  const ckShapes = Object.create(null);
+  let ckShapesKnown = 0;
+  function ckShape(src) { return ckShapes[src] || 1; }
+  if (page && page.document && typeof page.document.addEventListener === 'function') page.document.addEventListener('load', function (event) {
+    const picture = event.target;
+    if (!picture || picture.tagName !== 'IMG' || !picture.closest || !picture.closest('.ck-head.is-airport .ck-apmark')) return;
+    const src = picture.getAttribute('src'), shape = picture.naturalWidth / picture.naturalHeight;
+    if (!(shape > 0) || !Number.isFinite(shape) || Math.abs(shape - ckShape(src)) < 0.01) return;
+    ckShapes[src] = shape;
+    ckShapesKnown += 1;
+    ckDrawAgain();
+  }, true);
+  // All a picture of a check-in screen is drawn from that comes in after it:
+  // the small pictures are drawn again when this is another one.
+  function airportLook(iata) {
+    const record = airportRecord(iata);
+    return JSON.stringify([record, ckPalette(iata), ckShapesKnown]);
+  }
+
+  // ── TWO LANGUAGES AT A TIME, as the boards: the pair the player gives (the
+  // TV's own, the design's or the airport's); in the editor and the small
+  // pictures the airport's pair, or the one language being looked at when it
+  // is not one of the two.
+  function ckLangs(context) {
+    const given = (Array.isArray(context.languages) ? context.languages : []).filter(function (code) { return Strings && Strings.isLang(code); });
+    return given.length ? given.slice(0, 2) : [langOf(context)];
+  }
+  // the first of the two: the clock is written its way, as on the boards
+  function ckLead(context) { return ckLangs(context)[0]; }
+  function airportPair(context) {
+    const lang = langOf(context);
+    const iata = context.airport && context.airport.iata;
+    if (!Strings || !Strings.resolveLangs) return [lang];
+    const own = Strings.pairLangs(Strings.resolveLangs({ iata: iata, configured: airportRecord(iata).langs }).langs, iata);
+    return own.indexOf(lang) === -1 ? [lang] : own;
+  }
+  // The context in another language: its words, its date and its clock.
+  function ckIn(context, lang) {
+    const clock = context.clock || {};
+    if (lang === langOf(context)) return Object.assign({}, context, { language: lang });
+    return Object.assign({}, context, { language: lang, clock: Object.assign({}, clock, { date: ckDate(context, lang), time: ckClock(context, lang) }) });
+  }
+  function ckHalves(list) {
+    const seen = {};
+    return list.filter(function (half) {
+      const key = String(half.html || '').toLowerCase();
+      if (!key || seen[key]) return false;
+      seen[key] = true;
+      return true;
+    });
+  }
+  // a word of the store in each language, a word that is the same in both once
+  function ckWord(key, context, fields) {
+    return ckHalves(ckLangs(context).map(function (lang) {
+      const word = Strings ? Strings.bs(key, lang) : '';
+      return { lang: lang, key: key, text: fields ? Strings.fill(word, fields, true) : word, html: escapeHTML(fields ? Strings.fill(word, fields, true) : word) };
+    }));
+  }
+  // what staff typed, in each language it was typed in, its tokens filled in
+  // (langs: which of them, when another line has to say the same)
+  function ckTyped(value, context, langs) {
+    const typed = typedLangs(value);
+    const said = typed.length ? langs || spokenOf(typed, ckLangs(context), context) : ckLangs(context);
+    return ckHalves(said.map(function (lang) {
+      const own = ckIn(context, lang);
+      const text = wordsFor(value, own);
+      const html = text ? resolveTokens(text, own) : '';
+      // on a screen that reads from the right, words that read from the left
+      return { lang: lang, text: text, html: html && context.direction === 'rtl' && wayOf(lang) === 'ltr' ? '<bdi dir="ltr">' + html + '</bdi>' : html };
+    }));
+  }
+  // side by side with the bar of the boards between, or one over the other
+  function ckSide(halves, cls) {
+    return halves.map(function (half) { return Strings.half(half.lang, half.html, 'ck-half' + (cls ? ' ' + cls : ''), { key: half.key }); }).join(Strings ? Strings.SEP_HTML : ' ');
+  }
+  function ckStack(halves, cls) {
+    return halves.map(function (half) { return Strings.half(half.lang, half.html, 'ck-half ck-line-half' + (cls ? ' ' + cls : ''), { key: half.key }); }).join('');
+  }
+
+  function ckDate(context, lang) {
+    if (lang === langOf(context) && context.clock && context.clock.date) return context.clock.date;
+    const zone = context.airport && context.airport.timezone;
+    const now = new Date(Number.isFinite(context.nowMs) ? context.nowMs : Date.now());
+    return Strings ? Strings.date(now, lang, { weekday: 'long', month: 'long', day: 'numeric' }, zone || undefined) : '';
+  }
+  // the day in both languages, as on the boards: Dimanche 20 décembre
+  function ckDays(context) {
+    return ckHalves(ckLangs(context).map(function (lang) {
+      const said = ckDate(context, lang), date = said.charAt(0).toUpperCase() + said.slice(1);
+      return { lang: lang, text: date, html: escapeHTML(date) };
+    }));
+  }
+  // A clock on a board is the first language's own: 1:20PM, or 13:20.
+  function ckClock(context, lang) {
+    const minutes = timeToMinutes(context.clock && (context.clock.time24 || context.clock.time));
+    if (minutes === null || !Strings) return String(context.clock && context.clock.time || '');
+    return Strings.clockText(ckTwo(minutes), lang);
+  }
+  function ckTwo(minutes) { return String(Math.floor(minutes / 60)).padStart(2, '0') + ':' + String(minutes % 60).padStart(2, '0'); }
+
+  // ── COLOURS ─────────────────────────────────────────────────────────────
+  function ckRgb(hex) {
+    const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || ''));
+    if (!m) return null;
+    const n = parseInt(m[1], 16);
+    return [n >> 16, (n >> 8) & 255, n & 255];
+  }
+  function ckMix(hex, other, share) {
+    const a = ckRgb(hex), b = ckRgb(other);
+    if (!a || !b) return hex;
+    return '#' + a.map(function (c, i) { return Math.round(c * (1 - share) + b[i] * share).toString(16).padStart(2, '0'); }).join('');
+  }
+  function ckLum(hex) { const c = ckRgb(hex) || [0, 0, 0]; return 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]; }
+  // The legibility floor of the departures list (fids-core.js _fidsInk): a
+  // colour under 3 to 1 on its ground gives way to near black or white. Some
+  // airports have light rows on record, and white words are lost on them.
+  function ckRel(hex) {
+    const c = (ckRgb(hex) || [0, 0, 0]).map(function (v) { const x = v / 255; return x <= 0.04045 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); });
+    return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+  }
+  function ckContrast(a, b) { const x = ckRel(a), y = ckRel(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); }
+  function ckInk(ink, ground) {
+    if (ckRgb(ink) && ckContrast(ink, ground) >= 3) return ink;
+    return ckRel(ground) > 0.45 ? '#111111' : '#FFFFFF';
+  }
+  // a ground white words stand on: dark enough, whatever the carrier
+  function ckDeep(hex) {
+    let deep = hex;
+    for (let step = 0; step < 12 && ckLum(deep) > 48; step += 1) deep = ckMix(deep, '#000000', 0.16);
+    return deep;
+  }
+  function ckCarrier(code) {
+    const own = (ownValue(CK_COLOURS, code) || '#0033A1').split(' ');
+    return { accent: own[0], dark: own[1] || '' };
+  }
+  // the card of the gate sign of an airline
+  function ckGate(code) {
+    const own = (ownValue(CK_GATE, code) || (ownValue(CK_COLOURS, code) ? '' : '. #FFFFFF #0033A1')).split(' ');
+    const at = function (index, rule) { return own[index] && own[index] !== '.' ? own[index] : rule; };
+    const accent = ckCarrier(code).accent;
+    const plate = (ownValue(CK_PLATES, at(0, '')) || '').split(' ');
+    const label = (ownValue(CK_LABELS, code) || '').split(' ');
+    // a label in a light colour is drawn darker, so its white words are read
+    const lane = ckLum(accent) > 170 ? ckMix(accent, '#141A14', 0.45) : accent;
+    const art = at(3, 'F'), how = ownValue(CK_HOW, art.charAt(0)) || '', file = art.slice(1);
+    const named = own[3] && own[3] !== '.';   // an emblem, else its tile
+    const tiles = page && page.FIDS_SHARED_TILE || {};
+    const shared = file ? (file.charAt(0) === '~' ? String(tiles.AC || '').replace(/[^/]*$/, '') + file.slice(1) : file) + (/\.[a-z]{3}(\?|$)/.test(file) ? '' : '.svg') : page && ownValue(named ? page.FIDS_SHARED_EMBLEM : tiles, code);
+    return {
+      plate: '/textures/' + (plate[0] || 'ac-lines-plate.jpg?v=22904'), base: plate[1] || ckMix(accent, '#0B0E14', 0.66), blend: plate[0] ? 'normal' : 'screen',
+      ink: plate[2] && plate[2] !== '.' ? plate[2] : '#FFFFFF', good: plate[3] || '#34D399', warn: plate[4] || '#FBBF24', bad: plate[5] || '#F87171',
+      disc: at(1, accent), discInk: at(2, '#FFFFFF'), how: how, white: how === 'is-ink' || how === 'is-full-ink', art: how && typeof shared === 'string' ? shared : '',
+      label: label[0] || lane, labelEnd: label[1] || lane, labelInk: label[2] || '#FFFFFF', line: label[3] || at(4, lane)
+    };
+  }
+  // THE LOOK BY DAY AND BY NIGHT (v24278): the schedule of the airport record
+  // (dayNight, the settings page), read as the departures list reads it
+  // (fids-core.js _fidsDayNightOf, _fidsDayNightPeriod): the local time of the
+  // airport decides, across midnight too. A schedule that is off, or that the
+  // boards cannot follow, an airport whose zone is not known, and a period set
+  // to the airport's own look name none ('').
+  const CK_TIME = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
+  function ckScheduledLook(record, context) {
+    const plan = record.dayNight;
+    const zone = context.airport && context.airport.timezone;
+    if (!plan || typeof plan !== 'object' || plan.enabled !== true || !zone || !Strings) return '';
+    const day = plan.day || '', night = plan.night || '', from = plan.dayStart, to = plan.nightStart;
+    const looks = ['', 'custom'].concat(Object.keys(CK_LOOKS));
+    if (looks.indexOf(day) === -1 || looks.indexOf(night) === -1 || !CK_TIME.test(String(from)) || !CK_TIME.test(String(to)) || from === to) return '';
+    const now = Strings.time(new Date(Number.isFinite(context.nowMs) ? context.nowMs : Date.now()), langOf(context), zone, { clock24: true });
+    if (!CK_TIME.test(now)) return '';
+    return (from < to ? now >= from && now < to : now >= from || now < to) ? day : night;
+  }
+  // The rows of an airport as its departures list has them: the look of its
+  // schedule for this time of day, else its own look: its palette, the board's
+  // blue, or the light one; over it the colours of its logo, where the airport
+  // chose them for its rows. A record still on its way says nothing: the quiet
+  // dark rows stand until it is in.
+  function ckRows(iata, context) {
+    const record = airportRecord(iata);
+    const own = record.customColors || {};
+    if (!Object.keys(record).length && !ckKnown(iata)) return { odd: '#0B0236', even: '#00285C', back: '#0054A3', text: '#FFFFFF' };
+    const theme = ckScheduledLook(record, context) || record.theme;
+    const look = ckLook(theme, own);
+    const palette = record.rowPalette === 'airport' ? ckPalette(iata) : null;
+    const plan = palette && Colours.rows(palette);
+    if (!plan) return look;
+    // a logo whose colours read as a status gives the column titles alone
+    return Object.assign(look, { head: plan.head }, plan.rows ? { odd: plan.odd, even: plan.even, text: '#FFFFFF', own: true } : {});
+  }
+  // The rows its flight list has from the logo, for the small drawing of its
+  // usual look in the Studio: null where they are its own colours.
+  function logoRows(iata) {
+    const palette = airportRecord(iata).rowPalette === 'airport' ? ckPalette(iata) : null;
+    const plan = palette && Colours.rows(palette);
+    return plan && plan.rows ? { rowOdd: plan.odd.toLowerCase(), rowEven: plan.even.toLowerCase(), text: '#ffffff' } : null;
+  }
+  function ckLook(theme, own) {
+    if (theme === 'custom') return { odd: own.rowOdd || own.bg || '#0C1E3A', even: own.rowEven || own.bg || '#122943', back: own.bg || '#0A1628', text: own.text || '#FFFFFF' };
+    const look = ownValue(CK_LOOKS, theme) || CK_LOOKS['tus-teal'];
+    const at = look.split(' ');
+    return { odd: at[0], even: at[1], back: at[2], text: at[3] };
+  }
+  // the codes of the cities: one ink both rows can carry, else the best of each
+  function ckCodeInks(odd, even) {
+    const reads = function (ink, ground) { return ckContrast(ink, ground) >= 4.5; };
+    const inks = ['#B8D3FF', '#00235C', '#000814'];
+    const both = inks.find(function (ink) { return reads(ink, odd) && reads(ink, even); });
+    return [odd, even].map(function (ground) { return both || inks.find(function (ink) { return reads(ink, ground); }) || '#FFFFFF'; });
+  }
+  // What the parts of one screen are painted in: the airline's on a screen of
+  // one airline (the gate sign), the airport's rows with none (the list).
+  function ckPaint(context) {
+    const airline = context.checkin ? context.checkin.airline : null;
+    const iata = String(context.airport && context.airport.iata || '').toUpperCase();
+    if (airline && (airline.name || airline.code)) {
+      const code = airline.mark || airline.code;
+      const own = ckCarrier(code);
+      // the bar with the date and the words of the band: the dark of the
+      // carrier, or the near black of the gate where it has none
+      const dark = own.dark || '#0C1119';
+      const deep = ckDeep(own.dark || (ckLum(own.accent) < 120 ? own.accent : dark));
+      const black = ckLum(deep) < 14;
+      const tint = own.dark || own.accent;
+      const odd = black ? '#17181B' : ckMix(deep, '#000000', 0.12), even = black ? '#24262B' : ckMix(deep, '#FFFFFF', 0.09);
+      const ground = black ? '#040404' : ckMix(deep, '#000000', 0.55);
+      return Object.assign(ckGate(code), {
+        accent: own.accent, accentInk: ckLum(own.accent) > 170 ? '#0F172A' : '#FFFFFF', dark: dark,
+        // Moncton's band is its own cream, every other airport's the carrier at
+        // 12% on white (fids-core.js _silkTint)
+        bandTop: iata === 'YQM' ? '#F7F4EC' : ckMix('#FFFFFF', tint, 0.05), band: iata === 'YQM' ? '#F5F1E7' : ckMix('#FFFFFF', tint, 0.12),
+        odd: odd, even: even, back: ground, oddInk: '#FFFFFF', evenInk: '#FFFFFF', oddCode: black ? '#C9CED6' : '#B8D3FF', evenCode: black ? '#C9CED6' : '#B8D3FF',
+        ground: ground
+      });
+    }
+    const rows = ckRows(iata, context);
+    const codes = ckCodeInks(rows.odd, rows.even);
+    // the cards beside them: in the colours of the logo too, where the rows are
+    const accent = rows.own ? rows.head : '#1D4C86', dark = rows.own ? rows.odd : '#071B3C';
+    return { cols: rows.head || '', accent: accent, accentInk: '#FFFFFF', dark: dark, bandTop: '#FFFFFF', band: '#FFFFFF',
+      odd: rows.odd, even: rows.even, back: rows.back, oddInk: ckInk(rows.text, rows.odd), evenInk: ckInk(rows.text, rows.even), oddCode: codes[0], evenCode: codes[1],
+      ground: ckMix(dark, '#000000', 0.45),
+      plate: '/textures/ac-lines-plate.jpg?v=22904', base: ckMix(accent, '#0B0E14', 0.66), blend: 'screen', ink: '#FFFFFF', good: '#34D399', warn: '#FBBF24', bad: '#F87171',
+      disc: accent, discInk: '#FFFFFF', how: '', art: '', label: accent, labelEnd: accent, labelInk: '#FFFFFF', line: '#9FC4E8' };
+  }
+  function ckFont(context) {
+    const pick = airportRecord(context.airport && context.airport.iata).font;
+    const stack = Object.prototype.hasOwnProperty.call(CK_FONTS, pick) ? CK_FONTS[pick] : CK_FONTS.bricolage;
+    return Strings && Strings.withScripts ? Strings.withScripts(stack) : stack;
+  }
+  // what every part of the screen carries: its typeface and its paint
+  function ckVars(context) {
+    const p = ckPaint(context);
+    return 'font-family:' + escapeHTML(ckFont(context)) + ';--ck-accent:' + p.accent + ';--ck-accent-ink:' + p.accentInk + ';--ck-dark:' + p.dark + ';--ck-band-top:' + p.bandTop + ';--ck-band:' + p.band +
+      ';--ck-odd:' + p.odd + ';--ck-even:' + p.even + ';--ck-odd-ink:' + p.oddInk + ';--ck-even-ink:' + p.evenInk + ';--ck-odd-code:' + p.oddCode + ';--ck-even-code:' + p.evenCode + ';--ck-back:' + p.back +
+      // the column titles in the colour of the logo, under the gloss of the bar
+      (p.cols ? ';--ck-cols:linear-gradient(180deg,rgba(255,255,255,.14) 0%,rgba(255,255,255,0) 45%,rgba(0,0,0,.16) 100%),' + p.cols : '') +
+      ';--ck-plate:url(' + p.plate + ');--ck-base:' + p.base + ';--ck-blend:' + p.blend + ';--ck-ink:' + p.ink + ';--ck-ink-shade:' + (ckLum(p.ink) < 120 ? '0 .02em 0 rgba(255,255,255,.55)' : '0 .03em .05em rgba(0,0,0,.6)') +
+      ';--ck-good:' + p.good + ';--ck-warn:' + p.warn + ';--ck-bad:' + p.bad + ';--ck-disc:' + p.disc + ';--ck-disc-ink:' + p.discInk + ';--ck-label:' + p.label + ';--ck-label-end:' + p.labelEnd + ';--ck-label-ink:' + p.labelInk + ';--ck-label-line:' + p.line + ';';
+  }
+
+  // The country of the airport, as far as a design says it.
+  function ckCountry(airport) {
+    const iata = String(airport.iata || '').toUpperCase();
+    return String(airport.country || '').toUpperCase() || (/^Y[A-Z]{2}$/.test(iata) ? 'CA' : Strings && Strings.tempUnit && Strings.tempUnit('', airport.timezone) === 'F' ? 'US' : '');
+  }
+  // The winter snow, 1 to 30 December at the airport, where Christmas Day is a
+  // holiday (fids-core.js _fidsHolidayFor).
+  function ckSnow(context) {
+    const airport = context.airport || {}, country = ckCountry(airport), iata = String(airport.iata || '').toUpperCase();
+    const among = function (list, code) { return list.split(' ').indexOf(code) !== -1; };
+    if (/^[A-Z]{2}$/.test(country) ? among(CK_NO_CHRISTMAS, country) : !among(CK_SNOW_ONLY, iata) && (!among(CK_NEW_YEAR_AT, iata) || among(CK_YEAR_ONLY, iata))) return false;
+    const day = ckDay(context);
+    return day.month === 12 && day.day <= 30;
+  }
+  // The flag of Acadia on the band of Moncton, 1 to 15 August (fids-core.js
+  // ACADIAN_SEASON).
+  function ckAcadian(context) {
+    if (String(context.airport && context.airport.iata || '').toUpperCase() !== 'YQM') return false;
+    const day = ckDay(context);
+    return day.month === 8 && day.day <= 15;
+  }
+  // the day and the month at the airport
+  function ckDay(context) {
+    try {
+      const now = new Date(Number.isFinite(context.nowMs) ? context.nowMs : Date.now());
+      const part = function (only) { return parseInt(Strings.date(now, langOf(context), only, (context.airport || {}).timezone || undefined), 10); };
+      return { month: part({ month: 'numeric' }), day: part({ day: 'numeric' }) };
+    } catch (error) { return {}; }
+  }
+
+  // ── NEW YEAR: THE BALL DROP (v24278) ────────────────────────────────────
+  // The look of the boards for 31 December and 1 January (fids-core.js, "NEW
+  // YEAR: THE BALL DROP"): their days, their countries, the clock of the
+  // airport, their licensed pictures, and no words.
+  //   eve    31 December: the year that ends, the gold ball at the top of its
+  //          mast, the time left to midnight beside an hourglass. The ball
+  //          slides down over the last minute; for the last ten seconds the
+  //          seconds stand alone.
+  //   first  the first minute: the year that begins (the digits that changed
+  //          turn over), the ball lit at the foot, the bursts.
+  //   new    the rest of 1 January: the year and the bursts, a large one where
+  //          the ball stood.
+  // Nothing moves but in those two minutes. A picture of the clock at 10:10
+  // (BoardStrings.demoClock: the Studio) holds its countdown still, as there.
+  function ckNewYear(context) {
+    const airport = context.airport || {};
+    const country = ckCountry(airport);
+    if (country ? CK_NO_NEW_YEAR.split(' ').indexOf(country) !== -1 : CK_NEW_YEAR_AT.split(' ').indexOf(String(airport.iata || '').toUpperCase()) === -1) return null;
+    if (!Strings) return null;
+    try {
+      const zone = airport.timezone || undefined;
+      let now = new Date(Number.isFinite(context.nowMs) ? context.nowMs : Date.now());
+      if (Strings.demoClock && Strings.demoClock()) now = new Date(Math.floor(Strings.clockNow(now, zone).getTime() / 60000) * 60000);
+      const part = function (name) { const only = {}; only[name] = 'numeric'; return parseInt(Strings.date(now, langOf(context), only, zone), 10); };
+      const month = part('month'), day = part('day');
+      if (!(month === 12 && day === 31) && !(month === 1 && day === 1)) return null;
+      const clock = Strings.time(now, langOf(context), zone, { clock24: true, seconds: true }).split(':').map(Number);
+      const gone = clock[0] * 3600 + clock[1] * 60 + clock[2] + (now.getTime() % 1000) / 1000;
+      const year = part('year');
+      if (!Number.isFinite(gone) || !Number.isFinite(year)) return null;
+      const eve = month === 12;
+      return { key: (eve ? 'eve' : gone < 60 ? 'first' : 'new') + ':' + year, eve: eve, year: year, gone: gone, left: 86400 - gone };
+    } catch (error) { return null; }
+  }
+  // the countdown (fids-core.js _nyTimer): H:MM:SS, the seconds alone at the end
+  function ckLeft(left) {
+    const s = Math.min(86399, Math.max(0, Math.ceil(left - 1e-6)));
+    if (s <= 10) return { big: true, text: String(s) };
+    const two = function (n) { return String(n).padStart(2, '0'); };
+    return { big: false, text: Math.floor(s / 3600) + ':' + two(Math.floor(s % 3600 / 60)) + ':' + two(s % 60) };
+  }
+  // how far down its mast the ball is: 0 at the top, 1 at the foot
+  function ckDrop(left) { return left > 60 ? 0 : Math.min(1, 1 - left / 60); }
+  function ckYearArt(name, cls) { return '<img class="' + cls + '" src="' + CK_NEW_YEAR_ART + name + '.webp?v=24224" alt="">'; }
+  // The pieces, in one block: the mast, and beside it the countdown (then the
+  // bursts) over the year, which keeps its place at midnight. They take the size
+  // their place has, and are left out of one too small (css/studio-modules.css).
+  function ckYearContent(state, place) {
+    const turning = !state.eve && state.gone < 1.5, opening = !state.eve && state.gone >= 60 && state.gone < 61.5;
+    const was = String(state.year - 1);
+    const digits = String(state.year).split('').map(function (digit, index) { return ckYearArt('digit-' + digit, 'ck-ny-digit' + (digit === was.charAt(index) ? '' : ' is-turned')); }).join('');
+    const timer = state.eve ? ckLeft(state.left) : null;
+    const kind = state.key.split(':')[0];
+    const pole = kind === 'new' ? ckYearArt('burst', 'ck-ny-burst') : '<i class="ck-ny-mast"></i><span class="ck-ny-ball" style="--ck-drop:' + (state.eve ? ckDrop(state.left) : 1).toFixed(4) + '">' + ckYearArt('ball', 'ck-ny-gold') + '</span>';
+    const over = timer ? '<span class="ck-ny-cap' + (timer.big ? ' is-big' : '') + '"><i class="ck-ny-glass"></i><b class="ck-ny-num">' + timer.text + '</b></span>' : ckYearArt('burst', 'ck-ny-burst') + ckYearArt('burst', 'ck-ny-burst');
+    return '<div class="ck-ny is-' + kind + (turning ? ' is-turning' : '') + (opening ? ' is-opening' : '') + '" data-ck-ny="' + state.key + '" aria-hidden="true"' + (place ? ' style="' + place + '"' : '') + '><div class="ck-ny-in">' +
+      '<span class="ck-ny-pole">' + pole + '</span><span class="ck-ny-main"><span class="ck-ny-top">' + over + '</span><span class="ck-ny-year">' + digits + '</span></span></div></div>';
+  }
+  // Once a second on a TV (studio-player.js): the countdown and the ball are set
+  // in the picture that is there. true when the picture itself is another one:
+  // midnight, the minute of the ball over, the day over.
+  function newYearTick(root, context) {
+    const block = root && typeof root.querySelector === 'function' ? root.querySelector('.ck-ny') : null;
+    if (!block) return false;
+    const state = ckNewYear(context);
+    if (!state || block.getAttribute('data-ck-ny') !== state.key) return true;
+    if (!state.eve) return false;
+    const timer = ckLeft(state.left), cap = block.querySelector('.ck-ny-cap'), number = block.querySelector('.ck-ny-num'), ball = block.querySelector('.ck-ny-ball');
+    if (number && number.textContent !== timer.text) number.textContent = timer.text;
+    if (cap) cap.classList.toggle('is-big', timer.big);
+    if (ball) ball.style.setProperty('--ck-drop', ckDrop(state.left).toFixed(4));
+    return false;
+  }
+
+  // ── SIZES ───────────────────────────────────────────────────────────────
+  // Everything is as large as its place allows, worked out before it is drawn
+  // from how wide the words are in the boards' typefaces; fitText then holds
+  // what is still too long, as everywhere.
+  // how wide its letters run beside those of Bricolage Grotesque
+  function ckFaceWidth(context) {
+    const pick = String(airportRecord(context.airport && context.airport.iata).font || '');
+    return pick.indexOf('ac-nord') === 0 ? 1.08 : pick.indexOf('cabinet') === 0 ? 1.05 : pick === 'bricolage-semicond' || pick === 'bricolage-cond' ? 0.87 : 1;
+  }
+  let ckFace = 1;   // of the part being drawn (ckBox)
+  function ckEms(text) {
+    let ems = 0;
+    for (const letter of String(text == null ? '' : text)) {
+      const c = letter.codePointAt(0);
+      if (c >= 0x2e80) ems += 1.02 / ckFace;
+      else if (c >= 0x600 && c < 0x780) ems += 0.56 / ckFace;
+      else if (/[\s.,:;|·'’!ijlIıíìîï1]/.test(letter)) ems += 0.27;
+      else if (/[ftr()J-]/.test(letter)) ems += 0.39;
+      else if (letter === '–') ems += 0.52;
+      else if (/[mwMW—%]/.test(letter)) ems += 0.87;
+      else if (/[A-ZÀ-Þ]/.test(letter)) ems += 0.63;
+      else ems += 0.575;
+    }
+    return ems * 1.02 * ckFace;
+  }
+  function ckLongest(halves) { return Math.max.apply(null, [0].concat(halves.map(function (half) { return ckEms(half.text); }))); }
+  function ckTogether(halves) { return halves.reduce(function (sum, half) { return sum + ckEms(half.text); }, 0) + Math.max(0, halves.length - 1) * 0.95; }
+  function ckBox(module, context, w, h) {
+    const canvas = context.canvas || {};
+    const layout = module.layout || {};
+    ckFace = ckFaceWidth(context);
+    return { w: (Number(layout.w) || w) / 100 * (Number(canvas.width) || 1920), h: (Number(layout.h) || h) / 100 * (Number(canvas.height) || 1080) };
+  }
+  function ckEm(px) { return (px / 10).toFixed(3) + 'em'; }
+
+  // ── WHAT IS DRAWN, AND WHERE ────────────────────────────────────────────
+  const CK_PARTS = ['flight-assignment', 'counter-status', 'queue-guidance', 'passenger-message'];
+  // a part as a new design has it: its place, and what the editor asks in it
+  function ckMade(type) { return Schema.MODULE_REGISTRY.checkin.find(function (item) { return item.type === type; }) || {}; }
+  // a part a TV has nothing to show in: no counters chosen, no words typed
+  function ckEmpty(module) {
+    const props = module.props || {};
+    if (module.type === 'counter-status') return !countersChosen(props);
+    if (module.type !== 'queue-guidance') return false;
+    return !(typeof props.body === 'string' ? props.body.trim() : props.body && Object.keys(props.body).some(function (code) { return props.body[code]; }));
+  }
+  // NO EMPTY BAND: the place of a part with nothing in it, or that staff hid
+  // or deleted, goes to the flights and the counters of its column. Nothing else moves:
+  // a place somebody put another part over is that part's, parts that stand
+  // over one another are left alone, and the editor shows every part where it
+  // is kept, so it can be picked and moved.
+  function ckPlaces(modules, context) {
+    const shown = modules.filter(function (module) { return module.enabled !== false; });
+    if (context.editing) return shown;
+    const drawn = shown.filter(function (module) { return !ckEmpty(module); });
+    const box = function (module) { const l = module.layout || {}; return { x: Number(l.x) || 0, y: Number(l.y) || 0, r: (Number(l.x) || 0) + (Number(l.w) || 0), b: (Number(l.y) || 0) + (Number(l.h) || 0) }; };
+    const meet = function (a, b) { return a.x < b.r - 0.5 && b.x < a.r - 0.5 && a.y < b.b - 0.2 && b.y < a.b - 0.2; };
+    const parts = modules.filter(function (module) { return CK_PARTS.indexOf(module.type) !== -1; });
+    // a part staff deleted gives its place as one they hid does
+    CK_PARTS.forEach(function (type) {
+      const made = ckMade(type);
+      if (made.layout && !parts.some(function (module) { return module.type === type; })) parts.push({ id: '', type: type, layout: made.layout });
+    });
+    // a row staff added (studio.js checkinRoom: a clock, a picture) is a row of
+    // the column too: it moves along, and what stands over a part does not
+    const top = Math.min.apply(null, parts.map(function (module) { return box(module).y; }));
+    const foot = Math.max.apply(null, parts.map(function (module) { return box(module).b; }));
+    drawn.filter(function (module) {
+      const at = box(module);
+      return CK_PARTS.indexOf(module.type) === -1 && at.y >= top - 0.2 && at.b <= foot + 0.2 && !parts.some(function (part) { return meet(box(part), at); });
+    }).forEach(function (module) { parts.push(module); });
+    const free = parts.filter(function (module) {
+      return drawn.indexOf(module) === -1 && !drawn.some(function (other) { return meet(box(module), box(other)); });
+    });
+    if (!free.length) return drawn;
+    // the rows of the column: parts beside each other are one row
+    const rows = [];
+    parts.filter(function (module) { return drawn.indexOf(module) !== -1 || free.indexOf(module) !== -1; })
+      .sort(function (a, b) { return box(a).y - box(b).y; })
+      .forEach(function (module) {
+        const at = box(module);
+        const last = rows[rows.length - 1];
+        if (last && at.y < last.b - 0.2) { last.parts.push(module); last.b = Math.max(last.b, at.b); last.x = Math.min(last.x, at.x); last.r = Math.max(last.r, at.r); last.even = last.even && Math.abs(at.y - last.y) < 0.3 && Math.abs(at.b - last.b) < 0.3; }
+        else rows.push({ y: at.y, b: at.b, x: at.x, r: at.r, parts: [module], even: true });
+      });
+    const others = drawn.filter(function (module) { return parts.indexOf(module) === -1; });
+    const placed = {};
+    const open = rows.map(function (row) {
+      const here = row.parts.filter(function (module) { return drawn.indexOf(module) !== -1; });
+      // one of two beside each other: it takes the width of both
+      if (here.length === 1 && row.parts.length > 1 && row.even) placed[here[0].id] = { x: row.x, w: row.r - row.x };
+      return here;
+    });
+    const growers = [];
+    open.forEach(function (here, index) { if (here.length === 1 && (here[0].type === 'flight-assignment' || here[0].type === 'counter-status')) growers.push(index); });
+    const column = rows.length ? { x: Math.min.apply(null, rows.map(function (row) { return row.x; })), y: rows[0].y, r: Math.max.apply(null, rows.map(function (row) { return row.r; })), b: rows[rows.length - 1].b } : null;
+    const clear = !!column && !others.some(function (module) { return meet(column, box(module)); });
+    const wide = rows.every(function (row, index) { return !open[index].length || row.r - row.x >= 85; });
+    if (growers.length && clear && wide && open.some(function (here) { return !here.length; })) {
+      const gap = 2;
+      const kept = rows.filter(function (row, index) { return open[index].length; });
+      const room = rows[rows.length - 1].b - rows[0].y - gap * (kept.length - 1);
+      const still = kept.reduce(function (sum, row) { return sum + (growers.some(function (index) { return rows[index] === row; }) ? 0 : row.b - row.y); }, 0);
+      const grown = growers.reduce(function (sum, index) { return sum + rows[index].b - rows[index].y; }, 0);
+      let y = rows[0].y;
+      rows.forEach(function (row, index) {
+        if (!open[index].length) return;
+        const was = row.b - row.y;
+        const h = growers.indexOf(index) === -1 ? was : was * (room - still) / grown;
+        open[index].forEach(function (module) { placed[module.id] = Object.assign(placed[module.id] || {}, { y: y + (box(module).y - row.y) * h / was, h: (box(module).b - box(module).y) * h / was }); });
+        y += h + gap;
+      });
+    }
+    return drawn.map(function (module) { return placed[module.id] ? Object.assign({}, module, { layout: Object.assign({}, module.layout, placed[module.id]) }) : module; });
+  }
+
+  // What the parts of a check-in screen share: the airline picked on its
+  // header, the counters under it, and the departures of that airline, which
+  // are also the ones its {flight...} words tell of.
+  function checkinContext(modules, context) {
+    const brand = modules.find(function (module) { return module.type === 'airline-brand' && module.props && module.props.airline; });
+    const desks = modules.find(function (module) { return module.type === 'counter-status'; });
+    const airline = airlineOf(brand && brand.props.airline);
+    const rows = context.rows || {};
+    // (as on its TV, studio-data.js tvRows: a flight that has left is off it)
+    const departures = (rows.departures || []).filter(function (row) { return row[4] !== 'Departed'; });
+    if (airline) airline.mark = ckMark(airline);
+    return Object.assign({}, context, {
+      languages: Array.isArray(context.languages) && context.languages.length ? context.languages : airportPair(context),
+      checkin: { airline: airline, counters: desks && countersChosen(desks.props) ? counterRange(desks.props) : null, departures: departures },
+      rows: Object.assign({}, rows, { departures: rowsOfAirline(departures, airline) })
+    });
+  }
+  // the code whose art an airline has: its own, or of the name an older design
+  // holds, when that is the name of an airline of the boards
+  function ckMark(airline) {
+    if (!airline) return '';
+    if (airline.code) return airline.name ? airline.code : '';
+    const names = page && page.FIDS_SHARED_AIRLINE || {};
+    const wanted = airline.name.toLowerCase();
+    return Object.keys(names).find(function (code) { return /^[A-Z0-9]{2}$/.test(code) && String(names[code]).trim().toLowerCase() === wanted; }) || '';
+  }
+  function ckGround(context) {
+    const canvas = context.canvas || {};
+    if (/^#[0-9a-fA-F]{3,8}$/.test(String(canvas.background || '')) || safePicture(canvas.backgroundImage)) return '';
+    return '<div class="ck-ground" aria-hidden="true" style="background-color:' + ckPaint(context).ground + '"></div>';
+  }
+
+  // ── THE BAND ────────────────────────────────────────────────────────────
+  // An img that does not load leaves the name of the airline in its place.
+  const CK_NO_ART = ' onerror="this.parentNode.className+=\' no-art\'"';
+  function ckAirlineArt(airline) {
+    const code = airline.mark || '';
+    // the name in letters: on one line, or on two when it is long
+    const ems = ckEms(airline.name);
+    const name = '<b class="ck-name' + (ems * 5.4 > 42 ? ' is-long' : '') + '" style="font-size:' + (ems * 5.4 > 42 ? Math.max(2.4, Math.min(4.4, 68 / ems)) : 5.4).toFixed(2) + 'em">' + escapeHTML(airline.name) + '</b>';
+    if (!code) return '<div class="ck-art no-art">' + name + '</div>';
+    const img = function (cls, src) { return '<img class="' + cls + '" src="' + escapeHTML(src) + '" alt=""' + CK_NO_ART + '>'; };
+    if (CK_LOCKUPS.split(' ').indexOf(code) !== -1) return '<div class="ck-art is-lockup">' + img('ck-letters', '/logos/airlines/star-lockups/' + code + '.svg') + name + '</div>';
+    if (ownValue(CK_LIGHT_ART, code)) return '<div class="ck-art">' + img('ck-letters', CK_LIGHT_ART[code]) + name + '</div>';
+    const word = page && ownValue(page.FIDS_SHARED_WORDMARK, code);
+    const emblem = page && (ownValue(page.FIDS_SHARED_EMBLEM, code) || ownValue(page.FIDS_SHARED_TILE, code));
+    const lettering = Array.isArray(word) && typeof word[0] === 'string' ? word[0] : '';
+    const mark = typeof emblem === 'string' && emblem && !(lettering && CK_LETTERING_ALONE.split(' ').indexOf(code) !== -1) ? '<img class="ck-mark" src="' + escapeHTML(emblem) + '" alt="" onerror="this.style.display=\'none\'">' : '';
+    return '<div class="ck-art' + (lettering ? '' : ' no-letters') + '">' + mark + (lettering ? img('ck-letters', lettering) : '') + name + '</div>';
+  }
+  function ckAirportMark(context) {
+    const iata = String(context.airport && context.airport.iata || '').toUpperCase();
+    const said = escapeHTML(ckLangs(context).map(function (lang) { return airportSaid(ckIn(context, lang)); }).join(' | '));
+    const src = safePicture(context.brandLogo) || /^data:image\//.test(context.brandLogo || '') ? context.brandLogo : ownValue(CK_AIRPORT_MARKS, iata);
+    return src ? '<span class="ck-apmark" role="img" aria-label="' + said + '"><img src="' + escapeHTML(src) + '" alt=""></span>'
+      : '<span class="ck-apmark is-code" role="img" aria-label="' + said + '">' + escapeHTML(ckShownCode(iata)) + '</span>';
+  }
+  function ckShownCode(iata) {
+    if (page && typeof page.fidsDisplayIata === 'function') return String(page.fidsDisplayIata(iata));
+    return iata === 'YHU' ? 'MET' : iata;   // js/host-airport.js fidsDisplayIata
+  }
+  function ckCity(iata) {
+    const city = page && ownValue(page.FIDS_SHARED_CITY, iata);
+    return typeof city === 'string' ? city.toLowerCase().replace(/(^|[\s\-'’(])(\p{L})/gu, function (all, before, letter) { return before + letter.toUpperCase(); }) : '';
+  }
+
+  // THE BAND OF THE LIST: its four colours and its light, in the winter snow,
+  // at New Year, in the days of Acadia, and with no logo to take them from (fids-core.js HOLIDAY_BAND,
+  // css/display-overrides.css). Else it wears the colours of the logo.
+  const CK_BANDS = Object.freeze({ snow: '#071B3C #1D4C86 #1D4C86 #071B3C #F5FAFF', year: '#07101F #22385C #22385C #07101F #FFF8E8', acadia: '#003DA5 #003DA5 #D21034 #D21034 #ffffff', plain: '#0b1220 #10233f #10233f #0b1220 #ffffff' });
+  function ckBandColours(iata, season) {
+    const palette = season ? null : ckPalette(iata);
+    const at = palette ? Colours.band(palette).concat('#ffffff') : CK_BANDS[season || 'plain'].split(' ');
+    return '--ck-b1:' + at[0] + ';--ck-b2:' + at[1] + ';--ck-b3:' + at[2] + ';--ck-b4:' + at[3] + ';--ck-white:' + at[4] + ';';
+  }
+  // THE LIGHT OF THE BAND, as the list lays it out (fids-core.js
+  // _fidsBandStops): solid colour under the words on both sides, light as wide
+  // as the airport's mark, the fades between. Upright the mark stands at the
+  // head of the band and the light with it. In the em of the band.
+  const CK_LIGHT = Object.freeze({ s1: 32, m1: 39.5, w1: 47, w2: 53, m2: 60.5, s2: 68 });
+  function ckLight(g) {
+    const turn = 100 * Math.PI / 180, sx = Math.sin(turn), sy = -Math.cos(turn), along = g.wide * sx + g.high * sy;
+    // the words have their own place on each side of the mark, and are held to it
+    const half = g.high / 2, beside = (g.wide - g.middle) / 2 - 1.2;
+    const from = function (width) { return Math.max(g.wide - 5.2 - width, g.tall ? 0 : g.wide - beside); };
+    let at;
+    if (g.tall) {
+      const of = function (x, y) { return (((x - g.wide / 2) * sx + (y - half) * sy) / along + 0.5) * 100; };
+      const w2 = of(3.4 + g.middle + 1.2, 12.4), s2 = Math.max(w2 + 1, Math.min(w2 + 21, of(from(g.end) - 1.2, 2.5)));
+      at = { s1: 0, m1: 0, w1: 0, w2: w2, m2: (w2 + s2) / 2, s2: s2 };
+    } else {
+      at = Colours && Colours.stops({
+        W: g.wide, H: g.high, pad: 1.2, fade: 0.8,
+        left: [{ l: 5.2, r: Math.min(g.title, beside), t: half - Math.max(3.6, g.lines * 0.52), b: half + Math.max(3.6, g.lines * 0.52) }],
+        right: [{ l: from(g.clock), r: g.wide - 5.2, t: half - 5, b: half + 5 }, { l: from(g.end), r: g.wide - 5.2, t: half + (g.low || 0), b: half + 5 }],
+        mark: [{ l: (g.wide - g.middle) / 2, r: (g.wide + g.middle) / 2, t: half - 5.1, b: half + 5.1 }]
+      }) || CK_LIGHT;
+      // the whole mark stands in the light, however near the words come
+      const least = ((g.middle / 2 + 0.4) * sx + 5.1 * sy) / along * 100;
+      if (at.w2 - 50 < least) at = { s1: 49.2 - least, m1: 49.6 - least, w1: 50 - least, w2: 50 + least, m2: 50.4 + least, s2: 50.8 + least };
+    }
+    return {
+      // beside a wide logo the first snow would be a sliver: it is left out
+      thin: at.w1 - at.s1 < 4,
+      css: Object.keys(CK_LIGHT).map(function (stop) { return '--ck-' + stop + ':' + at[stop].toFixed(1) + '%;'; }).join(''),
+      // where the colour is deep enough again beside the mark: the place of the year
+      from: g.wide / 2 + ((Math.min(at.m2, at.w2 + 4) / 100 - 0.5) * along - (g.tall ? 7 - half : 0) * sy) / sx + 0.8
+    };
+  }
+  function airlineBrandContent(module, context) {
+    const props = module.props || {};
+    const chosen = context.checkin && context.checkin.airline || airlineOf(props.airline);
+    // a code the boards have no name for is never shown bare
+    const airline = chosen && chosen.name ? chosen : null;
+    if (airline && airline.mark === undefined) airline.mark = ckMark(airline);
+    const box = ckBox(module, context, 100, 18);
+    const tall = box.w / box.h < 4;
+    const title = ckWord('checkinWord', context);
+    const longest = ckLongest(title);
+    const langs = ckLangs(context);
+    const dates = ckDays(context);
+    const clock = escapeHTML(ckClock(context, ckLead(context)).replace(/\s+/g, '').toUpperCase());
+    const range = context.checkin && context.checkin.counters;
+    const typed = props.counters ? ckTyped(props.counters, context) : [];
+    // upright, the signs of the counters stand right under it: only what staff
+    // typed is said again
+    // in Arabic the numbers read 5 to 8 from the left too, as the signs stand
+    const run = range ? range.from + '–' + range.to : '';
+    const counters = typed.length ? typed : tall ? [] : range && range.to > range.from ? ckWord('countersRange', context, { RANGE: run }).map(function (half) {
+      return half.lang === 'ar' ? Object.assign(half, { html: half.html.replace(run, '<bdi dir="ltr">' + run + '</bdi>') }) : half;
+    }) : [];
+    const snow = ckSnow(context);
+    const year = snow ? null : ckNewYear(context);
+    const season = snow ? ' has-snow' : year ? ' has-year' : '';
+    const ribbon = season ? '<i class="ck-ribbon" aria-hidden="true"></i>' : '';
+    const flakes = snow ? '<i class="ck-flakes" aria-hidden="true"></i>' : year ? ckYearContent(year) : '<i class="ck-gap" aria-hidden="true"></i>';
+    const words = function (px) { return '<div class="ck-words" data-fit style="font-size:' + px.toFixed(2) + 'em">' + ckStack(title, 'ck-word') + '</div>'; };
+    const side = function (px) { return '<div class="ck-words is-side" data-fit style="font-size:' + px.toFixed(2) + 'em">' + ckSide(title, 'ck-word') + '</div>'; };
+    let date = '<span class="ck-date" data-fit>' + ckSide(dates) + '</span>';
+    let desks = counters.length ? '<span class="ck-range" data-fit>' + ckSide(counters) + '</span>' : '';
+    let dateAt = '';   // the size of the date beside the year
+    const iata = String(context.airport && context.airport.iata || '').toUpperCase();
+    const open = function (kind, em, light) { return '<div class="ck-head ' + kind + (tall ? ' is-tall' : '') + season + '" style="font-size:' + em.toFixed(4) + 'em;' + ckVars(Object.assign({}, context, { checkin: Object.assign({}, context.checkin, { airline: airline }) })) + (airline ? '' : ckBandColours(iata, snow ? 'snow' : year ? 'year' : ckAcadian(context) ? 'acadia' : '') + dateAt) + (light || '') + '">'; };
+    if (airline) {
+      // the gate sign at the size of this band: 1em is its 10 px
+      const em = tall ? Math.min(box.w / 860, box.h / 240) : Math.min(box.h / 139, box.w / 10 / ((snow ? 92 : year ? 97 : 84) + longest * 5 + 7));
+      const room = tall ? box.h / em / 10 - 14.6 - (desks ? 3 : 0) : 0;
+      const wide = box.w / em / 10 - 8;
+      const one = Math.min(room * 0.6, wide / ckTogether(title)), two = Math.min(room / title.length * 0.84, wide / longest);
+      const large = title.length > 1 ? 5 : Math.min(8, 40 / longest);
+      const tab = tall ? (title.length === 1 || one >= two ? side(one) : words(two)) : words(large);
+      if (desks && !tall) {
+        // the counters and the date stand on one bar beside the tab, in one
+        // size: the largest both have room for
+        const letters = [dates, counters].reduce(function (sum, halves) { return sum + ckTogether(halves) + (halves.length - 1) * 0.38; }, 0);
+        const bar = ' data-fit data-fit-group="' + escapeHTML(module.id + ':bar') + '" style="font-size:' + Math.min(1.95, (box.w / em / 10 - longest * large - 15.2) / letters).toFixed(3) + 'em"';
+        date = '<span class="ck-date"' + bar + '>' + ckSide(dates) + '</span>';
+        desks = '<span class="ck-range"' + bar + '>' + ckSide(counters) + '</span>';
+      }
+      const flat = CK_FLAT_BANDS.split(' ').indexOf(airline.mark || '') !== -1;
+      return open('is-airline', em) + '<div class="ck-band' + (flat ? '' : ' has-folds') + '">' + ckAirlineArt(airline) + flakes +
+        '<div class="ck-now">' + ckAirportMark(context) + '<i class="ck-bar" aria-hidden="true"></i><b class="ck-clock" data-fit>' + clock + '</b></div>' + ribbon + '</div>' +
+        '<div class="ck-datebar">' + (tall || !desks ? '<i class="ck-gap"></i>' : desks) + date + '</div><div class="ck-tab">' + tab + (tall ? desks : '') + '</div></div>';
+    }
+    // no airline: the band of the departures list, the airport in its middle
+    const logo = airportRecord(context.airport && context.airport.iata).logo;
+    const src = safePicture(context.brandLogo) || /^data:image\//.test(context.brandLogo || '') ? context.brandLogo : logo && safePicture(logo.url) ? logo.url : '';
+    const mark = src || ownValue(CK_AIRPORT_MARKS, iata), name = ckCity(iata) || airportSaid(context);
+    const centre = mark
+      ? ckAirportMark(Object.assign({}, context, { brandLogo: src }))
+      : '<span class="ck-apmark is-name"><b>' + escapeHTML(ckShownCode(iata)) + '</b><small>' + escapeHTML(name) + '</small></span>';
+    const em = tall ? Math.min(box.w / 760, box.h / 250) : box.h / 133;
+    const wide = box.w / em / 10, high = box.h / em / 10;
+    // how wide the airport stands in the middle, and the words beside it: to 41
+    // of 100 of the band at most, and clear of a wide logo
+    // (as large as the airport has its logo on the boards: fids-core.js _fidsApLogoScale)
+    const part = logo && src === logo.url && { medium: 0.85, small: 0.7 }[logo.size] || 1;
+    const most = Math.min(24, wide * (tall ? 0.34 : 0.22)) * part;
+    const middle = mark ? Math.min(most, 10.2 * part * ckShape(mark)) : Math.max(ckEms(ckShownCode(iata)) * 5, Math.min(18.4, ckEms(name) * 2.3));
+    const reach = Math.min(wide * 0.41, (wide - middle) / 2 - Math.min(3, wide * 0.025));
+    const size = tall ? 0 : Math.max(0.6, Math.min(title.length > 1 ? 5.4 : 7.4, (reach - 15.5) / longest));
+    // the light of the band for words at its end as wide as this
+    // (the date in one line stands low beside it, under the clock)
+    const hour = ckEms(clock) * (tall || desks ? 5.6 : 7) * 1.1;
+    const lightFor = function (end) { return ckLight({ tall: tall, wide: wide, high: high, middle: middle, title: 15.5 + longest * size, lines: title.length * size, clock: Math.min(hour, end), end: end, low: year ? -1 : desks ? 0 : 1.4 }); };
+    let end = Math.max(hour, tall ? ckLongest(dates) * 2.5 : Math.max(ckTogether(dates), ckTogether(counters)) * 1.95);
+    const row = tall ? box.h / em / 10 - 14.5 - (desks ? 3 : 0) : 0;
+    const one = Math.min(row * 0.6, (wide - 8) / ckTogether(title)), two = Math.min(row / title.length * 0.84, (wide - 8) / longest);
+    let pieces = snow ? (!tall && lightFor(end).thin ? '' : '<i class="ck-flakes" aria-hidden="true"></i>') + '<i class="ck-flakes is-second" aria-hidden="true"></i>' : '';
+    if (year) {
+      // between the white behind the airport and the clock, the date under the
+      // clock in two lines to leave the room: as wide as the date of either of
+      // the two days leaves it, so nothing moves aside at midnight
+      const now = Number.isFinite(context.nowMs) ? context.nowMs : Date.now();
+      const longDate = Math.max.apply(null, [now, now + (year.eve ? 1 : -1) * 86400000].map(function (day) {
+        const at = Object.assign({}, context, { clock: null, nowMs: day });
+        return Math.max.apply(null, langs.map(function (lang) { return ckEms(ckDate(at, lang)); }));
+      }));
+      const hours = ckEms('10:00PM') * (tall ? 5.6 : desks ? 4.1 : 6.2) * 1.12;
+      const from = lightFor(hours).from;
+      // a long date (Donnerstag, 31. Dezember), or the counters in two long
+      // words, are made a little smaller where the year would not have its room
+      const line = Math.max(longDate, tall ? 0 : ckTogether(counters));
+      const under = Math.max(tall ? 1.95 : 1.7, Math.min(tall ? 2.5 : 1.95, (wide - from - 6.6 - 15) / line / 1.05));
+      dateAt = '--ck-date:' + under.toFixed(3) + 'em;';
+      end = Math.max(line * under * 1.05, hours);
+      const aside = end + 5.2 + 1.4;
+      pieces = ckYearContent(year, 'inset-inline-start:' + from.toFixed(2) + 'em;width:' + Math.max(0, wide - aside - from).toFixed(2) + 'em') + (year.eve || tall ? '' : ckYearArt('burst', 'ck-ny-burst ck-ny-far'));
+    }
+    const stacked = tall || !!year;
+    return open('is-airport' + (desks && !tall ? ' has-desks' : ''), em, '--ck-logo:' + most.toFixed(2) + 'em;--ck-logo-h:' + (10.2 * part).toFixed(2) + 'em;' + lightFor(end).css) + '<i class="ck-silk" aria-hidden="true"></i>' +
+      (tall ? '' : '<div class="ck-title"><i class="ck-ico ck-ico-pass" aria-hidden="true"></i>' + words(size) + '</div>') + pieces + centre +
+      '<div class="ck-now"><b class="ck-clock" data-fit>' + clock + '</b><span class="ck-date" data-fit>' + (stacked ? ckStack(dates) : ckSide(dates)) + '</span>' + (tall ? '' : desks) + '</div>' +
+      (tall ? '<div class="ck-title">' + (title.length === 1 || one >= two ? side(one) : words(two)) + desks + '</div>' : '') + ribbon + '</div>';
+  }
+
+  // ── THE FLIGHTS ─────────────────────────────────────────────────────────
+  // The next departures, written as the departures list writes them: the mark
+  // and the number, the city with its airport and code, the time, the gate,
+  // the status in the words and the row colours of the boards. As many rows as
+  // stand in the part at a size read from across a hall; with one flight, the
+  // cards of the gate sign.
+  function ckFlight(row, context, all) {
+    const raw = String(row[0] == null ? '' : row[0]).trim();
+    const code = airlineCode(raw);
+    const number = raw.replace(/\s+/g, '');
+    const said = String(row[1] == null ? '' : row[1]);
+    const iata = (said.match(/\(([A-Z0-9]{3,4})\)\s*$/) || [])[1] || '';
+    const subs = page && ownValue(page.FIDS_SHARED_SUBLINE, iata);
+    const sub = typeof subs === 'string' ? subs : subs && subs.subKey && Strings ? Strings.bs(subs.subKey, ckLead(context)) : '';
+    let city = said.replace(/\s*\([A-Z0-9]{3,4}\)\s*$/, '').trim();
+    if (sub && city.toLowerCase() !== sub.toLowerCase() && city.toLowerCase().endsWith(' ' + sub.toLowerCase())) city = city.slice(0, -sub.length - 1).replace(/[\s·-]+$/, '');
+    const minutes = timeToMinutes(row[3]);
+    const shown = minutes === null || !Strings ? String(row[3] == null ? '' : row[3]) : Strings.clockText(ckTwo(minutes), ckLead(context));
+    const clock = /^(\d{1,2}:\d{2})\s*([ap]m)?$/i.exec(shown) || [shown, shown, ''];
+    const key = Object.prototype.hasOwnProperty.call(STATUS_KEYS, row[4]) ? STATUS_KEYS[row[4]] : '';
+    const status = key ? ckWord(key, context) : context.strictWords || !row[4] ? [] : [{ lang: 'en', text: String(row[4]), html: escapeHTML(row[4]) }];
+    const airline = airlineFromFlight(raw);
+    const word = page && ownValue(page.FIDS_SHARED_WORDMARK, code);
+    const lettering = all && Array.isArray(word) ? word : null;
+    return {
+      code: code, art: airlineArt(code), lettering: lettering, name: all && !lettering ? airline.name : '',
+      // beside the lettering of its airline a number has no code, as on the list
+      number: all && (lettering || airline.name) ? number.slice(code.length) : number, whole: number,
+      city: city, sub: sub && sub.toLowerCase() !== city.toLowerCase() ? sub : '', iata: iata ? ckShownCode(iata) : '',
+      time: clock[1], half: (clock[2] || '').toUpperCase(), gate: row[2] && row[2] !== '—' ? String(row[2]) : '', status: status, state: ownValue(CK_STATE, row[4]) || '', raw: row[4]
+    };
+  }
+  function ckTile(flight) {
+    return '<span class="ck-tile">' + (flight.art ? '<img src="' + escapeHTML(flight.art) + '" alt="" onerror="this.style.visibility=\'hidden\'">' : '') + '</span>';
+  }
+  function ckWho(flight, group, light) {
+    // the dark cut on the yellow and the orange row and on a light one, the
+    // white cut on the others
+    const cut = flight.lettering && (flight.state ? flight.state === 'late' || flight.state === 'final' : light) ? flight.lettering[0] : flight.lettering && flight.lettering[1];
+    return ckTile(flight) + (cut ? '<span class="ck-lettering"><img src="' + escapeHTML(cut) + '" alt="' + escapeHTML(airlineFromFlight(flight.code).name) + '"></span>'
+      : flight.name ? '<span class="ck-said" data-fit' + group('name') + '>' + escapeHTML(flight.name) + '</span>' : '') +
+      '<span class="ck-number" data-field="flight" data-fit' + group('flight') + '>' + escapeHTML(flight.number) + '</span>';
+  }
+  function ckPlace(flight, under) {
+    const place = '<span class="ck-city">' + escapeHTML(flight.city) + '</span>';
+    if (under && flight.sub) return '<bdi dir="ltr">' + place + (flight.iata ? '<span class="ck-code"><i>|</i> ' + escapeHTML(flight.iata) + '</span>' : '') + '<small class="ck-sub is-under">' + escapeHTML(flight.sub) + '</small></bdi>';
+    return '<bdi dir="ltr">' + place + (flight.sub ? '<small class="ck-sub"><i>·</i> ' + escapeHTML(flight.sub) + '</small>' : '') + (flight.iata ? '<span class="ck-code"><i>|</i> ' + escapeHTML(flight.iata) + '</span>' : '') + '</bdi>';
+  }
+  const ckClockTime = function (flight) { return '<bdi dir="ltr">' + escapeHTML(flight.time) + (flight.half ? '<small>' + escapeHTML(flight.half) + '</small>' : '') + '</bdi>'; };
 
   function flightAssignmentContent(module, context) {
-    const departure = firstRow(context, 'departures');
-    return '<div class="mod-dark-panel" data-fit><h2>' + escapeHTML(departure[0]) + ' · ' + escapeHTML(departure[1]) + ' · ' + escapeHTML(displayTime(departure[3], context)) + '</h2><span class="' + statusClass(departure[4]) + '">' + escapeHTML(statusText(departure[4], context).toLocaleUpperCase()) + '</span></div>';
-  }
-
-  function counterStatusContent(module, context) {
-    const count = Math.min(8, Math.max(2, Number(module.props.counters) || 4));
-    const cells = [];
-    const open = escapeHTML(TU('counterOpen', context));
-    for (let index = 1; index <= count; index += 1) {
-      cells.push('<div><b>' + String(index).padStart(2, '0') + '</b><small>' + open + '</small></div>');
+    const own = airlineOf(module.props && module.props.airline);
+    const airline = own || (context.checkin ? context.checkin.airline : null);
+    const all = context.checkin ? context.checkin.departures : context.rows && context.rows.departures || [];
+    const box = ckBox(module, context, 96, 38);
+    const open = function (kind, more) { return '<div class="ck-flights' + kind + '" style="' + ckVars(context) + (more || '') + '">'; };
+    const list = rowsOfAirline(all, airline);
+    if (!list.length) {
+      if (context.rowsPending) return open(' is-waiting') + '</div>';
+      const words = ckWord(context.feedDown ? 'feedUnavailable' : 'appNoDep', context);
+      const size = Math.min(84, box.h * 0.2, (box.w - 120) / Math.max(1, ckLongest(words)));
+      return open(' is-none') + '<div class="ck-none" data-fit style="font-size:' + ckEm(size) + '"><i class="ck-ico ck-ico-away" aria-hidden="true"></i><span>' + ckStack(words) + '</span></div></div>';
     }
-    return '<div class="mod-counters" data-fit style="grid-template-columns:repeat(' + count + ',1fr)">' + cells.join('') + '</div>';
+    const many = !airline || (!airline.code && !airline.mark);
+    const group = function (key) { return ' data-fit-group="' + escapeHTML(module.id + ':' + key) + '"'; };
+    if (list.length === 1 && box.h >= 240) return ckCards(ckFlight(list[0], context, false), module, context, box, open, group);
+
+    const heads = { who: ckWord('colFlight', context), city: ckWord('destinationWord', context), time: ckWord('colTime', context), gate: ckWord('gateWord', context), status: ckWord('colStatus', context) };
+    const HEAD = 30, HEADROW = 50, PAD = 24, GAP = 28;
+    // The largest type at which the widest of the rows fits. In a narrow part
+    // (an upright TV) a flight is two lines: what it is, when and where, then
+    // the city and the status; three where a long city leaves the status no
+    // room beside it. `under`: one line, the name of the airport under its
+    // city, where the two beside each other would make the row too small.
+    const plan = function (lines, count, under) {
+      const two = lines > 1;
+      const flights = list.slice(0, count).map(function (row) { return ckFlight(row, context, many); });
+      const rowH = (box.h - HEADROW) / count;
+      const widest = function (read) { return Math.max.apply(null, flights.map(read)); };
+      const roomy = function (wide) { return wide * (under ? 1 : 1.03) + 4; };   // what a letter may be wider than its measure
+      const head = function (key) { return ckTogether(heads[key]) * HEAD; };
+      const closer = function (px) { return under ? Math.min(GAP, Math.max(20, px * 0.5)) : GAP; };
+      const small = function (px) { return Math.max(30, two ? px * 0.8 : Math.min(px * 0.8, rowH * 0.37)); };
+      for (let px = Math.floor(Math.min(rowH * [0.54, 0.3, 0.235][lines - 1], 84)); px >= 30; px -= 1) {
+        const name = widest(function (f) { return f.lettering ? 7 : f.name ? Math.min(9, ckEms(f.name)) : 0; });
+        const who = px * (1.8 + (name ? name + 0.65 : 0) + widest(function (f) { return ckEms(f.number); }));
+        const city = function (f) {
+          const named = ckEms(f.city) * px + (f.iata ? (ckEms(f.iata) + 0.95) * px : 0), sub = f.sub ? ckEms(f.sub) * Math.max(30, px * 0.8) : 0;
+          return under ? Math.max(named, sub) : named + (f.sub ? sub + 0.75 * Math.max(30, px * 0.8) : 0);
+        };
+        const time = roomy(Math.max(head('time'), widest(function (f) { return ckEms(f.time) * px + (f.half ? (ckEms(f.half) + 0.16) * Math.max(30, px * 0.6) : 0); })));
+        const gate = roomy(Math.max(head('gate'), widest(function (f) { return ckEms(f.gate || '—') * px; })));
+        const said = function (f) { return two ? ckTogether(f.status) * small(px) : ckLongest(f.status) * (f.status.length > 1 ? small(px) : px * 0.92); };
+        const status = roomy(Math.max(head('status'), widest(said)));
+        const first = roomy(Math.max(who, head('who')));
+        const total = PAD * 2 + (two ? Math.max(first + time + gate + GAP * 2, widest(function (f) { return lines > 2 ? roomy(Math.max(city(f), said(f))) : roomy(city(f)) + GAP * 1.4 + roomy(said(f)); }))
+          : first + roomy(Math.max(widest(city), head('city'))) + time + gate + status + closer(px) * 4);
+        if (total <= box.w || px === 30) return { lines: lines, two: two, under: under, gap: closer(px), count: count, px: px, rowH: rowH, small: small(px), first: first, time: time, gate: gate, status: status, flights: flights, fits: total <= box.w };
+      }
+      return null;
+    };
+    const slotsOf = function (room) { return Math.min(CHECKIN_FLIGHTS_MAX, list.length, Math.max(1, Math.floor((box.h - HEADROW + 1) / room))); };
+    const ROOM = [88, 132, 156];   // how tall a flight is on one, two and three lines
+    let best = null;
+    for (let lines = 1; lines <= 3 && !(best && best.fits && best.px >= 36); lines += 1) {
+      let next = plan(lines, slotsOf(ROOM[lines - 1]));
+      if (lines === 1 && next && !(next.fits && next.px >= 36)) {
+        const under = plan(1, next.count, true);
+        if (under && under.fits && under.px >= 36) next = under;
+      }
+      if (next && (!best || (next.fits && (!best.fits || next.px > best.px)))) best = next;
+    }
+    // a few flights on a tall part: one line more where it makes them larger. In
+    // place of two lines the airport goes under its city, where that is as large
+    // within a little: the rows of the list, not one that is empty in its middle.
+    for (let lines = best ? best.lines + 1 : 4; lines <= 3 && best.fits && best.rowH >= ROOM[lines - 1]; lines += 1) {
+      const next = plan(lines, best.count);
+      if (!next || !next.fits || next.px < best.px * 1.15) continue;
+      const under = lines === 2 ? plan(1, best.count, true) : null;
+      best = under && under.fits && under.px * 1.15 >= next.px ? under : next;
+    }
+    if (!best) best = { lines: 1, two: false, count: 1, px: 30, rowH: box.h - HEADROW, small: 30, first: 220, time: 150, gate: 120, status: 200, flights: [ckFlight(list[0], context, many)] };
+    const px = function (n) { return 'calc(' + n.toFixed(1) + ' * var(--dp))'; };
+    const tracks = (best.two ? ['minmax(0,1fr)', px(best.time), px(best.gate)] : [px(best.first), 'minmax(0,1fr)', px(best.time), px(best.gate), px(best.status)]).join(' ');
+    const paint = ckPaint(context);
+    const headHTML = function (key, end) { return '<span class="ck-cell"><span class="ck-h' + (end ? ' ck-h-end' : '') + '" data-fit' + group('heads') + '>' + ckSide(heads[key]) + '</span></span>'; };
+    const rows = best.flights.map(function (flight, index) {
+      const who = '<span class="ck-who">' + ckWho(flight, group, ckLum(index % 2 ? paint.evenInk : paint.oddInk) < 120) + '</span>';
+      const city = '<span class="ck-to" data-field="city" data-fit' + group('city') + '>' + ckPlace(flight, best.under) + '</span>';
+      const when = '<span class="ck-time" data-field="time" data-fit' + group('time') + '>' + ckClockTime(flight) + '</span>' +
+        '<span class="ck-gate' + (flight.gate ? '' : ' is-none') + '" data-field="gate" data-fit' + group('gate') + '>' + escapeHTML(flight.gate || '—') + '</span>';
+      const status = '<span class="ck-status' + (flight.status.length > 1 ? ' is-pair' : '') + '" data-field="status" data-fit' + group('status') + '>' + (best.two ? ckSide(flight.status) : ckStack(flight.status)) + '</span>';
+      return '<div class="ck-row' + (flight.state ? ' is-' + flight.state : '') + (index % 2 ? ' is-even' : '') + rowSceneClass(context, flight.raw) + '">' +
+        (best.two ? '<div class="ck-line-one">' + who + when + '</div><div class="ck-line-two">' + city + (best.lines > 2 ? '</div><div class="ck-line-two">' : '') + status + '</div>' : who + city + when + status) + '</div>';
+    }).join('');
+    return open((best.two ? ' is-two' : '') + (many ? ' is-all' : ''), '--ck-px:' + best.px + (best.under ? ';--ck-gap:' + px(best.gap) : '') + ';--ck-small:' + best.small.toFixed(1) + ';--ck-tracks:' + tracks + ';--ck-lines:' + (best.lines > 2 ? Math.max(best.px * 0.16, best.rowH * 0.05) : Math.max(best.px * 0.3, best.rowH * 0.1)).toFixed(1) + ';') +
+      '<div class="ck-cols">' + headHTML('who') + (best.two ? '' : headHTML('city')) + headHTML('time') + headHTML('gate', best.two) + (best.two ? '' : headHTML('status', true)) + '</div>' + rows + '</div>';
   }
 
+  // One flight: the cards of the gate sign, each with its label on a tab.
+  function ckCards(flight, module, context, box, open, group) {
+    const narrow = box.w < 1300;
+    const lines = narrow ? 3 : 2;
+    const GAP = 14;
+    const rowH = (box.h - GAP * (lines - 1)) / lines;
+    const tab = Math.min(52, Math.max(42, rowH * 0.25));
+    const orb = Math.min(rowH * 0.5, narrow ? 100 : 112);
+    const cell = function (key, label, spans, icon, value, ems, cls, max) {
+      const width = (box.w - GAP * (12 - 1)) / 12 * spans + GAP * (spans - 1) - orb - 62;
+      const size = Math.min((rowH - tab) * (max || 0.78), width / Math.max(0.6, ems));
+      return '<div class="ck-card ck-card-' + key + '" style="grid-column:span ' + spans + '"><span class="ck-orb' + (icon.cls || '') + '"' + (icon.style ? ' style="' + icon.style + '"' : '') + '>' + icon.html + '</span><span class="ck-label' + (icon.note ? ' is-note' : '') + '" data-fit' + group('labels') + '>' + ckSide(label) + '</span>' +
+        '<span class="ck-value' + (cls || '') + '" data-field="' + key + '" data-fit style="font-size:' + ckEm(size) + '">' + value + '</span></div>';
+    };
+    const ico = function (name, note) { return { html: '<i class="ck-ico ck-ico-' + name + '"></i>', note: note }; };
+    // the first disc: the emblem of its airline as its gate sign has it there,
+    // or its code in letters
+    const own = ckGate(flight.code);
+    const emblem = { style: '--ck-disc:' + own.disc + ';--ck-disc-ink:' + own.discInk, cls: own.art ? ' ' + own.how : '',
+      html: own.art ? '<img src="' + escapeHTML(own.art) + '" alt=""' + (own.white ? ' style="filter:brightness(0) invert(1)"' : '') + ' onerror="this.style.visibility=\'hidden\'">' : '<b>' + escapeHTML(flight.code) + '</b>' };
+    // a change is told on the tab too, as on the gate sign
+    const late = flight.state === 'late', moved = late || flight.state === 'off' || flight.state === 'away';
+    const good = statusClass(flight.raw);
+    const tone = good === 'status-bad' ? ' is-bad' : flight.state === 'late' || flight.state === 'final' || flight.state === 'shut' ? ' is-warn' : good === 'status-plain' ? '' : ' is-good';
+    const number = cell('flight', ckWord('colFlight', context), narrow ? 7 : 4, emblem, '<bdi dir="ltr">' + escapeHTML(flight.whole) + '</bdi>', ckEms(flight.whole));
+    const to = cell('city', ckWord('destinationWord', context), narrow ? 12 : 8, flight.iata ? { html: '<b>' + escapeHTML(flight.iata) + '</b>' } : ico('ring'), ckPlace(Object.assign({}, flight, { iata: '' })), ckEms(flight.city) + (flight.sub ? (ckEms(flight.sub) + 0.8) * 0.6 : 0));
+    const time = cell('time', ckWord('appDepTime', context), narrow ? 7 : 4, ico('away', late), '<bdi dir="ltr">' + escapeHTML(flight.time + flight.half.toLowerCase()) + '</bdi>', ckEms(flight.time + flight.half.toLowerCase()), late ? ' is-warn' : '');   // 1:45pm, as on the gate sign
+    const gate = cell('gate', ckWord('gateWord', context), narrow ? 5 : 3, ico('pass'), escapeHTML(flight.gate || '—'), ckEms(flight.gate || '—'), flight.gate ? '' : ' is-none');
+    const status = cell('status', ckWord('colStatus', context), 5, ico('bell', moved), ckStack(flight.status), ckLongest(flight.status), tone + (flight.status.length > 1 ? ' is-pair' : ''), flight.status.length > 1 ? 0.42 : 0.7);
+    return open(' is-cards', '--ck-tab:' + tab.toFixed(1) + ';--ck-orb:' + orb.toFixed(1) + ';--ck-lines:' + lines + ';') + (narrow ? number + gate + to + time + status : number + to + time + gate + status) + '</div>';
+  }
+
+  // ── THE COUNTERS ────────────────────────────────────────────────────────
+  // Each counter is a sign: its number first, then Open or Closed. An open one
+  // is a raised card with a lit plate under it and a tick; a closed one is an
+  // empty outline, its number dimmed, with a bar: told apart by the
+  // words and the shape, not by the colour alone. They stand in as many lines
+  // as makes the numbers largest with the words still read from far.
+  // what the Studio asks where a part has nothing yet (studio-schema.js)
+  function ckAsked(module) { return ckMade(module.type).ask || ''; }
+  function counterStatusContent(module, context) {
+    const props = module.props || {};
+    if (!countersChosen(props)) {
+      // the place of the strip, asked for in the Studio only
+      return context.editing ? '<div class="ck-ask" data-operator>' + escapeHTML(ckAsked(module)) + '</div>' : '';
+    }
+    const range = counterRange(props);
+    const closed = (Array.isArray(props.closedCounters) ? props.closedCounters : []).map(Number);
+    const count = range.to - range.from + 1;
+    const box = ckBox(module, context, 96, 28);
+    const words = { open: ckWord('counterOpen', context), shut: ckWord('counterClosed', context) };
+    const longest = Math.max(ckLongest(words.open), ckLongest(words.shut));
+    const together = Math.max(ckTogether(words.open), ckTogether(words.shut));
+    const digits = Math.max(ckEms(String(range.from)), ckEms(String(range.to)));
+    const pair = Math.max(words.open.length, words.shut.length) > 1;
+    const GAP = 14;
+    let best = null;
+    for (let lines = 1; lines <= Math.min(count, 4); lines += 1) {
+      const per = Math.ceil(count / lines);
+      const w = (box.w - GAP * (per - 1)) / per, h = (box.h - GAP * (lines - 1)) / lines;
+      [['foot', 1], ['foot', 2], ['side', pair ? 2 : 1]].forEach(function (way) {
+        if (way[1] === 2 && !pair) return;
+        // the words: as large as the plate allows, 28 at least where they
+        // stand in the width of a sign, 54 at most
+        const plateW = way[0] === 'side' ? w * 0.5 : w;
+        const ems = (way[1] === 2 ? longest : together) + 1.5;   // with the tick
+        const tall = h * (way[0] === 'side' ? (way[1] === 2 ? 0.3 : 0.4) : way[1] === 2 ? 0.165 : 0.2);
+        const word = Math.min(54, (plateW - 26) / ems, Math.max(28, tall));
+        const plateH = word * (way[1] === 2 ? 2.5 : 1.62);
+        const number = way[0] === 'side' ? Math.min(h * 0.8, (w * 0.5 - 30) / digits) : Math.min((h - plateH) * 1.06, (w - 56) / digits / 1.06);
+        const score = number * (way[0] === 'side' ? 0.84 : 1) * Math.pow(Math.min(1, word / 44), word < 27.5 ? 4 : 1.2);
+        if (!best || score > best.score * 1.04) best = { score: score, per: per, lines: lines, way: way[0], rows: way[1], word: word, number: number, plate: plateH };
+      });
+    }
+    const cells = [];
+    for (let number = range.from; number <= range.to; number += 1) {
+      const shut = closed.indexOf(number) !== -1;
+      const said = shut ? words.shut : words.open;
+      cells.push('<div class="ck-counter ' + (shut ? 'is-closed' : 'is-open') + '"><b>' + number + '</b><small data-fit data-fit-group="' + escapeHTML(module.id + ':counters') + '"><i class="ck-sign" aria-hidden="true"></i><span class="ck-said">' +
+        (best.rows === 2 ? ckStack(said) : ckSide(said)) + '</span></small></div>');
+    }
+    return '<div class="ck-counters is-' + best.way + (best.lines > 1 ? ' is-low' : '') + '" style="' + ckVars(context) + '--ck-number:' + ckEm(best.number) + ';--ck-said:' + ckEm(best.word) + ';--ck-plate-h:' + (best.way === 'side' ? 'auto' : (best.plate / best.word).toFixed(2) + 'em') +
+      ';grid-template-columns:repeat(' + best.per + ',minmax(0,1fr))">' + cells.join('') + '</div>';
+  }
+
+  // ── A LINE OF WORDS at the foot, as the gate sign has one ────────────────
+  // How many lines words take at a width, in ems: they break between words
+  // (Japanese and Chinese anywhere). Infinity when one word is wider.
+  function ckLinesOf(text, ems) {
+    let lines = 1, line = '';
+    for (const word of String(text || '').trim().split(/\s+/)) {
+      const longer = line ? line + ' ' + word : word;
+      if (ckEms(longer) <= ems) { line = longer; continue; }
+      const wide = ckEms(word);
+      if (line) lines += 1;
+      if (wide > ems) {
+        if (!/[\u3040-\u30ff\u3400-\u9fff]/.test(word)) return Infinity;
+        lines += Math.ceil(wide / ems) - 1; line = '';
+      } else line = word;
+    }
+    return lines;
+  }
+  // The size at which every half fits on as many lines as it needs.
+  function ckWrapped(halves, box) {
+    for (let size = 62; size >= 12; size -= 1) {
+      const ems = (box.w - 10) / size - 1.9;
+      const lines = halves.reduce(function (sum, half) { return sum + ckLinesOf(half.text, ems); }, 0);
+      if ((lines * 1.16 + (halves.length - 1) * 0.2) * size <= box.h * 0.9) return size;
+    }
+    return 0;
+  }
+  function ckLine(halves, module, context, example) {
+    const box = ckBox(module, context, 96, 8);
+    const side = Math.min(box.h * 0.5, 62, (box.w - 90) / Math.max(1, ckTogether(halves)));
+    const stack = Math.min(box.h * 0.36, 62, (box.w - 90) / Math.max(1, ckLongest(halves)));
+    // a long message on one line was too small to read: on more lines, when that makes it bigger
+    const wrapped = ckWrapped(halves, box), most = Math.max(side, stack), more = wrapped > most * 1.1;
+    return '<div class="ck-line' + (more ? ' is-wrapped' : '') + (example ? ' ck-example' : '') + '" data-fit style="' + ckVars(context) + 'font-size:' + ckEm(more ? wrapped : most) + '"><span>' + (!more && (halves.length < 2 || side >= stack) ? ckSide(halves) : ckStack(halves)) + '</span></div>';
+  }
+  // A clock somebody adds: the same card, the time and the day in both
+  // languages, as big as its place lets it be.
+  function ckClockCard(module, context) {
+    const props = module.props || {};
+    const box = ckBox(module, context, 96, 12);
+    const first = ckLead(context);
+    const time = (props.clock24 === true && context.clock.time24 ? context.clock.time24 : ckClock(context, first)).replace(/\s+/g, '').toUpperCase();
+    const days = props.showDate === false ? [] : ckDays(context);
+    const wide = ckEms(time), day = 0.42, lines = days.length * day * 1.2, longest = ckLongest(days) * day;
+    const most = props.size ? safeNumber(props.size, 1, 12, 3.2) / 100 * (Number((context.canvas || {}).width) || 1920) : Infinity;
+    // the day beside the time, or under it: whichever can be bigger
+    const beside = Math.min(box.h * 0.82 / Math.max(1.05, lines), (box.w - 60) / (wide + (days.length ? 0.5 + longest : 0)));
+    const under = Math.min(box.h * 0.86 / (1.05 + (days.length ? 0.1 + lines : 0)), (box.w - 60) / Math.max(wide, longest));
+    return '<div class="ck-line ck-time' + (under > beside ? ' is-over' : '') + '" data-fit style="' + ckVars(context) + 'font-size:' + ckEm(Math.min(most, Math.max(beside, under))) + (props.color ? ';color:' + safeColor(props.color, '#ffffff') : '') + '">' +
+      '<b dir="ltr">' + escapeHTML(time) + '</b>' + (days.length ? '<span class="ck-days">' + ckStack(days) + '</span>' : '') + '</div>';
+  }
   function queueGuidanceContent(module, context) {
-    const body = module.props.body ? resolveTokens(module.props.body, context) : escapeHTML(TF('queueSample', context, { N: '8' }));
-    return '<div class="mod-band" data-fit>' + body + '</div>';
+    const words = module.props && module.props.body ? ckTyped(module.props.body, context) : [];
+    if (words.length) return ckLine(words, module, context);
+    // a question, as the counters have: an example sentence read like the truth
+    const ask = context.editing ? ckAsked(module) : '';
+    return ask ? ckLine([{ lang: 'en', text: ask, html: escapeHTML(ask) }], module, context, true) : '';
+  }
+
+  // A line for the passengers. With nothing typed it greets: when check-in
+  // opens is the rule of each airline, so staff type it.
+  function passengerMessageContent(module, context) {
+    const props = module.props || {};
+    let title = props.title ? ckTyped(props.title, context) : [];
+    let body = props.body ? ckTyped(props.body, context) : [];
+    // a screen in other languages than its words, and the two lines have no
+    // language together in what is shown: both in one they were both typed in
+    if (title.length && body.length && !title.some(function (half) { return body.some(function (other) { return other.lang === half.lang; }); })) {
+      const both = typedLangs(props.title).filter(function (lang) { return typedLangs(props.body).indexOf(lang) !== -1; });
+      if (both.length) { const langs = spokenOf(both, [], context); title = ckTyped(props.title, context, langs); body = ckTyped(props.body, context, langs); }
+    }
+    const lines = title.length ? title : body.length ? [] : ckWord('greetBoard', context);
+    const halves = lines.length && body.length
+      ? lines.map(function (half) { const more = body.find(function (other) { return other.lang === half.lang; }); return more ? { lang: half.lang, text: half.text + ' · ' + more.text, html: half.html + ' · ' + more.html } : half; })
+      : lines.length ? lines : body;
+    return ckLine(halves, module, context);
   }
 
   function rampMilestonesContent(module, context) {
@@ -551,20 +1883,26 @@
     return Math.min(maximum, Math.max(minimum, number));
   }
 
-  function textBlockContent(module, context) {
+  // On a check-in screen the two languages stand together, one over the other,
+  // as everything on it does (given: the block with its words in every language).
+  function textBlockContent(module, context, given) {
     const props = module.props;
+    const desk = context.family === 'checkin';
+    const both = desk && given && given.props && typedLangs(given.props.text).length ? ckTyped(given.props.text, context) : [];
+    // in the letters of that screen, and from the side it is read from
+    const right = props.align === 'right' || desk && !props.align && context.direction === 'rtl';
     // v24237 — never under 1cqw (19 px on a 1920 TV): 0.6, the smallest the
     // editor offered, was 11 px on the wall
-    const style = 'font-size:' + safeNumber(props.size, 1, 12, 2) + 'cqw;' +
+    const style = (desk || context.ownOnly ? 'font-family:' + escapeHTML(ckFont(context)) + ';' : '') + (desk ? 'direction:ltr;' : '') + 'font-size:' + safeNumber(props.size, 1, 12, 2) + 'cqw;' +
       'font-weight:' + safeNumber(props.weight, 300, 900, 700) + ';' +
       'color:' + safeColor(props.color, '#ffffff') + ';' +
-      'justify-content:' + (props.align === 'center' ? 'center' : props.align === 'right' ? 'flex-end' : 'flex-start') + ';' +
-      'text-align:' + (props.align === 'center' ? 'center' : props.align === 'right' ? 'right' : 'left') + ';' +
+      'justify-content:' + (props.align === 'center' ? 'center' : right ? 'flex-end' : 'flex-start') + ';' +
+      'text-align:' + (props.align === 'center' ? 'center' : right ? 'right' : 'left') + ';' +
       (props.uppercase === false ? '' : 'text-transform:uppercase;letter-spacing:.04em;');
     // the placeholder is for the editor only; a published screen shows nothing
     // the editor's hint for an empty block, never on a passenger screen — i18n-ok: operator
     const text = props.text || (context.editing ? 'Text block — edit me' : '');
-    return '<div class="fx-text" data-fit style="' + style + '">' + resolveTokens(text, context) + '</div>';
+    return '<div class="fx-text" data-fit style="' + style + '">' + (both.length > 1 ? '<div>' + ckStack(both) + '</div>' : props.text ? typed(module, 'text', context) : resolveTokens(text, context)) + '</div>';
   }
 
   function boxBlockContent(module) {
@@ -579,7 +1917,7 @@
   function imageBlockContent(module, context) {
     const props = module.props;
     // the hint is the editor's; a screen shows nothing where no picture is
-    if (!props.src) return context && context.editing ? '<div class="mod-placeholder">Image — choose from the asset library</div>' : '';
+    if (!props.src) return context && context.editing ? '<div class="mod-placeholder">Pick a picture</div>' : '';
     const fit = props.fit === 'cover' ? 'cover' : 'contain';
     // v24238 — corner radius and opacity, as the box block has (the retired
     // Template Designer's picture had both)
@@ -591,6 +1929,7 @@
   }
 
   function clockBlockContent(module, context) {
+    if (context.family === 'checkin') return ckClockCard(module, context);
     const props = module.props;
     const size = safeNumber(props.size, 1, 12, 3.2);
     const date = props.showDate === false ? '' : '<small>' + escapeHTML(context.clock.date) + '</small>';
@@ -598,17 +1937,18 @@
     // retired Template Designer's 12/24 choice); otherwise the language on
     // screen decides, as on the boards (5:35pm in English, 17:35 in the rest)
     const time = props.clock24 === true && context.clock.time24 ? context.clock.time24 : context.clock.time;
-    return '<div class="fx-clockblock" style="color:' + safeColor(props.color, '#ffffff') + '"><b data-fit style="font-size:' + size + 'cqw">' + escapeHTML(time) + '</b>' + date + '</div>';
+    return '<div class="fx-clockblock" style="' + (context.ownOnly ? 'font-family:' + escapeHTML(ckFont(context)) + ';' : '') + 'color:' + safeColor(props.color, '#ffffff') + '"><b data-fit style="font-size:' + size + 'cqw">' + escapeHTML(time) + '</b>' + date + '</div>';
   }
 
   // ── WORDS STAFF TYPE (v24237) ───────────────────────────────────────────
   // A word a passenger reads that staff typed (a headline, a message, a
   // text block) is a map of the board languages, { en, fr, ... }, and the
-  // canvas shows the one for the language on screen. A plain string, from a
-  // design made before, is in one language only: the editor shows it, a TV
-  // (context.strictWords) never does, so no line reaches a passenger in one
-  // language while the rest of the screen reads in another. The Studio and
-  // the server ask for all nine before a design goes on a TV.
+  // canvas shows the one for the language on screen. The Studio and the
+  // server ask for the languages the screen shows (languagesOf) before a
+  // design goes on a TV. Its airport or its TV can have others by then: the
+  // words are shown in the languages they have, marked as such, and never an
+  // empty place. A plain string, from a design made before, says no language:
+  // the editor shows it, a TV (context.strictWords) never does.
   const WORD_PROPS = Object.freeze({
     text: ['text'],
     advertisement: ['headline', 'body'],
@@ -621,32 +1961,61 @@
     'airline-brand': ['counters']
   });
 
+  function wayOf(lang) { return Strings && Strings.META[lang] && Strings.META[lang].dir === 'rtl' ? 'rtl' : 'ltr'; }
+  // the languages a word was typed in
+  function typedLangs(value) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return [];
+    return (Strings ? Strings.LANGS : Object.keys(value)).filter(function (lang) { return typeof value[lang] === 'string' && value[lang]; });
+  }
+  // those of the screen that they were typed in, else two they have
+  function spokenOf(typed, screen, context) {
+    const here = screen.filter(function (lang) { return typed.indexOf(lang) !== -1; });
+    if (here.length || !Strings || !typed.length) return here.length ? here : typed;
+    return Strings.pairLangs(typed, context && context.airport && context.airport.iata);
+  }
+  // Which language a word is shown in: the one on screen, else one it has. A
+  // screen that turns through several it lacks (context.turns) takes the ones
+  // it has in turn.
+  function spokenIn(value, context) {
+    const lang = langOf(context), typed = typedLangs(value);
+    if (!typed.length || typed.indexOf(lang) !== -1) return typed.length ? lang : '';
+    const turns = context && Array.isArray(context.turns) && context.turns.length ? context.turns : [lang];
+    const spoken = spokenOf(typed, turns, context);
+    const lacking = turns.filter(function (code) { return typed.indexOf(code) === -1; });
+    return spoken[Math.max(0, lacking.indexOf(lang)) % spoken.length];
+  }
   function wordsFor(value, context) {
-    if (value && typeof value === 'object' && !Array.isArray(value)) {
-      const lang = langOf(context);
-      if (typeof value[lang] === 'string' && value[lang]) return value[lang];
-      if (context && context.strictWords) return '';
-      // the editor, a language not filled in yet: the first there is
-      const first = Object.keys(value).find(function (key) { return typeof value[key] === 'string' && value[key]; });
-      return first ? value[first] : '';
-    }
     if (typeof value === 'string') return context && context.strictWords ? '' : value;
-    return '';
+    const lang = spokenIn(value, context);
+    return lang ? value[lang] : '';
+  }
+  // what staff typed, its tokens filled in; in another language than the rest
+  // of the screen it says which, and reads the way that one is written
+  function typed(module, key, context) {
+    const lang = module.spoken && module.spoken[key];
+    if (!lang) return resolveTokens(module.props[key], context);
+    return '<span class="bs-h" lang="' + lang + '" dir="' + wayOf(lang) + '">' + resolveTokens(module.props[key], ckIn(context, lang)) + '</span>';
   }
 
   function withWords(module, context) {
     const keys = WORD_PROPS[module.type];
     const props = module.props || {};
     if (!keys || !keys.some(function (key) { return props[key] !== undefined; })) return module;
-    const shown = Object.assign({}, props);
-    keys.forEach(function (key) { if (props[key] !== undefined) shown[key] = wordsFor(props[key], context); });
-    return Object.assign({}, module, { props: shown });
+    const shown = Object.assign({}, props), spoken = {};
+    keys.forEach(function (key) {
+      if (props[key] === undefined) return;
+      const lang = spokenIn(props[key], context);
+      shown[key] = wordsFor(props[key], context);
+      if (lang && lang !== langOf(context)) spoken[key] = lang;
+    });
+    return Object.assign({}, module, { props: shown, spoken: spoken });
   }
 
   function moduleContent(module, context) {
+    const given = module;
     module = withWords(module, context || {});
     switch (module.type) {
-      case 'text': return textBlockContent(module, context);
+      case 'text': return textBlockContent(module, context, given);
       case 'box': return boxBlockContent(module);
       case 'image': return imageBlockContent(module, context);
       case 'clock': return clockBlockContent(module, context);
@@ -659,11 +2028,11 @@
       case 'boarding-state': return boardingStateContent(module, context);
       case 'belt-hero': return claimHeroContent(module, context);
       case 'oversize-message': return messageContent(module, context, 'oversizeTitle', 'oversizeBody');
-      case 'passenger-message': return messageContent(module, context, 'greetBoard', 'checkinOpens');
-      case 'airline-brand': return airlineBrandContent(module, context);
-      case 'flight-assignment': return flightAssignmentContent(module, context);
-      case 'counter-status': return counterStatusContent(module, context);
-      case 'queue-guidance': return queueGuidanceContent(module, context);
+      case 'passenger-message': return passengerMessageContent(given, context);
+      case 'airline-brand': return airlineBrandContent(given, context);
+      case 'flight-assignment': return flightAssignmentContent(given, context);
+      case 'counter-status': return counterStatusContent(given, context);
+      case 'queue-guidance': return queueGuidanceContent(given, context);
       case 'ramp-milestones': return rampMilestonesContent(module, context);
       case 'transfer-bags': return transferBagsContent();
       case 'belt-health': return beltHealthContent();
@@ -734,13 +2103,54 @@
     }).join('');
   }
 
-  function moduleHTML(module, context) {
+  function placeOf(module) {
     const layout = module.layout || { x: 30, y: 30, w: 40, h: 30 };
+    return 'left:' + layout.x + '%;top:' + layout.y + '%;width:' + layout.w + '%;height:' + layout.h + '%;';
+  }
+
+  function moduleHTML(module, context) {
     const selected = context.editing && context.selectedId === module.id;
-    const zIndex = selected ? 120 : 10 + (module.order || 0);
-    const style = 'left:' + layout.x + '%;top:' + layout.y + '%;width:' + layout.w + '%;height:' + layout.h + '%;z-index:' + zIndex + ';';
-    return '<div class="canvas-module' + (selected ? ' is-selected' : '') + '" data-module-id="' + escapeHTML(module.id) + '" data-module-type="' + escapeHTML(module.type) + '" style="' + style + '">' +
-      moduleContent(module, context) + (selected ? handlesHTML() : '') + '</div>';
+    const entrance = entranceOf(module, context);
+    const style = placeOf(module) + 'z-index:' + (10 + (module.order || 0)) + ';' + entrance.style;
+    const ground = module.type === 'text' || module.type === 'clock' ? surfaceClass(module) : '';
+    return '<div class="canvas-module' + (selected ? ' is-selected' : '') + ground + entrance.name + '" data-module-id="' + escapeHTML(module.id) + '" data-module-type="' + escapeHTML(module.type) + '" style="' + style + '">' +
+      moduleContent(module, context) + '</div>';
+  }
+
+  // v24278 — THE FRAME OF WHAT IS PICKED: its line and its handles, above the
+  // whole picture. What is picked stays where it is, in front of or behind
+  // the others: it was drawn over everything while picked, so "Put behind"
+  // showed nothing, and a big part hid the words that stand on it. The line
+  // moves it too, for a part that is under another one.
+  function frameHTML(module) {
+    return '<div class="cm-frame" data-frame="' + escapeHTML(module.id) + '" style="' + placeOf(module) + '">' +
+      ['n', 'e', 's', 'w'].map(function (side) { return '<i class="cm-edge cm-edge-' + side + '"></i>'; }).join('') + handlesHTML() + '</div>';
+  }
+
+  // v24278 — HOW A PART COMES ON (the Motion tab): it fades in or slides up
+  // when the screen starts, and when a state switches it on. The page keeps
+  // since when each part is on (partsSince) from one picture to the next, so
+  // a picture drawn again while a part comes on goes on from where it was,
+  // and a new language or a changed flight moves nothing.
+  const ENTRANCES = Object.freeze({ fade: 'cm-in-fade', slide: 'cm-in-slide' });
+  const ENTRANCE_MS = 800;
+  function entranceOf(module, context) {
+    const none = { name: '', style: '' };
+    const props = module.props || {};
+    const since = context.since && Object.prototype.hasOwnProperty.call(context.since, module.id) ? context.since[module.id] : null;
+    if (since === null || !Object.prototype.hasOwnProperty.call(ENTRANCES, props.entrance)) return none;
+    const lasts = Math.min(3000, Math.max(200, Number(props.entranceMs) || ENTRANCE_MS));
+    const gone = Math.round((context.nowMs || 0) - since);
+    if (!(gone >= 0 && gone < lasts)) return none;
+    return { name: ' ' + ENTRANCES[props.entrance], style: 'animation-duration:' + lasts + 'ms;animation-delay:-' + gone + 'ms;' };
+  }
+  function partsSince(was, documentModel, scene, nowMs) {
+    const now = {};
+    effectiveModules(documentModel, scene).forEach(function (module) {
+      if (module.enabled === false) return;
+      now[module.id] = was && Object.prototype.hasOwnProperty.call(was, module.id) ? was[module.id] : nowMs;
+    });
+    return now;
   }
 
   function emergencyOverlayHTML(context) {
@@ -748,7 +2158,7 @@
     // (every display taken over, paging active) are for the Studio, not the
     // screen.
     return '<div class="cm-emergency"><div><small>' + escapeHTML(TU('emergencyTitle', context)) + '</small><h1>' + escapeHTML(T('followStaff', context)) + '</h1><p>' +
-      escapeHTML(context.airport.name || context.airport.iata) + '</p></div></div>';
+      escapeHTML(airportSaid(context)) + '</p></div></div>';
   }
 
   // v24238 — THE CANVAS BACKGROUND: a colour and a picture under every
@@ -772,10 +2182,21 @@
       (picture ? 'background-image:url(&quot;' + escapeHTML(picture) + '&quot;);background-position:center;' + BACKDROP_FITS[fit] + ';' : '') + '"></div>';
   }
 
+  const OWN_PARTS = ['text', 'image', 'clock', 'box'];
   function canvasHTML(documentModel, context) {
     const modules = effectiveModules(documentModel, context.scene).sort(function (a, b) { return (a.order || 0) - (b.order || 0); });
-    const visible = modules.filter(function (module) { return module.enabled !== false; });
-    let html = backdropHTML(documentModel.canvas) + visible.map(function (module) { return moduleHTML(module, context); }).join('');
+    let visible = modules.filter(function (module) { return module.enabled !== false; });
+    let ground = '';
+    if (documentModel.family === 'checkin') {
+      context = checkinContext(visible, context);
+      visible = ckPlaces(modules, context);
+      ground = ckGround(Object.assign({}, context, { canvas: documentModel.canvas }));
+    }
+    // a screen made from empty is in the letters of the boards; beside the
+    // drawn parts of an older design, words keep the letters of those
+    else if (visible.length && visible.every(function (module) { return OWN_PARTS.indexOf(module.type) !== -1; })) context = Object.assign({}, context, { ownOnly: true });
+    const picked = context.editing && visible.find(function (module) { return module.id === context.selectedId; });
+    let html = backdropHTML(documentModel.canvas) + ground + visible.map(function (module) { return moduleHTML(module, context); }).join('') + (picked ? frameHTML(picked) : '');
     if (!visible.length && context.editing) {
       html += '<div class="cm-blank"><b>Blank display</b><span>Add modules and building blocks from the Build pane, or press ＋.</span></div>';
     }
@@ -875,15 +2296,28 @@
     WORD_PROPS,
     wordsFor,
     tokenReference,
+    takesSurface,
     safePicture,
     adPictures,
     turnOf,
     backdropHTML,
     moduleContent,
     moduleHTML,
+    partsSince,
     effectiveModules,
     sceneRuleMatches,
     evaluateStateRules,
+    counterRange,
+    countersChosen,
+    airportRecord,
+    airportRecordAgain,
+    airportLook,
+    logoRows,
+    languagesOf,
+    newYear: function (airport, nowMs) { return ckNewYear({ airport: airport, nowMs: nowMs }); },
+    newYearTick,
+    // what is copied from the boards, for the test that holds it equal to them
+    checkinTables: Object.freeze({ colours: CK_COLOURS, gate: CK_GATE, plates: CK_PLATES, labels: CK_LABELS, flatBands: CK_FLAT_BANDS, looks: CK_LOOKS, cardOf: ckGate, lockups: CK_LOCKUPS, lightArt: CK_LIGHT_ART, letteringAlone: CK_LETTERING_ALONE, fonts: CK_FONTS, airportMarks: CK_AIRPORT_MARKS, states: CK_STATE, noChristmas: CK_NO_CHRISTMAS, noNewYear: CK_NO_NEW_YEAR, newYearAt: CK_NEW_YEAR_AT, snowOnly: CK_SNOW_ONLY, yearOnly: CK_YEAR_ONLY, newYearArt: CK_NEW_YEAR_ART, bands: CK_BANDS, left: ckLeft }),
     canvasHTML,
     wxIconName,
     fitText,
