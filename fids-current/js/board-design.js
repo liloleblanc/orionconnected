@@ -204,8 +204,9 @@
       // design has a night look of its own
       if (c.dayNight === undefined) put('dayNight', null);
       put('rowPalette', '');
+      put('rowColours', null);
     }
-    if (c.customColors !== undefined) put('customColors', copy(c.customColors));
+    if (c.customColors !== undefined) { put('customColors', copy(c.customColors)); put('rowColours', null); }
     if (c.rowSize !== undefined) put('logoSize', c.rowSize);
     if (c.logo !== undefined) {
       var was = (base && plain(base.logo)) ? base.logo : {}, l = Object.assign({}, was);
@@ -216,7 +217,7 @@
     if (c.floor === 'earth' || c.floor === 'classic') put('floor', c.floor);
     if (c.hideWeather !== undefined) put('hideWeather', c.hideWeather);
     if (c.tickerMessages !== undefined) put('tickerMessages', c.tickerMessages.slice());
-    if (c.dayNight !== undefined) { put('dayNight', copy(c.dayNight)); put('rowPalette', ''); }
+    if (c.dayNight !== undefined) { put('dayNight', copy(c.dayNight)); put('rowPalette', ''); put('rowColours', null); }
     return o || base;
   }
   function kept(norm) {

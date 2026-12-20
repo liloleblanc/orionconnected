@@ -1,5 +1,5 @@
 /*
-  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' https://pub-e392224bda1a4096843ed05df504ca91.r2.dev; media-src https://pub-e392224bda1a4096843ed05df504ca91.r2.dev; connect-src https://fids-proxy.n-leblanc1984.workers.dev; form-action 'none'; base-uri 'none'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types 'none'
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' https://pub-e392224bda1a4096843ed05df504ca91.r2.dev https://fids.orionconnected.com; media-src https://pub-e392224bda1a4096843ed05df504ca91.r2.dev; connect-src https://fids-proxy.n-leblanc1984.workers.dev https://fids.orionconnected.com; form-action 'none'; base-uri 'none'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types 'none'
   Cache-Control: no-store
   Referrer-Policy: no-referrer
   X-Content-Type-Options: nosniff

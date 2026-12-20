@@ -31,7 +31,7 @@ const pieces = copied.match(/^(?:var \w+ = [^;]+;|function \w+\(.*\}$|function [
 
 test('what reads the colours of a logo and lays out the light is the code of the boards, letter for letter', () => {
   assert.equal(pieces.join('\n') + '\n', copied, 'every line of the copy is looked at');
-  assert.ok(pieces.length >= 38, String(pieces.length));
+  assert.ok(pieces.length >= 47, String(pieces.length));
   for (const piece of pieces) {
     const at = CORE.indexOf('\n' + piece);
     assert.ok(at >= 0, 'not as in fids-core.js: ' + piece.slice(0, 60));
@@ -118,6 +118,42 @@ test('the rows and the column titles are in the colours of the logo where the ai
   assert.equal(red.rows, false);
   await page(RECORD, reds, ({ draw, Render }) => { const html = draw(); assert.equal(Render.logoRows('YQM'), null); assert.equal(value(html, 'odd'), OWN.rowOdd); assert.ok(value(html, 'cols').endsWith(',' + red.head)); });
   assert.match(CSS, /\.ck-cols\{[^}]*background:var\(--ck-cols,linear-gradient\(180deg,#9AA2AC/);
+});
+
+// the finished set of colours an airport picked for its rows (rowColours)
+const PICK = { way: 'own', option: 'own', odd: '#f2f2ea', even: '#12324f', head: '#8fb7d9', words: '#1a2b3c', touch: '#0060a9', touch2: '#f5a623', line: ['#0060a9'] };
+const contrast = (a, b) => { const l = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((t, v, i) => t + v * [0.2126, 0.7152, 0.0722][i], 0); const x = l(a), y = l(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+
+test('the row colours picked for an airport are on its check-in screens and in the small drawings too', async () => {
+  const picked = Colours.painted(Colours.set(PICK));
+  const PLAN = ['odd', 'even', 'odd-ink', 'even-ink', 'odd-code', 'even-code', 'odd-gate', 'even-gate', 'cols', 'cols-ink', 'edge'];
+  const want = [PICK.odd, PICK.even, picked.on[0].words, picked.on[1].words, picked.on[0].code, picked.on[1].code, picked.on[0].gate, picked.on[1].gate, PICK.head, picked.titles, PICK.touch2];
+  await page({ ...RECORD, rowColours: PICK }, BLUES, ({ draw, Render }) => {
+    const html = draw();
+    assert.deepEqual(PLAN.map((name) => value(html, name)), want, 'over the theme and over the older choice, as the list paints them');
+    assert.deepEqual(Render.logoRows('YQM'), { rowOdd: PICK.odd, rowEven: PICK.even, text: PICK.words });
+    // each row has the lettering made for its ground: deep on the light one
+    const marks = [...html.matchAll(/<span class="ck-lettering"><img [^>]*src="([^"]+)"/g)].map((m) => m[1]);
+    if (marks.length) assert.ok(!/-(white|light)\./.test(marks[0]) && /-(white|light)\./.test(marks[1]), marks.join(' '));
+    // white words stand on the colours of the cards beside them
+    for (const name of ['accent', 'dark', 'label']) assert.ok(contrast('#ffffff', value(html, name)) >= 4.5, name + ' ' + value(html, name));
+  });
+  const light = { ...PICK, even: '#e2eaf2', head: '#ffffff', touch: '', touch2: '' };
+  await page({ ...RECORD, rowColours: light }, BLUES, ({ draw }) => {
+    const html = draw();
+    for (const name of ['accent', 'dark', 'label']) assert.ok(contrast('#ffffff', value(html, name)) >= 4.5, 'a set with no dark row: ' + name + ' ' + value(html, name));
+    assert.deepEqual([value(html, 'odd-gate'), value(html, 'edge')], [PICK.words, undefined], 'with no second touch the gate is a word of the row, and there is no bar');
+    assert.ok(contrast(value(html, 'cols-ink'), '#ffffff') >= 4.5, 'and the titles read on white');
+  });
+  // a look the schedule names for the hour is drawn without it; its own look is with it
+  const plan = (day) => ({ enabled: true, day, night: 'tus-teal', dayStart: '06:00', nightStart: '20:00' });
+  await page({ ...RECORD, rowPalette: '', rowColours: PICK, dayNight: plan('mist') }, BLUES, ({ draw }) => assert.deepEqual([value(draw(), 'odd'), value(draw(), 'edge')], ['#E7E3DD', undefined]));
+  await page({ ...RECORD, rowColours: PICK, dayNight: plan('') }, BLUES, ({ draw }) => assert.equal(value(draw(), 'odd'), PICK.odd));
+  // and one of another shape is nothing chosen
+  await page({ ...RECORD, rowPalette: '', rowColours: { ...PICK, night: '#000000' } }, BLUES, ({ draw, Render }) => { assert.equal(value(draw(), 'odd'), OWN.rowOdd); assert.equal(Render.logoRows('YQM'), null); });
+  assert.match(CSS, /\.ck-cols\{[^}]*border-bottom:[^;]*var\(--ck-cols-line,#FAC120\);color:var\(--ck-cols-ink,#fff\)\}/);
+  assert.match(CSS, /\.ck-row:is\(\.is-final,\.is-late,\.is-shut,\.is-off,\.is-away\) :is\(\.ck-code,\.ck-gate\)\{color:inherit\}/, 'a row in its status keeps its own words');
+  assert.match(CSS, /\.ck-row:is\(\.is-final,\.is-late,\.is-shut,\.is-off,\.is-away\)\{box-shadow:none\}/, 'and has no bar');
 });
 
 test('the band wears the holiday of the day, else the colours of the logo, else the navy of the list', async () => {

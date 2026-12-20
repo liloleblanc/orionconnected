@@ -1,8 +1,8 @@
 /* ============================================================================
    settings-french.test.js - the settings page in English and in French.
 
-   The page is settings-site/public/settings.js; its French is words-fr.js
-   beside it, with the English sentence as the key. Held here:
+   The page is settings-site/public/settings.js, with the words of the row
+   colours in colours.js; its French is words-fr.js beside it, with the English sentence as the key. Held here:
    - every word the page writes has French, and every French entry is used,
      with the same {values} on both sides;
    - the French is written as Canadian French is, and a button named in a
@@ -26,6 +26,7 @@ const path = require('node:path');
 const ROOT = path.resolve(__dirname, '..');
 const read = (...p) => fs.readFileSync(path.join(ROOT, ...p), 'utf8');
 const PAGE = read('settings-site', 'public', 'settings.js');
+const RULES = read('settings-site', 'public', 'colours.js');
 const CSS = read('settings-site', 'public', 'settings.css');
 const HTML = read('settings-site', 'public', 'index.html');
 const WORKER = read('workers', 'fids-proxy.js');
@@ -63,7 +64,7 @@ function literals(src) {
   }
   return out;
 }
-const WRITTEN = [...new Set(literals(PAGE))];
+const WRITTEN = [...new Set([...literals(PAGE), ...literals(RULES)])];
 const fr = (english) => { assert.ok(Object.hasOwn(FR, english), 'no French for: ' + english); return FR[english]; };
 const NBSP = '\u00A0';
 
@@ -80,7 +81,7 @@ const NOT_SAID = new Set([
   '{what}'                                                                           // looked for in a sentence of the server (SERVER_SAYS)
 ]);
 /** Is this literal words for a person (and not a class, a path, a code, the name of a font file)? */
-const ASKS = (t) => /[A-Za-zÀ-ÿ]/.test(t) && !/^'/.test(t) && !/^[A-Z0-9]{2,4}$/.test(t) && !/^M-?[\d.]+[ ,]/.test(t) && (/^["{A-ZÀ-Þ]/.test(t) || /[a-z}] [a-z{]/i.test(t));
+const ASKS = (t) => /[A-Za-zÀ-ÿ]/.test(t) && !/^'/.test(t) && !/^[A-Z0-9]{2,4}$/.test(t) && !/^[MLAZ][\d. ]*$|^L60 60L$|^M-?[\d.]+[ ,]/.test(t) && (/^["{A-ZÀ-Þ]/.test(t) || /[a-z}] [a-z{]/i.test(t));
 
 test('every word the page writes has French, and every French entry is used', () => {
   const { lists } = make({});
@@ -158,7 +159,7 @@ test('a button, a card or a choice named in a sentence has the name it has on th
     ['Screens', /\bopen Screens here\b|the Screens list/], ['Design', /\(Design, in the list/], ['Media', /on the Library page/], ['Library', /on the Library page/],
     ['Every flight of the airline', /choose "Every flight of the airline"/], ['Normal board', /^Normal board (puts|is)/], ['Classic', /\bClassic\b/], ['Earth, now', /^Earth, now is/],
     ['Day and night', /^Day and night is/], ['Colour', /is Colour by day/], ['Solid', /Solid at night/], ['Medium', /Medium and Small/], ['Small', /Medium and Small/], ['Large', /^Large fills/],
-    ['Your own colours', /^Your own colours are/], ['Upright, turned by the TV', /^For a TV hung.*Upright/]
+    ['Your own colours', /^Your own colours here are/], ['Final call', /\bsay Final call\b|, Final call or\b/], ['Delayed', /\band Delayed\b|\bor Delayed\b/], ['Upright, turned by the TV', /^For a TV hung.*Upright/]
   ];
   const first = (t) => t.split(',')[0].toLowerCase();
   for (const [name, says] of named) {
@@ -181,7 +182,7 @@ test('the words the boards have are the words of the boards', () => {
     assert.equal(same(m.label), same(board.en), m.value);
     assert.equal(same(fr(m.label)), same(board.fr), m.value);
   }
-  for (const [en, words] of [['Gate', 'Porte'], ['Departures', 'Départs'], ['Belt', 'Carrousel'], ['Check-in', 'Enregistrement'], ['On time', 'À l’heure'], ['Boarding', 'Embarquement'], ['Flight', 'Vol'], ['Airline', 'Compagnie'], ['Time', 'Heure'], ['Status', 'Statut']]) {
+  for (const [en, words] of [['Gate', 'Porte'], ['Departures', 'Départs'], ['Belt', 'Carrousel'], ['Check-in', 'Enregistrement'], ['On time', 'À l’heure'], ['Final call', 'Dernier appel'], ['Delayed', 'En retard'], ['Flight', 'Vol'], ['Airline', 'Compagnie'], ['Status', 'Statut']]) {
     assert.equal(fr(en), words);
     assert.ok(Object.values(BOARD.STR).some((s) => s && typeof s.fr === 'string' && same(s.fr) === same(words)), words + ' is a word of the boards');
   }
@@ -295,6 +296,8 @@ const PICTURES = make({}).addresses.PICTURES + 'media-library/';
 const SVG = new Uint8Array(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>'));
 const sets = (n) => Array.from({ length: n }, (_, i) => ({ id: 'p_' + i + '_abcd', name: 'Set ' + i, colors: { ...COLOURS, bg: '#0000' + (10 + i) }, savedAt: 1700000000000 + i }));
 
+const coloured = (...c) => '<svg xmlns="http://www.w3.org/2000/svg">' + c.map((x) => '<path fill="' + x + '" d="M0 0h9v9z"/>').join('') + '</svg>';
+
 both('Look, every card and what each says when it is wrong', {
   section: 'look', more: (put) => {
     put('airport:YQM', { displayName: 'Greater Moncton', theme: 'custom', customColors: COLOURS, font: 'comic-sans', presets: [...sets(9), { id: 'p_x_twin', name: 'Set 1', colors: sets(2)[1].colors, savedAt: 5 }, { id: 'p_y_none', name: '', colors: COLOURS }] });
@@ -306,12 +309,11 @@ both('Look, every card and what each says when it is wrong', {
   await ui.press('save-size');
   // the colours: a set, one with no name, a bad colour, a name taken, a new set
   ui.click('all-sets'); ui.choose('set-2'); ui.choose('set-10');
-  ui.type('colour-bg-code', 'blue'); send(ui.$('colour-bg-code'), 'change'); ui.look();
-  ui.type('colour-bg-code', '#123456'); send(ui.$('colour-bg-code'), 'change'); ui.look();
+  for (const [part, v] of [['head', 'blue'], ['head', '#123456'], ['words', '#8abcea'], ['even', '#8abcea'], ['odd', '#c8102e']]) ui.pick('colour-' + part + '-code', v);
   ui.click('keep-set'); ui.type('set-name', 'Set 3'); ui.click('keep-set');
   ui.type('set-name', 'Evening'); await ui.press('keep-set');
-  ui.choose('row-colours-1'); await ui.press('save-colours');
-  ui.choose('theme-mist'); ui.click('back-colours');
+  await ui.press('save-colours');
+  ui.click('other-ways'); ui.click('usual-colours'); ui.click('back-colours');
   ui.click('remove-sets'); ui.click('drop-repeats'); await ui.press('answer-yes');
   ui.click('drop-0'); await ui.press('answer-yes');
   ui.click('drop-9'); ui.key('Escape');
@@ -335,6 +337,57 @@ both('Look, every card and what each says when it is wrong', {
   ui.choose('size-1'); await ui.airport('YXX'); ui.click('answer-no'); await ui.airport('YXX'); await ui.press('answer-yes');
   ui.type('airport', 'zzzz'); ui.key('Escape');
   await ui.airport('YUL');
+});
+
+both('the Colours card, every way and every choice', {
+  section: 'look', more: (put) => {
+    const at = (name) => ({ logo: { url: PICTURES + name, library_id: 'x' } });
+    put('airport:YQM', at('syd.svg'));
+    // a set from another logo than today's, a logo that cannot be read under a look no longer offered, the older choice; then logos of other colours
+    put('airport:YYC', { ...at('gold.svg'), rowColours: { way: 'complement', option: 'soft', from: '#0097d5', logo: PICTURES + 'gone.svg', odd: '#002a3f', even: '#00415f', head: '#002a3f', words: '#ffffff', touch: '#f0cba5', touch2: '#f0cba5', line: ['#f0cba5'] } });
+    put('airport:YHZ', at('warm.svg')); put('airport:YYT', at('pink.svg')); put('airport:YOW', at('cold.svg')); put('airport:YXE', at('two.svg'));
+    put('airport:YEG', { ...at('gone.svg'), theme: 'mist' });
+    put('airport:YLW', { ...at('syd.svg'), rowPalette: 'airport' });
+  },
+  arts: { [PICTURES + 'syd.svg']: coloured('#0097d5', '#3f2a7d', '#23835a', '#cc2131'), [PICTURES + 'gold.svg']: coloured('#f2b600', '#c8102e'),
+    [PICTURES + 'warm.svg']: coloured('#f58220', '#e2982f'), [PICTURES + 'pink.svg']: coloured('#c2187a', '#00843d'), [PICTURES + 'cold.svg']: coloured('#00b2a9', '#6a1b9a'), [PICTURES + 'two.svg']: coloured('#0097d5', '#2b3fb0') }
+}, [], async (ui) => {
+  await ui.enter('admin', ui.password);
+  const every = () => {
+    for (const way of ['match', 'complement', 'accent', 'one']) {
+      if (!ui.has('way-' + way)) continue;
+      ui.click('way-' + way);
+      const ids = (start) => [...walk(ui.$('card-colours'))].filter((n) => n instanceof Element && n.id.startsWith(start)).map((n) => n.id);
+      for (const dot of ['', ...ids('dot-')]) { if (dot) ui.click(dot); for (const o of ids('option-')) ui.click(o); }
+      ui.click('other-ways');
+    }
+  };
+  every();
+  // any colour of the wheel, one after the other
+  ui.click('way-one');
+  for (const c of ['#c8102e', '#f58220', '#ffd100', '#00843d', '#00b2a9', '#0057b8', '#6a1b9a', '#d81b60']) { ui.pick('one-colour', c); await ui.rest(); }
+  await ui.press('save-colours');
+  ui.click('other-ways'); ui.click('usual-colours'); await ui.press('save-colours');
+  for (const code of ['YYC', 'YHZ', 'YYT', 'YOW', 'YXE', 'YEG', 'YLW']) {
+    await ui.airport(code);
+    if (ui.has('match-again')) ui.click('match-again');
+    if (ui.has('read-again')) { ui.click('read-again'); await ui.rest(); }
+    if (ui.has('other-ways')) ui.click('other-ways');
+    every();
+    if (ui.has('usual-colours')) ui.click('usual-colours');
+    if (ui.has('back-colours')) ui.click('back-colours');
+  }
+  ui.click('nav-airport'); await ui.rest(); ui.click('sign-out'); ui.look();
+});
+
+both('the Colours card of someone who may only look', {
+  section: 'look', more: (put) => {
+    put('airport:YYC', { logo: { url: PICTURES + 'syd.svg' }, rowPalette: 'airport' });
+    put('airport:YHZ', {});
+  }, arts: { [PICTURES + 'syd.svg']: coloured('#0097d5', '#3f2a7d') }
+}, [], async (ui) => {
+  await ui.enter('lobby', ui.password);
+  for (const code of ['YYC', 'YHZ']) await ui.airport(code);
 });
 
 both('Airport, its name and logo, and the dry dock', {
@@ -755,11 +808,11 @@ test('a change of language loses nothing: the section, the airport, the picks, w
   const ui = await open({ section: 'look' });
   send(ui.$('airport'), 'click'); ui.type('airport', 'YHZ'); ui.key('Enter', ui.$('airport')); await ui.settled(40);
   const before = ui.api.sent.length;
-  ui.choose('size-2'); ui.choose('theme-custom'); ui.type('set-name', 'Evening');
+  ui.choose('size-2'); ui.click('way-own'); ui.type('set-name', 'Evening');
   ui.click('speak-fr');
   assert.equal(lang(ui), 'fr'); assert.equal(ui.doc.title, 'Apparence, Halifax (YHZ) - Paramètres');
   assert.match(ui.words(), /^Apparence\u00A0: tous les tableaux à Halifax/);
-  assert.ok(ui.$('size-2').checked && ui.has('save-size') && ui.$('theme-custom').checked);
+  assert.ok(ui.$('size-2').checked && ui.has('save-size') && ui.text('way-title') === fr('My own colours'));
   assert.equal(ui.$('set-name').value, 'Evening');
   assert.equal(ui.$('airport').value, 'Halifax (YHZ)');
   assert.equal(ui.panels(), 0, 'nothing is lost, so nothing is asked');
@@ -905,7 +958,8 @@ test('one thing, or more of them; dates and sizes as each language writes them',
 
 test('the French file is loaded before the page, from the same place, and the page says French without JavaScript too', () => {
   const at = (w) => HTML.indexOf(w);
-  assert.ok(at('<script src="words-fr.js" defer></script>') > 0 && at('<script src="words-fr.js" defer></script>') < at('<script src="settings.js" defer></script>'));
+  const files = ['words-fr.js', 'colours.js', 'settings.js'].map((f) => at('<script src="' + f + '" defer></script>'));
+  assert.ok(files[0] > 0 && files[0] < files[1] && files[1] < files[2], 'the words and the colour rules come before the page');
   assert.match(HTML, /<noscript>[\s\S]*<p class="noscript" lang="fr">[^<]+JavaScript[^<]+<\/p><\/noscript>/);
   // a browser has no module: the words go on the window
   const win = {};

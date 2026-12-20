@@ -216,11 +216,15 @@ test('the Accent swatch is gone; a palette keeps its accent when the other colou
   assert.doesNotMatch(noComments(MENU_HTML), /id="cuColAccent"|id="cuColAccentHex"|<label>Accent<\/label>/);
   assert.doesNotMatch(noComments(MENU), /cuColAccent/);
   // v24260 — the colours are edited on the settings page only (the old editor
-  // is gone): five are offered, and every stored one goes back with them
+  // is gone). v24279 — four are offered, saved as a set of their own
+  // (rowColours): the older own colours stay stored as they were. A set that
+  // is kept under a name still has the seven colours it always had
   assert.match(PAGE, /var COLOUR_KEYS = \['accent', 'hdr', 'hdrText', 'bg', 'rowOdd', 'rowEven', 'text'\];/);
-  assert.match(PAGE, /COLOUR_KEYS\.forEach\(function \(k\) \{ next\[k\] = k === part\.key \? v : colours\[k\]; \}\);/, 'the accent and the header colour ride along unchanged');
+  assert.match(PAGE, /COLOUR_KEYS\.forEach\(function \(k\) \{ out\[k\] = have\[k\] \|\| \(look && look\[k\]\) \|\| UNSEEN_COLOURS\[k\]/, 'the accent and the header colour are filled in');
+  assert.match(PAGE, /colors: sevenOf\(own\)/);
+  assert.doesNotMatch(PAGE, /body\.customColors|\{ customColors:/, 'and no save touches the older own colours');
   const parts = PAGE.slice(PAGE.indexOf('var COLOUR_PARTS = ['), PAGE.indexOf('];', PAGE.indexOf('var COLOUR_PARTS = [')));
-  assert.deepEqual([...parts.matchAll(/key: '(\w+)'/g)].map((m) => m[1]), ['rowOdd', 'rowEven', 'text', 'hdrText', 'bg']);
+  assert.deepEqual([...parts.matchAll(/kept: '(\w+)'/g)].map((m) => m[1]), ['rowOdd', 'rowEven', 'text', 'bg']);
   // the board code that reads an accent is left as it was (nothing visible paints it)
   assert.match(CORE, /--fids-banner-accent/);
 });

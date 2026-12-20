@@ -33,7 +33,10 @@
 // network — on a dark palette, on a light one, and with the rows in the
 // airport logo colours over the light one, and asserts the computed ink of
 // every cell across the unit toggle, the language toggle, a forced rebuild
-// and the painters' own heartbeats, and the contrast of every word.
+// and the painters' own heartbeats, and the contrast of every word. A last pass
+// paints the sets of colours an airport can pick for its rows (rowColours,
+// v24279): dark rows, light rows, the colours of a logo, one light and one dark
+// row, and two mid tones.
 // It skips when no Chrome or Chromium is installed.
 // ═══════════════════════════════════════════════════════════════════════════
 
@@ -423,10 +426,35 @@ const airportConfig = (palette) => Object.assign({
   theme: 'custom', customColors: PALETTES[palette === 'rows' ? 'light' : palette],
 }, palette === 'rows' ? { rowPalette: 'airport', logo: { url: ROWS_LOGO } } : {});
 
+// Sets of row colours an airport picked (settings: Look, Colours): what is kept
+// is what is painted. `words`: the ones chosen do not read on that row (odd,
+// even), so the board takes others; the same for a touch.
+const own = (o) => Object.assign({ way: 'own', option: 'own', touch: '', touch2: '', line: [] }, o);
+const PICKED = {
+  'dark rows': { set: { way: 'accent', option: 'dark-rows', from: '#0060a9', logo: ROWS_LOGO, odd: '#0c1219', even: '#1a232e', head: '#0c1219', words: '#ffffff', touch: '#f5a623', touch2: '#f5a623', line: ['#f5a623'] } },
+  'light rows': { light: true, set: { way: 'accent', option: 'light-rows', from: '#0060a9', logo: ROWS_LOGO, odd: '#f5f8fb', even: '#e2eaf2', head: '#ffffff', words: '#0b1b2c', touch: '#0060a9', touch2: '#0060a9', line: ['#0060a9', '#78be20', '#f5a623', '#7b2d8b'] } },
+  'the colour of the logo': { set: { way: 'match', option: 'brighter', from: '#0060a9', logo: ROWS_LOGO, odd: '#00508d', even: '#0060a9', head: '#003b69', words: '#ffffff', touch: '', touch2: '', line: [] } },
+  'one light and one dark row': { lifted: { words: [1], touch: [1] }, set: own({ odd: '#f2f2ea', even: '#12324f', head: '#8fb7d9', words: '#1a2b3c', touch: '#0b4a7d', touch2: '#b04a00' }) },
+  'two mid tones': { light: false, lifted: { words: [0, 1], touch: [0, 1] }, set: own({ odd: '#7a8c99', even: '#4f8f5b', head: '#777777', words: '#ffffff', touch: '#00aaff', touch2: '#ffff00', line: ['#ffffff'] }) },
+};
+// The feed of that pass: Boarding and Early on both stripes too.
+function pickedFeed(answer) {
+  const at = (n) => (answer.departures || []).find((r) => r.number === n);
+  if (!at('WS9004')) return answer;
+  const before = (o) => {
+    const sign = /([+-])(\d\d):(\d\d)$/.exec(o.local), off = (sign[1] === '-' ? -1 : 1) * (sign[2] * 60 + +sign[3]), ms = Date.parse(o.utc.replace(' ', 'T')) - 12 * 60000;
+    const say = (d) => new Date(d).toISOString().replace('T', ' ').slice(0, 16) + ':00';
+    return { utc: say(ms) + '+00:00', local: say(ms + off * 60000) + sign[0] };
+  };
+  for (const n of ['WS9004', 'UA9005']) at(n).status = 'Boarding';
+  for (const n of ['WS9010', 'UA9011']) at(n).departure.revisedTime = before(at(n).departure.scheduledTime);
+  return answer;
+}
+
 function fixtureFor(url, palette, now) {
   const u = new URL(url);
   if (/\/flights\/airports\/iata\/YOW\//.test(u.pathname)) {
-    return { status: 200, type: 'application/json', body: JSON.stringify(feed(u.searchParams.get('direction'), now)) };
+    return { status: 200, type: 'application/json', body: JSON.stringify((palette === 'picked' ? pickedFeed : (x) => x)(feed(u.searchParams.get('direction'), now))) };
   }
   // v24037 — the board's weather is MET Norway's, through the site worker's
   // /wxcurrent (tests/weather-met-only.test.js), in the field names it serves
@@ -436,7 +464,7 @@ function fixtureFor(url, palette, now) {
       weather_code: 0, cloud_cover: 10, surface_pressure: 1003 }, hourly: { time: [], temperature_2m: [], weather_code: [] }, _src: 'met-norway' }) };
   }
   if (/\/api\/airport-config\/YOW/.test(u.pathname)) {
-    return { status: 200, type: 'application/json', body: JSON.stringify(airportConfig(palette)) };
+    return { status: 200, type: 'application/json', body: JSON.stringify(palette === 'picked' ? pickedRecord : airportConfig(palette)) };
   }
   return { status: 404, type: 'text/plain', body: '' };
 }
@@ -494,7 +522,94 @@ function cellRatio(A) {
 const HISTORY = ['row-departed', 'row-arrived', 'row-gate-closed'];
 const NAVY = 'rgb(16, 36, 55)', WHITE = 'rgb(255, 255, 255)', BLACK = 'rgb(0, 0, 0)';
 
+// The sets of PICKED, one after the other in one page: the record changes, the
+// board applies it as it does when a save reaches it. What a set paints is
+// measured on the screen, and held to the set as it is kept.
+let pickedRecord = null;
+const record = (palette, set) => Object.assign(airportConfig(palette), { updatedAt: Date.now(), logo: { url: ROWS_LOGO } }, set ? { rowPalette: 'airport', rowColours: set } : {});
+const LOOK = `(function () {
+  var th = document.querySelector('#fidsTable thead th'), cs = getComputedStyle(th), area = document.querySelector('.content-area'), line = getComputedStyle(area, '::before');
+  var rows = [].map.call(document.querySelectorAll('#fidsTable tbody tr'), function (tr) {
+    var mark = tr.querySelector('.fids-airline-wordmark'), wx = tr.querySelector('.fids-wx-cell'), cell = tr.cells[0];
+    return { f: tr.getAttribute('data-flight'), row: tr.className.replace('fids-row-clickable', '').trim(), ground: getComputedStyle(tr).backgroundColor, mark: mark ? mark.getAttribute('src').replace(/^.*\\/|\\?.*$/g, '') : '',
+      wx: wx ? wx.getAttribute('data-wx-set') : '', edge: getComputedStyle(cell).boxShadow, top: Math.round(tr.getBoundingClientRect().top * 10) / 10 };
+  });
+  return { heads: [].map.call(document.querySelectorAll('#fidsTable thead th'), function (h) { var c = getComputedStyle(h); return [c.backgroundColor, c.backgroundImage, c.borderBottomColor]; }),
+    titles: [].map.call(document.querySelectorAll('#fidsTable thead th'), function (h) { var el = h; while (el.firstElementChild) el = el.firstElementChild; return getComputedStyle(el).webkitTextFillColor; }),
+    line: line.content === 'none' ? null : { paint: line.backgroundImage, h: parseFloat(line.height), top: area.getBoundingClientRect().top, band: document.getElementById('fidsBanner').getBoundingClientRect().bottom },
+    light: document.body.classList.contains('fids-light-board'), set: document.body.hasAttribute('data-fids-row-set'), older: document.body.getAttribute('data-fids-row-palette-state'),
+    top: th.getBoundingClientRect().top, rows: rows };
+})()`;
+async function pickedPass(cdp, ready) {
+  const show = async (rec, js) => {
+    pickedRecord = rec;
+    return cdp.eval('(function(){ _airportConfigCache.YOW = ' + JSON.stringify(rec) + '; applyAirportConfigToBoard("YOW"); ' + (js || '') + ' var a = ' + SNAP + '; applyCodeAccents(); _fidsRowInk(); boardAutofit(false); var b = ' + SNAP + '; return { a: a, b: b, look: ' + LOOK + ' }; })()');
+  };
+  const states = (shot) => Object.fromEntries(Object.entries(shot.a).filter(([, c]) => !/^(row-early)?$/.test(c.row.split(' ')[0])).map(([k, c]) => [k, [c.ink, c.ground, c.op, c.rowOp]]));
+  const of = (h) => 'rgb(' + hex(h).join(', ') + ')';
+  // the board booted with a set: it is there on the first rows drawn
+  assert.equal(ready, true);
+  // without a set, on both custom palettes: what the status rows look like
+  const dark = await show(record('dark')), light = await show(record('light')), plain = await show(record('dark'));
+  assert.deepEqual([dark.look.set, dark.look.light, light.look.light], [false, false, true]);
+  const base = { dark: states(dark), light: states(light) };
+  for (const b of Object.values(base)) assert.ok(Object.keys(b).length > 40, 'every status row is measured');
+  assert.deepEqual(plain.look, dark.look);
+  for (const [name, { set, light: isLight, lifted }] of Object.entries(PICKED)) {
+    // (over the palette of the other kind: nothing of it may show through)
+    const shot = await show(record(isLight ? 'dark' : 'light', set), name === 'light rows' ? "_lastTbodyHtml = ''; render();" : ''), look = shot.look, problems = [], counted = {};
+    assert.deepEqual([look.set, look.older, look.light], [true, null, !!isLight], name);
+    const grounds = [of(set.odd), of(set.even)];
+    for (const [k, A] of Object.entries(shot.a)) {
+      const at = `${name}: ${k} "${A.txt}" ${A.ink} on ${A.ground}`, row = A.row.split(' ')[0], i = A.even ? 1 : 0;
+      if (shot.b[k] && shot.b[k].ink !== A.ink) problems.push(at + ' then ' + shot.b[k].ink + ' by the heartbeat');
+      if (!A.sep && cellRatio(A) < 4.5) problems.push(at + ' is ' + cellRatio(A).toFixed(2) + ':1');
+      if (!/^(row-early)?$/.test(row) || A.badge || A.pill) continue;
+      if (A.ground !== grounds[i]) problems.push(at + ', not on ' + grounds[i]);
+      const cell = k.split(' ')[1], word = k.includes('dest-iata') && !A.sep ? 'code' : cell === 'td-gate' ? 'gate' : /^(Boarding|Early|Embarquement)/.test(A.txt) ? 'status' : /td-time/.test(cell) && row === 'row-early' ? 'time' : 'word';
+      counted[word + i] = (counted[word + i] || 0) + 1;
+      // the colours kept are the colours on the screen, wherever they read there
+      const want = word === 'word' ? set.words : word === 'code' ? set.touch : word === 'gate' ? set.touch2 || set.words : '';
+      const may = ((lifted || {})[word === 'code' ? 'touch' : 'words'] || []).includes(i);
+      if (want && !A.sep && !may && word !== 'gate' && A.ink !== of(want)) problems.push(at + ', not ' + want);
+      if (word === 'gate' && ratio(hex(want), hex(i ? set.even : set.odd)) >= 4.6 && A.ink !== of(want)) problems.push(at + ', not ' + want);
+      if (A.op !== 1 && !A.sep) problems.push(at + ' is dimmed to ' + A.op);
+    }
+    for (const what of ['word', 'code', 'gate', 'status', 'time']) for (const i of [0, 1]) assert.ok(counted[what + i] > 0, name + ': ' + what + ' on row ' + i + ' ' + JSON.stringify(counted));
+    // the titles: flat, in the colour kept, and they read
+    for (const [bg, image, foot] of look.heads) assert.deepEqual([bg, image, foot], [of(set.head), 'none', of(set.head)], name);
+    for (const ink of look.titles) if (ratio(rgb(ink), hex(set.head)) < 4.5) problems.push(`${name}: a title ${ink} on ${set.head}`);
+    // the status rows are what they were, on a board of that kind
+    const now = states(shot), was = base[isLight ? 'light' : 'dark'];
+    for (const k of Object.keys(was)) if (JSON.stringify(now[k]) !== JSON.stringify(was[k])) problems.push(`${name}: the status row changed, ${k} ${JSON.stringify(was[k])} to ${JSON.stringify(now[k])}`);
+    // the bar at the left of each plain row, and of no other
+    look.rows.forEach((r, n) => {
+      const on = /^(row-early)?$/.test(r.row), barred = r.edge.includes(of(set.touch2 || '#010203')), ink = ratio([255, 255, 255], rgb(r.ground)) > ratio(hex('#0b1b2c'), rgb(r.ground));
+      if (barred !== (on && !!set.touch2)) problems.push(`${name}: the bar of ${r.f} (${r.row || 'plain'}) is ${r.edge}`);
+      // the lettering and the weather picture made for the ground of that row
+      if (on && name !== 'two mid tones') {
+        if (/-(white|light)\./.test(r.mark) !== ink) problems.push(`${name}: ${r.f} on ${r.ground} has the lettering ${r.mark}`);
+        if ((r.wx === 'white') !== ink) problems.push(`${name}: ${r.f} on ${r.ground} has the ${r.wx} weather picture`);
+      }
+      // nothing moved for any of it
+      if (Math.abs(r.top - dark.look.rows[n].top) > 0.5) problems.push(`${name}: ${r.f} moved from ${dark.look.rows[n].top} to ${r.top}`);
+    });
+    // the thin line right under the band, in its colours
+    if (set.line.length) {
+      assert.ok(look.line && look.line.h >= 3 && look.line.h <= 5 && Math.abs(look.line.top - look.line.band) <= 1, name + ' ' + JSON.stringify(look.line));
+      for (const c of set.line) assert.ok(look.line.paint.includes(of(c)), name + ': ' + c + ' in ' + look.line.paint);
+    } else assert.equal(look.line, null, name);
+    assert.deepEqual(problems.slice(0, 20), [], problems.length + ' problems');
+  }
+  // a set of another shape is ignored, and back to usual is what was there before
+  for (const rec of [record('dark', { ...PICKED['dark rows'].set, night: '#000000' }), record('dark')]) {
+    const back = await show(Object.assign(rec, { rowPalette: '' }));
+    assert.deepEqual([back.a, back.look], [dark.a, dark.look]);
+  }
+}
+
 async function boardPass(t, chrome, palette) {
+  if (palette === 'picked') pickedRecord = record('light', PICKED['dark rows'].set);
   // One clock for every feed request in this pass (see feed()).
   const feedNow = Date.now();
   const server = http.createServer((req, res) => {
@@ -592,6 +707,7 @@ async function boardPass(t, chrome, palette) {
           && !!document.querySelector('#fidsTable tbody tr.row-diverted .gate-changed-badge')
           && !!document.querySelector('#fidsTable .fids-cell-weather span')
           && document.body.classList.contains('fids-light-board') === ${lightWanted}
+          && (${palette !== 'picked'} || document.body.hasAttribute('data-fids-row-set'))
           && (${palette !== 'rows'} || document.body.getAttribute('data-fids-row-palette-state') === 'rows')
           && document.body.getAttribute('data-fids-theme') === 'custom'`);
       } catch (e) { ready = false; }
@@ -609,6 +725,8 @@ async function boardPass(t, chrome, palette) {
       } catch (e) { diag = String(e); }
       assert.fail(palette + ' palette: the board never showed the fixture rows (delayed, departed, a gate-closed row, a plain row and a Diverted row with a gate change, a Diverted row at an even place, weather): ' + diag);
     }
+
+    if (palette === 'picked') { await pickedPass(cdp, ready); return; }
 
     const steps = [
       ['unit and language slide', 'tick_carousel()'],
@@ -685,10 +803,11 @@ async function boardPass(t, chrome, palette) {
   }
 }
 
-test('every cell keeps one legible ink through the unit, language, rebuild and heartbeat passes', { timeout: 270000 }, async (t) => {
+test('every cell keeps one legible ink through the unit, language, rebuild and heartbeat passes', { timeout: 360000 }, async (t) => {
   const chrome = findChrome();
   if (!chrome) { t.skip('no Chrome or Chromium installed'); return; }
   await t.test('dark palette (Ottawa)', async (tt) => boardPass(tt, chrome, 'dark'));
   await t.test('light palette', async (tt) => boardPass(tt, chrome, 'light'));
   await t.test('the rows in the airport logo colours, over the light palette', async (tt) => boardPass(tt, chrome, 'rows'));
+  await t.test('the colours picked for the rows, dark, light, of the logo and of one light and one dark row', async (tt) => boardPass(tt, chrome, 'picked'));
 });

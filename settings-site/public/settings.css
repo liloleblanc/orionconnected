@@ -1,6 +1,7 @@
 /* Settings: one page, the sections down the side.
-   Nothing here is under 14px. Colours from the server reach the page only as
-   the custom properties --bg, --odd, --even, --ink*, checked as #rrggbb first. */
+   Nothing here is under 14px but the sample on a phone: it is a small picture
+   of a board, and keeps its shape. Colours reach the page only as custom
+   properties (--c, --odd, --even, --ink* and the rest), each one #rrggbb. */
 
 /* The boards' own fonts, so the sample is drawn with the real ones. The files
    are copies of fids-current/fonts, whose rules are in fids-current/css/font.css:
@@ -205,61 +206,101 @@ select.field { padding-right: 8px; }
 .chip-name { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .badge { position: absolute; right: -7px; top: -7px; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--accent); color: var(--accent-ink); }
 .badge .icon { width: 15px; height: 15px; stroke-width: 3; }
-.swatch { display: grid; gap: 2px; height: 52px; padding: 9px 6px 6px; border-radius: 7px; background: var(--bg); border: 1px solid rgba(120, 135, 150, .5); overflow: hidden; }
-.swatch i { position: relative; border-radius: 1px; background: var(--odd); }
-.swatch i:nth-child(even) { background: var(--even); }
-.swatch i::before { content: ""; position: absolute; left: 12%; top: 50%; width: 46%; height: 2px; margin-top: -1px; background: var(--ink); opacity: .9; }
+/* A set of colours in small: the titles (or the thin line), then three rows. */
+.mini { display: grid; grid-template-rows: 8px repeat(3, 12px); min-width: 0; overflow: hidden; border: 1px solid var(--rule); border-radius: 6px; }
+.mini i { display: block; background: var(--c); }
+.mini .mini-top { display: flex; background: none; }
+.mini .mini-top i { flex: 1; }
+.mini .edged { box-shadow: inset 9px 0 0 var(--edge); }
+/* v24279 — the five ways, one big button each; then one way alone */
+.ask-ways { margin-top: 4px; font-weight: 600; }
+.ways { display: grid; gap: 10px; margin-top: 12px; }
+.way { display: grid; grid-template-columns: 84px minmax(0, 1fr) 14px; gap: 14px; align-items: center; width: 100%; padding: 12px; border: 1px solid var(--rule); border-radius: 12px; background: var(--paper); text-align: left; }
+.way:hover { border-color: var(--accent-line); background: var(--accent-soft); }
+.way-words b, .option b { display: block; font-weight: 600; font-size: 16px; line-height: 1.3; }
+.way-words small, .option small { display: block; font-size: 14px; line-height: 1.35; color: var(--ink-2); }
+.way-go { color: var(--ink-2); font-size: 22px; line-height: 1; }
+.present { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 14px; align-items: center; margin-top: 12px; }
+.plain-link { min-height: 44px; margin-top: 6px; padding: 0; border: 0; background: none; color: var(--accent); font-weight: 600; text-align: left; }
+.plain-link:hover { text-decoration: underline; text-underline-offset: 3px; }
+#other-ways { margin-top: 0; }
+.card .way-title { margin: 0; font: 600 18px/1.3 var(--display); }
+.way-title:focus-visible { outline: none; }
+.why { margin-top: 14px; padding: 10px 14px; border-radius: 9px; background: var(--accent-soft); font-size: 15px; line-height: 1.45; }
+.why.quiet { background: var(--ground); color: var(--ink-2); }
+.why .btn { margin-top: 10px; }
+.pairing { display: flex; align-items: center; gap: 18px; margin-top: 14px; }
+.pairing p { min-width: 0; color: var(--ink-2); }
+.wheel { flex: none; width: 120px; height: 120px; }
+.parts { display: flex; flex: none; width: 170px; height: 44px; overflow: hidden; border: 1px solid var(--rule); border-radius: 8px; }
+.parts i { display: grid; place-items: center; background: var(--c); color: var(--ink); font-size: 14px; font-style: normal; font-weight: 600; }
+.part-60 { flex: 6; } .part-30 { flex: 3; } .part-10 { flex: 1.4; }
+.which { margin-top: 16px; font-weight: 600; }
+.dots { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; margin-top: 12px; }
+.dot { width: 52px; height: 52px; padding: 0; border: 3px solid var(--paper); border-radius: 50%; background: var(--c); box-shadow: 0 0 0 2px var(--rule); }
+.dot:hover { box-shadow: 0 0 0 2px var(--field-rule); }
+.dot[aria-pressed="true"] { box-shadow: 0 0 0 4px var(--accent); }
+.dot:focus-visible { outline-offset: 6px; }
+.another { display: flex; align-items: center; gap: 10px; font-size: 15px; cursor: pointer; }
+.another input { width: 64px; height: 44px; padding: 3px; border: 1px solid var(--field-rule); border-radius: 10px; background: var(--field); cursor: pointer; }
+.options { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 12px; margin-top: 18px; }
+.options.even { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.option { display: grid; gap: 8px; align-content: start; min-width: 0; padding: 10px; border: 1px solid var(--rule); border-radius: 12px; background: var(--paper); text-align: left; }
+.option:hover { border-color: var(--field-rule); }
+.option[aria-pressed="true"] { border-color: var(--accent-line); background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent-line); }
 .sets h3 { margin-top: 22px; }
-.own { display: grid; gap: 10px; margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--rule); }
+.own { display: grid; gap: 10px; margin-top: 14px; }
 .colour { display: grid; grid-template-columns: 46px minmax(0, 1fr) 116px; align-items: center; gap: 12px; }
 .colour label { font-size: 15px; line-height: 1.3; }
 .colour input[type=color] { width: 46px; height: 42px; padding: 3px; border: 1px solid var(--field-rule); border-radius: 9px; background: var(--field); cursor: pointer; }
 .colour .code { font-variant-numeric: tabular-nums; }
-.own-name { margin-top: 4px; }
+.own-name { margin-top: 18px; }
 
 .sample { padding: 16px; }
 .sample .hint { margin-top: 10px; }
-.board { container-type: inline-size; margin-top: 12px; overflow: hidden; border-radius: 10px; background: var(--bg); color: #fff; font-family: var(--board-font); font-synthesis: none; font-weight: 600; line-height: 1.15; --text: 14px; --row: 29px; }
-.board.size-medium { --text: 15px; --row: 34px; }
-.board.size-large { --text: 16.5px; --row: 39px; }
-.band { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 12px; height: 54px; padding: 0 16px; font-size: 18px; background: linear-gradient(90deg, #1e2531 0%, #24344d 34%, #fff 46%, #fff 54%, #24344d 66%, #1e2531 100%); }
-.band b:last-child { text-align: right; }
-.band-mid { padding: 0 10px; color: #10233a; font-weight: 700; }
-.flight { display: grid; grid-template-columns: var(--c0) var(--c1) var(--c2) minmax(0, 1fr) var(--c4) var(--c5); align-items: center; gap: 10px; height: var(--row); padding: 0 10px; font-size: var(--text); border-bottom: 1px solid rgba(255, 255, 255, .45); }
-/* One set of widths for the titles and the rows, though their type differs.
-   Measured with every font the page offers, at every row size and at 390,
-   1024 and 1440 pixels: no word is cut and no two words come closer than
-   8 pixels. The Weather title (14px) sets the width of its column. */
-.board { --c0: calc(var(--text) * 7.5); --c1: calc(var(--text) * 4.25); --c2: 64px; --c4: calc(var(--text) * 3); --c5: calc(var(--text) * 4.4); }
-/* In French the status is the long word (Embarquement) and the weather title
-   the short one. Measured the same way. */
-.board:lang(fr) { --c0: calc(var(--text) * 7.15); --c1: calc(var(--text) * 4); --c2: 46px; --c4: max(42px, calc(var(--text) * 2.75)); --c5: calc(var(--text) * 7.7); }
-.board.logos, .board.logos:lang(fr) { --c0: 52px; }
+/* The sample is a picture of a departures board and keeps one shape at every
+   width: its type and its rows are a share of its own width (cqw) up to the
+   size they have beside the cards, so on a phone nothing is cut and no column
+   goes. The columns are in em, one set for the titles and the rows. Measured
+   with every font of the page, every row size, both languages, at 320 to 1440
+   pixels (tests/settings-colours-shown.test.js). */
+.board { container-type: inline-size; margin-top: 12px; overflow: hidden; border-radius: 10px; background: #05080d; color: #fff; font-family: var(--board-font); font-synthesis: none; font-weight: 600; line-height: 1.15; --text: min(2.6cqw, 14.5px); --row: min(5.2cqw, 29px); }
+.board.size-medium { --text: min(2.65cqw, 14.8px); --row: min(6.1cqw, 34px); }
+.board.size-large { --text: min(2.7cqw, 15.1px); --row: min(7cqw, 39px); }
+.band { display: grid; grid-template-columns: minmax(0, 1fr) 30% minmax(0, 1fr); align-items: center; height: min(11.5cqw, 64px); padding: 0 min(2.4cqw, 16px); font-size: min(3.4cqw, 19px); background: linear-gradient(90deg, #1e2531 0%, #24344d 34%, #fff 40%, #fff 60%, #24344d 66%, #1e2531 100%); }
+/* the silk of the logo's own colours, as the boards wear it */
+.band.worn { background: linear-gradient(100deg, var(--b1) 0 14%, var(--b2) 33%, #fff 35% 65%, var(--b3) 67%, var(--b4) 86%); }
+.band b:last-child { text-align: right; font-size: 1.2em; }
+.band-mid { display: grid; place-items: center; min-width: 0; height: 100%; color: #10233a; font-weight: 700; }
+.band-mid img { width: 88%; height: min(9cqw, 50px); object-fit: contain; }
+.thin { display: flex; height: min(.9cqw, 5px); }
+.thin i { flex: 1; background: var(--c); }
+.flight { --c0: 7.7em; --c1: 4em; --c2: 4.4em; --c4: 2.5em; --c5: 4.9em; display: grid; grid-template-columns: var(--c0) var(--c1) var(--c2) minmax(0, 1fr) var(--c4) var(--c5); align-items: center; gap: .5em; height: var(--row); padding: 0 .9em; font-size: var(--text); border-bottom: 1px solid rgba(9, 17, 28, .5); }
+/* In French the status is the long word (Dernier appel) and the weather title the short one. */
+.board:lang(fr) .flight { --c2: 3.1em; --c4: 3em; --c5: 6.6em; }
+.board.logos .flight { --c0: 4em; }
+.board.logos:lang(fr) .flight { --c0: 5.8em; }
 .no-weather .flight { grid-template-columns: var(--c0) var(--c1) minmax(0, 1fr) var(--c4) var(--c5); }
-/* Child 1 is the band and child 2 the titles, so the first flight is an odd one. */
-.flight:nth-child(odd) { background: var(--odd); color: var(--ink-odd); }
-.flight:nth-child(even) { background: var(--even); color: var(--ink-even); }
-.flight.titles { height: 30px; font-size: 14px; background: linear-gradient(#8b939d, #58606a); color: var(--ink-titles); border-bottom: 2px solid #fac120; }
-.flight > span { display: flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; white-space: nowrap; }
+.flight.odd { background: var(--odd); color: var(--ink-odd); --code: var(--code-odd); --gate: var(--gate-odd); }
+.flight.even { background: var(--even); color: var(--ink-even); --code: var(--code-even); --gate: var(--gate-even); }
+/* the bar at the edge, on the rows that carry no status */
+.edged .flight.odd, .edged .flight.even { box-shadow: inset .42em 0 0 var(--edge); }
+/* the status rows of the boards: the same at every airport, whatever is picked */
+.flight.final { background: #f28c00; color: #102437; }
+.flight.delayed { background: #edbb00; color: #102437; }
+.flight.titles { height: min(5.2cqw, 29px); background: var(--head); color: var(--ink-titles); border-bottom-color: var(--head); }
+.grey-titles .flight.titles { background: linear-gradient(#8b939d, #58606a); border-bottom: 2px solid #fac120; }
+.flight > span { display: flex; align-items: center; gap: .4em; min-width: 0; overflow: hidden; white-space: nowrap; }
 .flight .c5 { justify-content: flex-end; }
 .flight .icon { width: 1.15em; height: 1.15em; }
-.emblem { display: grid; place-items: center; flex: none; width: 1.4em; height: 1.4em; border-radius: 3px; background: #10233a; color: #fff; font-style: normal; font-size: .95em; }
-.floor { height: 22px; background: var(--bg); }
-@container (max-width: 440px) {
-  /* Narrow: the words keep one size, the rows still grow with the row size. */
-  .flight, .size-medium .flight, .size-large .flight { --text: 14px; }
-  .flight { --c0: calc(var(--text) * 7.15); --c1: calc(var(--text) * 4); --c2: 60px; padding: 0 5px; gap: 8px; grid-template-columns: var(--c0) var(--c1) var(--c2) minmax(0, 1fr); }
-  .logos .flight { --c0: 52px; }
-  .no-weather .flight { grid-template-columns: var(--c0) var(--c1) minmax(0, 1fr); }
-  .flight .c4, .flight .c5 { display: none; }
-}
-@container (max-width: 540px) {
-  /* the French words give up the last two columns a little sooner */
-  .board:lang(fr) .flight { --text: 14px; --c0: calc(var(--text) * 7.15); --c1: calc(var(--text) * 4); --c2: 46px; padding: 0 5px; gap: 8px; grid-template-columns: var(--c0) var(--c1) var(--c2) minmax(0, 1fr); }
-  .board.logos:lang(fr) .flight { --c0: 52px; }
-  .board.no-weather:lang(fr) .flight { grid-template-columns: var(--c0) var(--c1) minmax(0, 1fr); }
-  .board:lang(fr) .flight .c4, .board:lang(fr) .flight .c5 { display: none; }
-}
+.flight .bar { font-style: normal; opacity: .5; }
+.to-code { color: var(--code, inherit); font-weight: inherit; }
+.flight .c4 { color: var(--gate, inherit); }
+.titles .c4 { color: inherit; }
+.emblem { position: relative; display: grid; place-items: center; flex: none; width: 1.5em; height: 1.5em; overflow: hidden; border-radius: 3px; background: #10233a; color: #fff; font-style: normal; font-size: .95em; }
+.emblem img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.floor { height: min(7cqw, 40px); background: #05080d; }
+.earth .floor { background: radial-gradient(120% 220% at 50% 215%, #28507a 0 62%, #05080d 66%); }
 
 /* ── Lists ──────────────────────────────────────────────────────────────── */
 .rows { margin-top: 12px; }
@@ -270,7 +311,7 @@ select.field { padding-right: 8px; }
 .row-words span { font-size: 15px; color: var(--ink-2); }
 .row-words .warn-words { color: var(--warn); font-weight: 600; }
 .rows .actions { flex: none; flex-wrap: nowrap; }
-.rows .swatch { width: 84px; flex: none; }
+.rows .mini { width: 84px; flex: none; }
 .rows .thumb { width: 96px; height: 60px; flex: none; }
 .rows.people .segments { flex: none; }
 /* v24247 — a person's row (a role, and up to four buttons with a role not
@@ -397,9 +438,10 @@ img.broken { visibility: hidden; }
   /* the note that it is a drawing goes; the link to the board stays at every width */
   .sample .hint:not(.strong):not(.board-link) { display: none; }
   .sample .board { margin-top: 8px; }
-  .sample .band { height: 40px; }
+  .sample .band { height: min(11.5cqw, 48px); }
+  .sample .band-mid img { height: min(9cqw, 38px); }
   .sample .flight:nth-child(n+6) { display: none; }
-  .sample .floor { height: 12px; }
+  .sample .floor { height: min(4cqw, 14px); }
 }
 /* v24278 — the way back took room in the bar: the airport picker keeps its own,
    and the words beside it go first (the mark stays, and Old staff menu is
@@ -474,6 +516,9 @@ img.broken { visibility: hidden; }
   .sample { padding: 10px 12px; }
   .chips { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); }
   .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .pairing { gap: 14px; }
+  .wheel { width: 96px; height: 96px; }
+  .parts { width: 130px; }
   .colour { grid-template-columns: 46px minmax(0, 1fr); }
   .colour .code { grid-column: 2; }
   .segments.stack { flex-direction: column; }
@@ -488,8 +533,10 @@ img.broken { visibility: hidden; }
   .sample-side { position: static; }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .btn, .segment, .chip, .tile-button { transition: background-color .12s, border-color .12s; }
+  .btn, .segment, .chip, .tile-button, .way, .option { transition: background-color .12s, border-color .12s; }
 }
 @media (forced-colors: active) {
-  .segment.on, .chip.on, .pill.on, .tile-button.on { outline: 2px solid Highlight; }
+  .segment.on, .chip.on, .pill.on, .tile-button.on, .option[aria-pressed="true"], .dot[aria-pressed="true"] { outline: 2px solid Highlight; }
+  /* what shows a colour keeps it */
+  .mini i, .dot, .parts i, .thin i, .board, .board * { forced-color-adjust: none; }
 }

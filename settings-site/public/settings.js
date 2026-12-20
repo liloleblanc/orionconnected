@@ -28,10 +28,12 @@
   'use strict';
 
   // ── WHERE THINGS ARE ──────────────────────────────────────────────────────
-  // Both addresses are also in _headers: the browser refuses any other.
+  // The three addresses are also in _headers: the browser refuses any other.
   var API = 'https://fids-proxy.n-leblanc1984.workers.dev';
   var PICTURES = 'https://pub-e392224bda1a4096843ed05df504ca91.r2.dev/';
   var BOARDS = 'https://fids.orionconnected.com/';
+  // v24279 — how the rows get their colours: colours.js, loaded before this file
+  var COLOURS = root.SETTINGS_COLOURS;
 
   // The old staff menu lives on the boards. While settings move here, staff
   // open it from this page on a departures board of the airport picked, with
@@ -143,22 +145,25 @@
   var OWN_FLOOR = { MCO: true };
 
   // The looks the boards accept (_ALLOWED_THEMES, fids-core.js). `paint` is
-  // what flight-display.css and display-overrides.css give each one.
+  // what flight-display.css and display-overrides.css give each one. Since
+  // v24279 none is offered in Colours (a pick there is a set of colours of its
+  // own): an airport that has one keeps it until a pick replaces it, and the
+  // night look still names them.
   var THEMES = [
     { value: 'tus-teal', label: 'Teal', paint: { bg: '#0d4d8b', rowOdd: '#1e7eb8', rowEven: '#2da4c4', text: '#ffffff', hdrText: '#ffffff' } },
     { value: 'tus-teal-deep', label: 'Deep teal', paint: { bg: '#0a5563', rowOdd: '#117c8a', rowEven: '#2da4c4', text: '#ffffff', hdrText: '#ffffff' } },
     { value: 'mist', label: 'Mist (light)', paint: { bg: '#c7d2dd', rowOdd: '#e7e3dd', rowEven: '#ddd7d0', text: '#16283c', hdrText: '#ffffff' } },
     { value: 'custom', label: 'Your own colours', paint: null }
   ];
-  // The five colours a board paints. Two more are stored beside them, `accent`
-  // and `hdr`, which no board draws any more (the header band takes its colours
-  // from the airport's logo): they are kept as they were, and not offered.
+  // v24279 — the four colours picked by hand in Colours (My own colours), and
+  // where a kept colour set has each. The sets are older than the card: each
+  // has seven colours (COLOUR_KEYS), of which the boards stopped drawing
+  // `accent` and `hdr` long ago.
   var COLOUR_PARTS = [
-    { key: 'rowOdd', label: 'First row, third row and so on' },
-    { key: 'rowEven', label: 'Second row, fourth row and so on' },
-    { key: 'text', label: 'Words in the rows' },
-    { key: 'hdrText', label: 'Column titles' },
-    { key: 'bg', label: 'Behind the rows, seen when the bottom is Classic' }
+    { key: 'odd', kept: 'rowOdd', label: 'First row, third row and so on' },
+    { key: 'even', kept: 'rowEven', label: 'Second row, fourth row and so on' },
+    { key: 'words', kept: 'text', label: 'Words in the rows' },
+    { key: 'head', kept: 'bg', label: 'Column titles' }
   ];
   var COLOUR_KEYS = ['accent', 'hdr', 'hdrText', 'bg', 'rowOdd', 'rowEven', 'text'];
   var UNSEEN_COLOURS = { accent: '#2cb8d3', hdr: '#0e6cb5' };
@@ -219,12 +224,6 @@
     { value: '30', label: 'One every 30 minutes' },
     { value: '60', label: 'One an hour' },
     { value: 'off', label: 'No videos' }
-  ];
-  // The rows of the departures and arrivals (rowPalette, _fidsAirportRowPal in
-  // fids-core.js): the theme's, or the colours of the airport logo.
-  var ROW_COLOURS = [
-    { value: '', label: 'The theme\'s (usual)' },
-    { value: 'airport', label: 'The airport logo\'s' }
   ];
   // The airport logo in the band: Large is the whole room the band has for it.
   var LOGO_SIZES = [
@@ -757,11 +756,15 @@
   function screensAllowed() { return isAdmin() || (isManager() && myAirports().length > 0); }
 
   // ── STATE ─────────────────────────────────────────────────────────────────
+  // v24279 — the Colours card: the way that is open ('' is the list of them,
+  // undefined the one that is stored), and what was picked in each so far
+  function freshRows() { return { way: undefined, option: {}, pick: {}, own: null }; }
   function fresh() {
     return {
       session: null, airport: HOME_AIRPORT, section: 'look',
       config: {}, drafts: {}, lines: {},
       screens: {}, dock: {}, library: {}, ads: {}, people: {}, fonts: {}, logos: {},
+      rows: freshRows(), logoRead: null,
       allSets: false, filter: { kind: 'ads', words: '', shown: 24 }, airline: '', roleDrafts: {}, adModes: {},
       screenOpen: {}, screenDrafts: {}, designs: {},
       resend: null, fontRetry: null
@@ -1412,7 +1415,7 @@
     var n = state.nameDraft;
     return !!(n && n.code === state.airport && tidy(n.text).slice(0, 60) !== tidy(stored().displayName));
   }
-  function setNameTyped() { return !!tidy(state.setName) && canHere() && now('theme') === 'custom'; }
+  function setNameTyped() { return !!tidy(state.setName) && canHere() && openWay() === 'own'; }
   /** Picked or typed for the airport chosen at the top: lost when it changes. */
   function airportUnsaved() { return lookDrafts() || nameTyped() || setNameTyped(); }
   function unsaved() {
@@ -1493,7 +1496,7 @@
   function changeAirport(code) {
     if (code === state.airport || !airportName(code)) { redrawTop(); return; }
     var go = function () {
-      state.airport = code; state.drafts = {}; state.lines = {}; state.allSets = false; state.nameDraft = null; state.setName = '';
+      state.airport = code; state.drafts = {}; state.lines = {}; state.allSets = false; state.nameDraft = null; state.setName = ''; state.rows = freshRows();
       try { root.localStorage.setItem(AIRPORT_KEY, code); } catch (e) {}
       buildApp();
       loadSection(false);
@@ -1555,8 +1558,8 @@
     return THEMES[0].value;
   }
   var LOOK = {
-    theme: storedTheme,
-    customColors: function (cfg) { return fullColours(cfg.customColors, paintOf(storedTheme(cfg) === 'custom' ? 'tus-teal' : storedTheme(cfg))); },
+    // v24279 — a finished set of row colours, or null
+    rowColours: function (cfg) { return COLOURS.kept(cfg.rowColours); },
     font: function (cfg) { return cfg.font ? String(cfg.font) : 'bricolage'; },
     logoSize: function (cfg) { return pick(ROW_SIZES, cfg.logoSize || ''); },
     hideAirlinePrefix: function (cfg) { return cfg.hideAirlinePrefix === true; },
@@ -1564,7 +1567,6 @@
     hideWeather: function (cfg) { return cfg.hideWeather === true; },
     wxIcons: function (cfg) { return pick(WEATHER_ICONS, cfg.wxIcons || ''); },
     floor: function (cfg) { return pick(FLOORS, cfg.floor || ''); },
-    rowPalette: function (cfg) { return pick(ROW_COLOURS, cfg.rowPalette || ''); },
     // '15' and anything the boards do not know are the usual, as on the boards
     videoEvery: function (cfg) { return labelOf(VIDEO_EVERY, cfg.videoEvery) ? cfg.videoEvery : ''; },
     // v24234 — the ticked messages, in the order of the list above
@@ -1611,17 +1613,15 @@
       if (state.airport !== code) return;
       // A newer pick made while this one was being sent stays a draft.
       fields.forEach(function (f) { if (f in state.drafts && sameThing(state.drafts[f], LOOK[f](stored()))) delete state.drafts[f]; });
-      // a built-in look saved: an own-colours pick under it is not waiting to be saved
-      if (body.theme && body.theme !== 'custom' && !body.customColors && LOOK.theme(stored()) === body.theme) delete state.drafts.customColors;
     };
     return save(change);
   }
-  /** Save and Put it back, only while there is something to save. */
-  function saveBar(key, fields, press) {
+  /** Save and Put it back, only while there is something to save. `back`: what else goes back. */
+  function saveBar(key, fields, press, back) {
     return el('div', { class: 'save' },
       canHere() && isDraft(fields) ? el('div', { class: 'actions left' },
         button('Save', { id: 'save-' + key, on: { click: press } }, 'primary'),
-        button('Put it back', { id: 'back-' + key, on: { click: function () { dropDraft(fields); state.lines[key] = null; draw(); } } }),
+        button('Put it back', { id: 'back-' + key, on: { click: function () { dropDraft(fields); state.lines[key] = null; if (back) back(); draw(); } } }),
         el('span', { class: 'not-yet' }, say('Not saved yet'))) : null,
       line(key));
   }
@@ -1642,7 +1642,7 @@
       : later('How the boards at {airport} are set.', { airport: placed(state.airport) }), canHere(), managerOf(state.airport));
     if (!ready(box)) return [top, waiting(box, later('the look of {airport}', { airport: placed(state.airport) }), loadConfig)];
     return [top, el('div', { class: 'look' },
-      el('div', { class: 'sample-side' }, sampleCard()),
+      el('div', { class: 'sample-side', id: 'sample-side' }, sampleCard()),
       el('div', { class: 'cards' },
         coloursCard(), nightCard(), fontCard(), langsCard(),
         simpleCard({ key: 'size', title: 'Row size', boards: 'departures and arrivals', field: 'logoSize', options: ROW_SIZES, hint: 'Bigger rows are easier to read from far away, and fewer flights fit.' }),
@@ -1663,6 +1663,11 @@
   // airport: off, or one look by day and one by night, each from a time of
   // the airport. The boards read the time where the airport is, whatever
   // the clock of the TV says, and switch within a minute of it.
+  /** The looks to offer. "Your own colours" are the older ones of the airport
+   *  (customColors), which the Colours card no longer changes: only where there are some. */
+  function nightLooks(picked) {
+    return DAY_NIGHT_LOOKS.filter(function (l) { return l.value !== 'custom' || picked === 'custom' || hasOlderColours(); });
+  }
   function nightCard() {
     var dn = now('dayNight'), admin = canHere();
     var part = function (k, v) {
@@ -1686,13 +1691,13 @@
       choice({ id: 'night-on', label: 'Night look', options: DAY_NIGHT_ON, value: dn.enabled, disabled: !admin, stack: true, pick: function (v) { part('enabled', v); } }),
       dn.enabled ? [
         el('h3', {}, say('By day')),
-        choice({ id: 'day-look', label: 'Look by day', options: DAY_NIGHT_LOOKS, value: dn.day, disabled: !admin, pick: function (v) { part('day', v); } }),
+        choice({ id: 'day-look', label: 'Look by day', options: nightLooks(dn.day), value: dn.day, disabled: !admin, pick: function (v) { part('day', v); } }),
         clock('dayStart', 'day-start', say('Day starts at')),
         el('h3', {}, say('By night')),
-        choice({ id: 'night-look', label: 'Look by night', options: DAY_NIGHT_LOOKS, value: dn.night, disabled: !admin, pick: function (v) { part('night', v); } }),
+        choice({ id: 'night-look', label: 'Look by night', options: nightLooks(dn.night), value: dn.night, disabled: !admin, pick: function (v) { part('night', v); } }),
         clock('nightStart', 'night-start', say('Night starts at')),
         el('p', { class: 'hint' }, say('The times are the time at {airport}, whatever the clock of the TV says. The boards switch within a minute.', { airport: place(state.airport) })),
-        dn.day === 'custom' || dn.night === 'custom' ? el('p', { class: 'hint' }, say('Your own colours are the ones saved in Colours.')) : null,
+        dn.day === 'custom' || dn.night === 'custom' ? el('p', { class: 'hint' }, say('Your own colours here are the ones {airport} had before, not a pick made in Colours.', { airport: place(state.airport) })) : null,
         dn.dayStart === dn.nightStart ? el('p', { class: 'hint strong' }, say('The day and the night start at the same time. Change one of them.')) : null
       ] : el('p', { class: 'hint' }, say('The boards keep the look chosen in Colours, day and night.')),
       saveBar('night', ['dayNight'], function () {
@@ -1802,103 +1807,309 @@
     ], 'card-langs');
   }
 
-  function swatch(paint) {
-    var words = readable(paint.text, paint.rowOdd);
-    return el('span', { class: 'swatch', colours: { '--bg': paint.bg, '--odd': paint.rowOdd, '--even': paint.rowEven, '--ink': words }, 'aria-hidden': 'true' },
-      el('i'), el('i'), el('i'), el('i'));
+  // ── COLOURS (v24279) ──────────────────────────────────────────────────────
+  // One question, how the rows get their colours, and five ways to answer it.
+  // Once one is picked the others go, and "Other ways" brings them back. The
+  // rules are in colours.js; what is saved is one finished set of colours
+  // (rowColours), which the sample here and the boards paint by the same code.
+  // Saving a set also empties the two older choices it replaces (rowPalette,
+  // theme), so none of them shows again behind it. The older own colours
+  // (customColors) and the kept sets (presets) are never touched by that.
+
+  /** Words of colours.js: a sentence, or one with names of colours in it. */
+  function told(w) {
+    if (typeof w === 'string') return say(w);
+    var names = {};
+    Object.keys(w.colours).forEach(function (k) { names[k] = say(w.colours[k]); });
+    return say(w.text, names);
   }
-  /** `label`: what is written on it, said already or the name of a set. */
-  function chip(o) {
-    return el('label', { class: 'chip' + (o.on ? ' on' : '') + (canHere() ? '' : ' off'), for: o.id },
-      el('input', { type: 'radio', id: o.id, name: 'colours', checked: o.on, disabled: !canHere(), on: { change: o.pick } }),
-      swatch(o.paint), el('span', { class: 'chip-name' }, o.label), o.on ? el('span', { class: 'badge' }, icon('tick')) : null);
+  /** Four colours out of a kept set of seven, and seven out of four. */
+  function ownOf(raw) {
+    var c = fullColours(raw, paintOf('')), own = {};
+    COLOUR_PARTS.forEach(function (part) { own[part.key] = c[part.kept]; });
+    return own;
+  }
+  function sevenOf(own) {
+    var c = { hdrText: COLOURS.ink(own.head) };
+    COLOUR_PARTS.forEach(function (part) { c[part.kept] = own[part.key]; });
+    return fullColours(c, null);
+  }
+  function hasOlderColours() { return Object.keys(colourSet(stored().customColors)).length > 0; }
+  /** The older choice: the boards take the colours out of the logo themselves. */
+  function followsLogo() { return stored().rowPalette === 'airport'; }
+
+  /** What the rows have, a pick not saved yet first: a finished set (set), or
+   *  one of the older looks (look), under the logo's own colours or not (logo). */
+  function rowsNow() {
+    if ('rowColours' in state.drafts && !state.drafts.rowColours) return { set: null, look: THEMES[0].value, logo: false };
+    var set = now('rowColours');
+    return { set: set, look: storedTheme(stored()), logo: !set && followsLogo() };
+  }
+  function usualRows() { var r = rowsNow(); return !r.set && !r.logo && r.look === THEMES[0].value; }
+  /** A pick: a finished set, or null for the usual colours. */
+  function pickRows(set) {
+    var cfg = stored(), kept = LOOK.rowColours(cfg);
+    var same = set ? sameThing(set, kept) : !kept && !followsLogo() && storedTheme(cfg) === THEMES[0].value;
+    if (same) delete state.drafts.rowColours;
+    else state.drafts.rowColours = set;
+    state.lines.colours = null;
+  }
+
+  /** The colours of the airport's logo, read once for each logo, through the
+   *  address of the boards that a page may look into: { reading }, { failed },
+   *  or its colours and the four of the band. */
+  function logoRead(again) {
+    var url = logoUrl(), was = state.logoRead;
+    if (was && was.url === url && !again) return was;
+    var can = !!pictureUrl(url);
+    var asked = state.logoRead = { url: url, colours: [], band: null, reading: can, failed: !!url && !can };
+    if (!can) return asked;
+    COLOURS.readLogo(BOARDS + 'logoimg?u=' + encodeURIComponent(url), /\.svg(\?|#|$)/i.test(url), root).then(function (a) {
+      if (state.logoRead !== asked) return;
+      state.logoRead = { url: url, colours: a ? a.colours : [], band: a ? a.band : null, reading: false, failed: !(a && a.colours.length) };
+      draw();
+    });
+    return asked;
+  }
+
+  var LOGO_WAYS = { match: true, complement: true, accent: true };
+  /** The way that is open, '' for the list of them. */
+  function openWay() {
+    var way = state.rows.way, set = now('rowColours');
+    if (way === undefined) way = set ? set.way : followsLogo() ? 'match' : storedTheme(stored()) === 'custom' ? 'own' : '';
+    return LOGO_WAYS[way] && !logoUrl() ? '' : way;
+  }
+  /** The five ways (two without a logo), with what is picked in each so far. */
+  function rowWays() {
+    var p = state.rows.pick, set = now('rowColours'), from = { lead: p.lead, acc: p.acc, one: p.one };
+    var key = set && { match: 'lead', complement: 'lead', accent: 'acc', one: 'one' }[set.way];
+    if (key && !from[key]) from[key] = set.from;
+    return COLOURS.ways(logoRead().colours, from);
+  }
+  function wayOf(id) { return rowWays().filter(function (w) { return w.id === id; })[0]; }
+  /** One choice of a way, or its first when it has no such one for this colour. */
+  function pickOption(wayId, id) {
+    var way = wayOf(wayId), o = way.options.filter(function (x) { return x.id === id; })[0] || way.options[0];
+    state.rows.option[wayId] = o.id;
+    pickRows(COLOURS.record(way, o, logoUrl()));
+  }
+  /** The four colours by hand: the ones shown, the last ones picked, the older
+   *  ones of the airport, the set another way gave, or the usual ones. */
+  function ownColours() {
+    var set = now('rowColours'), own = {};
+    if (!(set && set.way === 'own')) {
+      if (state.rows.own) return state.rows.own;
+      if (hasOlderColours()) return ownOf(stored().customColors);
+    }
+    var from = set || { odd: '#1b6fa2', even: '#1f7a93', head: COLOURS.USUAL.head, words: '#ffffff' };
+    COLOUR_PARTS.forEach(function (part) { own[part.key] = from[part.key]; });
+    return own;
+  }
+  function pickOwn(own) { state.rows.own = own; state.rows.way = 'own'; pickRows(COLOURS.ownRecord(own)); }
+
+  function seeWay(id) {
+    var set = now('rowColours');
+    state.rows.way = id;
+    // the way of what is shown already: nothing else is picked
+    if (!(set && set.way === id)) {
+      if (id === 'own') pickOwn(ownColours());
+      else pickOption(id, state.rows.option[id]);
+    }
+    draw(); focusAgain('way-title');
   }
   function coloursCard() {
-    var theme = now('theme'), colours = now('customColors'), sets = presetsOf(stored()), admin = canHere();
-    var clear = function () { state.lines.colours = null; };
-    // A set is the one in use when the five colours a board draws are the same.
-    var drawn = function (c) { return COLOUR_PARTS.map(function (part) { return c[part.key]; }); };
-    var match = theme === 'custom' ? sets.filter(function (p) { return sameThing(drawn(fullColours(p.colors, paintOf(''))), drawn(colours)); })[0] : null;
+    var id = openWay(), may = canHere();
+    return card('Colours', 'departures, arrivals and check-in screens', [
+      !may ? presentRows() : id ? oneWay(id) : theWays(),
+      saveBar('colours', ['rowColours'], function () {
+        var body = { rowColours: now('rowColours'), rowPalette: '' };
+        if (stored().theme || !body.rowColours) body.theme = '';
+        saveLook('colours', ['rowColours'], TABLE_BOARDS, body);
+      }, function () { state.rows = freshRows(); })
+    ], 'card-colours');
+  }
+  /** Why a way that starts from the logo is not there, or not yet. */
+  function logoLine() {
+    var read = logoRead();
+    if (!read.url) {
+      return el('div', { class: 'why' }, el('p', {}, say('Three more ways take their colours from the airport\'s logo. There is no logo yet.')),
+        button('Add a logo', { id: 'add-logo', on: { click: function () { goTo('airport'); } } }));
+    }
+    if (read.reading) return el('p', { class: 'why quiet', role: 'status' }, say('Reading the logo\'s colours...'));
+    if (read.failed) {
+      return el('div', { class: 'why' }, el('p', {}, say('The colours of the logo cannot be read, so only the ways without it can be used.')),
+        button('Try again', { id: 'read-again', on: { click: function () { logoRead(true); draw(); } } }));
+    }
+    return null;
+  }
+  /** What the rows have now, when it is a choice older than this card, or a set
+   *  from a logo that is not the one of today. */
+  function beforeLine(id) {
+    var set = now('rowColours'), r = rowsNow();
+    if (set) {
+      if (!set.logo || set.logo === logoUrl() || !logoUrl() || (id && id !== set.way)) return null;
+      return el('div', { class: 'why' }, el('p', {}, say('The logo has changed since.')),
+        logoRead().colours.length ? button('Match it again', { id: 'match-again', on: { click: function () {
+          state.rows.way = set.way; pickOption(set.way, set.option); draw(); focusAgain('way-title');
+        } } }) : null);
+    }
+    if (r.logo) return id === 'match' || !id ? el('p', { class: 'why' }, say('The rows follow the logo\'s colours now. A pick here replaces that.')) : null;
+    return !id && !usualRows() ? el('p', { class: 'why' }, say('The boards have the look "{look}" now. A pick here replaces it.', { look: say(labelOf(THEMES, r.look)) })) : null;
+  }
+  /** The list: one big button for each way, with a small picture of its first choice. */
+  function theWays() {
+    return [
+      el('p', { class: 'ask-ways' }, say('How should the rows get their colours?')),
+      beforeLine(''), logoLine(),
+      el('div', { class: 'ways' }, rowWays().map(function (w) {
+        return el('button', { type: 'button', class: 'way', id: 'way-' + w.id, on: { click: function () { seeWay(w.id); } } },
+          mini(w.options ? w.options[0].look : COLOURS.ownRecord(ownColours())),
+          el('span', { class: 'way-words' }, el('b', {}, say(w.name)), el('small', {}, say(w.say))),
+          el('span', { class: 'way-go', 'aria-hidden': 'true' }, '›'));
+      })),
+      usualRows() ? null : el('button', { type: 'button', class: 'plain-link', id: 'usual-colours', on: { click: function () { state.rows = freshRows(); state.rows.way = ''; pickRows(null); draw(); focusAgain('colours-said'); } } }, say('Back to the usual colours')),
+      'rowColours' in state.drafts && !state.drafts.rowColours ? el('p', { class: 'hint', id: 'colours-said', tabindex: '-1' }, say('The usual blue and teal, as at airports that picked nothing.')) : null
+    ];
+  }
+  function oneWay(id) {
+    var w = wayOf(id);
+    return [
+      el('button', { type: 'button', class: 'plain-link', id: 'other-ways', on: { click: function () { state.rows.way = ''; draw(); focusAgain('way-' + id); } } }, el('span', { 'aria-hidden': 'true' }, '← '), say('Other ways')),
+      el('h3', { class: 'way-title', id: 'way-title', tabindex: '-1' }, say(COLOURS.NAMES[id])),
+      beforeLine(id),
+      id === 'own' ? byHand() : w ? choices(w) : logoLine()
+    ];
+  }
+  /** One way: why it works, the colour it starts from, and two to four choices. */
+  function choices(w) {
+    var url = logoUrl(), shown = now('rowColours');
+    var on = w.options.filter(function (o) { return shown && sameThing(COLOURS.record(w, o, url), shown); })[0];
+    var face = on || w.options.filter(function (o) { return o.id === state.rows.option[w.id]; })[0] || w.options[0];
+    var start = function (colour) { state.rows.pick[w.key] = colour; pickOption(w.id, face.id); };
+    return [
+      el('div', { class: 'pairing' }, face.look.parts ? parts(face.look.parts) : face.look.wheel ? wheel(face.look.wheel) : null, el('p', {}, say(w.ask))),
+      w.dots.length > 1 || w.free ? [
+        el('p', { class: 'which', id: 'which-colour' }, say(w.which)),
+        el('div', { class: 'dots', role: 'group', 'aria-labelledby': 'which-colour' },
+          w.dots.map(function (c) {
+            return el('button', { type: 'button', class: 'dot', id: 'dot-' + c.slice(1), colours: { '--c': c }, 'aria-pressed': c === w.dot ? 'true' : 'false', 'aria-label': say('{colour}, {code}', { colour: say(COLOURS.name(c)), code: c }), on: { click: function () { start(c); draw(); } } });
+          }),
+          w.free ? el('label', { class: 'another', for: 'one-colour' },
+            el('input', { type: 'color', id: 'one-colour', value: w.dot, on: {
+              // the sample follows while the colour is being looked for; the card is drawn again once it is found
+              input: function (e) { start(hex(e.target.value, w.dot)); paintSample(); },
+              change: function (e) { start(hex(e.target.value, w.dot)); draw(); }
+            } }), el('span', {}, say('Another'))) : null)] : null,
+      el('div', { class: 'options' + (w.options.length % 2 ? '' : ' even') }, w.options.map(function (o) {
+        return el('button', { type: 'button', class: 'option', id: 'option-' + o.id, 'aria-pressed': o === on ? 'true' : 'false', on: { click: function () { pickOption(w.id, o.id); draw(); } } },
+          mini(o.look), el('span', {}, el('b', {}, told(o.name)), o.more ? el('small', {}, say(o.more)) : null));
+      })),
+      face.note || w.note ? el('p', { class: 'why' }, say(face.note || w.note)) : null
+    ];
+  }
+  /** Someone who may not change it sees what there is, and nothing to press. */
+  function presentRows() {
+    var r = rowsNow(), name, more = '';
+    if (r.set) { name = say(COLOURS.NAMES[r.set.way]); more = optionName(r.set); }
+    else if (r.logo) { name = say(COLOURS.NAMES.match); more = say('The rows follow the logo\'s colours.'); }
+    else if (r.look === 'custom') name = say(COLOURS.NAMES.own);
+    else name = usualRows() ? say('The usual blue and teal') : say(labelOf(THEMES, r.look));
+    return el('div', { class: 'present', id: 'colours-now' }, mini(paintedRows()), el('span', { class: 'way-words' }, el('b', {}, name), more ? el('small', {}, more) : null));
+  }
+  /** What a stored set was called when it was picked, or '' when the logo says something else now. */
+  function optionName(set) {
+    var from = { lead: set.from, acc: set.from, one: set.from }, found = '';
+    if (set.way !== 'own') [logoRead().colours, [set.from]].forEach(function (logo) {
+      COLOURS.ways(logo, from).forEach(function (w) {
+        if (w.id === set.way) w.options.forEach(function (o) { if (!found && o.id === set.option && o.look.odd === set.odd && o.look.even === set.even) found = told(o.name); });
+      });
+    });
+    return found;
+  }
+
+  // the small pictures: rows (with the bar at their edge), the wheel, 60-30-10
+  function mini(set) {
+    var row = function (c) { return el('i', { class: set.touch2 ? 'edged' : '', colours: { '--c': c, '--edge': set.touch2 } }); };
+    var top = set.line && set.line.length ? set.line : [set.head];
+    return el('span', { class: 'mini', 'aria-hidden': 'true' },
+      el('i', { class: 'mini-top' }, top.map(function (c) { return el('i', { colours: { '--c': c } }); })), row(set.odd), row(set.even), row(set.odd));
+  }
+  function drawing(tag, about, kids) {
+    var node = doc.createElementNS(SVG, tag);
+    Object.keys(about).forEach(function (k) { node.setAttribute(k, about[k]); });
+    add(node, kids || []);
+    return node;
+  }
+  /** The colour wheel with these colours marked, the first one tied to the others. */
+  function wheel(list) {
+    var spot = function (degrees, far) { var t = (degrees - 90) * Math.PI / 180; return (60 + far * Math.cos(t)).toFixed(1) + ' ' + (60 + far * Math.sin(t)).toFixed(1); };
+    var ring = [];
+    for (var i = 0; i < 24; i++) {
+      var a = i * 15 - 7.6, b = i * 15 + 7.6;
+      ring.push(drawing('path', { fill: COLOURS.at(i * 15, 0.85, 0.52), d: 'M' + spot(a, 52) + 'A52 52 0 0 1 ' + spot(b, 52) + 'L' + spot(b, 34) + 'A34 34 0 0 0 ' + spot(a, 34) + 'Z' }));
+    }
+    var marks = list.map(function (c) { return spot(COLOURS.place(c), 43); });
+    return drawing('svg', { class: 'wheel', viewBox: '0 0 120 120', role: 'img', 'aria-label': say('Colour wheel: {colours}', { colours: list.map(function (c) { return say(COLOURS.inside(c)); }).join(', ') }) }, ring.concat(
+      marks.slice(1).map(function (m) { return drawing('path', { d: 'M' + marks[0] + 'L60 60L' + m, stroke: 'currentColor', 'stroke-width': '2.5', fill: 'none' }); }),
+      marks.map(function (m, n) { var xy = m.split(' '); return drawing('circle', { cx: xy[0], cy: xy[1], r: '10', fill: list[n], stroke: '#ffffff', 'stroke-width': '3' }); })));
+  }
+  function parts(p) {
+    return el('span', { class: 'parts', role: 'img', 'aria-label': say('60% rows, 30% titles and band, 10% accent') },
+      ['60', '30', '10'].map(function (n, i) { return el('i', { class: 'part-' + n, colours: { '--c': p[i], '--ink': COLOURS.ink(p[i]) } }, n); }));
+  }
+
+  /** My own colours: four colours, and the sets kept at this airport. */
+  function byHand() {
+    var own = ownColours(), sets = presetsOf(stored());
+    // A set is the one in use when the four colours it gives are the same.
+    var match = sets.filter(function (p) { return sameThing(ownOf(p.colors), own); })[0];
     var shown = state.allSets ? sets : sets.slice(0, 8);
     if (match && shown.indexOf(match) === -1) shown = shown.concat(match);
-    return card('Colours', 'departures and arrivals', [
-      el('div', { class: 'chips' }, THEMES.map(function (t) {
-        return chip({
-          id: 'theme-' + t.value, label: say(t.label), paint: t.paint || colours, on: theme === t.value && !match,
-          pick: function () {
-            clear();
-            // a built-in look has its own colours: an own-colours pick no longer applies
-            if (t.value !== 'custom') delete state.drafts.customColors;
-            pickLook('theme', t.value);
-          }
-        });
-      })),
-      theme === 'custom' ? el('div', { class: 'own' },
-        COLOUR_PARTS.map(function (part) { return colourField(part, colours, admin); }),
-        admin ? nameSet(colours) : null) : null,
+    var hard = ['odd', 'even'].some(function (k) { return COLOURS.contrast(own.words, own[k]) < 4.5; });
+    return [
+      el('div', { class: 'own' }, COLOUR_PARTS.map(function (part) { return colourField(part, own); })),
+      hard ? el('p', { class: 'why', id: 'hard-to-read' }, say('These words are hard to read on one of the rows, so they turn dark or white there.')) : null,
+      ['odd', 'even'].some(function (k) { return COLOURS.statusLike(own[k]); }) ? el('p', { class: 'why' }, say('A red, orange or yellow row looks like Cancelled, Final call or Delayed.')) : null,
+      nameSet(own),
       sets.length ? el('div', { class: 'sets' },
         el('h3', {}, say('Your colour sets at {airport}', { airport: airportName(state.airport) })),
         el('div', { class: 'chips' }, shown.map(function (p, i) {
-          return chip({
-            id: 'set-' + i, label: tidy(p.name) || say('No name'), paint: fullColours(p.colors, paintOf('')), on: p === match,
-            pick: function () {
-              clear();
-              var c = fullColours(p.colors, paintOf(''));
-              delete state.drafts.customColors; delete state.drafts.theme;
-              if (!sameThing(c, LOOK.customColors(stored()))) state.drafts.customColors = c;
-              if (LOOK.theme(stored()) !== 'custom') state.drafts.theme = 'custom';
-              draw();
-            }
-          });
+          var on = p === match, id = 'set-' + i;
+          return el('label', { class: 'chip' + (on ? ' on' : ''), for: id },
+            el('input', { type: 'radio', id: id, name: 'colour-sets', checked: on, on: { change: function () { pickOwn(ownOf(p.colors)); draw(); } } }),
+            mini(ownOf(p.colors)), el('span', { class: 'chip-name' }, tidy(p.name) || say('No name')), on ? el('span', { class: 'badge' }, icon('tick')) : null);
         })),
         el('div', { class: 'actions left' },
           sets.length > 8 ? button(state.allSets ? 'Show fewer' : later('Show all {n}', { n: sets.length }), { id: 'all-sets', on: { click: function () { state.allSets = !state.allSets; draw(); } } }) : null,
-          admin ? button('Remove a set', { id: 'remove-sets', on: { click: openSets } }) : null)) : null,
-      el('h3', {}, say('Row colours')),
-      choice({ id: 'row-colours', label: 'Row colours', options: ROW_COLOURS, value: now('rowPalette'), disabled: !admin, pick: function (v) { clear(); pickLook('rowPalette', v); } }),
-      // What the board does (_fidsRowPalRefusal, _fidsRowPalPlan in
-      // fids-core.js): a colour that reads as a flight status or as a past
-      // flight never paints a row; with only those, the column titles alone
-      // take a status colour, and a logo of greys changes nothing.
-      el('p', { class: 'hint' }, say('The airport logo\'s: the rows take a colour of the logo, made dark so the words read.')),
-      el('p', { class: 'hint' }, say('Red, orange, yellow, brown, olive, wine and plum are never used for the rows, because they read as a flight status (red means Cancelled). When the logo has no other colour, the rows keep the theme\'s colours and only the column titles take the logo colour. A black, white or grey logo leaves the board as it is.')),
-      now('rowPalette') === 'airport' && !logoUrl() ? el('p', { class: 'hint strong' }, say('{airport} has no logo now, so the rows keep the theme\'s colours.', { airport: airportName(state.airport) })) : null,
-      el('p', { class: 'hint' }, say('The band across the top takes its colours from the airport\'s logo. Gate and baggage screens keep their own look.')),
-      saveBar('colours', ['theme', 'customColors', 'rowPalette'], function () {
-        // Only what was picked is sent. Own colours are the look and its
-        // colours together: a board told "custom" without them draws Teal.
-        var body = {}, t = now('theme');
-        if (isDraft(['theme', 'customColors'])) {
-          body.theme = t;
-          if (t === 'custom') body.customColors = now('customColors');
-        }
-        if ('rowPalette' in state.drafts) body.rowPalette = state.drafts.rowPalette;
-        saveLook('colours', ['theme', 'customColors', 'rowPalette'], TABLE_BOARDS, body);
-      })
-    ], 'card-colours');
+          button('Remove a set', { id: 'remove-sets', on: { click: openSets } }))) : null
+    ];
   }
-  function colourField(part, colours, admin) {
+  function colourField(part, own) {
     var id = 'colour-' + part.key;
     var set = function (v) {
       v = hex(v);
-      if (!v) { note('colours', 'bad', 'A colour is # and six letters or numbers, like #0d4d8b.'); return; }
+      if (!v) { note('colours', 'bad', 'A colour is # and six letters or numbers, like #0d4d8b.'); return false; }
       var next = {};
-      COLOUR_KEYS.forEach(function (k) { next[k] = k === part.key ? v : colours[k]; });
-      pickLook('customColors', next, 'colours');
+      COLOUR_PARTS.forEach(function (p) { next[p.key] = p.key === part.key ? v : own[p.key]; });
+      pickOwn(next);
+      return true;
     };
     return el('div', { class: 'colour' },
-      el('input', { type: 'color', id: id, value: colours[part.key], disabled: !admin, 'aria-label': say('{part}, pick a colour', { part: say(part.label) }), on: { change: function (e) { set(e.target.value); } } }),
+      el('input', { type: 'color', id: id, value: own[part.key], 'aria-label': say('{part}, pick a colour', { part: say(part.label) }), on: {
+        input: function (e) { if (set(e.target.value)) paintSample(); },
+        change: function (e) { if (set(e.target.value)) draw(); }
+      } }),
       el('label', { for: id + '-code' }, say(part.label)),
-      el('input', { type: 'text', id: id + '-code', class: 'field code', value: colours[part.key], maxlength: '7', spellcheck: 'false', autocomplete: 'off', disabled: !admin, on: { change: function (e) { set(tidy(e.target.value).replace(/^([0-9a-f]{6})$/i, '#$1')); } } }));
+      el('input', { type: 'text', id: id + '-code', class: 'field code', value: own[part.key], maxlength: '7', spellcheck: 'false', autocomplete: 'off', on: { change: function (e) { if (set(tidy(e.target.value).replace(/^([0-9a-f]{6})$/i, '#$1'))) draw(); } } }));
   }
-  function nameSet(colours) {
+  function nameSet(own) {
     var field;
     var press = function () {
       var name = tidy(field.value).slice(0, 40), taken = setCalled(presetsOf(stored()), name);
       if (!name) { note('sets', 'bad', 'Give the set a name first.'); field.focus(); return; }
       // v24247 — one name, one set
       if (taken) { note('sets', 'bad', later('There is a set called "{name}" already. Give this one another name.', { name: tidy(taken.name) })); field.focus(); return; }
-      keepSet(name, colours);
+      keepSet(name, own);
     };
     field = el('input', { type: 'text', id: 'set-name', class: 'field', maxlength: '40', placeholder: say('Name, like Night'), 'aria-label': say('Name of the set'), value: state.setName || '', on: { input: function () { state.setName = field.value; }, keydown: function (e) { if (e.key === 'Enter') { e.preventDefault(); press(); } } } });
     return el('div', { class: 'own-name' }, el('div', { class: 'together' }, field, button('Keep these as a set', { id: 'keep-set', on: { click: press } })), line('sets'));
@@ -1917,8 +2128,8 @@
       done: function (a) { takeConfig(code, a.config); }, after: after
     });
   }
-  function keepSet(name, colours) {
-    var made = Date.now(), set = { id: 'p_' + made + '_' + Math.random().toString(36).slice(2, 6), name: name, colors: colours, savedAt: made };
+  function keepSet(name, own) {
+    var made = Date.now(), set = { id: 'p_' + made + '_' + Math.random().toString(36).slice(2, 6), name: name, colors: sevenOf(own), savedAt: made };
     setsChange('sets', later('Kept as "{name}" for {airport}. The boards do not change until you press Save.', { name: name, airport: placed(state.airport) }),
       function (list) { return list.concat(set); },
       function (list) { return list.some(function (p) { return p.id === set.id; }); },
@@ -1936,7 +2147,7 @@
           repeats ? el('p', { class: 'hint' }, say('A repeated set has the same name and the same colours as a set above it in the list. The first of each stays.')) : null,
           line('drop-set'),
           sets.length ? el('ul', { class: 'rows' }, sets.map(function (p, i) {
-            return el('li', {}, swatch(fullColours(p.colors, paintOf(''))),
+            return el('li', {}, mini(ownOf(p.colors)),
               el('span', { class: 'row-words' }, el('b', {}, tidy(p.name) || say('No name')), p.savedAt ? el('span', {}, say('Kept {date}', { date: when(Number(p.savedAt)) })) : null),
               button('Remove', { id: 'drop-' + i, 'aria-label': say('Remove {name}', { name: tidy(p.name) || say('this set') }), on: { click: function () { dropSet(p); } } }, 'quiet-danger'));
           })) : el('p', {}, say('There are no sets.'))
@@ -2109,58 +2320,94 @@
   }
 
   // ── THE SAMPLE ────────────────────────────────────────────────────────────
+  // The airline, its code and its picture (logos/airline-tiles on the boards),
+  // the number, where to, its code, the gate and what the status says. The rows
+  // that say Final call and Delayed have the colours of the boards' status rows.
   var SAMPLE_FLIGHTS = [
-    ['Air Canada', 'AC', '1606', 'Toronto', '14:05', 'On time'],
-    ['Porter', 'PD', '2294', 'Ottawa', '14:40', 'Boarding'],
-    ['WestJet', 'WS', '813', 'Calgary', '15:20', 'On time'],
-    ['Air Canada', 'AC', '8996', 'Montréal', '16:10', 'On time'],
-    ['Flair', 'F8', '602', 'Toronto', '16:45', 'On time'],
-    ['Porter', 'PD', '2296', 'Toronto', '17:30', 'On time']
+    ['Air Canada', 'AC', 'ACA', '1606', 'Toronto', 'YYZ', '4', 'On time'],
+    ['Porter', 'PD', 'PTR', '2294', 'Ottawa', 'YOW', '3', 'On time'],
+    ['WestJet', 'WS', 'WJA', '813', 'Calgary', 'YYC', '1', 'Final call', 'final'],
+    ['Air Canada', 'AC', 'ACA', '8996', 'Montréal', 'YUL', '4', 'On time'],
+    ['Flair', 'F8', 'FLE', '602', 'Toronto', 'YYZ', '5', 'Delayed', 'delayed'],
+    ['Porter', 'PD', 'PTR', '2296', 'Halifax', 'YHZ', '3', 'On time'],
+    ['Air Canada', 'AC', 'ACA', '7993', 'Québec', 'YQB', '2', 'On time'],
+    ['WestJet', 'WS', 'WJA', '655', 'Edmonton', 'YEG', '1', 'On time']
   ];
+  /** The grounds of the rows and of the titles as they are now or as picked:
+   *  a finished set, the older colours of the logo, or a look. */
+  function paintedRows() {
+    var r = rowsNow();
+    if (r.set) return r.set;
+    var paint = r.look === 'custom' ? fullColours(stored().customColors, paintOf('')) : paintOf(r.look);
+    var out = { odd: paint.rowOdd, even: paint.rowEven, head: '', words: paint.text, touch: '', touch2: '', line: [] };
+    var plan = r.logo && logoRead().band ? COLOURS.logoRows(logoRead().band) : null;
+    if (plan) out.head = plan.head;
+    if (plan && plan.rows) { out.odd = plan.odd; out.even = plan.even; out.words = '#ffffff'; }
+    // a look has the grey bar of the boards over its rows
+    if (!out.head) { out.head = paint.bg; out.grey = paint.hdrText; }
+    return out;
+  }
+  /** The sample alone, while a colour is being looked for (its field is not drawn again). */
+  function paintSample() { var side = byId('sample-side'); if (side) fill(side, sampleCard()); }
   function sampleCard() {
-    var theme = now('theme'), paint = theme === 'custom' ? now('customColors') : paintOf(theme);
+    var rows = paintedRows(), set = rowsNow().set, custom = !set && rowsNow().look === 'custom';
     var f = fontItem(now('font')), size = now('logoSize'), px = ROW_SIZES.filter(function (s) { return s.value === size; })[0].px;
     var hideCode = now('hideAirlinePrefix'), logoOnly = now('airlineStyle') === 'emblem', noWeather = now('hideWeather');
-    // Only a custom palette goes through the boards' legibility floor.
-    var ink = theme === 'custom' ? readable : function (words) { return words; };
-    var inkOdd = ink(paint.text, paint.rowOdd), inkEven = ink(paint.text, paint.rowEven), inkTitles = ink(paint.hdrText, paint.bg);
-    var changed = inkOdd !== paint.text || inkEven !== paint.text || inkTitles !== paint.hdrText;
-    var rows = SAMPLE_FLIGHTS.slice(0, Math.floor(220 / px));
-    var titles = [say('Airline'), say('Flight'), noWeather ? null : say('Weather'), say('Destination'), say('Time'), say('Status')];
-    // The boards read the logo colours out of the logo; this drawing does
-    // not. A pick not saved yet is shown on the board for one load
-    // (?rowpal=on or off, fids-core.js _fidsRowPalUrl).
-    var logoRows = now('rowPalette') === 'airport';
-    var rowsTry = 'rowPalette' in state.drafts ? '&rowpal=' + (logoRows ? 'on' : 'off') : '';
-    // v24242 — and languages picked, not saved yet: named in the address,
-    // which every board reads first (?langs=)
+    // A finished set is painted by the code of the boards. An older look keeps
+    // the rule it has there: only own colours go through a floor (readable).
+    var on = COLOURS.painted(rows), ink = custom ? readable : function (words) { return words; };
+    var words = set ? [on.on[0].words, on.on[1].words] : [ink(rows.words, rows.odd), ink(rows.words, rows.even)];
+    var titleInk = rows.grey ? ink(rows.grey, rows.head) : set ? on.titles : '#ffffff';
+    var changed = custom && (words[0] !== rows.words || words[1] !== rows.words || (rows.grey && titleInk !== rows.grey));
+    var titles = [say('Airline'), say('Flight'), noWeather ? null : say('Weather'), say('Destination'), say('Gate'), say('Status')];
+    var read = logoRead(), band = read.band ? COLOURS.bandEnds(read.band) : [], logo = pictureUrl(logoUrl());
+    // A pick not saved yet is shown on a board through the link, for one load:
+    // its colours (?rowlook=), or the usual ones in place of a set or of the
+    // logo's (?rowpal=off). Languages picked are named too (?langs=, v24242).
+    var draft = 'rowColours' in state.drafts;
+    var rowsTry = !draft ? '' : set ? '&rowlook=' + COLOURS.lookAddress(set) : '&rowpal=off';
     var langsTry = 'langs' in state.drafts ? '&langs=' + (now('langs').length ? now('langs') : usualLangs(state.airport)).join(',') : '';
     return el('section', { class: 'card sample', 'aria-label': say('Sample of a departures board') },
       el('div', { class: 'between' }, el('h2', {}, say('Sample')), el('span', { class: 'tag' }, lookDrafts() ? say('With your picks, not saved yet') : say('As it is now'))),
       el('div', {
-        class: 'board size-' + size + (logoOnly ? ' logos' : '') + (noWeather ? ' no-weather' : ''),
-        colours: { '--bg': paint.bg, '--odd': paint.rowOdd, '--even': paint.rowEven, '--ink-odd': inkOdd, '--ink-even': inkEven, '--ink-titles': inkTitles, '--board-font': f ? f.family + ', sans-serif' : 'sans-serif' }
+        class: 'board size-' + size + (logoOnly ? ' logos' : '') + (noWeather ? ' no-weather' : '') + (rows.grey ? ' grey-titles' : '') + (rows.touch2 ? ' edged' : '') + (now('floor') === '' ? ' earth' : ''),
+        colours: {
+          '--odd': rows.odd, '--even': rows.even, '--head': rows.head, '--edge': rows.touch2, '--ink-titles': titleInk,
+          '--ink-odd': words[0], '--ink-even': words[1], '--code-odd': on.on[0].code, '--code-even': on.on[1].code,
+          '--gate-odd': set ? on.on[0].gate : words[0], '--gate-even': set ? on.on[1].gate : words[1],
+          '--b1': band[0], '--b2': band[1], '--b3': band[2], '--b4': band[3],
+          '--board-font': f ? f.family + ', sans-serif' : 'sans-serif'
+        }
       },
-        el('div', { class: 'band' }, el('b', {}, say('Departures')), el('span', { class: 'band-mid' }, state.airport), el('b', {}, '13:52')),
+        el('div', { class: 'band' + (band.length ? ' worn' : '') }, el('b', {}, say('Departures')),
+          el('span', { class: 'band-mid' }, logo ? picture(logo, state.airport) : state.airport), el('b', {}, '10:10')),
+        rows.line.length ? el('div', { class: 'thin' }, rows.line.map(function (c) { return el('i', { colours: { '--c': c } }); })) : null,
         el('div', { class: 'flight titles' }, titles.map(function (t, i) { return t ? el('span', { class: 'c' + i }, t) : null; })),
-        rows.map(function (r) {
-          return el('div', { class: 'flight' },
-            el('span', { class: 'c0' }, el('i', { class: 'emblem' }, r[1].charAt(0)), logoOnly ? null : el('span', {}, r[0])),
-            el('span', { class: 'c1' }, (hideCode ? '' : r[1]) + r[2]),
+        el('div', { class: 'flights' }, SAMPLE_FLIGHTS.slice(0, Math.floor(300 / px)).map(function (r, n) {
+          return el('div', { class: 'flight ' + (r[8] || (n % 2 ? 'even' : 'odd')) },
+            el('span', { class: 'c0' }, emblem(r), logoOnly ? null : el('span', {}, r[0])),
+            el('span', { class: 'c1' }, (hideCode ? '' : r[1]) + r[3]),
             noWeather ? null : el('span', { class: 'c2' }, icon('sun'), '4°'),
-            el('span', { class: 'c3' }, r[3]), el('span', { class: 'c4' }, r[4]), el('span', { class: 'c5' }, say(r[5])));
-        }),
+            el('span', { class: 'c3' }, r[4], el('i', { class: 'bar' }, '|'), el('b', { class: 'to-code' }, r[5])),
+            el('span', { class: 'c4' }, r[6]), el('span', { class: 'c5' }, say(r[7])));
+        })),
         el('div', { class: 'floor' })),
-      el('p', { class: 'hint' }, say('A drawing with made-up flights, not a live board.')),
+      el('p', { class: 'hint' }, say('Made-up flights. Orange and yellow rows say Final call and Delayed, so they never change.')),
       changed ? el('p', { class: 'hint strong' }, say('Some of these words are too close to the colour behind them to be read, so the boards draw them in black or white, as here.')) : null,
       f && f.notDrawn ? el('p', { class: 'hint strong' }, say('Possibility cannot be drawn on this page. The boards have it.')) : null,
       f ? null : el('p', { class: 'hint strong' }, say('The font stored now is not one this page can draw.')),
-      logoRows ? el('p', { class: 'hint strong' }, say('The rows in the airport logo\'s colours are not drawn here. The link below shows them on a board.')) : null,
       // v24242 — the drawing is in the language of this page whatever the
       // languages of the boards; a pick not saved yet is shown on a board through the link (?langs=)
       'langs' in state.drafts ? el('p', { id: 'sample-langs', class: 'hint strong' }, say('The languages you picked are not drawn here. The link below shows them on a board.')) : null,
+      // no address shows the usual colours over a look that is stored
+      draft && !set && storedTheme(stored()) !== THEMES[0].value ? el('p', { class: 'hint strong' }, say('The link below shows the usual colours once they are saved.')) : null,
       // the link shows at every width (settings.css keeps .board-link)
       el('p', { class: 'hint board-link' }, el('a', { id: 'open-board', href: BOARDS + 'fids?ap=' + state.airport + rowsTry + langsTry, target: '_blank', rel: 'noopener noreferrer' }, say('Open the departures board in a new tab'))));
+  }
+  /** The picture of an airline, over the first letter of its code for when it does not come. */
+  function emblem(r) {
+    return el('i', { class: 'emblem' }, r[1].charAt(0),
+      el('img', { src: BOARDS + 'logos/airline-tiles/' + r[2] + '.svg', alt: '', decoding: 'async', on: { error: function (e) { e.target.hidden = true; } } }));
   }
 
   // ── DESIGN ────────────────────────────────────────────────────────────────
@@ -3645,7 +3892,7 @@
   }
   /** The role or the airports changed: draw again. Choices not saved that can no longer be saved here go. */
   function redrawForAccount() {
-    if (!canHere()) { state.drafts = {}; state.nameDraft = null; state.setName = ''; }
+    if (!canHere()) { state.drafts = {}; state.nameDraft = null; state.setName = ''; state.rows = freshRows(); }
     if (!isAdmin()) state.roleDrafts = {};
     closeAll(); buildApp(); loadSection(true);
   }
@@ -3738,7 +3985,7 @@
   return {
     start: start, tuning: tuning,
     lists: {
-      AIRPORTS: AIRPORTS, THEMES: THEMES, FONTS: FONTS, ROW_SIZES: ROW_SIZES, VIDEO_EVERY: VIDEO_EVERY, LOGO_SIZES: LOGO_SIZES, WEATHER_ICONS: WEATHER_ICONS, FLOORS: FLOORS, ROW_COLOURS: ROW_COLOURS, AIRLINE_COLUMN: AIRLINE_COLUMN,
+      AIRPORTS: AIRPORTS, THEMES: THEMES, FONTS: FONTS, ROW_SIZES: ROW_SIZES, VIDEO_EVERY: VIDEO_EVERY, LOGO_SIZES: LOGO_SIZES, WEATHER_ICONS: WEATHER_ICONS, FLOORS: FLOORS, AIRLINE_COLUMN: AIRLINE_COLUMN,
       SCREEN_BOARDS: SCREEN_BOARDS, SCREEN_LANGS: SCREEN_LANGS, SCREEN_VIEWS: SCREEN_VIEWS, SCREEN_TURNS: SCREEN_TURNS, SCREEN_BLOCKS: SCREEN_BLOCKS, BELT: BELT, ROLES: ROLES, MEDIA_KINDS: MEDIA_KINDS, UPLOAD_KINDS: UPLOAD_KINDS, LIMITS: LIMITS, SCREEN_CODE: SCREEN_CODE, GATE: GATE,
       COLOUR_KEYS: COLOUR_KEYS, COLOUR_PARTS: COLOUR_PARTS, AIRLINES: AIRLINES, AD_MODES: AD_MODES, AD_SECONDS: AD_SECONDS, AD_CITIES_MOST: AD_CITIES_MOST, TICKER_MESSAGES: TICKER_MESSAGES, DAY_NIGHT_LOOKS: DAY_NIGHT_LOOKS,
       BOARD_LANGS: BOARD_LANGS, QUEBEC: QUEBEC, ENGLISH_SPANISH: ENGLISH_SPANISH, SERVER_SAYS: SERVER_SAYS, SERVER_WHATS: SERVER_WHATS,
@@ -3746,6 +3993,6 @@
     },
     words: { say: say, languages: LANGUAGES, savedLine: savedLine, notSavedLine: inWords(notSavedLine), outcome: outcome, place: place, dockLists: dockLists, screenProblem: inWords(screenProblem), choicesProblem: inWords(choicesProblem), choicesWords: choicesWords, fileProblem: inWords(fileProblem), fileTypes: fileTypes, fileWords: fileWords, youtubeId: youtubeId, youtubeRef: youtubeRef, adSeconds: adSeconds, adCities: adCities, playWords: playWords, PASSWORD_REFUSED: PASSWORD_REFUSED, USER_NAME: USER_NAME, madePassword: madePassword, NOT_SENT: NOT_SENT, usualLangs: usualLangs, langsOf: langsOf, langsProblem: inWords(langsProblem) },
     colours: { readable: readable, contrast: contrast },
-    addresses: { API: API, PICTURES: PICTURES }
+    addresses: { API: API, PICTURES: PICTURES, BOARDS: BOARDS }
   };
 });
