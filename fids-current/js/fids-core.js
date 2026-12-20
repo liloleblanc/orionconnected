@@ -67677,20 +67677,8 @@ function renderGateAd(index) {
   // videos are all there is, or the map would come twice in a row, the Welcome
   // card of the airline stands in the place of the video.
   var _skipN = 0;
-  var _vidAt = -1, _vidWelcome = false;
   for (; _skipN < totalSlots && slide; _skipN++) {
-    if (slide.type === 'custom' && slide.item && slide.item.type === 'video' && typeof _gateVideoMay === 'function') {
-      if (_gateVideoMay(slide.item, slides)) break;
-      if (_vidAt < 0) _vidAt = slot;
-      if (_gateVideoStands(slot)) { _vidWelcome = true; break; }
-    } else if (slide.type === 'bigcraft') {
-      var _bcNext = (typeof _map3dFlightCtx === 'function') ? _map3dFlightCtx(true) : null;
-      if (_bcNext && typeof _renderBigCraft === 'function') {
-        if (_vidAt >= 0 && (slides[_prevShownSlot] || {}).type === 'bigcraft') { _vidWelcome = true; break; }
-        _renderBigCraft(el, _bcNext);
-        return;
-      }
-    } else if (slide.type === 'hotellist') {
+    if (slide.type === 'hotellist') {
       // 2026-11-16 — the hotel lists of the destination (js/hotel-list-card.js),
       // which pass their slot over until the list of the city is loaded
       if (typeof HotelListCard !== 'undefined' && HotelListCard.render(el)) return;
@@ -67698,6 +67686,18 @@ function renderGateAd(index) {
       // v24264 — the things to see and places to eat of the destination (the
       // places part of js/hotel-list-card.js)
       if (typeof HotelListCard !== 'undefined' && HotelListCard.renderPlaces(el)) return;
+    } else if (slide.type === 'custom' && slide.item && slide.item.type === 'video' && typeof _gateVideoMay === 'function') {
+      // v24277 — a video whose time has not come: the first slot passed over is kept
+      if (_gateVideoMay(slide.item, slides)) break;
+      var _vidAt = _vidAt >= 0 ? _vidAt : slot, _vidWelcome = _gateVideoStands(slot);
+      if (_vidWelcome) break;
+    } else if (slide.type === 'bigcraft') {
+      var _bcNext = (typeof _map3dFlightCtx === 'function') ? _map3dFlightCtx(true) : null;
+      if (_bcNext && typeof _renderBigCraft === 'function') {
+        if (_vidAt >= 0 && (slides[_prevShownSlot] || {}).type === 'bigcraft') { _vidWelcome = true; break; }
+        _renderBigCraft(el, _bcNext);
+        return;
+      }
     } else if (slide.type === 'algonquin') {
       // v24148 — the page of the Algonquin Resort (js/algonquin-card.js), which
       // passes its slot over when it is not due at this gate
