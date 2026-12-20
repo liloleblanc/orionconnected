@@ -205,11 +205,34 @@
   function activeLanguage() {
     return fixedLanguage || activeLanguages()[0];
   }
+  // ── A TV HUNG ON ITS SIDE (v24278) ───────────────────────────────────────
+  // Its line in the Screens list may say that its picture is turned (90 to the
+  // right, 270 to the left), and a check-in screen turns as the boards do
+  // (fids.html, css/display-overrides.css html.fids-rot90): drawn upright, then
+  // painted on its side. As there, ?rot= or ?orient= in the address decides
+  // before the line, and before the line is read the choices this browser kept
+  // for the TV stand. "up" is a TV that turns its own picture: its window is
+  // upright already, and an upright window is never turned a second time.
+  function turnedBy() {
+    if (!documentModel || documentModel.family !== 'checkin' || window.innerHeight > window.innerWidth) return '';
+    let turned = params.get('rot') || '';
+    if (!turned && !params.get('orient') && tvMode) {
+      let own = tvLine && !tvLine.provisional ? tvLine.choices : null;
+      if (!tvLine || tvLine.provisional) {
+        try {
+          const kept = JSON.parse(localStorage.getItem('oc_screen_choices') || 'null');
+          if (kept && kept.id === tvScreen) own = kept.choices;
+        } catch (error) {}
+      }
+      turned = own && own.turned || '';
+    }
+    return turned === '90' || turned === '270' ? turned : '';
+  }
   // A check-in screen fills the TV it is on: its canvas takes the shape of
   // the screen, 16:10 or upright, as a board does. The design is not changed.
-  function canvasShown() {
+  function canvasShown(turned) {
     const canvas = documentModel.canvas;
-    const ratio = window.innerWidth / window.innerHeight;
+    const ratio = turned ? window.innerHeight / window.innerWidth : window.innerWidth / window.innerHeight;
     if (documentModel.family !== 'checkin' || !(ratio >= 0.5 && ratio <= 2.4)) return canvas;
     const width = ratio < 1 ? 1080 : 1920;
     return Object.assign({}, canvas, { width: width, height: Math.round(width / ratio) });
@@ -241,6 +264,16 @@
     return Render.effectiveModules(documentModel, scene).map(function (module) { return Render.turnOf(module, context); }).join('|');
   }
 
+  // What does not fit its box is made smaller, never cut (studio-render.js).
+  // It compares boxes as they stand on the page, so a picture on its side is
+  // measured upright and put back: nothing is painted in between.
+  function fitFrame(frame) {
+    const turn = frame && frame.style && frame.style.transform || '';
+    if (turn) frame.style.transform = 'none';
+    Render.fitText(frame);
+    if (turn) frame.style.transform = turn;
+  }
+
   function renderFrame() {
     if (!documentModel) return;
     const frame = $('#playerFrame');
@@ -253,7 +286,8 @@
     turnsDrawn = turnsAt(scene, rows, nowMs);
     const sceneEntry = documentModel.scenes.find(function (item) { return item.id === scene; });
     const badge = dataBadge();
-    const canvas = canvasShown();
+    const turned = turnedBy();
+    const canvas = canvasShown(turned);
     const ratio = canvas.width / canvas.height;
     frame.hidden = false;
     $('#playerSetup').hidden = true;
@@ -263,7 +297,10 @@
     // Arabic reads right to left (the frame sat under the page's lang="en")
     try { BoardStrings.setLang(frame, language.code); } catch (eL) {}
     frame.style.aspectRatio = canvas.width + ' / ' + canvas.height;
-    frame.style.width = 'min(100vw, calc(100vh * ' + ratio.toFixed(4) + '))';
+    frame.style.width = turned ? 'min(100vh, calc(100vw * ' + ratio.toFixed(4) + '))' : 'min(100vw, calc(100vh * ' + ratio.toFixed(4) + '))';
+    frame.style.position = turned ? 'absolute' : '';
+    frame.style.left = frame.style.top = turned ? '50%' : '';
+    frame.style.transform = turned ? 'translate(-50%, -50%) rotate(' + (turned === '90' ? 90 : -90) + 'deg)' : '';
     // v24237 — the canvas's own width in design pixels: every module is
     // sized in them (css/studio-modules.css --dp), so a 1920-wide TV draws
     // the type of the boards, whatever size the editor showed it at
@@ -303,8 +340,7 @@
       showGrid: false,
       showSafe: false
     });
-    // what does not fit its box is made smaller, never cut (studio-render.js)
-    Render.fitText(frame);
+    fitFrame(frame);
     const badgeNode = $('#playerBadge');
     badgeNode.hidden = false;
     badgeNode.className = 'player-badge' + (badge.fallback ? ' is-fallback' : '');
@@ -649,7 +685,7 @@
   // (and a language's own font when its turn first comes): what was fitted
   // with the fonts before them is fitted again
   try {
-    const refit = function () { Render.fitText($('#playerFrame')); };
+    const refit = function () { fitFrame($('#playerFrame')); };
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(refit);
     if (document.fonts && typeof document.fonts.addEventListener === 'function') document.fonts.addEventListener('loadingdone', refit);
   } catch (error) {}
