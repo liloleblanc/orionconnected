@@ -2531,6 +2531,7 @@
     const id = model.id;
     clearTimeout(cloudTimer);
     cloudTimer = null;
+    cloud.lacks = null;
     if (!cloud.canChange) return Promise.resolve(false);
     return readyForCloud(model).then(function (ready) {
       if (!ready) { toast(cloud.error || 'Not saved for ' + iata + '.'); return false; }
@@ -2548,6 +2549,7 @@
           keepCopy('designs', id, cloud.docs[id].updatedAt, answer.data.document);
         }
         if (answer.status === 422 && Array.isArray(answer.data.missing)) {
+          cloud.lacks = answer.data.missing;
           updateSaveState(); renderCloudChip();
           toast('Not published: ' + answer.data.missing.length + ' word' + (answer.data.missing.length === 1 ? '' : 's') + ' still to fill in. See the Lang tab.');
           return false;
@@ -4380,8 +4382,20 @@
   // Not published: the words window when words lack, the sign-in when it
   // ended, else the reason in one sentence.
   function notPublished(again) {
-    const why = cloud.error;
-    if (missingWords(documentModel).length) { tv.words = null; tv.at = 0; tvNext(); return; }
+    const why = cloud.error, lacks = cloud.lacks, ask = function () { tv.words = null; tv.at = 0; tvNext(); };
+    cloud.lacks = null;
+    if (missingWords(documentModel).length) { ask(); return; }
+    if (lacks && lacks.length) {
+      // the airport has other languages by now than this page read: they are read
+      // again, and the words are asked for in them
+      Render.airportRecordAgain(airportContext.iata).then(function () {
+        if (!$('#easyDialog').open) return;
+        if (missingWords(documentModel).length) { ask(); return; }
+        const langs = lacks.reduce(function (all, item) { return all.concat((item.missing || []).filter(function (lang) { return all.indexOf(lang) === -1; })); }, []);
+        again('Your design is kept. Some of its words are still needed in ' + languageNames(langs) + '.');
+      });
+      return;
+    }
     if (/sign in again/i.test(why)) { refreshCloud().then(tvNext); return; }
     again((why || 'The design was not saved: the server did not answer').replace(/\.+$/, '') + '. Your design is kept. Try again.');
   }

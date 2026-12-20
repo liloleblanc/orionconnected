@@ -261,6 +261,20 @@ test('a board in languages the added words do not have shows them in the ones th
   assert.deepEqual(shown('YUL', ['es', 'de'], both), [['fr', '', 'Bienvenue'], ['en', '', 'Welcome']], 'French first in Quebec');
   assert.deepEqual(shown('YQM', ['en', 'fr'], { es: 'Hola', ar: 'مرحبا' }), [['es', '', 'Hola'], ['ar', 'rtl', 'مرحبا']], 'each in its own direction');
   assert.deepEqual(shown('YQM', ['en', 'fr'], {}), []);
+  const same = { en: 'Information', fr: 'Information' };
+  assert.deepEqual(shown('YQM', ['en', 'fr'], same), [['en', '', 'Information']]);
+  assert.deepEqual(shown('YQM', ['es', 'pt'], same), [['en', '', 'Information']], 'the same word stands once here too');
+});
+
+test('a second reading of the picture library that fails takes away none of the pictures the board has', async () => {
+  const src = read('fids-current', 'js', 'board-design.js'), a = { id: 'a' }, b = { id: 'b' }, c = { id: 'c' };
+  const library = (again) => { const asked = []; const libraryFor = new Function('loadMediaLibrary', src.slice(src.indexOf('  var freshAt = {};'), src.indexOf('  function libraryUrls(')) + 'return libraryFor;')((force) => { asked.push(!!force); return force ? again() : Promise.resolve({ items: [a, b] }); }); return { asked, ids: (l) => libraryFor(l).then((x) => x.items.map((i) => i.id)) }; };
+  // (the loader answers with an empty list when the server does not answer)
+  for (const fails of [() => Promise.resolve({ items: [] }), () => Promise.resolve(null), () => Promise.reject(new Error('no'))]) {
+    const l = library(fails); assert.deepEqual(await l.ids(['a', 'b', 'c']), ['a', 'b']); assert.deepEqual(l.asked, [false, true]);
+  }
+  const l = library(() => Promise.resolve({ items: [a, b, c] })); assert.deepEqual(await l.ids(['a', 'c']), ['a', 'b', 'c']);
+  assert.deepEqual(await library(() => assert.fail('not asked')).ids(['a']), ['a', 'b'], 'nothing is missing: read once');
 });
 
 test('a design is published with its added words in the languages of its board, its own or the airport\'s, and with words', async () => {
@@ -273,6 +287,21 @@ test('a design is published with its added words in the languages of its board, 
     const p = await w.publish(doc); assert.equal(p.status, 422, JSON.stringify(p.json)); assert.equal((await w.call('GET', '/api/studio/live/YQM/' + doc.id)).status, 404);
     assert.deepEqual(p.json.missing.map((m) => m.missing), [lacks], JSON.stringify([words, langs]));
   }
+});
+
+test('added words with nothing typed yet: saved, opened again in the Studio and shown on the board; only a TV asks for them', async () => {
+  const w = await studio(), Studio = require('../fids-current/js/studio-board.js'), Schema = require('../fids-current/js/studio-schema.js');
+  for (const family of ['fids', 'gids', 'bids']) {
+    const r = await w.put(design(family, {}, [text({ text: {} }, { place: family === 'gids' ? 'card' : 'left' })])); assert.equal(r.status, 200, JSON.stringify(r.json));
+    const opened = Studio.normalize(r.json.document, Schema.normalizeDocument);
+    assert.deepEqual(opened.modules[0].props.text, {}, family);
+    assert.ok(boardDesign().check(family, opened).design, family + ': the board shows it: ' + JSON.stringify(boardDesign().check(family, opened)));
+    assert.equal((await w.put(opened)).status, 200, 'and it can be saved again');
+    assert.equal((await w.publish(opened)).status, 422, 'a TV needs the words');
+  }
+  // a copy this computer kept without any
+  const bare = Studio.normalize(design('fids', {}, [{ id: 'say', type: 'text', place: 'left', span: 1, props: {} }]), Schema.normalizeDocument);
+  assert.ok(boardDesign().check('fids', bare).design);
 });
 
 test('hidden marks that turn the order of letters round are taken out of what is typed; the words stay', async () => {

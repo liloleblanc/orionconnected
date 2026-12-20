@@ -63,7 +63,8 @@
   function tidyModules(modules) {
     return (Array.isArray(modules) ? modules : []).filter(function (item) { return plain(item) && PROPS[item.type]; }).map(function (item, index) {
       const props = inOrder(plain(item.props) ? item.props : {}, PROPS[item.type]);
-      if (item.type === 'text' && !plain(props.text) && typeof props.text !== 'string') props.text = {};
+      // words with nothing typed are kept as such ('' comes back from the server)
+      if (item.type === 'text' && !plain(props.text) && !(typeof props.text === 'string' && props.text)) props.text = {};
       Object.keys(props).forEach(function (key) { if (props[key] === '' || props[key] === null) delete props[key]; });
       return { id: String(item.id || newId()), type: item.type, enabled: item.enabled !== false, order: index, place: item.place, span: item.span === undefined ? 1 : item.span, props: props };
     });

@@ -616,6 +616,24 @@ test('Thanksgiving and Remembrance Day, looks of the list: the band of a check-i
   }
 });
 
+test('words and a clock added to a check-in screen speak its two languages together, as the rest of it', () => {
+  const add = (props, type) => (doc) => doc.modules.push(Schema.normalizeModule({ type: type || 'text', id: 'own', order: 20, props, layout: { x: 10, y: 60, w: 50, h: 15 } }, 'checkin', 20));
+  const own = (props, type, more) => screen({}, Object.assign({ change: add(props, type) }, more)).parts[type || 'text'].html;
+  const pair = (langs, more) => ({ context: { languages: langs, ...more }, language: langs[0] });
+  const bags = { en: 'Bags here', fr: 'Bagages ici' };
+  let html = own({ text: bags }, 'text', pair(['en', 'fr']));
+  assert.match(html, /lang="en"[^>]*>Bags here<.*lang="fr"[^>]*>Bagages ici</s);
+  html = own({ text: bags }, 'text', pair(['fr', 'en']));
+  assert.match(html, /lang="fr"[^>]*>Bagages ici<.*lang="en"[^>]*>Bags here</s, 'French first where the screen has it first');
+  assert.equal((own({ text: { en: 'Information', fr: 'Information' } }, 'text', pair(['en', 'fr'])).match(/Information/g) || []).length, 1, 'the same word stands once');
+  assert.doesNotMatch(own({ text: bags }, 'text', pair(['fr'])), /Bags here/, 'one language, when one is looked at');
+  html = own({ text: bags }, 'text', pair(['ja', 'zh']));
+  assert.match(html, /Bags here/, 'a screen in other languages than its words shows them in the ones they have');
+  html = own({}, 'clock', pair(['en', 'fr']));
+  assert.match(html, /Sunday, December 20.*[Dd]imanche 20 décembre/s);
+  assert.doesNotMatch(own({ showDate: false }, 'clock', pair(['en', 'fr'])), /December|décembre/);
+});
+
 test('the other kinds of screen are drawn as they were before', () => {
   // canvasHTML of each kind at 0cab49dc, the commit before this screen
   const BEFORE = {

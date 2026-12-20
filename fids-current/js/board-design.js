@@ -330,6 +330,7 @@
   // The library is read once and kept. A picture sent after that is not in
   // what is kept: it is read again for it, once a minute at most for the same
   // pictures, as one that was deleted is not there the second time either.
+  // When that reading fails, what was read before stays.
   var freshAt = {};
   function libraryFor(ids) {
     var lib;
@@ -339,7 +340,7 @@
       var gone = ids.filter(function (id) { return have.indexOf(id) === -1; }).join(' ');
       if (!gone || Date.now() - (freshAt[gone] || 0) < 60000) return l;
       freshAt[gone] = Date.now();
-      return loadMediaLibrary(true);
+      return loadMediaLibrary(true).then(function (n) { return n && Array.isArray(n.items) && n.items.length ? n : l; }, function () { return l; });
     });
   }
   function libraryUrls(ids, then) {
@@ -461,15 +462,17 @@
   function wordsOf(m) {
     if (typeof m.text === 'string') return clean(m.text) ? [{ l: '', w: clean(m.text) }] : [];
     var out = [], L = [];
-    try { L = BoardStrings.pairLangs(langs, AP); } catch (e) { L = ['en', 'fr']; }
-    L.forEach(function (l) {
+    // (the same word in both languages stands once)
+    var add = function (l) {
       var w = clean(m.text[l]);
       if (w && !out.some(function (o) { return o.w === w; })) out.push({ l: l, w: w });
-    });
+    };
+    try { L = BoardStrings.pairLangs(langs, AP); } catch (e) { L = ['en', 'fr']; }
+    L.forEach(add);
     // the board turns to languages these words do not have (the airport or the
     // TV has others than the design): the ones they have, never an empty place
     var has = out.length ? [] : BoardStrings.LANGS.filter(function (l) { return clean(m.text[l]); });
-    if (has.length) BoardStrings.pairLangs(has, AP).forEach(function (l) { out.push({ l: l, w: clean(m.text[l]) }); });
+    if (has.length) BoardStrings.pairLangs(has, AP).forEach(add);
     return out;
   }
   function wordsHtml(m) {

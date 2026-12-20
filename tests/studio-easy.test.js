@@ -886,6 +886,29 @@ test('the gate of a gate TV is kept; a TV of another airport, a lost answer and 
   assert.deepEqual(no.calls, ['publish', 'asked: Not published: the store did not answer. Your design is kept. Try again.'], 'the TV is not touched');
 });
 
+test('the server has other languages of the airport than the page: its words are asked for in them, never "the server did not answer"', async () => {
+  const doc = design('fids', 'Hall', 'hall');
+  doc.modules = [{ id: 't', type: 'text', enabled: true, order: 0, layout: {}, props: { text: { en: 'Gate closed', fr: 'Porte fermée' } } }];
+  const lacks = [{ module: 't', type: 'text', prop: 'text', scene: '', missing: ['es'] }], line = { code: 'HALL01', name: 'Hall', board: 'fids', design: '' };
+  const run = async (then) => {
+    let langs = ['en', 'fr'], reads = 0;
+    const p = tvStep(doc, { HALL01: line }, {
+      Render: Object.assign({}, Render, { languagesOf: () => langs, airportRecordAgain: () => { reads++; langs = then; return soon(); } }),
+      cloudPublish() { p.box.cloud.lacks = lacks; p.box.cloud.error = ''; return soon().then(() => false); }
+    });
+    p.dialog.showModal(); p.box.cloud.screens = [line]; p.box.tv.words = [];
+    p.box.putItOn(line); for (let i = 0; i < 12; i++) await soon();
+    return { p, reads: () => reads };
+  };
+  const one = await run(['en', 'es']);
+  assert.equal(one.reads(), 1, 'the languages of the airport are read again');
+  assert.equal(one.p.title(), 'Some words are missing'); assert.doesNotMatch(one.p.says(), /did not answer/);
+  // the page still finds nothing: what lacks is named, and it is true that the design is kept
+  const two = await run(['en', 'fr']);
+  assert.match(two.p.says(), /Your design is kept\. Some of its words are still needed in Español\./); assert.doesNotMatch(two.p.says(), /did not answer/);
+  assert.equal(one.p.sent.length + two.p.sent.length, 0, 'no TV was touched');
+});
+
 test('the green button names the TV; after it: Look at it, and the normal board back', () => {
   assert.match(HTML, /class="easy-button easy-go" id="easyPutOn">Put it on a TV</);
   const which = lift(STUDIO, 'tvWhich');

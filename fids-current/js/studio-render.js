@@ -769,7 +769,7 @@
     if (page && page.document && typeof page.fetch === 'function' && Date.now() >= kept.next) {
       kept.next = Date.now() + CK_RECORD_MS;
       try {
-        Promise.resolve(page.fetch(CK_RECORDS + code, { cache: 'no-store' })).then(function (response) {
+        kept.asked = Promise.resolve(page.fetch(CK_RECORDS + code, { cache: 'no-store' })).then(function (response) {
           if (response && response.ok) return response.json();
           if (response && response.status === 404) return {};
           throw new Error('no answer');
@@ -782,6 +782,13 @@
       } catch (error) { kept.next = Date.now() + 60000; }
     }
     return kept.record || {};
+  }
+  // Read again now: the server named languages that this page does not know of.
+  function airportRecordAgain(iata) {
+    const code = String(iata || '').toUpperCase();
+    if (ckRecords[code]) ckRecords[code].next = 0;
+    airportRecord(code);
+    return Promise.resolve(ckRecords[code] && ckRecords[code].asked);
   }
   // THE LANGUAGES THE SCREEN OF A DESIGN SHOWS: its own, else those of its
   // airport, French first in Quebec. A drawn design that names all nine has
@@ -1681,8 +1688,11 @@
     return Math.min(maximum, Math.max(minimum, number));
   }
 
-  function textBlockContent(module, context) {
+  // On a check-in screen the two languages stand together, one over the other,
+  // as everything on it does (given: the block with its words in every language).
+  function textBlockContent(module, context, given) {
     const props = module.props;
+    const both = context.family === 'checkin' && given && given.props && typedLangs(given.props.text).length ? ckTyped(given.props.text, context) : [];
     // v24237 — never under 1cqw (19 px on a 1920 TV): 0.6, the smallest the
     // editor offered, was 11 px on the wall
     const style = 'font-size:' + safeNumber(props.size, 1, 12, 2) + 'cqw;' +
@@ -1694,7 +1704,7 @@
     // the placeholder is for the editor only; a published screen shows nothing
     // the editor's hint for an empty block, never on a passenger screen — i18n-ok: operator
     const text = props.text || (context.editing ? 'Text block — edit me' : '');
-    return '<div class="fx-text" data-fit style="' + style + '">' + (props.text ? typed(module, 'text', context) : resolveTokens(text, context)) + '</div>';
+    return '<div class="fx-text" data-fit style="' + style + '">' + (both.length > 1 ? '<div>' + ckStack(both) + '</div>' : props.text ? typed(module, 'text', context) : resolveTokens(text, context)) + '</div>';
   }
 
   function boxBlockContent(module) {
@@ -1723,7 +1733,9 @@
   function clockBlockContent(module, context) {
     const props = module.props;
     const size = safeNumber(props.size, 1, 12, 3.2);
-    const date = props.showDate === false ? '' : '<small>' + escapeHTML(context.clock.date) + '</small>';
+    // on a check-in screen in both its languages, one over the other
+    const days = context.family === 'checkin' ? ckHalves(ckLangs(context).map(function (lang) { const day = ckDate(context, lang); return { lang: lang, text: day, html: escapeHTML(day) }; })) : [];
+    const date = props.showDate === false ? '' : '<small>' + (days.length > 1 ? ckStack(days) : escapeHTML(context.clock.date)) + '</small>';
     // v24238 — a 24-hour clock on any language when staff choose it (the
     // retired Template Designer's 12/24 choice); otherwise the language on
     // screen decides, as on the boards (5:35pm in English, 17:35 in the rest)
@@ -1806,7 +1818,7 @@
     const given = module;
     module = withWords(module, context || {});
     switch (module.type) {
-      case 'text': return textBlockContent(module, context);
+      case 'text': return textBlockContent(module, context, given);
       case 'box': return boxBlockContent(module);
       case 'image': return imageBlockContent(module, context);
       case 'clock': return clockBlockContent(module, context);
@@ -2097,6 +2109,7 @@
     counterRange,
     countersChosen,
     airportRecord,
+    airportRecordAgain,
     languagesOf,
     newYear: function (airport, nowMs) { return ckNewYear({ airport: airport, nowMs: nowMs }); },
     newYearTick,
