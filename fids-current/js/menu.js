@@ -1490,6 +1490,32 @@ function _cuPaintKeptSets() {
   }
   if (said) host.appendChild(make('div', 'margin-top:6px;color:' + (said.bad ? '#f87171' : '#34d399') + ';', said.text));
 }
+// v24277 — how often a video plays on the gate screens of an airport (the
+// Videos at the gates choice of the Display menu, menubar.js). What its record
+// says, '' for the usual, or null while this board has not read it.
+function menuVideoEvery(code) {
+  try {
+    if (!(code in _airportConfigCache)) return null;
+    var v = (_airportConfigCache[code] || {}).videoEvery;
+    return ['always', '10', '30', '60', 'off'].indexOf(v) >= 0 ? v : '';
+  } catch (e) { return null; }
+}
+// Save it: '' when the server kept it, or why not, in a few plain words.
+function menuSaveVideoEvery(code, value) {
+  if (!_acGetToken()) return Promise.resolve('you are signed out. Sign in, then pick it again.');
+  if (!_menuMayPublish(code)) return Promise.resolve('only an Admin, or a Manager of ' + code + ', can change this.');
+  return _acFetch(_AC_WORKER_URL + '/api/airport-config/' + encodeURIComponent(code), { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ videoEvery: value }) })
+    .then(function (res) {
+      return res.json().catch(function () { return {}; }).then(function (out) {
+        if (res.status === 401) return 'you were signed out. Sign in, then pick it again.';
+        if (res.status === 403) return 'only an Admin, or a Manager of ' + code + ', can change this.';
+        if (res.status === 400 && out && out.error) return out.error + '.';
+        if (!res.ok || !out || !out.config || out.config.videoEvery !== value) return 'something went wrong on the server. Try again in a minute.';
+        // this board reads its airport again, and shows what was kept
+        return Promise.resolve(typeof refreshAirportConfig === 'function' ? refreshAirportConfig(code) : null).then(function () { return ''; });
+      });
+    }, function () { return 'cannot reach the server. Check the connection, then pick it again.'; });
+}
 // The sets of an airport are one list, sent whole: read it, add this one.
 function cuAddKeptSet(id) {
   var code = _acCurrentCode();
