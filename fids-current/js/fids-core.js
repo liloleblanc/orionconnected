@@ -1161,9 +1161,9 @@ var FIDS_SCREEN_DESIGN_OFF_MS = 600000;
 function _fidsScreenDrift(doc, id) {
   if (!doc || !doc.claimed || !doc.airport || !doc.board) return '';
   // BOARD DESIGN HOOK (js/board-design.js): a design made on the real board
-  // (designBase: board) is played by this page, which reads it by the id in
+  // (boardDesign) is played by this page, which reads it by the id in
   // its address. A line with none takes it out of the address again.
-  var onBoard = (doc.designBase === 'board' && typeof doc.design === 'string' && /^[A-Za-z0-9_-]{3,64}$/.test(doc.design)) ? doc.design : '';
+  var onBoard = (typeof doc.boardDesign === 'string' && /^[A-Za-z0-9_-]{3,64}$/.test(doc.boardDesign)) ? doc.boardDesign : '';
   // v24237 - a design named on the line: the Studio player plays it
   if (!onBoard && typeof doc.design === 'string' && /^[A-Za-z0-9_-]{3,64}$/.test(doc.design)) {
     var off = null;
@@ -44419,7 +44419,7 @@ function render() {
     const _rowWmVariant = (isDelayed || stKey === 'final-call') ? 'dark'
       : (isCanc || isDiv) ? 'light'
       : (window.boardDesign && typeof window.boardDesign.rowArt === 'function' && stKey !== 'departed' && stKey !== 'arrived' && stKey !== 'gate-closed')
-        ? (window.boardDesign.rowArt(pageFlights.indexOf(f)) || undefined) : undefined;
+        ? (function () { try { return window.boardDesign.rowArt(pageFlights.indexOf(f)) || undefined; } catch (e) { return undefined; } })() : undefined;
     // v23348 — a carrier with no light/dark pair may still have one of the
     // single-file wordmarks; it is tinted by CSS (.fids-wm-mono) rather than
     // swapped by variant, so it reads on dark and light rows alike.

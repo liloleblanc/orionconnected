@@ -670,7 +670,7 @@ test('the TV follows its line: another design, forgotten, docked; offline it kee
 test('a TV goes from the player straight to the board for a design made on the real board, and back, without a loop', async () => {
   const w = await publishedWorld();
   const drawn = { claimed: true, id: 'GATE44', name: 'Gate 4', airport: 'YQM', board: 'gids', gate: '4', belt: '', choices: { langs: ['fr', 'en'] }, design: 'gate-look' };
-  const onBoard = { ...drawn, design: 'sea-look', designBase: 'board' };
+  const { design: none, ...bare } = drawn, onBoard = { ...bare, boardDesign: 'sea-look' };
   const lines = { GATE44: { ...drawn } };
   const answer = answerFrom(server(w, lines));
   const urls = [API + '/api/screens/GATE44', API + '/api/studio/live/YQM/gate-look', API + '/api/dry-dock'];
@@ -718,9 +718,25 @@ test('a TV goes from the player straight to the board for a design made on the r
     assert.equal(drift(page + '&design=sea-look', lines.GATE44), '', board + ': the board stays');
   }
   // a name that is no design id: the usual board, as everywhere else
-  lines.GATE44 = { ...onBoard, design: '../x' };
+  lines.GATE44 = { ...onBoard, boardDesign: '../x' };
   await answer.prime(urls);
   assert.deepEqual((await playerTv('?ap=YQM&screen=GATE44&design=gate-look', answer)).went, ['/gids.html?ap=YQM&screen=GATE44&gate=4']);
+});
+
+test('a line that names a design made on a board without saying so: the TV ends on its normal board, and never goes back and forth', async () => {
+  const live = { status: 200, body: { version: 3, document: { ...design('sea-look', 'gids'), base: 'board', changes: { v: 1, theme: 'mist' }, modules: [], scenes: [] } } };
+  const line = { claimed: true, id: 'GATE44', name: 'Gate 4', airport: 'YQM', board: 'gids', gate: '4', belt: '', choices: {}, design: 'sea-look' };
+  const answer = (u) => (u === API + '/api/studio/live/YQM/sea-look' ? live : u === API + '/api/screens/GATE44' ? { status: 200, body: line } : null);
+  const tv = await playerTv('?ap=YQM&screen=GATE44&design=sea-look&board=gids&gate=4', answer);
+  const home = '/gids.html?ap=YQM&screen=GATE44&gate=4';
+  assert.deepEqual(tv.went, [home], 'its normal board');
+  const note = tv.win.localStorage.getItem('oc_screen_design_off');
+  assert.deepEqual([JSON.parse(note).id, JSON.parse(note).design], ['GATE44', 'sea-look'], 'and a note that it cannot play here');
+  const kept = mem(); kept.setItem('oc_screen_design_off', note);
+  const u = new URL(home, 'https://x'), box = { URLSearchParams, Date, JSON, Number, localStorage: kept, window: { location: { pathname: u.pathname, search: u.search } } };
+  vm.createContext(box);
+  vm.runInContext(lift(CORE, '_fidsScreenBoardPage') + lift(CORE, '_fidsScreenDrift') + '\nvar FIDS_SCREEN_DESIGN_OFF_MS = 600000;\nthis.drift = _fidsScreenDrift;', box);
+  assert.equal(box.drift(line, 'GATE44'), '', 'the board stays');
 });
 
 test('a TV whose line cannot be read still goes to its board for a design made on one, and the player draws nothing of it', async () => {
@@ -888,14 +904,14 @@ test('a TV that gets its earlier board back keeps nothing of the design: no desi
     await put('GATE44', { name: 'Gate 4', airport: 'YQM', board: 'gids', gate: '4', choices });
     await put('GATE44', { name: 'Gate 4', airport: 'YQM', board: 'fids', gate: '', design: 'hall-sea' });
     await put('GATE33', { name: 'Gate 3', airport: 'YQM', board: 'gids', gate: '3', design: 'gate-sea' });
-    const has = w.screen('GATE44'); assert.deepEqual([has.board, has.design, has.designBase, has.before], ['fids', 'hall-sea', 'board', { board: 'gids', gate: '4', choices }]);
-    assert.equal(w.screen('GATE33').designBase, 'board');
+    const has = w.screen('GATE44'); assert.deepEqual([has.board, has.boardDesign, has.before], ['fids', 'hall-sea', { board: 'gids', gate: '4', choices }]);
+    assert.equal(w.screen('GATE33').boardDesign, 'gate-sea');
     return { w, put, token };
   };
   const clean = async (w, id, line, how) => {
     const { claimedAt, updatedAt, updatedBy, ...rest } = w.screen(id); assert.deepEqual(rest, line, how);
     const read = (await w.call('GET', '/api/screens/' + id)).json;
-    for (const key of ['design', 'designBase', 'before']) { assert.equal(key in w.screen(id), false, how + ': ' + key + ' is kept'); assert.equal(read[key], undefined, how + ': ' + key + ' is read out'); }
+    for (const key of ['design', 'designBase', 'boardDesign', 'before']) { assert.equal(key in w.screen(id), false, how + ': ' + key + ' is kept'); assert.equal(read[key], undefined, how + ': ' + key + ' is read out'); }
   };
   const gate4 = { name: 'Gate 4', airport: 'YQM', board: 'gids', gate: '4', choices }, gate3 = { name: 'Gate 3', airport: 'YQM', board: 'gids', gate: '3' };
   // the designs are deleted (screenWithoutDesign)

@@ -126,8 +126,8 @@
     // Studio player, unless the player could not play it a moment ago (it
     // left a note for ten minutes, as fids-core.js _fidsScreenDrift reads it)
     // BOARD DESIGN HOOK (js/board-design.js): a design made on the real board
-    // (designBase: board) is played by the board page itself
-    var onBoard = (a.designBase === 'board' && typeof a.design === 'string' && /^[A-Za-z0-9_-]{3,64}$/.test(a.design)) ? a.design : '';
+    // (boardDesign) is played by the board page itself
+    var onBoard = (typeof a.boardDesign === 'string' && /^[A-Za-z0-9_-]{3,64}$/.test(a.boardDesign)) ? a.boardDesign : '';
     if (!onBoard && typeof a.design === 'string' && /^[A-Za-z0-9_-]{3,64}$/.test(a.design)) {
       var off = null;
       try { off = JSON.parse(localStorage.getItem('oc_screen_design_off') || 'null'); } catch (e) {}

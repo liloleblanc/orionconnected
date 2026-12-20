@@ -809,15 +809,14 @@ test('the editor of the real boards, in a browser', { timeout: 420000 }, async (
     await s.press('Put it on a TV', '.easy-bar'); await s.window('Gate 4');
     await s.press('Gate 4', 'dialog[open]'); await s.press('Put it on Gate 4', 'dialog[open]'); await s.window('Look at it');
     const doc = await s.mine(), line = s.screen('GATE44');
-    assert.deepEqual([line.design, line.designBase, line.board, line.gate], [doc.id, 'board', 'gids', '4']);
+    assert.deepEqual([line.boardDesign, 'design' in line, line.board, line.gate], [doc.id, false, 'gids', '4']);
     assert.equal(await s.js(`[].filter.call(document.querySelectorAll('dialog[open] a'),function(a){return /Look at it/.test(a.textContent);})[0].getAttribute('href')`), '../gids?ap=YQM&design=' + doc.id + '&gate=4');
     await s.press('Close', 'dialog[open]'); await s.home();
     await s.till('its card says so', () => s.js(`/On TV/.test(document.querySelector('#easyDesigns').innerText)`));
   });
 
   await t.test('every link to a published design made on a board opens that board, a gate at its gate; the player is for the other kinds', async () => {
-    const design = s.screen('GATE44').design, there = '../gids?ap=YQM&design=' + design;
-    assert.equal(s.screen('GATE44').designBase, 'board');
+    const design = s.screen('GATE44').boardDesign, there = '../gids?ap=YQM&design=' + design;
     const old = Schema.newDocument({ airport: AIR, family: 'checkin', name: 'Desk', id: 'the-desk' });
     old.modules = old.modules.filter((m) => m.type === 'flight-assignment');
     for (const [m, at, body] of [['PUT', '', { document: old }], ['POST', '/publish', undefined]]) { const r = await s.call(m, '/api/studio/designs/YQM/the-desk' + at, body, 'Bearer ' + s.token); assert.equal(r.status, 200, JSON.stringify(r.json)); }
@@ -881,7 +880,7 @@ test('the editor of the real boards, in a browser', { timeout: 420000 }, async (
     assert.match(await s.js(`document.querySelector('#studioCanvas').textContent`), /PD2294[\s\S]*5[\s\S]*8/, 'it is on the picture behind the window');
     await s.window('Just show it on this computer');
     await s.js(`(function(b){if(b)b.click();})(document.querySelector('dialog[open] summary'))`); await s.press('Departures hall', 'dialog[open]'); await s.press('Put it on Departures hall', 'dialog[open]'); await s.window('Departures hall shows it within about a minute.');
-    const line = s.screen('HALL22'); assert.deepEqual([line.board, line.designBase || '', !!line.design], ['checkin', '', true]);
+    const line = s.screen('HALL22'); assert.deepEqual([line.board, line.boardDesign || '', !!line.design], ['checkin', '', true]);
     await s.press('Put the normal board back', 'dialog[open]'); await s.window('Your design is kept.'); assert.equal(s.screen('HALL22').board, 'fids');
     await s.press('Close', 'dialog[open]');
     assert.deepEqual(await list(), ['Airline: ' + await s.js('FIDS_SHARED_AIRLINE.PD'), 'Counters: 5 to 8']);

@@ -2600,6 +2600,27 @@ function screenWithoutDesign(scr) {
 }
 __name(screenWithoutDesign, "screenWithoutDesign");
 
+// v24278 — A DESIGN MADE ON THE REAL BOARD IS KEPT AND SENT AS `boardDesign`,
+// never as `design`. A page or a worker from before it plays whatever
+// `design` names in the Studio player, which draws nothing of such a design
+// but its added words: after a step back to an earlier version those TVs
+// would stand nearly empty. Under a name of its own they know nothing of it
+// and show the normal board. Inside this worker, and to the signed-in pages,
+// the line says design and designBase.
+function screenKept(line) {
+  if (!line || typeof line !== "object" || !line.design || line.designBase !== STUDIO_BASE) return line;
+  const { design, designBase, ...rest } = line;
+  return { ...rest, boardDesign: design };
+}
+__name(screenKept, "screenKept");
+function screenRead(line) {
+  if (!line || typeof line !== "object" || !line.boardDesign) return line;
+  const { boardDesign, ...rest } = line;
+  return { ...rest, design: boardDesign, designBase: STUDIO_BASE };
+}
+__name(screenRead, "screenRead");
+const screensEach = (doc, turn) => ({ ...doc, screens: Object.fromEntries(Object.entries(doc.screens).map(([id, line]) => [id, turn(line)])) });
+
 async function _screensDoc(env) {
   const raw = await env.FIDS_USERS.get("screens");
   if (!raw) return { v: 1, screens: {}, updatedAt: null };
@@ -2608,7 +2629,7 @@ async function _screensDoc(env) {
     if (!d || typeof d !== "object" || !d.screens || typeof d.screens !== "object") {
       return { v: 1, screens: {}, updatedAt: null };
     }
-    return d;
+    return screensEach(d, screenRead);
   } catch (e) { return null; }   // corrupt: the caller decides, never silently empty
 }
 
@@ -2636,9 +2657,9 @@ async function handleGetScreen(env, origin, id) {
   // v24237 — a Studio design the TV plays instead of its normal board (the
   // TV reads it from /api/studio/live, studio/player.html). Only when set.
   if (typeof scr.design === "string" && scr.design) {
-    out.design = scr.design;
     // one made on the real board plays on the board itself, not in the player
-    if (scr.designBase === STUDIO_BASE) out.designBase = STUDIO_BASE;
+    if (scr.designBase === STUDIO_BASE) out.boardDesign = scr.design;
+    else out.design = scr.design;
   }
   return jsonResponse(out, 200, origin);
 }
@@ -2773,7 +2794,7 @@ async function handlePutScreen(request, env, payload, origin, id) {
   doc.updatedAt = Date.now();
   // the Studio's Displays list and the settings page may send two lines
   // inside a second: a write refused as too soon is tried once more
-  await studioPut(env, "screens", JSON.stringify(doc));
+  await studioPut(env, "screens", JSON.stringify(screensEach(doc, screenKept)));
   return jsonResponse({ success: true, id, screen: doc.screens[id] }, 200, origin);
 }
 __name(handlePutScreen, "handlePutScreen");
@@ -2788,7 +2809,7 @@ async function handleDeleteScreen(env, payload, origin, id) {
   if (!canChangeAirport(payload, doc.screens[id].airport)) return airportRefused(origin);
   delete doc.screens[id];
   doc.updatedAt = Date.now();
-  await env.FIDS_USERS.put("screens", JSON.stringify(doc));
+  await env.FIDS_USERS.put("screens", JSON.stringify(screensEach(doc, screenKept)));
   // The TV goes back to showing its code. Nothing is pushed to it; it finds out
   // on its next poll, which is the only way a screen ever learns anything.
   return jsonResponse({ success: true, id, removed: true }, 200, origin);
@@ -3709,7 +3730,7 @@ async function handleStudioDelete(env, payload, origin, code, id) {
       const s = screens.screens[sid];
       if (s && s.airport === ap && s.design === id) { screens.screens[sid] = screenWithoutDesign(s); changed = true; }
     }
-    if (changed) { screens.updatedAt = Date.now(); await studioPut(env, "screens", JSON.stringify(screens)); }
+    if (changed) { screens.updatedAt = Date.now(); await studioPut(env, "screens", JSON.stringify(screensEach(screens, screenKept))); }
   }
   delete index.docs[id];
   await studioPut(env, "studio:index:" + ap, JSON.stringify(index));

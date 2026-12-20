@@ -8521,8 +8521,9 @@ html.fids-portrait #fidsBanner .fids-board-label { min-width: 0 !important; }
 html.fids-portrait #fidsBanner .fids-board-icon { margin-left: 10px !important; }
 html.fids-portrait #fidsTable td.td-status * { padding-right: 0 !important; }
 /* and the clock with its date ends at the right margin in every language: the
-   block centred them, so a date in one language stood 77px in from it */
-html.fids-portrait #fidsBanner .fids-banner-time-block { justify-content: flex-end !important; }
+   block centred them, so a date in one language stood 77px in from it (the
+   air traffic page has a band of its own, with the same clock) */
+html.fids-portrait :is(#fidsBanner, .trf-banner) .fids-banner-time-block { justify-content: flex-end !important; }
 
 /* ── v22892 — AC PLATE TEXTURE A/B
 A side-by-side trial on

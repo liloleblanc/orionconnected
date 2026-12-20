@@ -337,6 +337,12 @@ test('the flight list: every change shows, reads back, and is gone again when it
   // a design with one wrong value is refused whole, the board stays
   for (const bad of [design('fids', { nope: 1 }), design('fids', { rowSize: 'huge' }), design('fids', { theme: 'custom' }), { ...design('fids', {}), family: 'bids' }, { ...design('fids', {}), base: undefined }, 'x']) assert.equal((await s.show(bad)).event, 'refused');
   assert.equal(differ(s.home, await w.still(true)), 0);
+  // a fault where the lettering of the rows is chosen costs the list nothing
+  await s.inside("window.__art=boardDesign.rowArt;window.__asked=0;[].forEach.call(document.querySelectorAll('#fidsTable tbody tr'),function(r){r.dataset.before='1';});boardDesign.rowArt=function(){__asked++;throw new Error('x');};1");
+  await s.show(design('fids', { theme: 'custom', customColors: OWN }));
+  await w.till('the fault was met', () => s.inside('window.__asked>0'), 8000);
+  await w.till('the list is drawn anew, and full, all the same', () => s.inside("!document.querySelector('#fidsTable tbody tr[data-before]')&&!!(" + READY.fids + ')'), 8000);
+  await s.inside('boardDesign.rowArt=window.__art;1'); await s.back('the fault');
   // the dir, and a click on a part that never reaches the board
   await w.js("send({action:'dir',dir:'arr'})"); await w.till('the arrivals', () => s.inside("/Arrivals/.test(document.querySelector('.fids-banner-board').textContent)"), 8000);
   const b = p0.box('status'); for (const type of ['mousePressed', 'mouseReleased']) await w.cdp.send('Input.dispatchMouseEvent', { type, x: b.x + 20, y: b.y + 20, button: 'left', clickCount: 1 });
@@ -666,6 +672,12 @@ test('an upright flight list: the aeroplane is on the screen, every status ends 
     if (process.env.PICS) w.keep('upright-' + pair, await w.grab());
     await w.js('localStorage.clear()');
   }
+  // the air traffic page has a band of its own, with the same clock
+  RECORD.langs = ['en', 'fr'];
+  await w.cdp.send('Page.navigate', { url: w.origin + '/traffic.html?ap=YQM&holiday=none' });
+  const ENDS = `(function(){var t=document.querySelector('.trf-banner .fids-banner-time'),d=document.querySelector('.trf-banner .fids-banner-date');if(!t||!d||!/\\d/.test(d.textContent)||document.fonts.status!=='loaded')return null;return [t,d].map(function(e){var g=document.createRange();g.selectNodeContents(e);return Math.round(g.getBoundingClientRect().right);});})()`;
+  let ends = null;
+  await w.till('the clock and the date of the air traffic page at the right margin', async () => { ends = await w.js(ENDS); return ends && ends.every((x) => x >= 1062 && x <= 1070); }, 20000).catch(() => assert.fail('they end at ' + ends));
   assert.deepEqual(w.errors, []);
 });
 

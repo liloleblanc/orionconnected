@@ -454,10 +454,10 @@
     let address = '/' + page + '?ap=' + encodeURIComponent(line.airport) + '&screen=' + encodeURIComponent(tvScreen);
     if (line.gate) address += '&gate=' + encodeURIComponent(line.gate);
     if (line.belt && line.board === 'bids') address += '&belt=' + encodeURIComponent(line.belt);
-    // a design made on the real board (designBase: board) is played by the
+    // a design made on the real board (boardDesign) is played by the
     // board page itself, which reads it by the id in its address
     // (js/board-design.js; the same address as screen.html boardUrl)
-    if (line.designBase === 'board' && /^[A-Za-z0-9_-]{3,64}$/.test(String(line.design || ''))) address += '&design=' + encodeURIComponent(line.design);
+    if (/^[A-Za-z0-9_-]{3,64}$/.test(String(line.boardDesign || ''))) address += '&design=' + encodeURIComponent(line.boardDesign);
     return address;
   }
 
@@ -500,7 +500,7 @@
       tvLanguages = langs.length ? langs : null;
       // a design made on the real board is never played here: straight to the
       // board, also when it has the id this page was opened with
-      const onBoard = line.designBase === 'board';
+      const onBoard = !!line.boardDesign;
       const moved = onBoard || !line.design || line.design !== liveDesign || String(line.airport || '').toUpperCase() !== airport.iata;
       if (moved) {
         if (line.design && line.airport && !onBoard) {
@@ -528,12 +528,13 @@
       if (answer.missing || !answer.document) { if (tvMode) toBoard(tvLine, true); return false; }
       // v24278: a design made on a real board is played by that board, and
       // nothing of it is drawn here. A TV whose line could not be read goes
-      // there by what the design says.
+      // there by what the design says; one whose line was read and does not say
+      // so would be sent back here by the board, so it keeps its normal board.
       const family = answer.document.base === 'board' && /^(fids|gids|bids)$/.test(answer.document.family) ? answer.document.family : '';
       if (family) {
         if (!tvMode) location.replace('/' + family + '.html?ap=' + encodeURIComponent(airport.iata) + '&design=' + encodeURIComponent(liveDesign));
-        else if (tvLine && tvLine.board && tvLine.board !== family) toBoard(tvLine, true);
-        else toBoard(Object.assign({ provisional: true, claimed: true, airport: airport.iata, board: family }, tvLine, { design: liveDesign, designBase: 'board' }), false);
+        else if (tvLine && (!tvLine.provisional || tvLine.board !== family)) toBoard(tvLine, true);
+        else toBoard(Object.assign({ provisional: true, claimed: true, airport: airport.iata, board: family }, tvLine, { boardDesign: liveDesign }), false);
         return false;
       }
       let next = null, validation = { valid: false };

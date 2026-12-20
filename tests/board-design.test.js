@@ -6,7 +6,7 @@
 //   the server   (workers/fids-proxy.js) keeps only what is on its lists and
 //                refuses the rest with the reason; the board (js/board-design.js
 //                check) has the same lists, so what is kept can be drawn
-//   the line     says designBase: 'board', and the TV, the pairing page and
+//   the line     says boardDesign, and the TV, the pairing page and
 //                the tour stay on the board with design=<id> in its address
 //   the board    asks small hooks, and goes on as before without a design:
 //                the own choice of the TV, then the design, then the airport
@@ -308,17 +308,27 @@ test('the line of a TV says the design is played on the board, for as long as it
   await w.put(doc); await w.publish(doc);
   assert.equal((await w.line('HALL22', { design: doc.id })).status, 200);
   const line = async () => (await w.call('GET', '/api/screens/HALL22')).json;
-  assert.equal((await line()).design, doc.id); assert.equal((await line()).designBase, 'board');
+  // under a name of its own, kept and sent: what is older than it plays what
+  // `design` names in the Studio player, and nothing of this one would show
+  const only = (l, how) => { assert.equal(l.boardDesign, doc.id, how); for (const key of ['design', 'designBase']) assert.equal(key in l, false, how + ': ' + key); };
+  only(await line(), 'sent'); only(w.screen('HALL22'), 'kept');
   assert.equal((await w.line('HALL22', { name: 'Hall by the door' })).status, 200);
-  assert.equal((await line()).designBase, 'board', 'another save of the line keeps it');
-  assert.equal((await w.line('HALL22', { design: '' })).status, 200); assert.equal((await line()).designBase, undefined); assert.equal(w.screen('HALL22').designBase, undefined);
+  only(await line(), 'another save of the line keeps it'); only(w.screen('HALL22'), 'kept again');
+  // the signed-in pages read and write it as any design
+  const listed = (await w.call('GET', '/api/screens', undefined, w.admin)).json.screens.HALL22;
+  assert.deepEqual([listed.design, listed.designBase, 'boardDesign' in listed], [doc.id, 'board', false]);
+  const saved = (await w.line('HALL22', { name: 'Hall' })).json.screen; assert.deepEqual([saved.design, saved.designBase, 'boardDesign' in saved], [doc.id, 'board', false]);
+  // another TV is saved, or forgotten: this line keeps it
+  assert.equal((await w.line('HALL33', { name: 'Hall three', airport: 'YQM', board: 'fids', gate: '' })).status, 200); only(w.screen('HALL22'), 'another TV is saved');
+  assert.equal((await w.call('DELETE', '/api/screens/HALL33', undefined, w.admin)).status, 200); only(w.screen('HALL22'), 'another TV is forgotten');
+  assert.equal((await w.line('HALL22', { design: '' })).status, 200); assert.equal((await line()).boardDesign, undefined); assert.equal(w.screen('HALL22').boardDesign, undefined);
   await w.line('HALL22', { design: doc.id });
   assert.equal((await w.call('DELETE', at(doc.id), undefined, w.admin)).status, 200);
-  assert.equal((await line()).design, undefined); assert.equal(w.screen('HALL22').designBase, undefined, 'deleted: the usual board');
+  assert.equal((await line()).boardDesign, undefined); assert.equal(w.screen('HALL22').boardDesign, undefined, 'deleted: the usual board');
 });
 
 test('the TV, the pairing page and the tour stay on the board with the design in the address, and never go to the Studio player for it', () => {
-  const line = { claimed: true, airport: 'YQM', board: 'fids', gate: '', belt: '', design: 'sea-look', designBase: 'board' };
+  const line = { claimed: true, airport: 'YQM', board: 'fids', gate: '', belt: '', boardDesign: 'sea-look' };
   const drift = (search, doc) => {
     const box = { URLSearchParams, Date, JSON, Number, localStorage: mem({ oc_screen_design_off: JSON.stringify({ id: 'HALL22', design: 'sea-look', at: Date.now() }) }), window: { location: { pathname: '/fids.html', search } } };
     vm.createContext(box);
@@ -328,14 +338,14 @@ test('the TV, the pairing page and the tour stay on the board with the design in
   const here = '/fids.html?ap=YQM&screen=HALL22';
   assert.equal(drift('?ap=YQM&screen=HALL22', line), here + '&design=sea-look', 'a note of the player does not keep it off');
   assert.equal(drift('?ap=YQM&screen=HALL22&design=sea-look', line), '', 'it is there');
-  assert.equal(drift('?ap=YQM&screen=HALL22&design=sea-look', { ...line, design: 'hill-look' }), here + '&design=hill-look');
-  assert.equal(drift('?ap=YQM&screen=HALL22&design=sea-look', { ...line, design: undefined, designBase: undefined }), here, 'taken off the line: the usual board');
-  assert.equal(drift('?ap=YQM&screen=HALL22', { ...line, design: '<x>' }), '', 'not a design id');
+  assert.equal(drift('?ap=YQM&screen=HALL22&design=sea-look', { ...line, boardDesign: 'hill-look' }), here + '&design=hill-look');
+  assert.equal(drift('?ap=YQM&screen=HALL22&design=sea-look', { ...line, boardDesign: undefined }), here, 'taken off the line: the usual board');
+  assert.equal(drift('?ap=YQM&screen=HALL22', { ...line, boardDesign: '<x>' }), '', 'not a design id');
   const pair = { ID: 'HALL22', localStorage: mem(), JSON, Date, Number };
   vm.createContext(pair); vm.runInContext(lift(read('fids-current', 'screen.html'), 'boardUrl') + '\nthis.url = boardUrl;', pair);
   assert.equal(pair.url(line), here + '&design=sea-look');
-  assert.match(pair.url({ ...line, designBase: undefined }), /^\/studio\/player\.html/, 'a design of the player still goes there');
-  assert.match(lift(read('fids-current', 'rotate.html'), 'checkHome'), /if \(doc\.designBase === 'board' && typeof doc\.design === 'string' && \/\^\[A-Za-z0-9_-\]\{3,64\}\$\/\.test\(doc\.design\)\) u \+= '&design=' \+ encodeURIComponent\(doc\.design\);\s*else if \(typeof doc\.design/);
+  assert.match(pair.url({ ...line, boardDesign: undefined, design: 'sea-look' }), /^\/studio\/player\.html/, 'a design of the player still goes there');
+  assert.match(lift(read('fids-current', 'rotate.html'), 'checkHome'), /if \(typeof doc\.boardDesign === 'string' && \/\^\[A-Za-z0-9_-\]\{3,64\}\$\/\.test\(doc\.boardDesign\)\) u \+= '&design=' \+ encodeURIComponent\(doc\.boardDesign\);\s*else if \(typeof doc\.design/);
 });
 
 test('who wins: the address, the own choice of the TV, the design, the airport, the usual', () => {
