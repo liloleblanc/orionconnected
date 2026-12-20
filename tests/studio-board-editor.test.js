@@ -789,6 +789,31 @@ test('the editor of the real boards, in a browser', { timeout: 420000 }, async (
     await s.till('its card says so', () => s.js(`/On TV/.test(document.querySelector('#easyDesigns').innerText)`));
   });
 
+  await t.test('every link to a published design made on a board opens that board, a gate at its gate; the player is for the other kinds', async () => {
+    const design = s.screen('GATE44').design, there = '../gids?ap=YQM&design=' + design;
+    assert.equal(s.screen('GATE44').designBase, 'board');
+    const old = Schema.newDocument({ airport: AIR, family: 'checkin', name: 'Desk', id: 'the-desk' });
+    old.modules = old.modules.filter((m) => m.type === 'flight-assignment');
+    for (const [m, at, body] of [['PUT', '', { document: old }], ['POST', '/publish', undefined]]) { const r = await s.call(m, '/api/studio/designs/YQM/the-desk' + at, body, 'Bearer ' + s.token); assert.equal(r.status, 200, JSON.stringify(r.json)); }
+    await s.fresh();
+    await s.js(`localStorage.setItem('orion_studio_documents:v1:yqm',${JSON.stringify(JSON.stringify({ 'the-desk': old }))})`); await s.go();
+    await s.till('its card', () => s.js(`!!document.querySelector('[data-open="the-desk"]')`)); await s.js(`document.querySelector('[data-open="the-desk"]').click()`);
+    await s.till('the panel', () => s.js(`/More tools/.test(document.querySelector('#easyPanel').innerText)`)); await s.press('More tools', '#easyPanel');
+    const links = async (section) => { await s.js(`document.querySelector('.rail-item[data-section="${section}"]').click()`); return s.till('the links of ' + section, async () => { const all = await s.js(`[].map.call(document.querySelectorAll('#studioSectionView a[href]'),function(a){return a.getAttribute('href');})`); return all.length ? all : null; }); };
+    assert.deepEqual((await links('displays')).filter((x) => x.includes(design)), [there + '&gate=4'], 'the list of the TVs');
+    const list = await links('templates');
+    assert.ok(list.includes(there), JSON.stringify(list)); assert.ok(list.includes('player.html?ap=YQM&design=the-desk'), 'a check-in design plays in the player');
+    assert.equal(list.filter((x) => /player/.test(x)).length, list.filter((x) => !/^\.\.\/(fids|gids|bids)\?/.test(x)).length);
+    // on this computer, opened from a gate board: the new tab shows that gate
+    await s.js(`document.querySelector('#studioSimple').click()`); await s.home();
+    await s.js(`history.replaceState(null,'','?ap=YQM&from=gids&gate=3')`); await s.make('gids');
+    await s.js(`window.__tab={closed:false,close:function(){},location:{href:''}};window.open=function(){return window.__tab;};1`);
+    await s.press('Put it on a TV', '.easy-bar'); await s.window('Just show it on this computer'); await s.press('Just show it on this computer', 'dialog[open]'); await s.window('It is in the new tab');
+    const went = new URL(await s.js('window.__tab.location.href'));
+    assert.deepEqual([went.pathname, went.search], ['/gids', '?ap=YQM&design=' + (await s.mine()).id + '&gate=3']);
+    await s.press('Close', 'dialog[open]'); await s.home();
+  });
+
   await t.test('an older design says so in small letters, opens as before with all its tools, and is never turned into the new kind', async () => {
     await s.fresh();
     const old = Schema.newDocument({ airport: AIR, family: 'fids', name: 'From before', id: 'from-before' });
