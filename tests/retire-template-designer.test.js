@@ -189,6 +189,15 @@ test('the old staff menu carries one link, Open the Display Studio, for the airp
   assert.equal(from('/gids', '?gate=E53'), 'studio/?ap=YQM&from=gids&gate=E53');
   assert.equal(from('/gids', '?gate=%22%3E'), 'studio/?ap=YQM&from=gids', 'a gate is a gate, or left out');
   assert.equal(from('/bids', '?gate=4'), 'studio/?ap=YQM&from=bids', 'a belt board has no gate');
+  // a board that picked its gate itself, or moved to another one: the gate it shows
+  const boxed = (gate) => { ctx.document.getElementById = (id) => (id === 'apSel' ? { value: 'YQM' } : id === 'subScreenSel' ? { value: gate } : null); };
+  boxed('3');
+  assert.equal(from('/gids.html', '?ap=YQM'), 'studio/?ap=YQM&from=gids&gate=3', 'no gate in its address');
+  assert.equal(from('/gids.html', '?ap=YQM&gate=4'), 'studio/?ap=YQM&from=gids&gate=3', 'the one on the screen, not the one it was opened with');
+  assert.equal(from('/bids'), 'studio/?ap=YQM&from=bids', 'the belt of a belt board is no gate');
+  boxed('');
+  assert.equal(from('/gids.html', '?ap=YQM&gate=4'), 'studio/?ap=YQM&from=gids&gate=4', 'before the box has one, the address');
+  ctx.document.getElementById = (id) => (id === 'apSel' ? { value: 'YQM' } : null);
   assert.equal(from('/fids.html'), 'studio/?ap=YQM&from=fids');
   assert.equal(from('/home.html'), 'studio/?ap=YQM', 'no other page is a way back');
   delete ctx.location;

@@ -65,8 +65,13 @@ function cuStudioAddress() {
     if (page) {
       page = page.toLowerCase();
       here.push('from=' + page);
-      var gate = page === 'gids' ? String(new URLSearchParams(location.search).get('gate') || '') : '';
-      if (/^[A-Za-z]?[0-9]{1,3}[A-Za-z]?$/.test(gate)) here.push('gate=' + encodeURIComponent(gate));
+      if (page === 'gids') {
+        // the gate on the screen, as the gate box of Display has it: the board
+        // may have picked it itself, or moved on from the one in its address
+        var isGate = /^[A-Za-z]?[0-9]{1,3}[A-Za-z]?$/;
+        var gate = [(document.getElementById('subScreenSel') || {}).value, new URLSearchParams(location.search).get('gate')].filter(function (g) { return isGate.test(String(g || '')); })[0];
+        if (gate) here.push('gate=' + encodeURIComponent(gate));
+      }
     }
   } catch (e) {}
   return 'studio/' + (here.length ? '?' + here.join('&') : '');
