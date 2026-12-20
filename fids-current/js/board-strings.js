@@ -1261,6 +1261,10 @@
     oversizeTitle: { en: 'Oversized baggage', fr: 'Bagages hors format', es: 'Equipaje de gran tamaño', de: 'Sperrgepäck', it: 'Bagagli fuori misura', pt: 'Bagagem de grandes dimensões', ja: '大型手荷物', zh: '超大行李', ar: 'الأمتعة كبيرة الحجم' },
     oversizeBody: { en: 'Collect oversized items beside carousel {BELT}.', fr: 'Récupérez les bagages hors format à côté du carrousel {BELT}.', es: 'Recoja el equipaje de gran tamaño junto al carrusel {BELT}.', de: 'Sperrgepäck erhalten Sie neben Band {BELT}.', it: 'Ritirate i bagagli fuori misura accanto al nastro {BELT}.', pt: 'Retire a bagagem de grandes dimensões ao lado da esteira {BELT}.', ja: '大型手荷物はターンテーブル{BELT}の横でお受け取りください。', zh: '超大行李请在{BELT}号转盘旁提取。', ar: 'استلم الأمتعة كبيرة الحجم بجانب الحزام {BELT}.' },
     checkinOpens: { en: 'Check-in opens 2 hours before departure.', fr: 'L’enregistrement ouvre 2 heures avant le départ.', es: 'La facturación abre 2 horas antes de la salida.', de: 'Der Check-in öffnet 2 Stunden vor Abflug.', it: 'Il check-in apre 2 ore prima della partenza.', pt: 'O check-in abre 2 horas antes da partida.', ja: 'チェックインは出発の2時間前に開始します。', zh: '值机柜台于起飞前2小时开放。', ar: 'يبدأ تسجيل الوصول قبل ساعتين من المغادرة.' },
+    // The title of a check-in screen (studio-render.js), beside the airline as Gate | Porte is on a gate sign.
+    checkinWord: { en: 'Check-in', fr: 'Enregistrement', es: 'Facturación', de: 'Einchecken', it: 'Accettazione', pt: 'Registro', ja: 'チェックイン', zh: '办理登机', ar: 'تسجيل الوصول' },
+    // Over the cities of a check-in screen: the head of the departures list (fids-v2.js, to).
+    destinationWord: { en: 'Destination', fr: 'Destination', es: 'Destino', de: 'Ziel', it: 'Destinazione', pt: 'Destino', ja: '目的地', zh: '目的地', ar: 'الوجهة' },
     countersRange: { en: 'Counters {RANGE}', fr: 'Comptoirs {RANGE}', es: 'Mostradores {RANGE}', de: 'Schalter {RANGE}', it: 'Banchi {RANGE}', pt: 'Balcões {RANGE}', ja: 'カウンター {RANGE}', zh: '柜台 {RANGE}', ar: 'المكاتب {RANGE}' },
     counterOpen: { en: 'Open', fr: 'Ouvert', es: 'Abierto', de: 'Geöffnet', it: 'Aperto', pt: 'Aberto', ja: '受付中', zh: '开放', ar: 'مفتوح' },
     // A counter nobody is at. ja: the word of a desk out of service for now (受付終了 would say check-in is over).
@@ -2500,10 +2504,25 @@
   // fids-core.js decides it (narrower than 700px; fids_mobile_lang once the
   // board's one-time recovery has run, else the phone's own language). A
   // phone's loader greeted in English and French before the board had loaded.
+  // v24278 — a TV that plays a Studio design made on the real board
+  // (?design=) greets in the languages of that design, read from the copy it
+  // keeps of it: js/board-design.js, which plays it, is not there yet (same
+  // key and same widths as there: a phone has its own cards, and no design).
+  function keptDesignLangs(q, iata) {
+    try {
+      var id = q.get('design') || '';
+      if (!iata || !/^[A-Za-z0-9_-]{3,64}$/.test(id) || q.get('studio') === '1') return '';
+      var m = /(gids|bids)(\.html)?$/.exec(String(location.pathname || '')), family = m ? m[1] : 'fids';
+      if ((window.innerWidth || document.documentElement.clientWidth) < (family === 'fids' ? 800 : 700)) return '';
+      var d = (JSON.parse(localStorage.getItem('oc_board_design:' + iata + ':' + id) || 'null') || {}).document;
+      var l = d && d.base === 'board' && d.family === family && d.changes && d.changes.langs;
+      return Array.isArray(l) ? l.join(',') : '';
+    } catch (e) { return ''; }
+  }
   function bootLangs() {
     var L = boardLangs();
     if (L) return cleanList(L);
-    var iata = '', search = '', saved = null, phone = false, phoneSaved = null, screen = '';
+    var iata = '', search = '', saved = null, phone = false, phoneSaved = null, screen = '', design = '';
     try { screen = (window.fidsScreenChoices && window.fidsScreenChoices.langs()) || ''; } catch (e0) {}
     try {
       search = String(location.search || '');
@@ -2512,12 +2531,13 @@
       if (!iata) { try { iata = sessionStorage.getItem('fids_airport') || ''; } catch (e1) {} }
       iata = iata.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4);
       try { saved = localStorage.getItem('fids_langs_' + iata); } catch (e2) {}
+      design = keptDesignLangs(q, iata);
       phone = (window.innerWidth || document.documentElement.clientWidth) < 700;
       if (phone) {
         try { if (localStorage.getItem('fids_lang_recovery_v27_done')) phoneSaved = localStorage.getItem('fids_mobile_lang'); } catch (e3) {}
       }
     } catch (e) {}
-    return resolveLangs({ iata: iata, search: search, screen: screen, saved: saved, phone: phone, phoneSaved: phoneSaved }).langs;
+    return resolveLangs({ iata: iata, search: search, screen: screen, design: design, saved: saved, phone: phone, phoneSaved: phoneSaved }).langs;
   }
   // A loader status line: the board's first language, in capitals, trailing
   // ellipsis ('CHARGEMENT…'); `bare` leaves the ellipsis off ('PORTE 4').

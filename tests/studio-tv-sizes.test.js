@@ -33,6 +33,12 @@
 //     (size-narrow; there the words may be under their targets, the table
 //     is too narrow for them, but never split and never cut).
 //   · NO SIDEWAYS SCROLL on the page.
+//   · CHECK-IN (v24277): it hangs beside the gate and the flight list, so it
+//     is read at the wall's sizes, at 3840x2160 and upright (1080x1920), in
+//     one language and in two at a time, with long cities, one flight, none,
+//     no counters and twelve: a row of a flight no smaller than the list's, a
+//     counter's number at least one and a half times its word, every picture
+//     loaded, the screen filled to its foot.
 //   · THE WEATHER ICON: the weather card and the strip at the foot of a
 //     board show the boards' flat icon for the sky, and it loads.
 //
@@ -70,8 +76,8 @@ const TARGETS = {
   'passenger-message': { all: 28 },
   'queue-guidance': { all: 28 },
   'belt-hero': { all: 22 },
-  'airline-brand': { all: 26, 'ck-name': 56, 'ck-clock': 56 },
-  'flight-assignment': { all: 30 },
+  'airline-brand': { all: 26, 'ck-name': 56, 'ck-word': 56, 'ck-clock': 56 },
+  'flight-assignment': { all: 30, 'ck-number': 36, 'ck-city': 36, 'ck-code': 36, 'ck-gate': 36 },
   'counter-status': { all: 26 },
   'ramp-milestones': { all: 20 },
   'transfer-bags': { all: 20 },
@@ -82,6 +88,8 @@ const TARGETS = {
   'emergency': { all: 24 }
 };
 const ROW_MIN = 42;
+// a row of the check-in screen: the rows of a departures list on the same wall
+const DESK_ROW_MIN = 70;
 
 // The designs, put in the airport's published store before the player
 // loads: the starter of each family, a hall with every building block that
@@ -137,11 +145,36 @@ const SEED = `(function () {
     Object.assign(part(k, 'counter-status').props, { counterFrom: x[2], counterTo: x[3], closedCounters: x[4] });
     put(k);
   });
+  // one flight (the cards of the gate sign), every airline and no counters, and
+  // the screens of two languages at a time (a design whose own are those two)
+  [['size-desk-one', 'PD', 4, 4, []], ['size-desk-bare', '', '', '', []], ['size-pair-fr', 'AC', 5, 8, [7], ['en', 'fr']], ['size-pair-de', 'AC', 1, 12, [2, 12], ['de', 'pt']],
+    ['size-pair-ar', '', '', '', [], ['en', 'ar']], ['size-pair-ja', 'PB', 98, 99, [98], ['ja', 'zh']]].forEach(function (x) {
+    var k = S.newDocument({ family: 'checkin', airport: ap, id: x[0], name: x[0] });
+    part(k, 'airline-brand').props.airline = x[1];
+    Object.assign(part(k, 'counter-status').props, { counterFrom: x[2], counterTo: x[3], closedCounters: x[4] });
+    if (x[5]) k.languages.enabled = x[5];
+    put(k);
+  });
   localStorage.setItem(S.airportStorageKey('orion_studio_published:v1', ap), JSON.stringify(pub));
   return Object.keys(pub).length;
 })()`;
 
-const DOCS = ['size-fids', 'size-gids', 'size-bids', 'size-checkin', 'size-baggage', 'size-blocks', 'size-emergency', 'size-clip', 'size-narrow', 'size-desk', 'size-desk-none'];
+const DOCS = ['size-fids', 'size-gids', 'size-bids', 'size-checkin', 'size-baggage', 'size-blocks', 'size-emergency', 'size-clip', 'size-narrow', 'size-desk', 'size-desk-none', 'size-desk-one', 'size-desk-bare'];
+// the check-in screens, and those of two languages (opened without ?lang=,
+// which is one language alone)
+const DESKS = DOCS.filter((doc) => doc === 'size-checkin' || doc.startsWith('size-desk'));
+const PAIRS = ['size-pair-fr', 'size-pair-de', 'size-pair-ar', 'size-pair-ja'];
+// ?rows=long: the longest words a row of a departures list has had to carry
+const LONG = `(function () {
+  if (!/[?&]rows=long/.test(location.search)) return;
+  var rows = [['AC 8657', 'Dallas-Fort Worth International', 'DFW', 'B22A', '11:55 PM', 'Gate closed'], ['AC 649', 'Saint-Pierre et Miquelon', 'FSP', '4', '12:15 PM', 'Final call'],
+    ['9K 1234', 'Grand Falls-Windsor', 'YGF', '', '3:10 PM', 'Cancelled'], ['PB 9231', 'Happy Valley-Goose Bay', 'YYR', '12', '10:40 PM', 'Delayed'], ['AC 651', 'Rio de Janeiro', 'GIG', 'C101', '10:45 PM', 'Boarding']]
+    .map(function (x) { return { flight: x[0], airline: x[0].slice(0, 2), city: x[1], airport: x[2], gate: x[3], time: x[4], status: x[5] }; });
+  var real;
+  Object.defineProperty(window, 'OrionStudioData', { configurable: true, get: function () { return real; }, set: function (v) {
+    real = Object.assign({}, v, { choose: function (o) { return Object.assign({}, v.choose(o), { flights: async function (way) { return way === 'arrivals' ? [] : JSON.parse(JSON.stringify(rows)); } }); } });
+  } });
+})()`;
 // a table too narrow for its words: they may be under their targets there
 const NARROW = { 'size-narrow': ['flight-table'] };
 
@@ -157,7 +190,8 @@ const UP = `new Promise(function (res) { var t0 = Date.now(); (function poll() {
 
 const MEASURE = `(function () {
   var f = document.getElementById('playerFrame');
-  var out = { frameW: f.getBoundingClientRect().width, canvasW: Number(getComputedStyle(f).getPropertyValue('--canvas-w')) || 0,
+  var fr = f.getBoundingClientRect();
+  var out = { frameW: fr.width, frameH: fr.height, page: [innerWidth, innerHeight], foot: 0, canvasW: Number(getComputedStyle(f).getPropertyValue('--canvas-w')) || 0,
     scroll: document.scrollingElement.scrollWidth - innerWidth, modules: [] };
   var boxes = [].map.call(f.querySelectorAll('.canvas-module'), function (m) { return { el: m, type: m.getAttribute('data-module-type') }; });
   var em = f.querySelector('.cm-emergency');
@@ -165,8 +199,14 @@ const MEASURE = `(function () {
   boxes.forEach(function (box) {
     var m = box.el, mr = m.getBoundingClientRect();
     if (getComputedStyle(m).display === 'none' || !mr.width) return;
-    var rec = { type: box.type, id: m.getAttribute('data-module-id') || '', texts: [], rows: [], icons: [], clipped: [], cells: [] };
-    // a fitted box that hides what passes it, with a line past its foot
+    var rec = { type: box.type, id: m.getAttribute('data-module-id') || '', texts: [], rows: [], icons: [], clipped: [], cells: [], desks: [], counters: [], pictures: [] };
+    out.foot = Math.max(out.foot, (mr.bottom - fr.top) / fr.height);
+    // check-in: its rows and how far they fill their part, its counters, its art
+    [].forEach.call(m.querySelectorAll('.ck-row'), function (row) { rec.desks.push(row.getBoundingClientRect().height); rec.fill = (row.getBoundingClientRect().bottom - mr.top) / mr.height; });
+    [].forEach.call(m.querySelectorAll('.ck-counter'), function (c) {
+      rec.counters.push({ t: c.textContent.trim(), number: parseFloat(getComputedStyle(c.querySelector('b')).fontSize), word: Math.max.apply(null, [].map.call(c.querySelectorAll('small .bs-h'), function (w) { return parseFloat(getComputedStyle(w).fontSize); })) });
+    });
+    if (/^ck-/.test((m.querySelector('[class^="ck-"]') || {}).className || '')) [].forEach.call(m.querySelectorAll('img'), function (i) { if (!(i.complete && i.naturalWidth > 0)) rec.pictures.push(i.getAttribute('src')); });    // a fitted box that hides what passes it, with a line past its foot
     [].forEach.call(m.querySelectorAll('[data-fit]'), function (el) {
       if (getComputedStyle(el).overflowY !== 'visible' && el.scrollHeight > el.clientHeight + 1) rec.clipped.push(el.textContent.replace(/\s+/g, ' ').trim().slice(0, 40) + ' (' + el.scrollHeight + ' in ' + el.clientHeight + ')');
     });
@@ -176,6 +216,15 @@ const MEASURE = `(function () {
       var tops = [];
       [].forEach.call(r.getClientRects(), function (q) { if (q.width && !tops.some(function (y) { return Math.abs(y - q.top) < 2; })) tops.push(q.top); });
       rec.cells.push({ group: el.getAttribute('data-fit-group'), field: el.getAttribute('data-field') || '', airline: el.classList.contains('fx-airline'), px: parseFloat(getComputedStyle(el).fontSize), lines: tops.length, t: el.textContent.trim().slice(0, 30) });
+    });
+    // the same of a check-in row: words of two sizes stand on one line there (a
+    // city and its code), so a line is one whose middle is past the others; the
+    // airport may stand under its city, a line of its own
+    [].forEach.call(m.querySelectorAll('.ck-cols [data-fit-group],.ck-row [data-fit-group]'), function (el) {
+      var r = document.createRange(); r.selectNodeContents(el);
+      var lines = [];
+      [].slice.call(r.getClientRects()).filter(function (q) { return q.width; }).sort(function (a, b) { return b.height - a.height; }).forEach(function (q) { var y = (q.top + q.bottom) / 2; if (!lines.some(function (l) { return y > l.top && y < l.bottom; })) lines.push(q); });
+      rec.cells.push({ desk: true, under: !!el.querySelector('.ck-sub.is-under'), group: el.getAttribute('data-fit-group'), field: el.getAttribute('data-field') || '', px: parseFloat(getComputedStyle(el).fontSize), lines: lines.length, t: el.textContent.trim().slice(0, 30) });
     });
     var walk = document.createTreeWalker(m, NodeFilter.SHOW_TEXT);
     for (var n = walk.nextNode(); n; n = walk.nextNode()) {
@@ -208,9 +257,14 @@ const MEASURE = `(function () {
 })()`;
 
 const LANGS = ['en', 'fr', 'es', 'de', 'it', 'pt', 'ja', 'zh', 'ar'];
+const alone = (docs, langs) => langs.flatMap((lang) => docs.map((doc) => ({ doc, lang })));
+const pairs = [...PAIRS.map((doc) => ({ doc, lang: '' })), ...PAIRS.map((doc) => ({ doc, lang: '', rows: 'long' }))];
+const WALL = [...alone(DOCS, LANGS), ...pairs, ...alone(['size-desk-bare', 'size-desk'], ['de', 'ar']).map((p) => ({ ...p, rows: 'long' }))];
 const VIEWS = [
-  { w: 1920, h: 1080, langs: LANGS },
-  { w: 1680, h: 1050, langs: LANGS }
+  { w: 1920, h: 1080, pages: WALL },
+  { w: 1680, h: 1050, pages: WALL },
+  { w: 3840, h: 2160, pages: [...alone(DESKS, ['en', 'de', 'ar']), ...pairs] },
+  { w: 1080, h: 1920, pages: [...alone(DESKS, LANGS), ...pairs, ...alone(['size-desk-bare', 'size-desk'], ['de', 'ar']).map((p) => ({ ...p, rows: 'long' }))] }
 ];
 
 function judge(view, lang, doc, page) {
@@ -219,6 +273,11 @@ function judge(view, lang, doc, page) {
   if (page.scroll > 0) problems.push(`${view.w}x${view.h} ${lang} ${doc}: the page scrolls ${page.scroll}px sideways`);
   // the canvas is in design pixels: a 1920-wide canvas draws them 1:1
   const scale = page.frameW / (page.canvasW || 1920);
+  // check-in fills the TV it is on, to its foot
+  if (DESKS.includes(doc) || PAIRS.includes(doc)) {
+    if (Math.abs(page.frameW - page.page[0]) > 2 || Math.abs(page.frameH - page.page[1]) > 2) problems.push(`${view.w}x${view.h} ${lang} ${doc}: drawn ${page.frameW}x${page.frameH}, not over the whole screen`);
+    if (page.foot < 0.97) problems.push(`${view.w}x${view.h} ${lang} ${doc}: an empty band under ${(page.foot * 100).toFixed(1)}% of the screen`);
+  }
   for (const m of page.modules) {
     const want = TARGETS[m.type];
     assert.ok(want, `${where(m)}: a kind of module with no size here (add it to TARGETS)`);
@@ -234,6 +293,7 @@ function judge(view, lang, doc, page) {
     // a flight number, a gate or belt, a time: one line; a column: one size
     const sizes = {};
     for (const c of m.cells) {
+      if (c.desk && c.lines > (c.under ? 2 : 1) && c.field !== 'status') problems.push(`${where(m)}: "${c.t}" is on ${c.lines} lines`);
       const whole = (['flight', 'gate', 'time'].includes(c.field) && !c.airline) || (c.field === 'city' && !/\s/.test(c.t));
       if (whole && c.lines > 1) problems.push(`${where(m)}: "${c.t}" is split over ${c.lines} lines`);
       (sizes[c.group] = sizes[c.group] || []).push(c.px);
@@ -243,6 +303,9 @@ function judge(view, lang, doc, page) {
     }
     if ((m.type === 'flight-table' || m.type === 'claim-table') && !m.cells.length) problems.push(`${where(m)}: no fitted cells in the table`);
     for (const h of m.rows) if (h < ROW_MIN * scale - 0.5) problems.push(`${where(m)}: a row ${h.toFixed(1)}px tall, under the boards' ${(ROW_MIN * scale).toFixed(1)}px`);
+    for (const h of m.desks) if (h < DESK_ROW_MIN * scale - 0.5) problems.push(`${where(m)}: a row ${h.toFixed(1)}px tall, under the list's ${(DESK_ROW_MIN * scale).toFixed(1)}px`);
+    if (m.desks.length && m.fill < 0.97) problems.push(`${where(m)}: its rows end at ${(m.fill * 100).toFixed(1)}% of its place`);
+    for (const src of m.pictures) problems.push(`${where(m)}: the picture ${src} did not load`);
     for (const i of m.icons) if (!i.ok) problems.push(`${where(m)}: the weather icon ${i.src} did not load`);
     if (m.type === 'gate-flight') {
       const flight = m.texts.find((t) => t.tag === 'h1');
@@ -255,9 +318,9 @@ function judge(view, lang, doc, page) {
     }
     // a counter: its number is bigger than its word, and the counters are one size
     if (m.type === 'counter-status') {
-      const size = (tag) => m.texts.filter((t) => t.tag === tag).map((t) => t.px);
-      if (!size('b').length || size('b').length !== size('small').length || Math.min(...size('b')) < 1.5 * Math.max(...size('small'))) problems.push(`${where(m)}: a counter number is not the biggest word of its counter`);
-      if (Math.max(...size('b')) - Math.min(...size('b')) > 0.1) problems.push(`${where(m)}: the counters are not one size`);
+      const numbers = m.counters.map((c) => c.number), words = m.counters.map((c) => c.word);
+      if (!m.counters.length || m.counters.some((c) => !(c.word > 0) || c.number < 1.5 * c.word)) problems.push(`${where(m)}: a counter number is not the biggest word of its counter`);
+      if (Math.max(...numbers) - Math.min(...numbers) > 0.1 || Math.max(...words) - Math.min(...words) > 0.1) problems.push(`${where(m)}: the counters are not one size`);
     }
     if ((m.type === 'destination-weather' || m.type === 'weather') && !m.icons.length) problems.push(`${where(m)}: no weather icon`);
     // a block that fits keeps the size staff gave it (the seed's: the clock
@@ -296,21 +359,21 @@ test('a Studio design on a TV: board-size type in every module, nothing cut, no 
         };
         await S('Emulation.setDeviceMetricsOverride', { width: view.w, height: view.h, deviceScaleFactor: 1, mobile: false });
         await S('Page.enable'); await S('Runtime.enable');
+        await S('Page.addScriptToEvaluateOnNewDocument', { source: LONG });
         const go = async (url) => {
           await S('Page.navigate', { url });
           await ev(`new Promise(function (r) { (function w() { if (document.readyState === 'complete' && window.OrionStudioSchema) return r(1); setTimeout(w, 100); })(); })`, 30000);
         };
         await go(`http://127.0.0.1:${port}/studio/player.html?ap=YQM`);
-        assert.equal(await ev(SEED), DOCS.length, 'the designs are in the store');
-        for (const lang of view.langs) {
-          for (const doc of DOCS) {
-            await go(`http://127.0.0.1:${port}/studio/player.html?ap=YQM&doc=${doc}&lang=${lang}`);
-            assert.equal(await ev(UP, 30000), 1, `${view.w}x${view.h} ${lang} ${doc}: the design came up`);
-            const page = await ev(MEASURE);
-            assert.ok(page.modules.length, `${view.w}x${view.h} ${lang} ${doc}: modules on the screen`);
-            for (const m of page.modules) seen.add(m.type);
-            problems.push(...judge(view, lang, doc, page));
-          }
+        assert.equal(await ev(SEED), DOCS.length + PAIRS.length, 'the designs are in the store');
+        for (const { doc, lang, rows } of view.pages) {
+          await go(`http://127.0.0.1:${port}/studio/player.html?ap=YQM&doc=${doc}${lang ? '&lang=' + lang : ''}${rows ? '&rows=' + rows : ''}`);
+          const what = (lang || 'two languages') + (rows ? ' (' + rows + ' rows)' : '');
+          assert.equal(await ev(UP, 30000), 1, `${view.w}x${view.h} ${what} ${doc}: the design came up`);
+          const page = await ev(MEASURE);
+          assert.ok(page.modules.length, `${view.w}x${view.h} ${what} ${doc}: modules on the screen`);
+          for (const m of page.modules) seen.add(m.type);
+          problems.push(...judge(view, what, doc, page));
         }
         assert.deepEqual(b.errors, [], `${view.w}x${view.h}: no error in the page`);
       } finally {
