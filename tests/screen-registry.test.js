@@ -215,7 +215,7 @@ test('the settings page explains the field rather than letting the server refuse
   const panel = settingsFn('function screenPanel(s) {');
   assert.match(panel, /var body = \{ name: send\.name, airport: send\.airport, board: send\.board, gate: send\.gate \};/, 'and it is actually sent');
   const shows = settingsFn('function showsWords(s) {');
-  assert.match(shows, /s\.board === 'gids' \? \(s\.gate \? 'Gate ' \+ s\.gate : 'A gate the TV picks by itself'\)/,
+  assert.match(shows, /s\.board === 'gids' \? \(s\.gate \? say\('Gate \{gate\}', \{ gate: s\.gate \}\) : say\('A gate the TV picks by itself'\)\)/,
     'and shown in the list, so a wrong gate is visible without walking to the TV');
 });
 
@@ -224,7 +224,7 @@ test('the gate field shows only when it applies', () => {
   // the settings page the field is drawn for a gate board only, and a gate is
   // sent for a gate board only, so a leftover value never refuses a save.
   const panel = settingsFn('function screenPanel(s) {');
-  assert.match(panel, /f\.board === 'gids' \? text\('screen-gate', 'Gate', 'gate'/, 'gate boards only');
+  assert.match(panel, /f\.board === 'gids' \? text\('screen-gate', say\('Gate'\), 'gate'/, 'gate boards only');
   assert.match(panel, /gate: f\.board === 'gids' \? tidy\(f\.gate\)\.toUpperCase\(\) : ''/, 'and nothing is sent for another board');
   assert.match(panel, /pick: function \(v\) \{ f\.board = v; panel\.draw\(\); \}/, 'it follows the board type as it changes');
 });

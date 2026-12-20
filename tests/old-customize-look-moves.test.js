@@ -399,7 +399,7 @@ test('the list says only what it knows: a set of another airport, or one taken o
 });
 
 test('a name the airport has already gets a number: one name, one set, as on the settings page', async () => {
-  assert.match(PAGE_HERE, /if \(taken\) \{ say\('sets', 'bad', 'There is a set called "'/, 'the settings page refuses a second set of one name');
+  assert.match(PAGE_HERE, /if \(taken\) \{ note\('sets', 'bad', later\('There is a set called "\{name\}" already\. /, 'the settings page refuses a second set of one name');
   const other = (id, name) => ({ id, name, colors: { bg: '#101010', text: '#ffffff' }, savedAt: 1 });
   const p = setsPage({ store: { fids_presets: [NIGHT] }, cfg: { presets: [other('p_1', 'NIGHT'), other('p_2', 'Night 2')] } });
   await p.ctx.add('p_9_a');

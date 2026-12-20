@@ -25,6 +25,7 @@ const SITE = path.join(ROOT, 'settings-site');
 const PUBLIC = path.join(SITE, 'public');
 const read = (...p) => fs.readFileSync(path.join(ROOT, ...p), 'utf8');
 const PAGE = read('settings-site', 'public', 'settings.js');
+const FRENCH = read('settings-site', 'public', 'words-fr.js');
 const CSS = read('settings-site', 'public', 'settings.css');
 const HTML = read('settings-site', 'public', 'index.html');
 const HEADERS = read('settings-site', 'public', '_headers');
@@ -35,6 +36,7 @@ const make = (window) => {
   // The file is a plain browser script: run it with this window, as a <script>
   // would, and take what it hands to a test instead of starting by itself.
   const module = { exports: {} };
+  new Function('window', FRENCH)(window);   // its French, loaded before it in index.html
   new Function('window', 'module', PAGE)(window, module);
   return module.exports;
 };
@@ -81,7 +83,7 @@ class Element extends Node {
 }
 function* walk(n) { yield n; for (const c of n.childNodes) yield* walk(c); }
 
-function browser({ fetch, storage = {}, hash = '', search = '', closable = false }) {
+function browser({ fetch, storage = {}, hash = '', search = '', closable = false, language = 'en-CA' }) {
   const doc = new Node(null, '#document');
   doc.ownerDocument = doc; doc.listeners = {}; doc.hidden = false; doc.title = '';
   doc.addEventListener = (t, f) => { (doc.listeners[t] = doc.listeners[t] || []).push(f); };
@@ -89,7 +91,8 @@ function browser({ fetch, storage = {}, hash = '', search = '', closable = false
   doc.createElementNS = (ns, t) => new Element(doc, t);
   doc.createTextNode = (t) => new Text(doc, String(t));
   doc.getElementById = (id) => { for (const n of walk(doc)) if (n instanceof Element && n.id === id) return n; return null; };
-  const body = doc.createElement('body'); doc.body = body; doc.activeElement = body; doc.appendChild(body);
+  const html = doc.createElement('html'); html.setAttribute('lang', 'en'); doc.documentElement = html; doc.appendChild(html);
+  const body = doc.createElement('body'); doc.body = body; doc.activeElement = body; html.appendChild(body);
   for (const id of ['signin', 'app', 'layers', 'announcer']) { const d = doc.createElement('div'); d.setAttribute('id', id); body.appendChild(d); }
   const store = new Map(Object.entries(storage));
   const tab = new Map(), went = [], closes = [];
@@ -97,7 +100,7 @@ function browser({ fetch, storage = {}, hash = '', search = '', closable = false
   const listeners = {};
   const fire = (t, e) => (listeners[t] || []).forEach((f) => f(e || {}));
   const win = {
-    document: doc, setTimeout, clearTimeout, atob, scrollTo() {}, crypto: globalThis.crypto,
+    document: doc, navigator: { language }, setTimeout, clearTimeout, atob, scrollTo() {}, crypto: globalThis.crypto,
     localStorage: { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => { store.set(k, String(v)); }, removeItem: (k) => { store.delete(k); } },
     sessionStorage: { getItem: (k) => (tab.has(k) ? tab.get(k) : null), setItem: (k, v) => { tab.set(k, String(v)); }, removeItem: (k) => { tab.delete(k); } },
     // going to another address, as a browser does it: it asks first
@@ -207,11 +210,12 @@ async function server(password, more) {
   };
 }
 
-async function open({ who = 'admin', section = 'look', signIn = true, more = null, tuning = {}, search = '', storage = {}, closable = false } = {}) {
+async function open({ who = 'admin', section = 'look', signIn = true, more = null, tuning = {}, search = '', storage = {}, closable = false, language, french } = {}) {
   const password = crypto.randomBytes(9).toString('hex');
   const api = await server(password, more);
-  const b = browser({ fetch: api.fetch, hash: '#' + section, search, storage, closable });
+  const b = browser({ fetch: api.fetch, hash: '#' + section, search, storage, closable, language });
   const page = make(b.win);
+  if (french) b.win.SETTINGS_FR = french;   // other words than words-fr.js (settings-french.test.js)
   page.tuning.writeGapMs = 0; page.tuning.againMs = 0; page.tuning.closeMs = 20;
   Object.assign(page.tuning, tuning);
   page.start();
@@ -241,7 +245,7 @@ async function open({ who = 'admin', section = 'look', signIn = true, more = nul
       await ui.settled(60);
     }
   };
-  if (signIn) { await ui.signIn(); await ui.until(() => !/Reading /.test(ui.words()), 'the section to load'); }
+  if (signIn) { await ui.signIn(); await ui.until(() => !/Reading |Lecture /.test(ui.words()), 'the section to load'); }
   return ui;
 }
 
@@ -2668,7 +2672,7 @@ test('the page is a site of its own: not among the boards\' files, and with no s
   assert.deepEqual(cfg.routes, [{ pattern: 'settings.orionconnected.com/*', zone_name: 'orionconnected.com' }]);
   assert.equal(cfg.workers_dev, false); assert.equal(cfg.preview_urls, false);
   assert.deepEqual(fs.readdirSync(SITE).sort(), ['public', 'wrangler.jsonc']);
-  assert.deepEqual(fs.readdirSync(PUBLIC).sort(), ['_headers', 'fonts', 'icon.svg', 'index.html', 'settings.css', 'settings.js']);
+  assert.deepEqual(fs.readdirSync(PUBLIC).sort(), ['_headers', 'fonts', 'icon.svg', 'index.html', 'settings.css', 'settings.js', 'words-fr.js']);
   const site = JSON.parse(read('wrangler.jsonc').replace(/^\s*\/\/.*$/gm, '').replace(/,(\s*[}\]])/g, '$1'));
   assert.notEqual(site.name, cfg.name);
 });
