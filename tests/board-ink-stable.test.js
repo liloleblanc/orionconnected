@@ -549,6 +549,14 @@ async function pickedPass(cdp, ready) {
   const of = (h) => 'rgb(' + hex(h).join(', ') + ')';
   // the board booted with a set: it is there on the first rows drawn
   assert.equal(ready, true);
+  // every place has its weather before anything is measured: a cell still
+  // waiting for it says a dash, and is another cell once it is in
+  let weather = false;
+  for (let i = 0; i < 120 && !weather; i++) {
+    weather = await cdp.eval("(function () { if (![].some.call(document.querySelectorAll('#fidsTable td.td-wx'), function (n) { return n.textContent.trim() === '\\u2014'; })) return true; _lastTbodyHtml = ''; render(); return false; })()");
+    if (!weather) await new Promise((r) => setTimeout(r, 250));
+  }
+  assert.ok(weather, 'the weather of every place came in');
   // without a set, on both custom palettes: what the status rows look like
   const dark = await show(record('dark')), light = await show(record('light')), plain = await show(record('dark'));
   assert.deepEqual([dark.look.set, dark.look.light, light.look.light], [false, false, true]);
