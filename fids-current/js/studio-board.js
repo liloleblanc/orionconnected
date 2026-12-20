@@ -135,6 +135,19 @@
     if (doc.family === 'gids') return (doc.modules || []).some(function (module) { return module.type === type; }) ? [] : ['card'];
     return PLACES.filter(function (place, start) { return fits(doc, type, start, 1); });
   }
+  // New words take all the free room around their place: a sentence is read from
+  // afar. They go no further than a colour they begin on, or beside one: half
+  // on it they would be read on two grounds.
+  function roomFor(doc, type, place) {
+    const start = PLACES.indexOf(place);
+    if (type !== 'text' || start === -1) return { place: place, span: 1 };
+    const under = taken(doc, true);
+    const more = function (at) { return fits(doc, type, at, 1) && under[at] === under[start]; };
+    let from = start, to = start;
+    while (more(from - 1)) from -= 1;
+    while (more(to + 1)) to += 1;
+    return { place: PLACES[from], span: to - from + 1 };
+  }
   // a width: where it would begin, as near to where it is as it can; -1 when
   // there is no room for it
   function startFor(doc, module, span) {
@@ -754,8 +767,10 @@
       const free = freePlaces(doc(), type);
       if (!free.length) return;
       const start = function (props) {
-        // one place for it: it goes there. More than one: they light up.
-        if (free.length === 1) { place(type, props, free[0]); return; }
+        // one place for it: it goes there. More than one: they light up, unless
+        // it would come out the same whichever is picked.
+        const room = roomFor(doc(), type, free[0]);
+        if (free.every(function (where) { return same(roomFor(doc(), type, where), room); })) { place(type, props, free[0]); return; }
         placing = { type: type, props: props };
         page = 'placing'; module = ''; picked = ''; hover = '';
         turned();
@@ -767,7 +782,8 @@
       start(type === 'clock' ? { align: 'center', showDate: true } : { fill: '#1668c4' });
     }
     function place(type, props, where) {
-      const made = { id: newId(), type: type, enabled: true, order: doc().modules.length, place: where, span: 1, props: props };
+      const room = roomFor(doc(), type, where);
+      const made = { id: newId(), type: type, enabled: true, order: doc().modules.length, place: room.place, span: room.span, props: props };
       doc().modules = tidyModules(doc().modules.concat([made]));
       placing = null; picked = ''; module = made.id; page = 'module';
       turned();
@@ -862,6 +878,7 @@
     function homePage() {
       const now = doc();
       const gate = now.family === 'gids';
+      const full = !gate && !freePlaces(now, 'clock').length && now.modules.some(function (item) { return item.type === 'text' && item.span > 1; });
       const added = now.modules.map(function (item) {
         const words = item.type === 'text' ? host.wordIn(item.props.text, langs()[0]) : '';
         return '<button type="button" data-module="' + esc(item.id) + '"><strong>' + esc(typeName(item.type)) + '</strong><span>' + esc(words || (gate ? 'In the middle' : item.span === 3 ? 'Whole strip' : PLACE_NAMES[item.place])) + '</span></button>';
@@ -869,8 +886,8 @@
       return '<p class="easy-lead">Click on the picture, or pick here.</p><div class="board-list">' + pagesHere().map(function (item) {
         return '<button type="button" data-go="' + item[0] + '"' + (changedPage(item[0]) ? ' class="is-changed"' : '') + '><strong>' + esc(item[1]) + '</strong><span>' + esc(state(item[0])) + '</span></button>';
       }).join('') + added + '</div><h3>Add</h3><div class="easy-add">' + TYPES.map(function (item) {
-        return '<button type="button" class="easy-button" data-add="' + item[0] + '"' + (freePlaces(now, item[0]).length ? '' : ' disabled title="There is no free place for it"') + '>' + item[1] + '</button>';
-      }).join('') + '</div>' +
+        return '<button type="button" class="easy-button" data-add="' + item[0] + '"' + (freePlaces(now, item[0]).length ? '' : ' disabled title="There is no free place for it"') + '>' + (item[0] === 'text' ? 'Add words' : item[1]) + '</button>';
+      }).join('') + '</div>' + (full ? '<p class="easy-line board-full">Your words take all the room. Make them narrower first.</p>' : '') +
         (changed(now) ? '<div class="easy-part-foot"><button type="button" class="easy-button" data-all-usual>Put everything back to the usual</button></div>' : '');
     }
 
@@ -991,6 +1008,13 @@
       module: modulePage
     };
 
+    function widths(now) {
+      const long = now.type === 'text' ? longest(now.props.text) : 0;
+      return choices('span', [['1', 'One third'], ['2', 'Two thirds'], ['3', 'All of it']].map(function (item) {
+        const span = Number(item[0]);
+        return item.concat([startFor(doc(), now, span) === -1 ? 'Other things are in the way' : long > MOST[span] ? 'The words are too long for it' : '']);
+      }), String(now.span));
+    }
     function modulePage() {
       const now = moduleOf(module);
       if (!now) { page = ''; module = ''; return homePage(); }
@@ -1011,12 +1035,8 @@
       if (now.type === 'text' || now.type === 'clock') html += '<h3>Colour</h3>' + swatches('ink', INKS, p.color || '', true) + (now.type === 'clock' ? noteSpot(now.id) : '') + row('Line up', aligns(p.align || 'center'));
       if (now.type === 'box') html += '<h3>Colour</h3>' + swatches('fill', SWATCHES, p.fill);
       if (!gate) {
-        const long = longest(p.text);
         html += row('Place', choices('move', PLACES.map(function (name, start) { return [name, PLACE_NAMES[name], name !== now.place && !swapFor(doc(), now, start) ? 'There is no room there' : '']; }), now.place)) +
-          row('Width', choices('span', [['1', 'One third'], ['2', 'Two thirds'], ['3', 'All of it']].map(function (item) {
-            const span = Number(item[0]);
-            return item.concat([startFor(doc(), now, span) === -1 ? 'Other things are in the way' : now.type === 'text' && long > MOST[span] ? 'The words are too long for it' : '']);
-          }), String(now.span))) +
+          row('Width', widths(now)) +
           row('Height', choices('foot', [['small', 'Low'], ['medium', 'Medium'], ['large', 'High']], doc().changes.foot || 'medium'));
       }
       return html + '<div class="easy-row easy-part-foot"><button type="button" class="easy-button easy-bad" data-act="out">Take it out</button></div>';
@@ -1297,6 +1317,9 @@
         const typed = field.value.trim();
         if (typed) map[d.word] = typed; else delete map[d.word];
         now.props.text = map;
+        // longer or shorter words fit other widths
+        const wide = $('#easyPanel [data-act="span"]');
+        if (wide) wide.parentNode.outerHTML = widths(now);
         show(); lines();
         const line = $('#easyPanel [data-left]');
         line.textContent = leftLine(map);
@@ -1583,7 +1606,7 @@
   return {
     colourSets,
     FAMILIES, KEYS, PLACES, MOST, LOOKS, DARK, BELT_LOOKS, LETTERS, MESSAGES, PARTS, PAGES, COLOUR_KEYS,
-    isBoard, normalize, newDocument, lookKey, changed, setChange, tidyChanges, tidyModules, picture, libraryId, fitFor, freePlaces, startFor, swapFor, moveTo, fits, mostLetters, longest,
+    isBoard, normalize, newDocument, lookKey, changed, setChange, tidyChanges, tidyModules, picture, libraryId, fitFor, freePlaces, roomFor, startFor, swapFor, moveTo, fits, mostLetters, longest,
     usualOf, paintOf, oldFloor, beltOfList, apart, readable, noteWords, refusedLine, shownDocument, partAt, editor, frozen
   };
 });

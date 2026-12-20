@@ -471,6 +471,19 @@ var seen=1,g=null;for(var p=e;p;p=p.parentElement){var a=getComputedStyle(p);if(
   assert.deepEqual(w.errors, []);
 });
 
+test('a sentence of eight words in two languages is big on a TV when it begins in all the room there is', { timeout: 120000 * PACE }, async (t) => {
+  const w = await open(t); if (!w) return;
+  for (const family of ['fids', 'bids']) {
+    const s = await studio(w, family);
+    const text = words('The parking lot is closed for snow removal', 'Le stationnement est fermé pour le déneigement ce soir');
+    const size = async (place, span) => { await s.show(design(family, { langs: ['en', 'fr'] }, [say(place, span, { text })])); w.keep(family + '-sentence-' + span, await w.still(true)); const c = (await s.inside(CELLS)).find((x) => x.id === 'say'); assert.ok(c.out <= .5, family); return c.small; };
+    // as the Studio lays it down on an empty strip
+    const room = Board.roomFor({ family, modules: [] }, 'text', 'left'), all = await size(room.place, room.span), third = await size('left', 1);
+    assert.ok(all >= { fids: 40, bids: 36 }[family], family + ': ' + all + ' px'); assert.ok(all >= third * 1.25, family + ': ' + all + ' px, in a third ' + third);
+  }
+  assert.deepEqual(w.errors, []);
+});
+
 test('what is added stays in its place and can be read: words on either side, dates, two clocks, a box behind', { timeout: 240000 * PACE }, async (t) => {
   const w = await open(t); if (!w) return;
   let s = await studio(w, 'fids');

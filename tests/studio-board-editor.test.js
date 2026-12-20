@@ -155,6 +155,22 @@ test('places: one thing in each, a colour under it, never over the edge; two of 
   assert.deepEqual([Board.freePlaces(gate, 'text'), Board.freePlaces(gate, 'image')], [[], ['card']], 'one of each on the card of a gate');
 });
 
+test('new words take all the free room around their place, and nothing that is there moves', () => {
+  const room = (modules, place, type) => { const doc = board('fids', {}, modules), before = JSON.stringify(doc.modules), out = Board.roomFor(doc, type || 'text', place); assert.equal(JSON.stringify(doc.modules), before); return [out.place, out.span]; };
+  for (const place of ['left', 'middle', 'right']) assert.deepEqual(room([], place), ['left', 3], 'an empty strip, from ' + place);
+  assert.deepEqual(room([part('clock', 'right', 1)], 'middle'), ['left', 2], 'beside a clock');
+  assert.deepEqual(room([part('image', 'left', 1)], 'right'), ['middle', 2]);
+  assert.deepEqual(room([part('clock', 'middle', 1)], 'left'), ['left', 1], 'between two things: its own place');
+  // a colour lies under words: all of them on it, or none of them
+  assert.deepEqual(room([part('box', 'left', 3)], 'middle'), ['left', 3]);
+  assert.deepEqual(room([part('box', 'left', 2)], 'left'), ['left', 2]);
+  assert.deepEqual(room([part('box', 'left', 1)], 'right'), ['middle', 2]);
+  assert.deepEqual(room([part('box', 'left', 1), part('box', 'middle', 1)], 'left'), ['left', 1]);
+  // the rest begins in its one place, as before; a gate has one place
+  for (const type of ['image', 'clock', 'box']) assert.deepEqual(room([], 'middle', type), ['middle', 1]);
+  const card = Board.roomFor(board('gids'), 'text', 'card'); assert.deepEqual([card.place, card.span], ['card', 1]);
+});
+
 test('the older bottom is called what it shows: the city in Moncton, a map elsewhere', () => {
   const css = read('fids-current', 'css', 'display-overrides.css');
   assert.match(css, /The Moncton\s+skyline \(v23146, YQM\) and the world-network picture \(every themed board but\s+YQM and MCO\)/);
@@ -661,12 +677,13 @@ test('the editor of the real boards, in a browser', { timeout: 600000 * PACE }, 
 
   await t.test('what is added: a lit place, words in two languages, moved, wider, under it a colour, taken out', async () => {
     await s.fresh(); await s.make('fids');
-    await s.press('Words');
-    assert.equal((await s.state()).page, 'Where do you want it?');
-    await s.lit(3);
-    assert.deepEqual(await s.js(`[].map.call(document.querySelectorAll('.board-places button'),function(b){return b.textContent;})`), ['Left', 'Middle', 'Right']);
-    await s.press('Left', '.board-places');
+    // the strip is empty: the words have all of it, whichever place is picked, so nothing is asked
+    await s.press('Add words'); assert.equal((await s.state()).page, 'Words');
     let d = await s.now();
+    assert.deepEqual(d.modules.map((m) => [m.type, m.place, m.span]), [['text', 'left', 3]]);
+    assert.deepEqual(await s.js(`[].map.call(document.querySelectorAll('#easyPanel .board-row > span'),function(n){return n.textContent;})`), ['Line up', 'Place', 'Width', 'Height'], 'no row has the name of the page');
+    await s.press('← All parts'); assert.match((await s.state()).panel, /Your words take all the room\. Make them narrower first\./);
+    await s.part('Words');
     const ready = d.modules[0].props.text;
     assert.deepEqual(Object.keys(ready).sort(), NINE.slice().sort(), 'it begins in all nine languages');
     assert.deepEqual([ready.en, ready.fr], ['WELCOME TO MONCTON', 'BIENVENUE À MONCTON']);
@@ -675,8 +692,16 @@ test('the editor of the real boards, in a browser', { timeout: 600000 * PACE }, 
     await type('en', 'Hello there');
     d = await s.now();
     assert.deepEqual(d.modules[0].props.text, { en: 'Hello there', fr: 'BIENVENUE À MONCTON' });
+    // a long sentence is cut short in the list: it pushes nothing out of the panel
+    await type('en', 'The parking lot is closed for snow removal until seven this evening'); await s.now(); await s.press('← All parts');
+    assert.deepEqual(await s.js(`(function(){var end=document.querySelector('#easyPanel .board-list').getBoundingClientRect().right;return [].filter.call(document.querySelectorAll('#easyPanel .board-list span'),function(n){return n.getBoundingClientRect().right>end;}).map(function(n){return n.textContent;});})()`), []);
+    // and too long for a third; made short again, it may be narrow at once
+    const narrow = () => s.js(`document.querySelector('[data-act="span"][data-value="1"]').title`);
+    await s.part('Words'); assert.equal(await narrow(), 'The words are too long for it');
+    await type('en', 'Hello there'); await s.now(); assert.equal(await narrow(), '');
     assert.match((await s.state()).panel, /In 2 of 9 languages\. A TV needs all 9\./);
-    assert.equal(await s.js(`document.querySelector('[data-word="en"]').maxLength`), 60, 'as many letters as its place takes');
+    assert.equal(await s.js(`document.querySelector('[data-word="en"]').maxLength`), 180, 'as many letters as its place takes');
+    await s.press('One third'); assert.equal(await s.js(`document.querySelector('[data-word="en"]').maxLength`), 60);
     await s.press('Two thirds'); assert.deepEqual([(await s.now()).modules[0].span, await s.js(`document.querySelector('[data-word="en"]').maxLength`)], [2, 120]);
     await s.press('One third'); await s.press('Right');
     assert.deepEqual((await s.now()).modules.map((m) => [m.place, m.span]), [['right', 1]]);
@@ -684,7 +709,9 @@ test('the editor of the real boards, in a browser', { timeout: 600000 * PACE }, 
     d = await s.now();
     assert.deepEqual([d.modules[0].props.align, d.modules[0].props.color], ['left', '#f9c20b']);
     await s.press('The usual colour'); assert.equal((await s.now()).modules[0].props.color, undefined);
-    await s.press('← All parts'); await s.press('Colour box'); await s.lit(3);
+    await s.press('← All parts'); assert.doesNotMatch((await s.state()).panel, /all the room/); await s.press('Colour box'); await s.lit(3);
+    assert.equal((await s.state()).page, 'Where do you want it?');
+    assert.deepEqual(await s.js(`[].map.call(document.querySelectorAll('.board-places button'),function(b){return b.textContent;})`), ['Left', 'Middle', 'Right']);
     // the words that stand there do not run through the name of the place
     assert.match(await s.js(`getComputedStyle(document.querySelector('.board-places [data-place="right"]')).backgroundColor`), /^rgb\(/);
     await s.press('Right', '.board-places'); await s.press('All of it');

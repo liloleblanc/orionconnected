@@ -370,7 +370,7 @@ button,input,select,textarea{font:inherit}
 .board-panel h2{margin:0 0 12px}
 .board-panel h3{margin:16px 0 7px}
 .board-up{display:block;margin:-8px 0 2px}
-.board-list{display:grid;margin:10px 0 0;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.board-list{display:grid;grid-template-columns:minmax(0,1fr);margin:10px 0 0;border:1px solid var(--line);border-radius:10px;overflow:hidden}
 .board-list button{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:35px;padding:4px 12px;border:0;border-top:1px solid var(--line);background:var(--panel);color:var(--text);text-align:left;cursor:pointer}
 .board-list button:first-child{border-top:0}
 .board-list button:hover{background:#eef5fe}
