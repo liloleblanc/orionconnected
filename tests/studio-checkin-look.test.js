@@ -190,26 +190,29 @@ test('a change is told on the tab as on the gate sign: amber, and the new time a
   assert.match(CORE + read('gids.html') + read('css/display-overrides.css') + read('css/gate-display.css'), /#F5A623/i);
 });
 
+// the check-in screen of an airport whose record (the settings page) is in
+const rowsOf = async (iata, record, at, props) => {
+  // the page of the renderer is globalThis here: nothing is asked of the network
+  const was = [globalThis.document, globalThis.fetch, globalThis.OrionStudioRender];
+  let asked = '';
+  globalThis.document = {};
+  globalThis.fetch = async (url) => { asked = String(url); return { ok: true, status: 200, json: async () => record }; };
+  try {
+    delete require.cache[require.resolve('../fids-current/js/studio-render.js')];
+    const own = require('../fids-current/js/studio-render.js');
+    const doc = Schema.newDocument({ family: 'checkin', airport: { id: iata.toLowerCase(), iata, name: iata, timezone: (at || {}).zone === undefined ? 'America/Halifax' : at.zone } });
+    doc.modules.forEach((m) => Object.assign(m.props, (props || {})[m.type] || {}));
+    const draw = (ms) => own.canvasHTML(doc, { airport: doc.airport, family: 'checkin', canvas: doc.canvas, language: 'en', direction: 'ltr', scene: 'default', clock: { time: '1:20pm', time24: '13:20', date: 'Sunday', minutes: 800 }, rows: { departures: ROWS, arrivals: [] }, nowMs: ms || DEC20, strictWords: true });
+    const before = draw();
+    for (let i = 0; i < 20; i++) await new Promise((done) => setImmediate(done));
+    return { before, html: draw(), asked, at: (at || {}).times ? at.times.map(draw) : [] };
+  } finally { [globalThis.document, globalThis.fetch, globalThis.OrionStudioRender] = was; if (!was[0]) delete globalThis.document; delete require.cache[require.resolve('../fids-current/js/studio-render.js')]; }
+};
+const value = (html, name) => new RegExp('--ck-' + name + ':([^;"]*)').exec(html)[1];
+
 test('the rows of a screen with no airline are those of the airport: its palette, its ink, the cut of a lettering and the colour of a code that are read there', async () => {
   const list = (read('css/flight-display.css') + read('css/display-overrides.css')).toUpperCase();
   for (const look of Object.values(T.looks)) for (const colour of look.split(' ')) assert.ok(list.includes(colour), colour + ' is a colour of the list');
-  const rowsOf = async (iata, record) => {
-    // the page of the renderer is globalThis here: nothing is asked of the network
-    const was = [globalThis.document, globalThis.fetch, globalThis.OrionStudioRender];
-    let asked = '';
-    globalThis.document = {};
-    globalThis.fetch = async (url) => { asked = String(url); return { ok: true, status: 200, json: async () => record }; };
-    try {
-      delete require.cache[require.resolve('../fids-current/js/studio-render.js')];
-      const own = require('../fids-current/js/studio-render.js');
-      const doc = Schema.newDocument({ family: 'checkin', airport: { id: iata.toLowerCase(), iata, name: iata, timezone: 'America/Halifax' } });
-      const draw = () => own.canvasHTML(doc, { airport: doc.airport, family: 'checkin', canvas: doc.canvas, language: 'en', direction: 'ltr', scene: 'default', clock: { time: '1:20pm', time24: '13:20', date: 'Sunday', minutes: 800 }, rows: { departures: ROWS, arrivals: [] }, nowMs: DEC20, strictWords: true });
-      const before = draw();
-      for (let i = 0; i < 20; i++) await new Promise((done) => setImmediate(done));
-      return { before, html: draw(), asked };
-    } finally { [globalThis.document, globalThis.fetch, globalThis.OrionStudioRender] = was; if (!was[0]) delete globalThis.document; delete require.cache[require.resolve('../fids-current/js/studio-render.js')]; }
-  };
-  const value = (html, name) => new RegExp('--ck-' + name + ':([^;"]*)').exec(html)[1];
   // Halifax: light rows, dark words
   const pale = { theme: 'custom', customColors: { rowOdd: '#C5D4F5', rowEven: '#BFD0A8', bg: '#FFFFFF', text: '#18181B' } };
   const yhz = await rowsOf('YHZ', pale);
@@ -226,6 +229,60 @@ test('the rows of a screen with no airline are those of the airport: its palette
   assert.deepEqual(['odd', 'even', 'odd-ink', 'odd-code', 'even-code'].map((n) => value(teal.html, n)), ['#1E7EB8', '#2DA4C4', '#FFFFFF', '#000814', '#000814'], 'both codes in one ink');
   assert.equal(value((await rowsOf('YQY', {})).html, 'odd'), '#1E7EB8', 'and with no look of its own it is the one of the list');
   for (const rule of [/\.ck-row\{[^}]*background:var\(--ck-odd\);color:var\(--ck-odd-ink\);--ck-code:var\(--ck-odd-code\)/, /\.ck-row\.is-even\{background:var\(--ck-even\);color:var\(--ck-even-ink\);--ck-code:var\(--ck-even-code\)\}/]) assert.match(CSS, rule);
+});
+
+test('the rows follow the airport\'s day and night schedule as the flight list does, with readable lettering in each look', async () => {
+  // the rule of the list, its own functions at the same moment
+  const zones = { YHZ: 'America/Halifax', YVR: 'America/Vancouver', NRT: 'Asia/Tokyo', YXX: '' };
+  const list = (plan, iata, ms) => {
+    const At = class extends Date { constructor(...a) { if (a.length) super(...a); else super(ms); } };
+    const box = { window: {}, Date: At, AP: Object.fromEntries(Object.entries(zones).map(([k, tz]) => [k, { tz }])) };
+    vm.createContext(box);
+    vm.runInContext(CORE.slice(CORE.indexOf('var FIDS_DN_LOOKS = '), CORE.indexOf('function fidsDayNight(')) + cut('\nfunction _fidsDayNightPeriod(').text + cut('\nfunction _fidsDayNightTheme(').text
+      + '\nthis.look = function (p, i) { var d = _fidsDayNightOf(p); return d ? _fidsDayNightTheme(d, i) : ""; };', box);
+    return box.look(plan, iata);
+  };
+  const palette = { rowOdd: '#0B0236', rowEven: '#00285C', bg: '#0054A3', text: '#F2F2F2' };
+  const looks = { ...Object.fromEntries(Object.entries(T.looks).map(([name, look]) => [name, look.split(' ')[0]])), custom: palette.rowOdd };
+  const own = 'mist';   // the look of the airport with no schedule
+  // across a day of winter and one of summer, to the minute of each change
+  const times = ['2026-11-20T', '2026-07-03T'].flatMap((day) => ['00:00', '02:59', '03:00', '06:29', '06:30', '09:59', '10:00', '10:30', '11:00', '13:29', '13:30', '16:20', '20:59', '21:00', '21:59', '22:00', '23:30'].map((t) => Date.parse(day + t + ':00Z')));
+  const plan = (more) => ({ enabled: true, day: 'tus-teal', night: 'custom', dayStart: '07:00', nightStart: '18:00', ...more });
+  const plans = [plan(), plan({ day: 'custom', night: 'tus-teal-deep', dayStart: '19:30', nightStart: '06:30' }), plan({ day: '' }), plan({ night: '' }), plan({ enabled: false }), plan({ enabled: 'true' }),
+    plan({ day: 'navy-board' }), plan({ dayStart: '7:00' }), plan({ dayStart: '18:00' }), plan({ nightStart: '24:00' }), plan({ nightStart: null }), null, 'on'];
+  const seen = new Set();
+  for (const p of plans) for (const iata of Object.keys(zones)) {
+    const drawn = await rowsOf(iata, { theme: own, customColors: palette, dayNight: p }, { zone: zones[iata], times });
+    times.forEach((ms, i) => {
+      const look = list(p, iata, ms);
+      seen.add(look);
+      assert.equal(value(drawn.at[i], 'odd'), looks[look || own], [iata, new Date(ms).toISOString(), JSON.stringify(p), look || 'its own look'].join(' '));
+    });
+  }
+  assert.deepEqual([...seen].sort(), ['', 'custom', 'tus-teal', 'tus-teal-deep'], 'every way was met');
+  // the words, the numbers and the codes are read in each look, on both rows
+  const light = (hex) => { const v = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)); return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; };
+  const between = (a, b) => { const x = light(a), y = light(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+  const noon = Date.parse('2026-11-20T16:00:00Z');
+  for (const look of Object.keys(looks)) {
+    const html = (await rowsOf('YHZ', { theme: own, customColors: palette, dayNight: plan({ day: look }) }, { times: [noon] })).at[0];
+    for (const row of ['odd', 'even']) {
+      const ground = value(html, row);
+      // the lighter blue of the list has white words there too: 2.9 to 1, in
+      // letters of forty pixels and more
+      const least = ground === '#2DA4C4' ? 2.9 : 3;
+      assert.ok(between(value(html, row + '-ink'), ground) >= least, look + ' ' + row + ' words ' + value(html, row + '-ink') + ' on ' + ground);
+      assert.ok(between(value(html, row + '-code'), ground) >= 4.5, look + ' ' + row + ' code');
+    }
+    // the dark cut of a lettering on the light look, the white one on the others
+    const second = html.split('<div class="ck-row')[2], cuts = SHARED.FIDS_SHARED_WORDMARK.PD;
+    assert.equal(second.includes(cuts[0]) && !second.includes(cuts[1]), look === 'mist', look);
+  }
+  assert.match(read('css/flight-display.css'), /body\[data-fids-theme="tus-teal"\] #fidsTable tbody tr td \{ color: #ffffff !important; \}/, 'the white words of the list on its blue');
+  // a screen of one airline has the rows of its airline, day and night
+  const times2 = [noon, Date.parse('2026-11-21T02:00:00Z')];
+  const ac = await rowsOf('YHZ', { theme: own, dayNight: plan() }, { times: times2 }, { 'airline-brand': { airline: 'AC' } });
+  assert.equal(value(ac.at[0], 'odd'), value(ac.at[1], 'odd'));
 });
 
 test('the band is the paper of the gate sign, the rows are the rows of the list', () => {

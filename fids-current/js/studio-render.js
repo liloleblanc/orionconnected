@@ -897,15 +897,35 @@
       label: label[0] || lane, labelEnd: label[1] || lane, labelInk: label[2] || '#FFFFFF', line: label[3] || at(4, lane)
     };
   }
-  // The rows of an airport as its departures list has them: its own palette,
-  // else the board's blue, or its light look. A record still on its way says
-  // nothing: the quiet dark rows stand until it is in.
-  function ckRows(iata) {
+  // THE LOOK BY DAY AND BY NIGHT (v24278): the schedule of the airport record
+  // (dayNight, the settings page), read as the departures list reads it
+  // (fids-core.js _fidsDayNightOf, _fidsDayNightPeriod): the local time of the
+  // airport decides, across midnight too. A schedule that is off, or that the
+  // boards cannot follow, an airport whose zone is not known, and a period set
+  // to the airport's own look name none ('').
+  const CK_TIME = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
+  function ckScheduledLook(record, context) {
+    const plan = record.dayNight;
+    const zone = context.airport && context.airport.timezone;
+    if (!plan || typeof plan !== 'object' || plan.enabled !== true || !zone || !Strings) return '';
+    const day = plan.day || '', night = plan.night || '', from = plan.dayStart, to = plan.nightStart;
+    const looks = ['', 'custom'].concat(Object.keys(CK_LOOKS));
+    if (looks.indexOf(day) === -1 || looks.indexOf(night) === -1 || !CK_TIME.test(String(from)) || !CK_TIME.test(String(to)) || from === to) return '';
+    const now = Strings.time(new Date(Number.isFinite(context.nowMs) ? context.nowMs : Date.now()), langOf(context), zone, { clock24: true });
+    if (!CK_TIME.test(now)) return '';
+    return (from < to ? now >= from && now < to : now >= from || now < to) ? day : night;
+  }
+  // The rows of an airport as its departures list has them: the look of its
+  // schedule for this time of day, else its own look: its palette, the board's
+  // blue, or the light one. A record still on its way says nothing: the quiet
+  // dark rows stand until it is in.
+  function ckRows(iata, context) {
     const record = airportRecord(iata);
     const own = record.customColors || {};
     if (!Object.keys(record).length && !ckKnown(iata)) return { odd: '#0B0236', even: '#00285C', back: '#0054A3', text: '#FFFFFF' };
-    if (record.theme === 'custom') return { odd: own.rowOdd || own.bg || '#0C1E3A', even: own.rowEven || own.bg || '#122943', back: own.bg || '#0A1628', text: own.text || '#FFFFFF' };
-    const look = ownValue(CK_LOOKS, record.theme) || CK_LOOKS['tus-teal'];
+    const theme = ckScheduledLook(record, context) || record.theme;
+    if (theme === 'custom') return { odd: own.rowOdd || own.bg || '#0C1E3A', even: own.rowEven || own.bg || '#122943', back: own.bg || '#0A1628', text: own.text || '#FFFFFF' };
+    const look = ownValue(CK_LOOKS, theme) || CK_LOOKS['tus-teal'];
     const at = look.split(' ');
     return { odd: at[0], even: at[1], back: at[2], text: at[3] };
   }
@@ -941,7 +961,7 @@
         ground: ground
       });
     }
-    const rows = ckRows(iata);
+    const rows = ckRows(iata, context);
     const codes = ckCodeInks(rows.odd, rows.even);
     const accent = '#1D4C86', dark = '#071B3C';   // the blues of the band of the list
     return { accent: accent, accentInk: '#FFFFFF', dark: dark, bandTop: '#FFFFFF', band: '#FFFFFF',
