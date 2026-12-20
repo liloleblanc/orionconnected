@@ -629,6 +629,13 @@ test('the editor of the real boards, in a browser', { timeout: 600000 * PACE }, 
     await s.pick('nightStart', '07:00');
     assert.equal((await s.mine()).changes.dayNight.nightStart, '19:00', 'night and day never begin together');
     assert.match((await s.state()).toast, /cannot begin at the same time/);
+    // colours of one's own at night; Dark, tried by day, gives them back when another set is taken
+    await s.press('← All parts'); await s.part('Colours'); await s.press('My own colours'); await s.colour('[data-colour="part"][data-key="rowOdd"]', ['#102a43']);
+    await s.press('← All parts'); await s.part('Night look'); await s.press('My own colours', '.board-tiles'); await s.press('← All parts'); await s.part('Colours'); await s.press('Light');
+    const own = (await s.mine()).changes; assert.deepEqual([own.theme, own.dayNight.night, own.customColors.rowOdd], ['mist', 'custom', '#102a43']);
+    await s.press('Dark'); assert.deepEqual((await s.mine()).changes.customColors, plain(Board.DARK.paint));
+    await s.press('My own colours'); assert.deepEqual((await s.mine()).changes.customColors, own.customColors);
+    await s.press('Dark'); await s.press('Light'); assert.deepEqual((await s.mine()).changes, own);
     await s.home();
   });
 

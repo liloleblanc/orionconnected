@@ -371,6 +371,13 @@ test('version history: the last five published versions, and a roll back that pu
   assert.deepEqual(after.json.versions.map((v) => v.version), [8, 7, 6, 5, 4]);
   // a published design keeps its kind of screen
   assert.equal((await w.call('PUT', at('gate-look'), { document: design('gate-look', 'fids') }, admin)).status, 409);
+  // the Studio clears an unchanged design away by itself: not one that was published, or saved again since
+  const as = (t) => w.call('DELETE', at('gate-look') + '?as=' + t, undefined, admin), known = w.stored('studio:index:YQM').docs['gate-look'];
+  const no = await as(known.updatedAt); assert.equal(no.status, 409); assert.deepEqual(no.json.doc, known);
+  assert.equal((await w.call('PUT', at('plain'), { document: design('plain', 'fids') }, admin)).status, 200);
+  const first = w.stored('studio:index:YQM').docs.plain, gone = (t) => w.call('DELETE', at('plain') + '?as=' + t, undefined, admin);
+  assert.equal((await gone(first.updatedAt - 1)).status, 409); assert.ok(w.stored('studio:doc:YQM:plain'));
+  assert.equal((await gone(first.updatedAt)).status, 200); assert.equal(w.stored('studio:doc:YQM:plain'), null);
   // deleting a design sends the TVs that played it back to their board
   assert.equal((await w.call('PUT', '/api/screens/GATE44', { ...SCREENS.GATE44, design: 'gate-look' }, admin)).status, 200);
   assert.equal(w.screen('GATE44').design, 'gate-look');

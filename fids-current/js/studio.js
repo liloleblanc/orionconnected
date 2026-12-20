@@ -235,16 +235,21 @@
     const bare = function (doc) { return JSON.stringify(Object.assign({}, Schema.normalizeDocument(doc), { updatedAt: '', airport: '' })); };
     return bare(JSON.parse(was)) === bare(entry);
   }
+  // Not while a window is open: what stands in it (Which TV?, the words) is
+  // about a design that would be gone under it. Looked at again when it closes.
   let dropping = false;
   function dropUnchanged() {
-    const entry = !dropping && !cloud.saving && loadDocuments().find(nothingIn);
+    const entry = !dropping && !cloud.saving && !anyWindowOpen() && loadDocuments().find(nothingIn);
     if (!entry) return;
     dropping = true;
     // a save of it that waits its moment would bring it back
     if (documentModel.id === entry.id) { clearTimeout(cloudTimer); cloudTimer = null; }
-    removeDesign(entry.id).then(function (problem) {
+    removeDesign(entry.id, true).then(function (problem) {
       dropping = false;
-      if (!problem) { rememberMade(entry.id, ''); dropUnchanged(); }
+      if (problem) return;
+      rememberMade(entry.id, '');
+      if (view === 'start') renderStart();
+      dropUnchanged();
     });
   }
 
@@ -3291,14 +3296,16 @@
   // put on it; what is changed afterwards is kept for the airport alone. The
   // two copies of the server are laid side by side, so a change that was taken
   // back is none, and neither is a save without a change or a new name.
-  const copiesKept = {};
+  // A copy that could not be read is asked for again, but not at once.
+  const copiesKept = {}, COPY_AGAIN_MS = 30000;
   function keepCopy(which, id, mark, doc) { if (doc) copiesKept[which + '|' + id] = { mark: mark, doc: doc }; }
   function copyOf(which, id, mark) {
     const key = which + '|' + id, have = copiesKept[key];
-    if (have && have.mark === mark) return have.doc;
+    if (have && have.mark === mark && !(have.failed && Date.now() - have.failed > COPY_AGAIN_MS)) return have.doc;
     copiesKept[key] = { mark: mark, doc: null };
     api('GET', '/api/studio/' + which + '/' + encodeURIComponent(airportContext.iata) + '/' + encodeURIComponent(id)).then(function (answer) {
-      if (answer.status !== 200 || !answer.data.document || (which === 'live' && answer.data.version !== mark) || copiesKept[key].mark !== mark) return;
+      if (copiesKept[key].mark !== mark) return;
+      if (answer.status !== 200 || !answer.data.document || (which === 'live' && answer.data.version !== mark)) { copiesKept[key].failed = Date.now(); return; }
       keepCopy(which, id, mark, answer.data.document);
       if (view === 'start') renderStart(); else updateSaveState();
     });
@@ -3317,17 +3324,28 @@
   // are asked for when they lack, and then it is published. No TV is picked:
   // the ones that show it take the new version by themselves.
   function sendChange(id) { return takeDesign(id).then(function (ok) { if (ok) putOnTv(true); }); }
+  // Which TVs show it is read again first: the page may have been open a while.
   function tvSend(error) {
-    const on = tvsWith(documentModel.id), where = on.length === 1 ? on[0].name : 'The TVs';
+    const id = documentModel.id;
     const send = function () {
+      const known = cloud.screens;
       easyBusy('Sending…');
-      publishOnce().then(function (ok) {
-        if (!ok) { notPublished(tvSend); return; }
-        if (view === 'start') renderStart();
-        easyWindow('Done', '<p class="easy-done">' + escapeHTML(where) + (on.length === 1 ? ' shows' : ' show') + ' the change within about a minute.</p>', [['Close', easyClose, 'go']]);
+      loadScreensList().then(function () {
+        if (!cloud.screens) cloud.screens = known;
+        const on = tvsWith(id);
+        if (cloud.screens && !on.length) {
+          if (view === 'start') renderStart(); else updateSaveState();
+          easyWindow('No TV shows it now', '<p>It was taken off since you opened this page. Your design is kept.</p>', [['Close', easyClose], ['Put it on a TV', function () { putOnTv(); }, 'go']]);
+          return;
+        }
+        publishOnce().then(function (ok) {
+          if (!ok) { notPublished(tvSend); return; }
+          if (view === 'start') renderStart();
+          easyWindow('Done', '<p class="easy-done">' + escapeHTML(on.length === 1 ? on[0].name + ' shows' : 'The TVs show') + ' the change within about a minute.</p>', [['Close', easyClose, 'go']]);
+        });
       });
     };
-    easyWindow('Send the change', error ? errorLine(error) : '<p>One moment…</p>', [['Cancel', easyClose], [error ? 'Try again' : sendWords(on), send, 'go']]);
+    easyWindow('Send the change', error ? errorLine(error) : '<p>One moment…</p>', [['Cancel', easyClose], [error ? 'Try again' : sendWords(tvsWith(id)), send, 'go']]);
     if (!error) send();
   }
 
@@ -3393,10 +3411,13 @@
   }
 
   // Off the airport, then out of this browser. Says what went wrong, or ''.
-  function removeDesign(id) {
-    const iata = airportContext.iata;
-    const gone = cloud.docs[id] ? api('DELETE', '/api/studio/designs/' + encodeURIComponent(iata) + '/' + encodeURIComponent(id)) : Promise.resolve({ status: 200, data: {} });
+  // byItself: nobody asked for it, so the server does it only while the design
+  // is still the one this page knows; a newer one is taken over from its answer.
+  function removeDesign(id, byItself) {
+    const iata = airportContext.iata, saved = cloud.docs[id];
+    const gone = saved ? api('DELETE', '/api/studio/designs/' + encodeURIComponent(iata) + '/' + encodeURIComponent(id) + (byItself ? '?as=' + encodeURIComponent(saved.updatedAt) : '')) : Promise.resolve({ status: 200, data: {} });
     return gone.then(function (answer) {
+      if (byItself && answer.status === 409 && answer.data.doc) { cloud.docs[id] = answer.data.doc; if (view === 'start') renderStart(); }
       if (answer.status !== 200 && answer.status !== 404) return plainRefusal(answer, 'It was not deleted');
       delete cloud.docs[id];
       delete createdHere[id];
@@ -3628,9 +3649,12 @@
   }
 
   // a field for each of these languages, one under the other, then the ones
-  // nobody has to fill in (more); put(map or '') keeps them as typed
+  // nobody has to fill in (more); put(map or '') keeps them as typed. Another
+  // sentence typed over a ready message in the main language empties the other
+  // fields too, as in the panel: they would go on saying the old one.
   function wordFields(codes, value, put, most, more) {
     const now = value && typeof value === 'object' ? Object.assign({}, value) : {};
+    let ready = isReady(value);
     const list = function (some) {
       return '<div class="easy-nine">' + some.map(function (code) {
         const language = languageOf(code);
@@ -3643,6 +3667,11 @@
         $$('#easyDialogBody [data-nine]').forEach(function (field) {
           field.addEventListener('input', function () {
             const typed = field.value.trim();
+            if (ready && field.dataset.nine === mainLanguage()) {
+              ready = false;
+              NINE.forEach(function (code) { delete now[code]; });
+              $$('#easyDialogBody [data-nine]').forEach(function (other) { if (other !== field) other.value = ''; });
+            }
             if (typed) now[field.dataset.nine] = typed; else delete now[field.dataset.nine];
             put(Object.keys(now).length ? Object.assign({}, now) : '');
           });
@@ -4120,6 +4149,7 @@
 
   // What is asked, and what was done: publishing is kept apart from the TV,
   // so a TV that did not take it is asked again without publishing again.
+  // (publishedAs, by design: the version and the design as it was then)
   let tv = null;
   const publishedAs = {};
 
@@ -4362,7 +4392,9 @@
   function publishedNow(id) {
     const live = cloud.docs[id] && cloud.docs[id].published;
     if (!live) return false;
-    if (publishedAs[id] === documentSnapshot()) return true;
+    // (somebody may have put another version on the TVs since)
+    const last = publishedAs[id];
+    if (last && last.version === live.version && last.as === documentSnapshot()) return true;
     const copy = readPublished()[id];
     const plain = function (doc) { return JSON.stringify(Object.assign({}, Schema.normalizeDocument(JSON.parse(JSON.stringify(doc))), { updatedAt: '' })); };
     return !!copy && copy.version === live.version && plain(copy.document) === plain(documentModel);
@@ -4374,7 +4406,8 @@
     hushed = true;
     return cloudPublish().then(function (ok) {
       hushed = false;
-      if (ok) publishedAs[id] = documentSnapshot();
+      const live = ok && cloud.docs[id] && cloud.docs[id].published;
+      if (live) publishedAs[id] = { version: live.version, as: documentSnapshot() };
       return ok;
     }, function () { hushed = false; return false; });
   }
@@ -4504,6 +4537,7 @@
       if (typed && view === 'simple') renderCanvas();
       if (typed && view === 'start') renderStart();
       if (view === 'simple') renderEasyPanel(true);
+      if (view === 'start') dropUnchanged();
     });
     $('#easyBehindGo').addEventListener('click', function () { sendChange(documentModel.id); });
     $('#easyProblemGo').addEventListener('click', function () {

@@ -3749,12 +3749,17 @@ __name(handleStudioRollback, "handleStudioRollback");
 
 // DELETE /api/studio/designs/{AP}/{id} — the design, its versions, and the
 // screens that played it go back to their normal board (screenWithoutDesign).
-async function handleStudioDelete(env, payload, origin, code, id) {
+// ?as={updatedAt}: only while it is still the one saved then and on no TV. The
+// Studio clears away a design put back as it was made by itself, and a page
+// open for a while does not know what a colleague has done with it since.
+async function handleStudioDelete(env, payload, origin, code, id, as) {
   const ap = studioAp(code);
   if (!ap || !STUDIO_ID_RE.test(id)) return jsonResponse({ error: "Bad design address" }, 400, origin);
   if (!canChangeAirport(payload, ap)) return airportRefused(origin);
   const index = await studioIndex(env, ap);
   if (!index) return jsonResponse({ error: "The list of designs is unreadable, refusing to overwrite it" }, 500, origin);
+  const now = index.docs[id];
+  if (as && now && (now.published || String(now.updatedAt) !== as)) return jsonResponse({ error: "The design has changed since", doc: now }, 409, origin);
   const screens = await _screensDoc(env);
   if (screens) {
     let changed = false;
@@ -17603,7 +17608,7 @@ var fids_proxy_default = {
         const sd = path.match(/^\/api\/studio\/designs\/([A-Za-z0-9]{3,4})\/([A-Za-z0-9_-]{3,64})(\/publish|\/rollback)?$/);
         if (sd && !sd[3] && request.method === "GET") return studioSafe(origin, () => handleStudioGet(env, payload, origin, sd[1], sd[2]));
         if (sd && !sd[3] && request.method === "PUT") return studioSafe(origin, () => handleStudioSave(request, env, payload, origin, sd[1], sd[2]));
-        if (sd && !sd[3] && request.method === "DELETE") return studioSafe(origin, () => handleStudioDelete(env, payload, origin, sd[1], sd[2]));
+        if (sd && !sd[3] && request.method === "DELETE") return studioSafe(origin, () => handleStudioDelete(env, payload, origin, sd[1], sd[2], url.searchParams.get("as")));
         if (sd && sd[3] === "/publish" && request.method === "POST") return studioSafe(origin, () => handleStudioPublish(request, env, payload, origin, sd[1], sd[2]));
         if (sd && sd[3] === "/rollback" && request.method === "POST") return studioSafe(origin, () => handleStudioRollback(request, env, payload, origin, sd[1], sd[2]));
       }

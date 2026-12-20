@@ -412,6 +412,7 @@
     let page = '', picked = '', hover = '', module = '', placing = null;
     let upright = false, night = false, empty = false, noFlight = false, arrivals = false;
     let ownOpen = false;                        // the single colours of a ready set are being changed
+    let ownKept = null;                         // { id, paint }: the colours of one's own that Dark took the place of
     let library = null;
 
     function doc() { return host.document(); }
@@ -876,6 +877,9 @@
     // as the clock field beside it writes it, in the way of this computer
     function hourName(time) { const at = time.split(':'); return new Date(2000, 0, 1, Number(at[0]), Number(at[1])).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); }
     function lookName(value) { const hit = LOOKS.filter(function (item) { return item.value === value; })[0]; return hit ? hit.label : value === 'custom' ? 'My own' : 'The usual'; }
+    // Dark is kept as colours of one's own, and a board has one set of them: the
+    // ones that stood there when Dark was pressed come back after it
+    function keptOwn() { return ownKept && ownKept.id === doc().id ? ownKept.paint : null; }
     function isDark(paint) { return !!paint && same(inOrder(paint, COLOUR_KEYS.fids), DARK.paint); }
     function ownName(paint) { return isDark(paint) ? DARK.label : 'My own'; }
     function beltLook(paint) { const hit = BELT_LOOKS.concat([{ label: 'As the flight list', paint: beltOfList(facts().listPaint) }]).filter(function (item) { return same(inOrder(item.paint, COLOUR_KEYS.bids), paint); })[0]; return hit ? hit.label : 'My own'; }
@@ -1174,7 +1178,15 @@
     const acts = {
       look: function (value) {
         ownOpen = false;
-        if (value === DARK.value) setColours(DARK.paint); else setChange(doc(), 'theme', value || undefined);
+        const now = doc(), own = now.changes.customColors;
+        if (value === DARK.value) {
+          if (own && !isDark(own)) ownKept = { id: now.id, paint: own };
+          setColours(DARK.paint);
+        } else {
+          setChange(now, 'theme', value || undefined);
+          // the day or the night look still has colours of its own: the ones from before Dark was tried
+          if (keptOwn() && isDark(now.changes.customColors)) now.changes = tidyChanges(now.family, Object.assign({}, now.changes, { customColors: keptOwn() }));
+        }
         done();
       },
       belt: function (value) {
@@ -1184,7 +1196,7 @@
       },
       own: function () {
         if (doc().family === 'fids' && doc().changes.theme === 'custom' && (ownOpen || !isDark(doc().changes.customColors))) return;
-        setColours(readable(paintOf(doc(), facts())));
+        setColours(isDark(doc().changes.customColors) && keptOwn() || readable(paintOf(doc(), facts())));
         ownOpen = true;
         done();
       },

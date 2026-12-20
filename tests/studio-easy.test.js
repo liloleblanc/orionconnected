@@ -128,7 +128,7 @@ function page() {
 }
 // what the TV step, its windows and its way back are made of, with a server
 // that answers as told and a store that counts what is kept
-const TV_STEP = ['easyWindow', 'easyClose', 'easyBusy', 'errorLine', 'plainRefusal', 'tvNext', 'tvWords', 'tvWhich', 'tvAdd', 'newTvProblem', 'putItOn', 'publishOnce', 'publishedNow', 'notPublished', 'tvDone', 'offDone', 'askOff', 'offWhich', 'tvsWith', 'screensHere',
+const TV_STEP = ['tvSend', 'behindLine', 'sendWords', 'easyWindow', 'easyClose', 'easyBusy', 'errorLine', 'plainRefusal', 'tvNext', 'tvWords', 'tvWhich', 'tvAdd', 'newTvProblem', 'putItOn', 'publishOnce', 'publishedNow', 'notPublished', 'tvDone', 'offDone', 'askOff', 'offWhich', 'tvsWith', 'screensHere',
   'putNormalBack', 'normalLine', 'normalWords', 'tvLine', 'showsNow', 'loadScreensList', 'wordHome', 'wordFields', 'languageNames', 'wordsLine', 'languagesLeft', 'wordIn', 'mainLanguage', 'languageOf', 'missingWords', 'keepSoon', 'keepNow', 'playAddress', 'lookAddress', 'wireEasyWay', 'signInWindow', 'showHere', 'typedInWindow',
   'neverChosen', 'tvAsk', 'tvBack', 'inDesign', 'airlineNow', 'setAirline', 'sayAllAirlines', 'allAirlinesSaid', 'airlineOptions', 'airlinesOf', 'airlineKey', 'noFlightsLine', 'airlineChoices', 'countersOf', 'counterRange', 'commitProp', 'overrideTargetScene', 'overrideEntry'];
 const store = (kept) => ({ getItem: (k) => (k in kept ? kept[k] : null), setItem(k, v) { kept[k] = String(v); }, removeItem(k) { delete kept[k]; } });
@@ -138,7 +138,7 @@ function tvStep(doc, screens, given) {
     selectedScene: 'default', localStorage: store({}),
     $: p.$, $$: p.$$, escapeHTML: Render.escapeHTML, documentModel: doc, airportContext: AIR, Sign: { token: 't' }, view: 'simple', selectedModuleId: null, keepTimer: null, hushed: false, window: { addEventListener() {} }, document: { addEventListener() {} },
     tv: { asks: null, asked: 0, words: null, at: 0, code: '', change: null, added: '', error: '' }, cloud: { loaded: true, signedIn: true, canChange: true, docs: {}, refused: {}, error: '', screens: null },
-    moduleById: (id) => doc.modules.find((m) => m.id === id), documentSnapshot: () => JSON.stringify(doc), readPublished: () => ({}), refreshCloud: () => Promise.resolve(),
+    isReady: () => false, moduleById: (id) => doc.modules.find((m) => m.id === id), documentSnapshot: () => JSON.stringify(doc), readPublished: () => ({}), refreshCloud: () => Promise.resolve(),
     saveDraft() { clearTimeout(box.keepTimer); box.keepTimer = null; saves.push(JSON.stringify(doc)); },
     renderCanvas() { box.drew = true; }, renderEasyPanel() {}, renderStart() { box.restarted = true; }, closeMenu() {}, goStart() {}, undo() {}, redo() {}, openLivePreview() {}, putOnTv() {}, accountClick() {}, leaveStudio() {}, signInDialog() { box.asked = true; },
     cloudPublish() { sent.push('publish'); box.cloud.docs[doc.id] = { id: doc.id, name: doc.name, family: doc.family, updatedAt: 1, published: { version: 1 } }; return soon().then(() => true); },
@@ -214,13 +214,15 @@ test('a screen put back as it was made leaves the list and the airport; one with
     const was = JSON.stringify(Object.assign({}, made[id], { updatedAt: '' }));
     const run = async (change, saved, given) => {
       const doc = plain(made[id]), gone = [];
+      let byItself;
       change(doc);
-      const box = studio(['rememberMade', 'madeAs', 'nothingIn', 'dropUnchanged', 'yourDesigns', 'copyHereIsNewest'], ['MADE_KEY'], Object.assign({ Sign: { token: 't' }, airportContext: AIR, view: 'start', dropping: false, cloudTimer: 1, clearTimeout() {}, localStorage: store({}),
-        documentModel: doc, loadDocuments: () => (gone.length ? [] : [doc]), syncedTimes: () => (saved ? { [id]: 5 } : {}), removeDesign: (x) => { gone.push(x); return Promise.resolve(''); },
+      const box = studio(['rememberMade', 'madeAs', 'nothingIn', 'dropUnchanged', 'yourDesigns', 'copyHereIsNewest'], ['MADE_KEY'], Object.assign({ Sign: { token: 't' }, airportContext: AIR, view: 'start', dropping: false, cloudTimer: 1, clearTimeout() {}, localStorage: store({}), anyWindowOpen: () => false, renderStart() {},
+        documentModel: doc, loadDocuments: () => (gone.length ? [] : [doc]), syncedTimes: () => (saved ? { [id]: 5 } : {}), removeDesign: (x, alone) => { gone.push(x); byItself = alone; return Promise.resolve(''); },
         cloud: { loaded: true, signedIn: true, canChange: true, docs: saved ? { [id]: Object.assign({ name: doc.name, family: doc.family, updatedAt: 5, published: null }, saved) } : {} } }, given));
       box.rememberMade(id, was);
       const list = box.yourDesigns().length;
       box.dropUnchanged(); await soon();
+      if (gone.length) assert.equal(byItself, true, 'the server is told that nobody asked for it');
       return [list, gone.join(), box.cloudTimer];
     };
     const left = [0, id, null];
@@ -231,8 +233,25 @@ test('a screen put back as it was made leaves the list and the airport; one with
     assert.deepEqual(await run(() => {}, { published: { version: 1 } }), [1, '', 1], 'it was put on a TV');
     assert.deepEqual(await run(() => {}, { updatedAt: 9 }), [1, '', 1], 'changed on another computer since');
     assert.deepEqual(await run(() => {}, {}, { Sign: { token: 't' }, cloud: { loaded: false, docs: {} } }), [1, '', 1], 'before the airport has answered nothing goes');
+    assert.deepEqual(await run(() => {}, {}, { anyWindowOpen: () => true }), [0, '', 1], 'not while a window is open: it may be about this one');
   }
   assert.match(lift(STUDIO, 'keepFresh'), /rememberMade\(documentModel\.id, freshOne\.was\)/);
+});
+
+test('"Which TV?" goes on about the design it was opened for: one put back as it was is cleared away only when the window closes', async () => {
+  const doc = design('checkin', 'Desk', 'a'), gone = [];
+  const step = tvStep(doc, TVS(), { view: 'start' });
+  step.box.dropUnchanged = () => gone.push([step.title(), step.saves.length]);
+  step.box.tvNext();
+  assert.notEqual(step.title(), '');
+  step.esc();
+  assert.deepEqual(gone, [['', 0]], 'looked at once, after the window has closed');
+  const inside = tvStep(doc, TVS(), { view: 'simple' }); inside.box.dropUnchanged = () => assert.fail('only from the start page');
+  inside.box.tvNext(); inside.esc();
+  // and what was typed in the window is kept before it is looked at
+  const typed = tvStep(worded(), TVS(), { view: 'start' }); typed.box.dropUnchanged = () => gone.push(['typed', typed.saves.length]);
+  typed.box.tvNext(); typed.$('#easyDialogBody [data-nine="fr"]').type('Passeport en main'); typed.esc();
+  assert.deepEqual(gone[1], ['typed', 1]);
 });
 
 test('a design changed since it was put on a TV: the TV shows the earlier version, and one button sends the change', async () => {
@@ -258,6 +277,16 @@ test('a design changed since it was put on a TV: the TV shows the earlier versio
   assert.deepEqual((await run(changed, {}, [])).slice(1, 3), [[], 0], 'on no TV');
   assert.deepEqual((await run(changed, { published: null }, one)).slice(1, 3), [[], 0]);
   assert.deepEqual((await run(changed, {}, one, { cloud: { canChange: false, docs: {}, screens: null } }))[1], []);
+  // a copy that could not be read is asked for again, after a pause
+  let answers = 503, time = 1000; const asks = [];
+  const late = studio(['tvsBehind', 'copyOf', 'keepCopy', 'asDrawn', 'tvsWith', 'screensHere', 'wordsToMaps', 'wordsToMap', 'wordProps'].filter((n) => new RegExp('function ' + n + '\\(').test(STUDIO)), ['copiesKept'], { airportContext: AIR, view: 'start', renderStart() {}, Date: { now: () => time }, COPY_AGAIN_MS: 30000,
+    cloud: { canChange: true, docs: { hall: { id: 'hall', published: { version: 3, publishedAt: 100 }, updatedAt: 200 } }, screens: one },
+    api: (method, address) => { asks.push(address); return Promise.resolve(answers === 503 ? { status: 503, data: {} } : { status: 200, data: /live/.test(address) ? { version: 3, document: plain(then) } : { document: plain(changed) } }); } });
+  late.tvsBehind('hall'); await soon(); late.tvsBehind('hall'); await soon();
+  assert.equal(asks.length, 2, 'not at every drawing of the page');
+  answers = 200; time += 30001;
+  late.tvsBehind('hall'); await soon();
+  assert.deepEqual([asks.length, late.tvsBehind('hall').length], [4, 1]);
   // a save and a publish tell this browser what the server keeps, so it does not ask
   box.keepCopy('designs', 'hall', 300, plain(then)); box.cloud.docs.hall.updatedAt = 300; calls.length = 0;
   assert.deepEqual([box.tvsBehind('hall').length, calls.length], [0, 0]);
@@ -336,6 +365,13 @@ test('Delete asks first, says what the TVs do, and takes the design off the airp
   assert.deepEqual(calls, ['DELETE /api/studio/designs/YQM/x', 'DELETE /api/studio/designs/YQM/x']);
   assert.deepEqual(kept, [{ id: 'y' }]);
   assert.deepEqual(plain(box.cloud.screens[0]), { design: '', board: 'gids', gate: '4', belt: '', choices: null, before: null }, 'the list says what the server did');
+  // the Studio clears one away by itself: only the one it knows
+  const theirs = { id: 'y', name: 'Hall, winter', updatedAt: 9, published: { version: 1 } };
+  Object.assign(box, { view: 'start', drawn: 0, renderStart() { box.drawn += 1; }, answer: { status: 409, data: { error: 'The design has changed since', doc: theirs } } });
+  box.cloud.docs.y = { id: 'y', updatedAt: 5, published: null }; calls.length = 0;
+  assert.notEqual(await box.removeDesign('y', true), '');
+  assert.deepEqual(calls, ['DELETE /api/studio/designs/YQM/y?as=5']);
+  assert.deepEqual([plain(box.cloud.docs.y), kept, box.drawn], [theirs, [{ id: 'y' }], 1], 'a colleague changed it: it stays, as theirs');
 });
 
 // ═══ ESC AND THE WAY BACK ═════════════════════════════════════════════════
@@ -650,7 +686,7 @@ test('only the languages the screen shows are asked for: those of the design, el
 test('the other languages can be filled in under the words, whenever somebody likes, on a drawn screen and on a real board', () => {
   for (const [doc, first] of [[design('checkin', 'A', 'a'), ['en', 'fr']], [Object.assign(design('checkin', 'A', 'a'), { airport: { iata: 'YUL' } }), ['fr', 'en']], [Boards.newDocument(Schema, { airport: AIR, family: 'fids', name: 'A' }), ['en', 'fr']]]) {
     const p = page(), kept = [];
-    const box = studio(['languagesWindow', 'wordFields', 'easyWindow', 'easyClose', 'wordIn', 'languageOf'], [], { $: p.$, $$: p.$$, escapeHTML: Render.escapeHTML, documentModel: doc });
+    const box = studio(['languagesWindow', 'wordFields', 'easyWindow', 'easyClose', 'wordIn', 'languageOf'], [], { $: p.$, $$: p.$$, escapeHTML: Render.escapeHTML, documentModel: doc, isReady: () => false });
     box.languagesWindow({ en: 'Keep left' }, (map) => kept.push(plain(map)), () => kept.push('done'), 60);
     assert.deepEqual(plain(p.$$('[data-nine]').map((field) => field.dataset.nine)), first.concat(NINE.filter((code) => !first.includes(code))), 'those of the screen first, then every other one');
     assert.match(p.says(), /Only if you like This screen does not show these languages now\./);
@@ -659,6 +695,19 @@ test('the other languages can be filled in under the words, whenever somebody li
     p.button('Done').click();
     assert.equal(kept.pop(), 'done');
   }
+  // another sentence over a ready message, in the main language: the others would go on saying the old one
+  const ready = nine('Welcome'), p = page(); let last = null;
+  const open = () => {
+    const box = studio(['languagesWindow', 'wordFields', 'easyWindow', 'easyClose', 'wordIn', 'languageOf', 'mainLanguage'], [], { $: p.$, $$: p.$$, escapeHTML: Render.escapeHTML, documentModel: design('checkin', 'A', 'a'), isReady: (v) => !!v && NINE.every((l) => v[l] === ready[l]) });
+    last = null; box.languagesWindow(ready, (map) => { last = plain(map); }, () => {}, 60);
+  };
+  open(); p.$('[data-nine="fr"]').type('Bienvenue chez nous');
+  assert.deepEqual(last, { ...ready, fr: 'Bienvenue chez nous' }, 'one other language put right: the rest stays');
+  open(); p.$('[data-nine="en"]').type('Gate closed');
+  assert.deepEqual(last, { en: 'Gate closed' });
+  assert.deepEqual(plain(p.$$('[data-nine]').map((field) => field.value).filter(Boolean)), ['Gate closed'], 'and the fields show it');
+  p.$('[data-nine="fr"]').type('Porte fermée'); p.$('[data-nine="en"]').type('Gate closed now');
+  assert.deepEqual(last, { en: 'Gate closed now', fr: 'Porte fermée' }, 'once');
   // a real board opens the same window
   assert.match(BOARD_EDITOR, /host\.languagesWindow\(now\.props\.text, /);
   assert.match(STUDIO, /wordsLine: wordsLine, languagesWindow: languagesWindow,/);
@@ -1102,6 +1151,36 @@ test('a design as it is on the TVs is not published again after a reload; a chan
   assert.equal(await run(2), 1, 'another computer published since');
   doc.modules[0].layout.x += 1;
   assert.equal(await run(3), 1);
+  // published from this page; then a colleague puts another version on the TVs
+  const step = tvStep(doc, TVS());
+  await step.box.publishOnce(); await step.box.publishOnce();
+  assert.equal(step.sent.length, 1);
+  step.box.cloud.docs.a.published = { version: 2 };
+  await step.box.publishOnce();
+  assert.equal(step.sent.length, 2, 'theirs is on the TVs, not this one');
+});
+
+test('"Send the change" names the TVs that show it now, not those of when the page was opened; on none of them it says so and sends nothing', async () => {
+  const shows = (codes) => Object.fromEntries(Object.entries(TVS()).map(([code, tv]) => [code, codes.includes(code) ? { ...tv, board: 'checkin', design: 'a' } : tv]));
+  const send = async (before, now, read) => {
+    const doc = whole('checkin', 'Desk', 'a'), step = tvStep(doc, now, Object.assign({ view: 'start', updateSaveState() {}, putOnTv(again) { step.box.tv.send = again === true; step.box.tvNext(); } }, read));
+    step.box.cloud.docs.a = { id: 'a', updatedAt: 9, published: { version: 1, publishedAt: 1 } };
+    step.box.cloud.screens = Object.entries(before).map(([code, tv]) => Object.assign({ code, airport: 'YQM' }, tv));
+    step.dialog.showModal(); step.box.tv.send = true;
+    step.box.tvSend(); for (let i = 0; i < 12; i++) await soon();
+    return step;
+  };
+  let step = await send(shows(['GATE44']), shows(['GATE44', 'DESK24']));
+  assert.deepEqual([step.title(), step.sent.length], ['Done', 1]); assert.match(step.says(), /The TVs show the change within about a minute\./);
+  step = await send(shows(['GATE44', 'DESK24']), shows(['DESK24']));
+  assert.match(step.says(), /Porter desk shows the change within about a minute\./);
+  step = await send(shows(['GATE44']), TVS());
+  assert.deepEqual([step.title(), step.sent.length], ['No TV shows it now', 0]);
+  step.button('Put it on a TV').click(); for (let i = 0; i < 6; i++) await soon();
+  assert.equal(step.title(), 'Which TV?');
+  // the list cannot be read just now: the change goes out all the same, to the TVs the page knows of
+  step = await send(shows(['GATE44']), shows(['GATE44']), { cloudRefusal: () => 'not read', api: () => soon().then(() => ({ status: 503, data: {} })) });
+  assert.equal(step.title(), 'Done'); assert.match(step.says(), /Gate 4 shows the change/);
 });
 
 // ═══ NOTHING IS LOST ══════════════════════════════════════════════════════
