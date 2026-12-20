@@ -51,6 +51,9 @@ button,input,select,textarea{font:inherit}
 .tool:disabled:hover{background:transparent;border-color:transparent}
 .tool:focus-visible{outline:2px solid var(--blue);outline-offset:1px}
 .tool-sep{width:1px;margin:6px 4px;background:var(--line)}
+/* a section (Templates, Assets, Displays, Live) is open: no canvas, so none of its tools */
+.studio-app.has-tools-away{grid-template-rows:auto minmax(0,1fr) auto}
+.has-tools-away .studio-toolbar,.has-tools-away .bottom-tools{display:none}
 
 /* ── Workspace ── */
 .studio-workspace{min-height:0;display:grid;grid-template-columns:196px minmax(0,1fr) 282px}
@@ -111,10 +114,10 @@ button,input,select,textarea{font:inherit}
 .module-card small{color:var(--muted);font-size:8.5px}
 .module-card>span:last-child{color:var(--muted)}
 .module-card .module-code{width:30px;height:30px}
-.create-module{width:calc(100% - 24px);min-height:52px;margin:12px;padding:9px;text-align:left;border:1px dashed var(--line-strong);border-radius:7px;background:var(--field-bg);color:var(--text);cursor:pointer}
-.create-module small{display:block;color:var(--muted);font-size:7.5px;letter-spacing:.1em}
-.create-module strong{font-size:10.5px}
-.create-module span{float:right;font-size:16px;color:var(--muted)}
+.create-module{display:flex;align-items:center;gap:8px;width:calc(100% - 24px);min-height:40px;margin:12px;padding:8px 12px;text-align:left;border:1px dashed var(--line-strong);border-radius:7px;background:var(--field-bg);color:var(--text);cursor:pointer}
+.create-module strong{font-size:12px}
+.create-module span{font-size:16px;color:var(--muted)}
+.inspector-note{margin:9px 0;color:var(--muted);font-size:11px;line-height:1.5}
 
 /* ── Bottom bar ── */
 .studio-bottombar{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;min-height:44px;padding:5px 14px;background:var(--panel);border-top:1px solid var(--line)}

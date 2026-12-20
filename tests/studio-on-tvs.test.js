@@ -1110,7 +1110,7 @@ test('the Studio saves for the airport, offers a design only in this browser onc
   assert.match(lift(STUDIO, 'renderTemplateWorkspace'), /Only in this browser/);
   assert.match(lift(STUDIO, 'renderTemplateWorkspace'), /data-save-document=/);
   // pictures: to the media library, by their address
-  assert.match(lift(STUDIO, 'uploadPicture'), /api\('POST', '\/api\/media-library\/upload\?category=airport-logo&label=' \+ encodeURIComponent\(label\), file, type\)/);
+  assert.match(lift(STUDIO, 'uploadPicture'), /api\('POST', '\/api\/media-library\/upload\?category=' \+ encodeURIComponent\(kind \|\| 'airport-logo'\) \+ '&label=' \+ encodeURIComponent\(label\), file, type\)/);
   assert.doesNotMatch(STUDIO, /readAsDataURL/, 'no picture is pasted into a design');
   // the Displays list is the real screens, and each has its Design
   const displays = lift(STUDIO, 'renderDisplaysWorkspace');
@@ -1478,4 +1478,28 @@ test('the Studio weighs its draft against the airport copy by the server time, n
   // (and the Template Designer itself is retired since v24238)
   assert.ok(!fs.existsSync(path.join(ROOT, 'fids-current', 'js', 'studio-compat.js')));
   assert.doesNotMatch(STUDIO_PAGE, /studio-compat/);
+});
+
+test('how a part comes on is kept by the server and played by the TV', async () => {
+  const w = await world();
+  const admin = await w.token('admin');
+  const keep = async (props) => {
+    const doc = design('lobby-look', 'fids', nine('Hall'));
+    Object.assign(doc.modules.find((m) => m.type === 'flight-table').props, props);
+    const r = await w.call('PUT', at('lobby-look'), { document: doc }, admin);
+    if (r.status !== 200) return r.json.error;
+    const kept = r.json.document.modules.find((m) => m.type === 'flight-table').props;
+    return { entrance: kept.entrance, entranceMs: kept.entranceMs };
+  };
+  assert.deepEqual(await keep({ entrance: 'slide', entranceMs: 1500 }), { entrance: 'slide', entranceMs: 1500 });
+  assert.deepEqual(await keep({ entrance: 'fade', entranceMs: 90000 }), { entrance: 'fade', entranceMs: 3000 });
+  assert.equal(typeof await keep({ entrance: 'spin' }), 'string', 'a way nobody made is refused');
+  const doc = design('lobby-look', 'fids', nine('Hall'));
+  doc.modules.find((m) => m.type === 'flight-table').props.entrance = 'fade';
+  await saveAndPublish(w, 'admin', doc);
+  const lines = { HALL22: { claimed: true, id: 'HALL22', name: 'Hall', airport: 'YQM', board: 'fids', gate: '', belt: '', choices: { langs: ['en'] }, design: 'lobby-look' } };
+  const answer = answerFrom(server(w, lines));
+  await answer.prime([API + '/api/screens/HALL22', API + '/api/studio/live/YQM/lobby-look', API + '/api/dry-dock']);
+  const tv = await playerTv('?ap=YQM&screen=HALL22&design=lobby-look', answer, {});
+  assert.match(tv.nodes.playerFrame.innerHTML, /cm-in-fade" data-module-id="[^"]*" data-module-type="flight-table"/, 'on the first drawing');
 });

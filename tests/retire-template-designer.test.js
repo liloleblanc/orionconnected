@@ -172,7 +172,7 @@ test('the old staff menu carries one link, Open the Display Studio, for the airp
   assert.match(read('fids-current', 'css', 'menu.css'), /\.studio-menu-card \{/);
   assert.doesNotMatch(read('fids-current', 'css', 'menu.css'), /dgn-/);
   // its address, made when it is pressed
-  const ctx = { document: { getElementById: () => null }, sessionStorage: mem(), localStorage: mem() };
+  const ctx = { document: { getElementById: () => null }, sessionStorage: mem(), localStorage: mem(), URLSearchParams };
   vm.createContext(ctx);
   vm.runInContext(lift(MENU, 'cuStudioAddress') + '\n' + lift(MENU, '_cuWireStudioLink'), ctx);
   assert.equal(ctx.cuStudioAddress(), 'studio/', 'no airport known: the Studio decides');
@@ -182,6 +182,16 @@ test('the old staff menu carries one link, Open the Display Studio, for the airp
   assert.equal(ctx.cuStudioAddress(), 'studio/?ap=YQM', 'the board shown wins');
   ctx.document.getElementById = (id) => (id === 'apSel' ? { value: 'Y"><x' } : null);
   assert.equal(ctx.cuStudioAddress(), 'studio/', 'nothing but letters and digits reaches the address');
+  // and where it is opened from: the board, and the gate of a gate board
+  ctx.document.getElementById = (id) => (id === 'apSel' ? { value: 'YQM' } : null);
+  const from = (pathname, search) => { ctx.location = { pathname, search: search || '' }; return ctx.cuStudioAddress(); };
+  assert.equal(from('/gids.html', '?ap=YQM&gate=4'), 'studio/?ap=YQM&from=gids&gate=4');
+  assert.equal(from('/gids', '?gate=E53'), 'studio/?ap=YQM&from=gids&gate=E53');
+  assert.equal(from('/gids', '?gate=%22%3E'), 'studio/?ap=YQM&from=gids', 'a gate is a gate, or left out');
+  assert.equal(from('/bids', '?gate=4'), 'studio/?ap=YQM&from=bids', 'a belt board has no gate');
+  assert.equal(from('/fids.html'), 'studio/?ap=YQM&from=fids');
+  assert.equal(from('/home.html'), 'studio/?ap=YQM', 'no other page is a way back');
+  delete ctx.location;
   // wired on the link, before the browser follows it
   ctx.document.getElementById = (id) => (id === 'apSel' ? { value: 'YHZ' } : null);
   const heard = {};
@@ -481,7 +491,7 @@ test('designs kept at fids.orionconnected.com/studio/ before move to the airport
   }
   assert.ok(PLAYER.includes("const PUBLISHED_KEY = '" + Schema.PUBLISHED_KEY + "';"));
   // the changed files are asked for again
-  for (const page of ['index.html', 'player.html']) assert.match(read('fids-current', 'studio', page), /studio-schema\.js\?v=10"/, page);
+  for (const page of ['index.html', 'player.html']) assert.match(read('fids-current', 'studio', page), /studio-schema\.js\?v=11"/, page);
 });
 
 test('the player opens for the airport the Studio opens for, and its list keeps it', () => {
@@ -528,7 +538,7 @@ test('the words over an ad\'s picture are as big as a plain ad\'s', () => {
   assert.ok(css.includes('.fx-ad-picture .mod-band b{font-size:1.75em}'), 'the headline as a plain ad\'s (3.2 x 1.75 = 5.6)');
   assert.ok(css.includes('.fx-ad-picture .mod-band span{font-size:.8125em}'), 'the line as a plain ad\'s (3.2 x .8125 = 2.6)');
   assert.match(css, /\.fx-ad-picture \.mod-band\{flex-wrap:wrap;/, 'on two lines rather than cut');
-  for (const page of ['index.html', 'player.html']) assert.match(read('fids-current', 'studio', page), /studio-canvas\.css\?v=8"/, page);
+  for (const page of ['index.html', 'player.html']) assert.match(read('fids-current', 'studio', page), /studio-canvas\.css\?v=9"/, page);
 });
 
 test('the canvas background: a colour and a picture under every module, nothing when unset', () => {

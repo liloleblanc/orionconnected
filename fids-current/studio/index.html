@@ -5,11 +5,11 @@
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Orion Airport Display Studio</title>
-  <link rel="stylesheet" href="../css/studio.css?v=8">
-  <link rel="stylesheet" href="../css/studio-modules.css?v=7">
-  <link rel="stylesheet" href="../css/studio-sections.css?v=9">
+  <link rel="stylesheet" href="../css/studio.css?v=9">
+  <link rel="stylesheet" href="../css/studio-modules.css?v=8">
+  <link rel="stylesheet" href="../css/studio-sections.css?v=10">
   <link rel="stylesheet" href="../css/studio-pilot.css?v=2">
-  <link rel="stylesheet" href="../css/studio-canvas.css?v=8">
+  <link rel="stylesheet" href="../css/studio-canvas.css?v=9">
 </head>
 <body>
   <!-- v24277: what the page opens on: what to make, and the designs there are -->
@@ -105,9 +105,9 @@
         <div class="inspector-tabs" id="studioInspectorTabs"><button data-tab="build">Build</button><button class="is-active" data-tab="design">Design</button><button data-tab="data">Data</button><button data-tab="languages">Lang</button><button data-tab="motion">Motion</button></div>
         <div id="studioBuildPane" hidden>
           <div class="library-tabs" role="tablist"><button class="is-active" data-library-tab="modules">Modules</button><button data-library-tab="blocks">Blocks</button><button data-library-tab="layers">Layers</button></div>
-          <label class="search-field"><span>⌕</span><input id="studioSearch" placeholder="Search modules"></label>
+          <label class="search-field"><span>⌕</span><input id="studioSearch" placeholder="Search here" aria-label="Search the modules and blocks"></label>
           <div class="module-list" id="studioModules"></div>
-          <button class="create-module" id="studioCreateModule"><small>EXTENSIBLE PLATFORM</small><strong>Create a module</strong><span>＋</span></button>
+          <button class="create-module" id="studioAddHere"><span>＋</span><strong>Add to this display</strong></button>
         </div>
         <div id="studioInspectorBody"></div>
       </aside>
@@ -146,15 +146,15 @@
   <div class="studio-toast" id="studioToast" role="status"></div>
 
   <!-- the one store for passenger words: a screen speaks the language it shows -->
-  <script src="../js/board-strings.js?v=24276"></script>
-  <script src="../js/studio-airports.js?v=24276"></script>
-  <script src="../js/studio-data.js?v=24276"></script>
-  <script src="../js/studio-schema.js?v=10"></script>
+  <script src="../js/board-strings.js?v=24277"></script>
+  <script src="../js/studio-airports.js?v=24277"></script>
+  <script src="../js/studio-data.js?v=24277"></script>
+  <script src="../js/studio-schema.js?v=11"></script>
   <!-- the tables of the boards (fids-core.js AIRLINE_NAME and the art of its rows): a Studio row names its airline as the boards do -->
-  <script src="../js/shared-names.js?v=24276"></script>
-  <script src="../js/studio-render.js?v=24276"></script>
+  <script src="../js/shared-names.js?v=24277"></script>
+  <script src="../js/studio-render.js?v=24277"></script>
   <!-- the sign-in of the boards: designs are saved for the airport (v24254) -->
-  <script src="../js/auth.js?v=24276"></script>
-  <script src="../js/studio.js?v=24276"></script>
+  <script src="../js/auth.js?v=24277"></script>
+  <script src="../js/studio.js?v=24277"></script>
 </body>
 </html>

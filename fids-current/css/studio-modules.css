@@ -22,6 +22,14 @@
 .canvas-module{font-size:calc(10 * var(--dp));line-height:1.15;overflow-wrap:normal;word-break:normal;hyphens:manual}
 .canvas-module,.canvas-module *,.cm-emergency,.cm-emergency *{box-sizing:border-box}
 
+/* v24277 — how a part comes on (the Motion tab; studio-render.js entranceOf).
+   A screen set to show less motion has it there at once. */
+@keyframes cm-in-fade{from{opacity:0}}
+@keyframes cm-in-slide{from{opacity:0;transform:translateY(calc(70 * var(--dp)))}}
+.cm-in-fade{animation:cm-in-fade .8s ease-out backwards}
+.cm-in-slide{animation:cm-in-slide .8s cubic-bezier(.2,.7,.3,1) backwards}
+@media (prefers-reduced-motion:reduce){.cm-in-fade,.cm-in-slide{animation:none}}
+
 .preview-ad,.preview-panel{border:1px solid #24476d;border-radius:.6em;background:#07172a;overflow:hidden}
 .status-good{color:var(--green,#39d98f)}
 .status-warn{color:var(--yellow,#f9c20b)}

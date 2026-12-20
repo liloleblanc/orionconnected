@@ -207,6 +207,7 @@
   // again only when one of them changes
   let sceneDrawn = 'default';
   let turnsDrawn = '';
+  let partsOn = {};   // since when each part is on the screen (renderFrame)
   function turnsAt(scene, rows, nowMs) {
     const context = { family: documentModel.family, rows: rows, nowMs: nowMs };
     return Render.effectiveModules(documentModel, scene).map(function (module) { return Render.turnOf(module, context); }).join('|');
@@ -238,7 +239,11 @@
     // sized in them (css/studio-modules.css --dp), so a 1920-wide TV draws
     // the type of the boards, whatever size the editor showed it at
     if (typeof frame.style.setProperty === 'function') frame.style.setProperty('--canvas-w', String(documentModel.canvas.width));
+    partsOn = Render.partsSince(partsOn, documentModel, scene, nowMs);
     frame.innerHTML = Render.canvasHTML(documentModel, {
+      // since when each part is on: how it comes on is drawn once (the Motion
+      // tab of the Studio)
+      since: partsOn,
       airport: documentModel.airport,
       family: documentModel.family,
       canvas: documentModel.canvas,
@@ -297,7 +302,7 @@
     const namesReady = new Promise(function (done) {
       if (window.FIDS_SHARED_OFF_BOARD) { done(); return; }
       const names = document.createElement('script');
-      names.src = '../js/shared-names.js?v=24276';
+      names.src = '../js/shared-names.js?v=24277';
       names.async = true;
       names.addEventListener('load', function () { done(); });
       names.addEventListener('error', function () { done(); });
@@ -305,7 +310,7 @@
     });
     pilotRouterPromise = new Promise(function (resolve, reject) {
       const script = document.createElement('script');
-      script.src = '../js/feed-router.js?v=24276';
+      script.src = '../js/feed-router.js?v=24277';
       script.async = true;
       script.addEventListener('load', function () {
         if (typeof window.adbFetch === 'function') namesReady.then(function () { resolve(window.adbFetch); });

@@ -1130,9 +1130,8 @@ function _fidsScreenId() {
 // v24277 - a check-in TV plays a check-in design of the Studio. With none, or
 // one that cannot play, its normal board is the departures of its airport.
 // screen.html and studio/player.html pick the same page: if one of them
-// differed, the TV would go back and forth between two pages. (The tour,
-// rotate.html, does not know check-in yet: it sends such a TV to a gate board,
-// whose own poll brings it here within half a minute.)
+// differed, the TV would go back and forth between two pages. The tour,
+// rotate.html, sends such a TV to the same page.
 function _fidsScreenBoardPage(board) {
   return board === 'fids' || board === 'checkin' ? 'fids.html' : board === 'bids' ? 'bids.html' : 'gids.html';
 }
@@ -43083,7 +43082,7 @@ try { if (typeof window !== 'undefined') { window._gateLbl = _gateLbl; window._G
 
 // On-screen BUILD TAG (bottom-left, faint) — ends the 'which build am I
 // looking at' guessing during preview reviews. Bump with the cache token.
-var FIDS_BUILD_TAG = 'v24276';
+var FIDS_BUILD_TAG = 'v24277';
 // v23333 — THE SECOND STREAM MOVES TO THE AIRPORT TOUR. The stream box loads
 // rotate.html?ap=MIA&stream=2 once and keeps that page for weeks; only the
 // boards inside it reload on a build-tag change (this line). Miami has had

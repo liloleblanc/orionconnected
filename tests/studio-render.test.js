@@ -445,3 +445,81 @@ test('check-in: no waiting time that nobody measured: a TV shows the words staff
   assert.match(editor, /ck-example/);
   assert.doesNotMatch(/data-fit>([^<]*)</.exec(editor)[1], /\d/, 'and no number there either');
 });
+
+test('a part that is picked stays where it is in the pile: its frame is above the picture, not the part', () => {
+  const doc = Schema.newDocument({ family: 'fids' });
+  const first = doc.modules[0].id;
+  const z = (html, id) => (new RegExp('data-module-id="' + id + '"[^>]*style="[^"]*z-index:(\\d+)').exec(html) || [])[1];
+  const at = (id) => z(Render.canvasHTML(doc, context({ editing: true, selectedId: id })), first);
+  assert.equal(at(first), at(null), 'picked or not, as the TV shows it');
+  const html = Render.canvasHTML(doc, context({ editing: true, selectedId: first }));
+  const frame = html.indexOf('class="cm-frame" data-frame="' + first + '"');
+  assert.ok(frame > html.lastIndexOf('data-module-id='), 'one frame, after every part');
+  assert.equal((html.slice(frame).match(/data-handle="/g) || []).length, 8);
+  assert.equal((html.slice(0, frame).match(/data-handle="/g) || []).length, 0);
+  assert.doesNotMatch(Render.canvasHTML(doc, context({ editing: false, selectedId: first })), /cm-frame/, 'never on a TV');
+  const style = /data-frame="[^"]*" style="([^"]*)"/.exec(html)[1];
+  const l = doc.modules[0].layout;
+  for (const part of ['left:' + l.x + '%', 'top:' + l.y + '%', 'width:' + l.w + '%', 'height:' + l.h + '%']) assert.ok(style.includes(part), part);
+});
+
+test('how a part comes on: it plays once, from when the part is on the screen, and drawing the picture again does not start it over', () => {
+  const doc = Schema.newDocument({ family: 'fids' });
+  const [a, b] = doc.modules;
+  a.props.entrance = 'fade';
+  b.props = { ...b.props, entrance: 'slide', entranceMs: 1500 };
+  const tag = (html, id) => new RegExp('<div class="([^"]*)" data-module-id="' + id + '"[^>]*style="([^"]*)"').exec(html);
+  const on = Render.partsSince({}, doc, 'default', 1000);
+  assert.deepEqual(Object.keys(on).sort(), doc.modules.filter((m) => m.enabled !== false).map((m) => m.id).sort());
+  const at = (nowMs, since) => Render.canvasHTML(doc, context({ since: since || on, nowMs }));
+  let t = tag(at(1000), a.id);
+  assert.match(t[1], /\bcm-in-fade\b/); assert.match(t[2], /animation-duration:800ms;animation-delay:-0ms/);
+  t = tag(at(1300), b.id);
+  assert.match(t[1], /\bcm-in-slide\b/); assert.match(t[2], /animation-duration:1500ms;animation-delay:-300ms/, 'drawn again: it goes on from where it is');
+  assert.doesNotMatch(tag(at(1900), a.id)[1], /cm-in-/, 'over');
+  // the next drawing keeps the time of what is still there; a part a state switches on starts then
+  doc.scenes.push(Schema.normalizeScene({ id: 'late', label: 'Late', overrides: { [b.id]: { enabled: false } } }, 4));
+  const hidden = Render.partsSince(on, doc, 'late', 5000);
+  assert.equal(hidden[a.id], 1000); assert.ok(!(b.id in hidden));
+  assert.equal(Render.partsSince(hidden, doc, 'default', 9000)[b.id], 9000);
+  // no time given (a small picture, a TV of before), or a way nobody made: nothing moves
+  assert.doesNotMatch(Render.canvasHTML(doc, context({ nowMs: 1000 })), /cm-in-/);
+  a.props.entrance = 'spin" onload="x';
+  assert.doesNotMatch(at(1000), /spin|onload/);
+  const css = read('fids-current/css/studio-modules.css');
+  for (const name of ['cm-in-fade', 'cm-in-slide']) assert.match(css, new RegExp('@keyframes ' + name));
+  assert.match(css, /prefers-reduced-motion: ?reduce\)[^@]*cm-in-/, 'a screen set to show less motion has it there at once');
+});
+
+test('Surface is behind words and a clock too, and is offered only for the parts that take it', () => {
+  const doc = Schema.newDocument({ family: 'fids' });
+  for (const type of ['text', 'clock', 'box']) doc.modules.push(Schema.normalizeModule({ type, order: 20, props: { surface: 'glass', text: 'Hello' }, layout: { x: 1, y: 1, w: 20, h: 10 } }, 'fids', 20));
+  const html = Render.canvasHTML(doc, context());
+  const cls = (type) => new RegExp('<div class="([^"]*)"[^>]*data-module-type="' + type + '"').exec(html)[1];
+  assert.match(cls('text'), /mod-surface-glass/); assert.match(cls('clock'), /mod-surface-glass/); assert.doesNotMatch(cls('box'), /surface/);
+  for (const type of ['flight-table', 'claim-table', 'gate-flight', 'text', 'clock']) {
+    const family = type === 'gate-flight' ? 'gids' : type === 'claim-table' ? 'bids' : 'fids';
+    const draw = (surface) => Render.moduleHTML(Schema.normalizeModule({ id: 'm', type, order: 1, props: surface ? { surface, text: 'Hello' } : { text: 'Hello' }, layout: { x: 1, y: 1, w: 50, h: 50 } }, family, 1), context({ family }));
+    assert.ok(Render.takesSurface(type), type);
+    assert.notEqual(draw('solid'), draw(''), type + ' is drawn with it');
+  }
+  for (const type of ['airport-header', 'ramp-milestones', 'box', 'image', 'weather']) assert.ok(!Render.takesSurface(type), type);
+});
+
+test('a French screen writes the airport in French, from the store of the boards; a name of its own stays', () => {
+  const doc = Schema.newDocument({ family: 'checkin' });
+  const draw = (language, name) => Render.canvasHTML(doc, context({ family: 'checkin', language, airport: { id: 'yqm', iata: 'YQM', name: name || Strings.bs('apHdrYQM', 'en') } }));
+  for (const lang of NINE) assert.ok(draw(lang).includes(Render.escapeHTML(Strings.bs('apHdrYQM', lang))), lang);
+  assert.ok(!draw('fr').includes(Strings.bs('apHdrYQM', 'en')));
+  assert.ok(draw('fr', 'Moncton Flight College').includes('Moncton Flight College'));
+  // the header of a flight list, and a line that names the airport
+  const list = Schema.newDocument({ family: 'fids' });
+  list.modules.push(Schema.normalizeModule({ type: 'text', order: 20, props: { text: { fr: 'Ici : {airport.name}' } }, layout: { x: 1, y: 1, w: 20, h: 10 } }, 'fids', 20));
+  const fr = Render.canvasHTML(list, context({ language: 'fr' }));
+  assert.ok(fr.split(Render.escapeHTML(Strings.bs('apHdrYQM', 'fr'))).length >= 3);
+});
+
+test('check-in: a flight number is written as on the boards, also when the feed has no space in it', () => {
+  const seen = (number) => { const d = desk({}, { rows: { departures: [[number, 'Montréal', '4', '8:15 PM', 'On time']], arrivals: [] } }); return flightsOf(d.part('flight-assignment'))[0]; };
+  for (const [from, to] of [['AC659', 'AC 659'], ['AC 659', 'AC 659'], ['9K1234', '9K 1234'], ['PD2370', 'PD 2370'], ['JZA659', 'JZA659']]) assert.equal(seen(from), to);
+});

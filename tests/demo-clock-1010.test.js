@@ -205,10 +205,12 @@ test('every clock on the boards goes through clockNow; the dates and rows keep t
 test('the Studio is a preview: its clock reads 10:10', () => {
   const studio = read('js/studio.js');
   assert.match(studio, /window\.BoardStrings\.setDemoClock\(true\)/);
-  assert.match(studio, /time = shown\.toLocaleTimeString\('en-CA', \{ hour: 'numeric', minute: '2-digit', timeZone: timezone \}\);/);
-  assert.match(studio, /minutes = Number\(parts\[0\]\) \* 60 \+ Number\(parts\[1\]\);/, 'the scene rules keep the real minutes');
+  // v24277 — in the words and the form of the TV (studio-easy.test.js runs both)
+  assert.match(studio, /const shown = BoardStrings\.clockNow\(now, timezone\);/);
+  assert.match(studio, /time: BoardStrings\.time\(shown, lang, zone\),/);
+  assert.match(studio, /const parts = BoardStrings\.time\(now, 'fr', zone\)\.split\(':'\);/, 'the scene rules keep the real minutes');
   // v24238 — the 24-hour form a clock block may choose reads the same 10:10
-  assert.match(studio, /time24 = shown\.toLocaleTimeString\('en-GB'/);
+  assert.match(studio, /time24: BoardStrings\.time\(shown, lang, zone, \{ clock24: true \}\),/);
   // the Designer's page held the convention itself, until v24238 retired it
   assert.equal(fs.existsSync(path.join(ROOT, 'js', 'designer.js')), false);
 });

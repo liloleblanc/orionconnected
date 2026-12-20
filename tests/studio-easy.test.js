@@ -96,7 +96,7 @@ test('the page opens on "What do you want to make?" with four kinds, an empty sc
 test('every id the easy way reaches for is on the page, once', () => {
   const ids = new Set([...STUDIO.matchAll(/\$\('#((?:easy|studio)[A-Za-z]+)/g)].map((m) => m[1]));
   // drawn by the script itself, inside its windows and panels
-  const drawn = new Set([...STUDIO.matchAll(/id="([A-Za-z]+)"/g)].map((m) => m[1]));
+  const drawn = new Set([...STUDIO.matchAll(/id="([A-Za-z]+)"|\.id = '([A-Za-z]+)'/g)].map((m) => m[1] || m[2]));
   let seen = 0;
   for (const id of ids) {
     if (drawn.has(id)) continue;
@@ -240,7 +240,7 @@ test('Esc in a field only leaves the field; an open window closes itself', () =>
 // ═══ THE SIMPLE VIEW ══════════════════════════════════════════════════════
 
 const panelBox = (doc) => studio(
-  ['partControls', 'wordControl', 'languageLine', 'languagesLeft', 'wordIn', 'logoControl', 'swatches', 'choiceRow', 'sizeNow', 'nearestSize', 'countersOf', 'counterRange', 'airlineOptions', 'airlineChoices', 'airlineNow', 'mainLanguage', 'languageOf', 'hiddenParts'],
+  ['partControls', 'wordControl', 'languageLine', 'languagesLeft', 'wordIn', 'logoControl', 'swatches', 'choiceRow', 'sizeNow', 'nearestSize', 'countersOf', 'counterRange', 'counterControls', 'airlineOptions', 'airlineChoices', 'airlineNow', 'mainLanguage', 'languageOf', 'hiddenParts'],
   ['PLAIN_NAMES', 'WORD_LABELS', 'COLOURS', 'SIZES', 'WORD_SIZES', 'BOX_SIZES', 'COUNTERS_MOST'],
   { documentModel: doc, escapeHTML: Render.escapeHTML, airlinesToday: null, askAirlinesToday() {}, previewLanguage: 'en', window: SHARED }
 );
@@ -290,7 +290,7 @@ test('counters: from, to, the ones that are closed, in the names the TVs read; 1
   assert.deepEqual(plain(counterRange(9, 3)), { from: 9, to: 9, cut: false });
   assert.deepEqual(plain(countersOf({ counters: 6 })), { from: 1, to: 6, cut: false }, 'a design from before counts from 1');
   assert.deepEqual(plain(countersOf({ counters: 6, counterFrom: 20, counterTo: 22 })), { from: 20, to: 22, cut: false });
-  const bind = lift(STUDIO, 'bindEasyPanel');
+  const bind = lift(STUDIO, 'bindCounters');
   for (const name of ['counterFrom', 'counterTo', 'closedCounters']) assert.ok(bind.includes("commitProp(module, '" + name + "'"), name);
   const doc = design('checkin', 'A', 'a');
   const part = doc.modules.find((m) => m.type === 'counter-status');
@@ -309,7 +309,7 @@ test('airlines: the ones flying today first, then every passenger airline of the
   assert.ok(!choices.all.some((a) => a.code === 'AC' || SHARED.FIDS_SHARED_OFF_BOARD.includes(a.code)));
   assert.ok(choices.all.every((a) => a.name && /^[A-Z0-9]{2}$/.test(a.code)));
   const doc = design('checkin', 'A', 'a');
-  const box = studio(['setAirline', 'airlineNow'], [], { documentModel: doc });
+  const box = studio(['setAirline', 'airlineNow', 'commitProp', 'overrideTargetScene', 'overrideEntry'], [], { documentModel: doc, selectedScene: 'default' });
   box.setAirline('PD');
   assert.deepEqual(doc.modules.filter((m) => m.props.airline).map((m) => m.type).sort(), ['airline-brand', 'flight-assignment'], 'the name and the flights are of one airline');
   assert.equal(box.airlineNow(), 'PD');
@@ -562,4 +562,167 @@ test('nothing is off to the side: no least width, side by side from 1000 px, one
   assert.match(small, /\.studio-bottombar\{position:sticky;bottom:0/, 'Save & publish stays in sight');
   for (const bar of ['studio-topbar', 'studio-toolbar', 'studio-bottombar']) assert.match(CSS, new RegExp('\\.' + bar + '\\{display:flex;flex-wrap:wrap'), bar);
   assert.match(HTML, /<meta name="viewport" content="width=device-width, initial-scale=1">/);
+});
+
+// ═══ EVERY CONTROL DOES WHAT IT SAYS (both views) ═════════════════════════
+
+const ordered = (doc) => doc.modules.slice().sort((a, b) => a.order - b.order).map((m) => m.type);
+test('Forward and Backward pass the next part the picked one lies on, and say when there is none left', () => {
+  const doc = design('fids', 'A', 'a');
+  const add = (type, order, layout) => { const m = Schema.normalizeModule({ type, order, props: {}, layout }, 'fids', order); doc.modules.push(m); return m; };
+  const box = add('box', 10, { x: 0, y: 0, w: 20, h: 20 }), far = add('clock', 11, { x: 70, y: 70, w: 20, h: 20 }), over = add('text', 12, { x: 10, y: 10, w: 20, h: 20 });
+  const run = studio(['stepInOrder', 'topOrder'], [], { documentModel: doc });
+  const touches = (o) => o === over || o.type === 'airport-header';
+  assert.equal(run.stepInOrder(box, 1, touches), true);
+  assert.ok(ordered(doc).indexOf('box') > ordered(doc).indexOf('text'), 'past the clock it does not touch, over the words');
+  assert.equal(run.stepInOrder(box, 1, touches), false, 'in front already');
+  assert.equal(new Set(doc.modules.map((m) => m.order)).size, doc.modules.length, 'each has its own place');
+  assert.equal(run.topOrder(), doc.modules.length);
+  assert.ok(far);
+  const shift = lift(STUDIO, 'shiftSelected');
+  assert.match(shift, /in front of everything already/); assert.match(shift, /behind everything already/);
+});
+
+test('a deleted part leaves nothing picked, so a second press deletes nothing else; the states forget it', () => {
+  for (const view of ['simple', 'full']) {
+    const doc = design('fids', 'A', 'a');
+    const [head, table] = doc.modules;
+    doc.scenes[1].overrides = { [table.id]: { enabled: false } };
+    const said = [];
+    const box = studio(['removeModule', 'overrideTargetScene'], [], { documentModel: doc, selectedScene: 'default', selectedModuleId: table.id, view, renderModulesPane() {}, renderCanvas() {}, renderInspector() {}, saveDraft: (m) => said.push(m) });
+    box.removeModule(table);
+    assert.equal(box.selectedModuleId, null, view);
+    assert.ok(doc.modules.length >= 2 && doc.modules.includes(head) && !doc.modules.includes(table));
+    assert.ok(!(table.id in (doc.scenes[1].overrides || {})));
+    assert.equal(said.length, 1);
+  }
+  assert.match(lift(STUDIO, 'onKeyDown'), /event\.key === 'Delete' \|\| event\.key === 'Backspace'[\s\S]{0,80}removeModule\(module\)/);
+});
+
+test('one step back gives the panel the design it went back to, also with the cursor in a field', () => {
+  const doc = design('fids', 'A', 'a');
+  const calls = [];
+  const box = studio(['restoreSnapshot'], [], { documentModel: doc, documentSnapshot: () => JSON.stringify(doc), historySnapshot: null, selectedModuleId: 'gone', selectedScene: 'default', persistDraft() {}, render() { calls.push('render'); }, renderEasyPanel: (always) => calls.push(always), updateHistoryButtons() {} });
+  box.restoreSnapshot(JSON.stringify(doc));
+  assert.deepEqual(calls, ['render', true]);
+  assert.equal(box.selectedModuleId, null, 'what is gone is not picked, and nothing is picked in its place');
+});
+
+test('the safe area is where the templates are: touching a part never makes it narrower', () => {
+  const SAFE = /const SAFE_INSET = (\d+);/.exec(STUDIO)[1];
+  assert.match(read('fids-current', 'css', 'studio-canvas.css'), new RegExp('\\.cm-safe\\{position:absolute;inset:' + SAFE + '%;'), 'the line drawn is the one that is kept');
+  for (const family of Object.keys(Schema.DISPLAY_FAMILIES)) {
+    const doc = design(family, 'A', 'a');
+    const box = studio(['clampLayout', 'moduleKeepsSafe'], ['SAFE_INSET'], { documentModel: doc, moduleDefinition: (m) => Schema.MODULE_REGISTRY[family].find((d) => d.type === m.type) });
+    for (const m of doc.modules) assert.deepEqual(plain(box.clampLayout(m.layout, box.moduleKeepsSafe(m))), plain({ x: m.layout.x, y: m.layout.y, w: m.layout.w, h: m.layout.h }), family + ' ' + m.type);
+  }
+  assert.match(lift(STUDIO, 'onKeyDown'), /It is at the edge of the screen already\./, 'an arrow that cannot move it says so');
+});
+
+test('every tab, section and button of More tools does something: no promise, no stand-in', () => {
+  const seen = STUDIO.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|\s)\/\/[^\n]*/g, '') + HTML.replace(/<!--[\s\S]*?-->/g, '');
+  assert.doesNotMatch(seen, /coming soon|arrives? (?:with|in) |will connect|publishing phase|not (?:yet )?available|next phase|Validation<\/|Create a module/i);
+  // Blocks: each free block, with a button that adds it
+  const blocks = lift(STUDIO, 'renderModulesPane');
+  assert.match(blocks, /Schema\.BUILDING_BLOCKS\.filter/); assert.match(blocks, /addModuleOfType\(button\.dataset\.addHere\)/);
+  assert.match(STUDIO, /\$\('#studioAddHere'\)\.addEventListener\('click', openModulePalette\)/);
+  // a column is a column: its handler reached every chip of the tab (align, picture)
+  assert.match(lift(STUDIO, 'bindInspector'), /'#studioInspectorBody \[data-col\]'/);
+  // the seconds of a language are the player's
+  assert.match(lift(STUDIO, 'bindInspector'), /languages\.rotationSeconds = Math\.min\(60, Math\.max\(4,/);
+  assert.match(read('fids-current', 'js', 'studio-player.js'), /rotationCounter < \(documentModel\.languages\.rotationSeconds \|\| 12\)/);
+  // a section has the picture's place: the tools of the picture go with it
+  assert.match(lift(STUDIO, 'showSection'), /has-tools-away/); assert.match(lift(STUDIO, 'closeSection'), /remove\('has-tools-away'\)/);
+  assert.match(CSS, /\.has-tools-away \.studio-toolbar,\.has-tools-away \.bottom-tools\{display:none\}/);
+});
+
+test('More tools has the airline and the counters of a check-in screen, as the simple view', () => {
+  const doc = design('checkin', 'A', 'a');
+  const brand = doc.modules.find((m) => m.type === 'airline-brand'), desk = doc.modules.find((m) => m.type === 'counter-status');
+  brand.props.airline = 'PD'; desk.props = { counterFrom: 5, counterTo: 7, closedCounters: [6] };
+  const box = studio(['propsFields', 'counterControls', 'countersOf', 'counterRange', 'airlineOptions', 'airlineChoices'], ['COUNTERS_MOST'],
+    { documentModel: doc, escapeHTML: Render.escapeHTML, airlinesToday: null, askAirlinesToday() {}, window: SHARED, wordField: (m, k) => '[' + k + ']' });
+  assert.match(box.propsFields(brand), /<select data-airline>[\s\S]*<option value="PD" selected>/);
+  assert.doesNotMatch(box.propsFields(brand), /\[counters\]/, 'the words of an older design only where it has them');
+  brand.props.counters = 'Counters 5-7';
+  assert.match(box.propsFields(brand), /\[counters\]/);
+  assert.match(box.propsFields(desk), /data-counter="6" aria-pressed="true"/);
+  for (const view of ['bindEasyPanel', 'bindInspector']) assert.match(lift(STUDIO, view), /bindCounters\(/, view);
+});
+
+test('in a state, the counters and the airline of that state only', () => {
+  const doc = design('checkin', 'A', 'a');
+  const desk = doc.modules.find((m) => m.type === 'counter-status');
+  desk.props = { counterFrom: 1, counterTo: 4, closedCounters: [2] };
+  const scene = doc.scenes[1];
+  const heard = {};
+  const chip = { dataset: { counter: '2' }, addEventListener: (k, f) => { heard[k] = f; }, focus() {} };
+  const box = studio(['bindCounters', 'counterRange', 'countersOf', 'commitProp', 'overrideTargetScene', 'overrideEntry'], ['COUNTERS_MOST'], {
+    documentModel: doc, selectedScene: scene.id, effectiveModuleById: (id) => Render.effectiveModules(doc, scene.id).find((m) => m.id === id),
+    $: () => null, $$: (sel) => (sel === '[data-counter]' ? [chip] : []) });
+  box.bindCounters({}, desk, () => {});
+  heard.click();
+  assert.deepEqual(desk.props.closedCounters, [2], 'the design keeps its own');
+  assert.deepEqual(plain(Render.effectiveModules(doc, scene.id).find((m) => m.id === desk.id).props.closedCounters), [], 'all open in the state');
+});
+
+test('new words start whole in nine languages in both views; typed over in the main language, the old ones go', () => {
+  const doc = design('fids', 'A', 'a');
+  const given = { documentModel: doc, airportContext: AIR, window: { BoardStrings: Strings, FIDS_SHARED_CITY: SHARED.FIDS_SHARED_CITY }, selectModule() {}, renderScenes() {}, saveDraft() {}, openAssetPicker() {} };
+  const box = studio(['addModuleOfType', 'newWords', 'topOrder', 'readyWords', 'readyList', 'isReady'], ['READY_MESSAGES', 'CITY_IN_FRENCH', 'WORD_SIZES'], given);
+  box.addModuleOfType('text');
+  const added = doc.modules[doc.modules.length - 1];
+  assert.equal(added.type, 'text');
+  assert.deepEqual(NINE.filter((l) => !added.props.text[l]), [], 'what the picture says, a TV says');
+  assert.ok(box.isReady(added.props.text));
+  assert.equal(added.order, Math.max(...doc.modules.map((m) => m.order)), 'in front');
+  assert.match(lift(STUDIO, 'bindInspector'), /previewLanguage === mainLanguage\(\) && isReady\(words\) \? typedWords\(words, previewLanguage, typed, true\)/);
+});
+
+test('the emergency starter is the red screen, its words whole in nine languages from the store', () => {
+  const box = studio(['templateDocument'], [], { airportContext: AIR, window: { BoardStrings: Strings } });
+  const doc = box.templateDocument({ id: 'emergency-override', family: 'fids', name: 'Emergency' });
+  assert.equal(doc.canvas.background, '#7f1114');
+  assert.deepEqual([...new Set(doc.modules.map((m) => m.type))], ['text']);
+  for (const m of doc.modules) for (const l of NINE) assert.ok(m.props.text[l], l);
+  assert.equal(doc.modules[1].props.text.fr, Strings.bs('followStaff', 'fr'));
+  assert.ok(Schema.validateDocument(doc).valid);
+  const blank = box.templateDocument({ id: 'blank', family: 'fids', name: 'x' });
+  assert.equal(blank.modules.filter((m) => m.enabled !== false).length, 0);
+});
+
+test('the Assets section puts a picture on the screen and takes one from this computer, for an Admin, in the media library', async () => {
+  const assets = lift(STUDIO, 'renderAssetWorkspace');
+  assert.match(assets, /addModuleOfType\('image', \{ src: path \}\)/);
+  assert.match(assets, /pictureFromHere\(UPLOAD_KINDS\[selected\]/);
+  const KINDS = studio([], ['UPLOAD_KINDS'], {}).UPLOAD_KINDS;
+  const worker = read('workers', 'fids-proxy.js');
+  for (const kind of new Set(Object.values(plain(KINDS)))) assert.ok(worker.includes("'" + kind + "'") || worker.includes('"' + kind + '"'), 'the server has ' + kind);
+  const sent = [], said = [];
+  const up = (cloud) => studio(['uploadPicture'], [], { cloud, toast: (t) => said.push(t), encodeURIComponent, mediaLibrary: [], cloudRefusal: () => '', api: (m, p) => { sent.push(m + ' ' + p); return Promise.resolve({ status: 200, data: { item: { url: '/x.png' } } }); } });
+  const png = { type: 'image/png', size: 10 };
+  assert.equal(await up({ signedIn: false }).uploadPicture(png, 'a'), '');
+  assert.equal(await up({ signedIn: true, role: 'manager' }).uploadPicture(png, 'a'), '');
+  assert.equal(sent.length, 0); assert.equal(said.length, 2, 'and each is told what to do');
+  assert.equal(await up({ signedIn: true, role: 'admin' }).uploadPicture(png, 'Sand & sea', 'background'), '/x.png');
+  assert.deepEqual(sent, ['POST /api/media-library/upload?category=background&label=Sand%20%26%20sea']);
+});
+
+test('the picture has its clock and its date in the language it is shown in, as the TV writes them', () => {
+  const at = Date.parse('2026-12-20T18:05:00Z');
+  const RealDate = Date;
+  class FixedDate extends RealDate { constructor(...a) { super(...(a.length ? a : [at])); } static now() { return at; } }
+  const words = { ...Strings, clockNow: (d) => d };
+  const doc = design('fids', 'A', 'a');
+  doc.airport.timezone = 'America/Moncton';
+  const mine = studio(['clockNow'], [], { documentModel: doc, window: { BoardStrings: words }, Date: FixedDate }).clockNow;
+  const tv = { documentModel: doc, BoardStrings: words, Date: FixedDate };
+  vm.createContext(tv);
+  vm.runInContext(lift(read('fids-current', 'js', 'studio-player.js'), 'clockNow') + '\nthis.clockNow = clockNow;', tv);
+  for (const lang of NINE) assert.deepEqual(plain(mine(lang)), plain(tv.clockNow(lang)), lang);
+  assert.equal(mine('en').time, '2:05pm');
+  assert.equal(mine('fr').time, '14:05');
+  assert.match(mine('fr').date, /dimanche 20 décembre/);
+  assert.equal(mine('en').minutes, 14 * 60 + 5);
+  assert.match(lift(STUDIO, 'renderContext'), /clock: clockNow\(language\.code\)/);
 });

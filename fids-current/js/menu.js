@@ -50,13 +50,26 @@
 // link is pressed, so a board that changed airport since the menu loaded
 // opens the right one. The Studio decides who may change a design (Admin, or
 // a Manager of that airport); everyone else looks.
+// v24277 — and where it was opened from (from=, and the gate of a gate board):
+// the way back of the Studio leads to this board again (studio.js backAddress).
 function cuStudioAddress() {
   var ap = '';
   try {
     ap = String((document.getElementById('apSel') || {}).value || sessionStorage.getItem('fids_airport') || localStorage.getItem('fids_airport') || '');
   } catch (e) {}
   ap = ap.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4);
-  return 'studio/' + (ap.length >= 3 ? '?ap=' + encodeURIComponent(ap) : '');
+  var here = [];
+  if (ap.length >= 3) here.push('ap=' + encodeURIComponent(ap));
+  try {
+    var page = (/(?:^|\/)(fids|gids|bids)(?:\.html)?\/?$/i.exec(location.pathname) || [])[1];
+    if (page) {
+      page = page.toLowerCase();
+      here.push('from=' + page);
+      var gate = page === 'gids' ? String(new URLSearchParams(location.search).get('gate') || '') : '';
+      if (/^[A-Za-z]?[0-9]{1,3}[A-Za-z]?$/.test(gate)) here.push('gate=' + encodeURIComponent(gate));
+    }
+  } catch (e) {}
+  return 'studio/' + (here.length ? '?' + here.join('&') : '');
 }
 function _cuWireStudioLink(root) {
   var a = root && root.querySelector ? root.querySelector('#cuStudioLink') : null;

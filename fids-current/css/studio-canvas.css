@@ -5,20 +5,28 @@
 
 .canvas-module{position:absolute;overflow:hidden;border-radius:4px}
 .studio-app.is-editing .canvas-module{cursor:move}
-.canvas-module.is-selected{outline:1.5px solid var(--blue);outline-offset:1px}
+/* v24277: the frame of what is picked, above the whole picture: the part
+   itself stays in front of or behind the others. Its line and its handles
+   take the pointer, its middle lets it through to the parts. */
+.cm-frame{position:absolute;z-index:210;pointer-events:none;outline:1.5px solid var(--blue);outline-offset:1px}
+.cm-frame i{pointer-events:auto}
+.cm-edge{position:absolute;cursor:move}
+.cm-edge-n,.cm-edge-s{left:0;right:0;height:9px}
+.cm-edge-e,.cm-edge-w{top:0;bottom:0;width:9px}
+.cm-edge-n{top:-5px}.cm-edge-s{bottom:-5px}.cm-edge-e{right:-5px}.cm-edge-w{left:-5px}
 
-.cm-handle{position:absolute;width:9px;height:9px;border:1px solid #fff;border-radius:2px;background:var(--blue);z-index:210}
-.cm-nw{left:-4px;top:-4px;cursor:nwse-resize}
-.cm-n{left:calc(50% - 4px);top:-4px;cursor:ns-resize}
-.cm-ne{right:-4px;top:-4px;cursor:nesw-resize}
-.cm-e{right:-4px;top:calc(50% - 4px);cursor:ew-resize}
-.cm-se{right:-4px;bottom:-4px;cursor:nwse-resize}
-.cm-s{left:calc(50% - 4px);bottom:-4px;cursor:ns-resize}
-.cm-sw{left:-4px;bottom:-4px;cursor:nesw-resize}
-.cm-w{left:-4px;top:calc(50% - 4px);cursor:ew-resize}
+.cm-handle{position:absolute;width:11px;height:11px;border:1px solid #fff;border-radius:2px;background:var(--blue)}
+.cm-nw{left:-5px;top:-5px;cursor:nwse-resize}
+.cm-n{left:calc(50% - 5px);top:-5px;cursor:ns-resize}
+.cm-ne{right:-5px;top:-5px;cursor:nesw-resize}
+.cm-e{right:-5px;top:calc(50% - 5px);cursor:ew-resize}
+.cm-se{right:-5px;bottom:-5px;cursor:nwse-resize}
+.cm-s{left:calc(50% - 5px);bottom:-5px;cursor:ns-resize}
+.cm-sw{left:-5px;bottom:-5px;cursor:nesw-resize}
+.cm-w{left:-5px;top:calc(50% - 5px);cursor:ew-resize}
 
 .cm-grid{position:absolute;inset:0;pointer-events:none;z-index:150;background-image:linear-gradient(rgba(120,160,210,.08) 1px,transparent 1px),linear-gradient(90deg,rgba(120,160,210,.08) 1px,transparent 1px);background-size:5% 8.889%}
-.cm-safe{position:absolute;inset:3%;pointer-events:none;z-index:150;border:1px dashed rgba(249,194,11,.4)}
+.cm-safe{position:absolute;inset:2%;pointer-events:none;z-index:150;border:1px dashed rgba(249,194,11,.4)}
 
 /* v24237 — in design pixels of the canvas (css/studio-modules.css --dp):
    the word EMERGENCY 28, what to do 96, the airport 28 */
@@ -71,6 +79,7 @@
 .mod-placeholder{height:100%;display:grid;place-items:center;border:1px dashed #354760;border-radius:6px;color:var(--muted);font-size:11px}
 .mod-surface-glass{background:rgba(12,27,45,.55);backdrop-filter:blur(6px)}
 .mod-surface-solid{background:#0c1b2d}
+.canvas-module.mod-surface-glass,.canvas-module.mod-surface-solid{border-radius:.6em;padding:0 1.2%}
 
 /* Full-screen protected preview */
 .studio-preview-overlay{position:fixed;inset:0;z-index:400;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:rgba(1,4,8,.92);cursor:zoom-out}
@@ -95,6 +104,7 @@
 .layer-row.is-off{opacity:.45}
 .layer-row button{width:22px;height:22px;border:1px solid var(--line);border-radius:4px;background:transparent;color:var(--muted);cursor:pointer}
 .layer-row button:hover{color:var(--text)}
+.layer-row button:disabled{opacity:.35;cursor:default}
 .library-note{margin:14px 13px;padding:12px;border:1px dashed var(--line-strong);border-radius:7px;color:var(--muted);font-size:10px;line-height:1.5}
 
 /* Inspector additions */
@@ -117,8 +127,7 @@
 .scene-name{display:flex;align-items:center;gap:5px;margin-top:6px;font-size:10px;font-weight:750;color:var(--text)}
 .scene-rule-glyph{color:var(--blue-ink);font-size:10px}
 .scene-auto-badge{margin-left:auto;padding:1px 5px;border-radius:3px;background:var(--green);color:#fff;font-size:7px;font-weight:900;letter-spacing:.08em}
-.scene-gear{position:absolute;right:10px;top:10px;z-index:2;width:20px;height:20px;display:grid;place-items:center;border-radius:5px;background:rgba(255,255,255,.92);color:var(--muted);cursor:pointer;font-size:11px;opacity:0;transition:.12s;box-shadow:0 1px 4px rgba(23,35,58,.25)}
-.scene-card:hover .scene-gear{opacity:1}
+.scene-gear{position:absolute;right:10px;top:10px;z-index:2;width:22px;height:22px;display:grid;place-items:center;border-radius:5px;background:rgba(255,255,255,.92);color:var(--muted);cursor:pointer;font-size:12px;box-shadow:0 1px 4px rgba(23,35,58,.25)}
 .scene-gear:hover{color:var(--text)}
 .state-pill{display:flex;align-items:center;gap:8px;margin-bottom:12px;padding:7px 10px;border:1px solid #e3cd7a;border-radius:6px;background:#fdf6dd;color:#8a6d00;font-size:9px}
 .state-pill.has-override{border-color:#9cc3ee;background:#e8f1fd;color:var(--blue-ink)}
@@ -133,7 +142,9 @@
 .picker-grid{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;max-height:340px;overflow:auto}
 .picker-item{padding:8px;border:1px solid var(--line);border-radius:7px;background:var(--field-bg);color:var(--text);cursor:pointer}
 .picker-item:hover{border-color:var(--blue)}
-.picker-item img{width:100%;height:52px;object-fit:contain}
+/* white and dark logos both show on this grey */
+.picker-item img,.asset-item img{border-radius:4px;background:#66768c}
+.picker-item img{width:100%;height:60px;padding:5px;object-fit:contain}
 .picker-item small{display:block;margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--muted);font-size:8px}
 .asset-search input{height:34px;padding:0 10px;border:1px solid var(--line);border-radius:6px;background:var(--field-bg);color:var(--text);outline:none}
 .field input[type=color]{padding:2px;height:34px}

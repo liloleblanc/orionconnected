@@ -22,6 +22,15 @@
     return Strings && Strings.isLang(l) ? l : 'en';
   }
   function T(key, context) { return Strings ? Strings.bs(key, langOf(context)) : ''; }
+  // The airport in the language on screen: where the boards have its name in
+  // nine languages (apHdr and its code) and the design has that same airport,
+  // a French screen writes it in French. Any other name stays as it is.
+  function airportSaid(context) {
+    const key = 'apHdr' + context.airport.iata;
+    const name = context.airport.name || '';
+    if (name && Strings && Strings.entry(key) && Strings.bs(key, 'en') === name) return T(key, context);
+    return name || TF('airportNamed', context, { IATA: context.airport.iata });
+  }
   // v23995 — the weather's condition in the canvas's language: the store's
   // weather word (a key the data names, or the store entry whose English the
   // data's condition is). An unknown condition shows nothing, never the
@@ -183,7 +192,7 @@
     const weather = context.weather || {};
     return {
       'airport.iata': context.airport.iata,
-      'airport.name': context.airport.name || TF('airportNamed', context, { IATA: context.airport.iata }),
+      'airport.name': airportSaid(context),
       'airport.host': context.airport.siteHost || '',
       'time': context.clock.time,
       'date': context.clock.date,
@@ -222,6 +231,11 @@
       'flight.gate', 'flight.time', 'flight.status', 'gate', 'arrival.flight', 'arrival.belt', 'weather.temp', 'weather.condition'];
   }
 
+  // which parts take the Surface setting: the tables and the gate panel have
+  // it as their ground, words and a clock get one behind them. The others are
+  // drawn with their own; the setting is not offered for them (studio.js)
+  const SURFACED = ['flight-table', 'claim-table', 'gate-flight', 'text', 'clock'];
+  function takesSurface(type) { return SURFACED.indexOf(type) !== -1; }
   function surfaceClass(module) {
     const surface = module.props && module.props.surface;
     if (surface === 'glass') return ' mod-surface-glass';
@@ -272,7 +286,7 @@
       : escapeHTML(defaultTitle(context));
     const airportName = module.props.brandName
       ? resolveTokens(module.props.brandName, context)
-      : escapeHTML(context.airport.name || TF('airportNamed', context, { IATA: context.airport.iata }));
+      : escapeHTML(airportSaid(context));
     const brandLogo = context.brandLogo
       ? '<img class="fx-brand-logo" src="' + escapeHTML(context.brandLogo) + '" alt="">'
       : '<span class="fx-orbit"></span>';
@@ -556,7 +570,7 @@
 
   function airlineBrandContent(module, context) {
     const airline = airlineOf(module.props.airline);
-    const airport = context.airport.name || TF('airportNamed', context, { IATA: context.airport.iata });
+    const airport = airportSaid(context);
     // a code the boards have no name for is never shown bare
     const name = airline ? airline.name : '';
     const art = name ? airlineArt(airline.code) : '';
@@ -590,7 +604,10 @@
     const named = !airline && rows.some(function (row) { return !airlineArt(airlineCode(row[0])); });
     const grid = 'grid-template-columns:1.6em 1.25fr ' + (named ? '1.5fr ' : '') + '2.3fr 1fr 1.15fr 2.1fr;font-size:' + (Math.min(44, Math.max(34, tall / slots * 0.44)) / 10).toFixed(2) + 'em';
     const cell = function (key, row) { return tableCell(key, row, context, module.id); };
-    let body = rows.map(function (row) {
+    let body = rows.map(function (given) {
+      // the feed writes AC659, the boards and the examples AC 659
+      const row = given.slice();
+      row[0] = String(row[0] || '').replace(/^([A-Z][A-Z0-9]|[0-9][A-Z])([0-9]{1,4}[A-Z]?)$/, '$1 $2');
       const gate = row[2] && row[2] !== '—' ? T('gateWord', context) + ' ' + row[2] : '';
       return '<div class="fx-row' + rowSceneClass(context, row[4]) + '" style="' + grid + '">' + cell('logo', row) + cell('flight', row) + (named ? cell('airline', row) : '') +
         cell('destination', row) + cell('time', row) +
@@ -857,13 +874,54 @@
     }).join('');
   }
 
-  function moduleHTML(module, context) {
+  function placeOf(module) {
     const layout = module.layout || { x: 30, y: 30, w: 40, h: 30 };
+    return 'left:' + layout.x + '%;top:' + layout.y + '%;width:' + layout.w + '%;height:' + layout.h + '%;';
+  }
+
+  function moduleHTML(module, context) {
     const selected = context.editing && context.selectedId === module.id;
-    const zIndex = selected ? 120 : 10 + (module.order || 0);
-    const style = 'left:' + layout.x + '%;top:' + layout.y + '%;width:' + layout.w + '%;height:' + layout.h + '%;z-index:' + zIndex + ';';
-    return '<div class="canvas-module' + (selected ? ' is-selected' : '') + '" data-module-id="' + escapeHTML(module.id) + '" data-module-type="' + escapeHTML(module.type) + '" style="' + style + '">' +
-      moduleContent(module, context) + (selected ? handlesHTML() : '') + '</div>';
+    const entrance = entranceOf(module, context);
+    const style = placeOf(module) + 'z-index:' + (10 + (module.order || 0)) + ';' + entrance.style;
+    const ground = module.type === 'text' || module.type === 'clock' ? surfaceClass(module) : '';
+    return '<div class="canvas-module' + (selected ? ' is-selected' : '') + ground + entrance.name + '" data-module-id="' + escapeHTML(module.id) + '" data-module-type="' + escapeHTML(module.type) + '" style="' + style + '">' +
+      moduleContent(module, context) + '</div>';
+  }
+
+  // v24277 — THE FRAME OF WHAT IS PICKED: its line and its handles, above the
+  // whole picture. What is picked stays where it is, in front of or behind
+  // the others: it was drawn over everything while picked, so "Put behind"
+  // showed nothing, and a big part hid the words that stand on it. The line
+  // moves it too, for a part that is under another one.
+  function frameHTML(module) {
+    return '<div class="cm-frame" data-frame="' + escapeHTML(module.id) + '" style="' + placeOf(module) + '">' +
+      ['n', 'e', 's', 'w'].map(function (side) { return '<i class="cm-edge cm-edge-' + side + '"></i>'; }).join('') + handlesHTML() + '</div>';
+  }
+
+  // v24277 — HOW A PART COMES ON (the Motion tab): it fades in or slides up
+  // when the screen starts, and when a state switches it on. The page keeps
+  // since when each part is on (partsSince) from one picture to the next, so
+  // a picture drawn again while a part comes on goes on from where it was,
+  // and a new language or a changed flight moves nothing.
+  const ENTRANCES = Object.freeze({ fade: 'cm-in-fade', slide: 'cm-in-slide' });
+  const ENTRANCE_MS = 800;
+  function entranceOf(module, context) {
+    const none = { name: '', style: '' };
+    const props = module.props || {};
+    const since = context.since && Object.prototype.hasOwnProperty.call(context.since, module.id) ? context.since[module.id] : null;
+    if (since === null || !Object.prototype.hasOwnProperty.call(ENTRANCES, props.entrance)) return none;
+    const lasts = Math.min(3000, Math.max(200, Number(props.entranceMs) || ENTRANCE_MS));
+    const gone = Math.round((context.nowMs || 0) - since);
+    if (!(gone >= 0 && gone < lasts)) return none;
+    return { name: ' ' + ENTRANCES[props.entrance], style: 'animation-duration:' + lasts + 'ms;animation-delay:-' + gone + 'ms;' };
+  }
+  function partsSince(was, documentModel, scene, nowMs) {
+    const now = {};
+    effectiveModules(documentModel, scene).forEach(function (module) {
+      if (module.enabled === false) return;
+      now[module.id] = was && Object.prototype.hasOwnProperty.call(was, module.id) ? was[module.id] : nowMs;
+    });
+    return now;
   }
 
   function emergencyOverlayHTML(context) {
@@ -871,7 +929,7 @@
     // (every display taken over, paging active) are for the Studio, not the
     // screen.
     return '<div class="cm-emergency"><div><small>' + escapeHTML(TU('emergencyTitle', context)) + '</small><h1>' + escapeHTML(T('followStaff', context)) + '</h1><p>' +
-      escapeHTML(context.airport.name || context.airport.iata) + '</p></div></div>';
+      escapeHTML(airportSaid(context)) + '</p></div></div>';
   }
 
   // v24238 — THE CANVAS BACKGROUND: a colour and a picture under every
@@ -899,7 +957,8 @@
     const modules = effectiveModules(documentModel, context.scene).sort(function (a, b) { return (a.order || 0) - (b.order || 0); });
     const visible = modules.filter(function (module) { return module.enabled !== false; });
     if (documentModel.family === 'checkin') context = checkinContext(visible, context);
-    let html = backdropHTML(documentModel.canvas) + visible.map(function (module) { return moduleHTML(module, context); }).join('');
+    const picked = context.editing && visible.find(function (module) { return module.id === context.selectedId; });
+    let html = backdropHTML(documentModel.canvas) + visible.map(function (module) { return moduleHTML(module, context); }).join('') + (picked ? frameHTML(picked) : '');
     if (!visible.length && context.editing) {
       html += '<div class="cm-blank"><b>Blank display</b><span>Add modules and building blocks from the Build pane, or press ＋.</span></div>';
     }
@@ -999,12 +1058,14 @@
     WORD_PROPS,
     wordsFor,
     tokenReference,
+    takesSurface,
     safePicture,
     adPictures,
     turnOf,
     backdropHTML,
     moduleContent,
     moduleHTML,
+    partsSince,
     effectiveModules,
     sceneRuleMatches,
     evaluateStateRules,

@@ -2901,7 +2901,9 @@ const STUDIO_PROP_RULES = {
   columns: { columns: ["logo", "airline", "destination", "flight", "gate", "time", "status"] },
   src: { picture: true },
   gate: { gate: true },
-  airline: { name: 48 }
+  airline: { name: 48 },
+  // v24277 — how a part comes on, and in how long (the Motion tab)
+  entrance: { one: ["", "fade", "slide"] }, entranceMs: { min: 200, max: 3000 }
 };
 const STUDIO_HEX_RE = /^#[0-9a-fA-F]{3,8}$/;
 // markup, a script address, or an inline picture inside text

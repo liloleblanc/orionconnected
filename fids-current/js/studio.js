@@ -17,14 +17,33 @@
   const familyTitles = { fids: 'Flight information', gids: 'Gate information', bids: 'Baggage information', checkin: 'Check-in information', baggage: 'Baggage operations' };
   const DEFAULT_SCENE_IDS = ['default', 'highlight', 'delay', 'emergency'];
   const templateCatalog = [
-    { id: 'blank', family: 'fids', name: 'Blank canvas', description: 'An empty 16:9 display — build it yourself from blocks and modules.', format: '16:9 · HD', accent: '#8290a5' },
-    { id: 'yqm-departures', family: 'fids', name: 'YQM Departures — Master', description: 'Live flights, destination weather and an advertising zone.', format: '16:9 · 4K', accent: '#2f8df4' },
-    { id: 'gate-welcome', family: 'gids', name: 'Gate Welcome', description: 'Airline brand, assigned flight and boarding takeover states.', format: '16:9 · HD', accent: '#24c9a0' },
-    { id: 'carousel-baggage', family: 'bids', name: 'Carousel Baggage', description: 'Arrivals, belt assignments and passenger claim messages.', format: '16:9 · HD', accent: '#f9c20b' },
-    { id: 'common-use-checkin', family: 'checkin', name: 'Common-use Check-in', description: 'Airline branding, counters, queues and multilingual guidance.', format: 'Landscape + portrait', accent: '#2f8df4' },
-    { id: 'ramp-baggage', family: 'baggage', name: 'Ramp Baggage Ops', description: 'Unload milestones, transfers, priority bags and system health.', format: 'Ultrawide', accent: '#24c9a0' },
-    { id: 'emergency-override', family: 'fids', name: 'Emergency Override', description: 'Responsive protected takeover for every display family.', format: 'All formats', accent: '#f9c20b' }
+    { id: 'blank', family: 'fids', name: 'Blank canvas', description: 'An empty 16:9 display — build it yourself from blocks and modules.', format: '16:9 · HD' },
+    { id: 'yqm-departures', family: 'fids', name: 'YQM Departures — Master', description: 'Live flights, destination weather and an advertising zone.', format: '16:9 · 4K' },
+    { id: 'gate-welcome', family: 'gids', name: 'Gate Welcome', description: 'Airline brand, assigned flight and boarding takeover states.', format: '16:9 · HD' },
+    { id: 'carousel-baggage', family: 'bids', name: 'Carousel Baggage', description: 'Arrivals, belt assignments and passenger claim messages.', format: '16:9 · HD' },
+    { id: 'common-use-checkin', family: 'checkin', name: 'Common-use Check-in', description: 'Airline branding, counters, queues and multilingual guidance.', format: 'Landscape + portrait' },
+    { id: 'ramp-baggage', family: 'baggage', name: 'Ramp Baggage Ops', description: 'Unload milestones, transfers, priority bags and system health.', format: 'Ultrawide' },
+    { id: 'emergency-override', family: 'fids', name: 'Emergency', description: 'A red screen that says to follow the staff, in nine languages.', format: '16:9 · HD' }
   ];
+
+  // what a starter makes
+  function templateDocument(template) {
+    const iata = airportContext.iata;
+    const blank = template.id === 'blank';
+    const emergency = template.id === 'emergency-override';
+    const created = Schema.newDocument({ airport: airportContext, family: template.family, blank: blank || emergency, name: blank ? iata + ' Blank display' : emergency ? iata + ' Emergency' : template.name.replace('YQM', iata) });
+    if (emergency) {
+      // the words of the boards' own emergency screen, whole in nine languages
+      const lines = [['emergencyTitle', 4.2, '#ffd7d8', 14, 14], ['followStaff', 6.4, '#ffffff', 32, 34], ['', 2.6, '#ffd7d8', 74, 10]];
+      created.canvas.background = '#7f1114';
+      created.modules = lines.map(function (line, index) {
+        const words = {};
+        NINE.forEach(function (code) { words[code] = line[0] ? window.BoardStrings.bs(line[0], code) : '{airport.name}'; });
+        return Schema.normalizeModule({ type: 'text', order: index, props: { text: words, size: line[1], weight: 900, color: line[2], align: 'center' }, layout: { x: 5, y: line[3], w: 90, h: line[4] } }, created.family, index);
+      });
+    }
+    return created;
+  }
   // v24238 — the airport this browser last showed on a board, for a site of
   // ours whose address names none (studio-airports.js resolve)
   function rememberedAirport() {
@@ -132,7 +151,7 @@
     const namesReady = new Promise(function (done) {
       if (window.FIDS_SHARED_OFF_BOARD) { done(); return; }
       const names = document.createElement('script');
-      names.src = '../js/shared-names.js?v=24276';
+      names.src = '../js/shared-names.js?v=24277';
       names.async = true;
       names.addEventListener('load', function () { done(); });
       names.addEventListener('error', function () { done(); });
@@ -140,7 +159,7 @@
     });
     pilotRouterPromise = new Promise(function (resolve, reject) {
       const script = document.createElement('script');
-      script.src = '../js/feed-router.js?v=24276';
+      script.src = '../js/feed-router.js?v=24277';
       script.async = true;
       script.addEventListener('load', function () {
         if (typeof window.adbFetch === 'function') namesReady.then(function () { resolve(window.adbFetch); });
@@ -224,10 +243,13 @@
   function restoreSnapshot(snapshot) {
     documentModel = Schema.normalizeDocument(JSON.parse(snapshot));
     historySnapshot = documentSnapshot();
-    if (!documentModel.modules.some(function (module) { return module.id === selectedModuleId; })) selectedModuleId = firstPick();
+    if (!documentModel.modules.some(function (module) { return module.id === selectedModuleId; })) selectedModuleId = null;
     if (!documentModel.scenes.some(function (scene) { return scene.id === selectedScene; })) selectedScene = 'default';
     persistDraft();
     render();
+    // its fields too, also with the cursor in one: they would go on writing
+    // to the design from before this step back
+    renderEasyPanel(true);
     updateHistoryButtons();
   }
 
@@ -268,7 +290,7 @@
       selectedModuleId = documentModel.modules[0] && documentModel.modules[0].id;
     }
     render();
-    saveDraft('Switched to ' + Schema.DISPLAY_FAMILIES[family].label + '.');
+    if (previous !== family) saveDraft('Now a ' + Schema.DISPLAY_FAMILIES[family].label + ' screen. Undo brings the other one back.');
   }
 
   function moduleDefinition(module) {
@@ -293,8 +315,11 @@
     if (!options || options.inspector !== false) renderInspector();
   }
 
+  // the safe area is where the templates place their parts (2 to 98 %, css
+  // .cm-safe): at 3 % the first touch of a part made it narrower
+  const SAFE_INSET = 2;
   function clampLayout(layout, keepSafe) {
-    const inset = keepSafe && documentModel.canvas.safeArea ? 3 : 0;
+    const inset = keepSafe && documentModel.canvas.safeArea ? SAFE_INSET : 0;
     const result = {
       w: Math.min(100 - inset * 2, Math.max(4, layout.w)),
       h: Math.min(100 - inset * 2, Math.max(4, layout.h))
@@ -381,27 +406,28 @@
 
   /* ── Rendering ─────────────────────────────────────────────────────── */
 
-  function clockNow() {
+  // The clock and the date as a TV writes them, in the language on the
+  // picture (studio-player.js clockNow): 10:10am and Sunday, December 20 in
+  // English, 10:10 and dimanche 20 décembre in French.
+  function clockNow(language) {
     const timezone = documentModel.airport.timezone;
+    const BoardStrings = window.BoardStrings;
+    const lang = BoardStrings.isLang(language) ? language : 'en';
     const now = new Date();
     // what the clock prints (10:10 in this preview); `now` stays real for the
     // date and the scene rules' minutes
-    let shown = now;
-    try { if (window.BoardStrings) shown = window.BoardStrings.clockNow(now, timezone); } catch (e) {}
-    let time, date, minutes, time24 = '';
-    // v24238 — the 24-hour form, for a clock block set to 24 hours
-    try { time24 = shown.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: timezone }).replace(/^24:/, '00:'); } catch (error) {}
-    try {
-      time = shown.toLocaleTimeString('en-CA', { hour: 'numeric', minute: '2-digit', timeZone: timezone });
-      date = now.toLocaleDateString('en-CA', { weekday: 'long', month: 'long', day: 'numeric', timeZone: timezone });
-      const parts = now.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: timezone }).split(':');
-      minutes = Number(parts[0]) * 60 + Number(parts[1]);
-    } catch (error) {
-      time = shown.toLocaleTimeString('en-CA', { hour: 'numeric', minute: '2-digit' });
-      date = now.toLocaleDateString('en-CA', { weekday: 'long', month: 'long', day: 'numeric' });
-      minutes = now.getHours() * 60 + now.getMinutes();
-    }
-    return { time: time.replace(/\./g, '').toUpperCase(), time24: time24, date: date, minutes: minutes };
+    const shown = BoardStrings.clockNow(now, timezone);
+    const day = { weekday: 'long', month: 'long', day: 'numeric' };
+    // an airport whose zone the browser does not know: the zone of the computer
+    const zone = BoardStrings.time(now, lang, timezone) ? timezone : undefined;
+    const parts = BoardStrings.time(now, 'fr', zone).split(':');
+    return {
+      time: BoardStrings.time(shown, lang, zone),
+      // v24238 — the 24-hour form, for a clock block set to 24 hours
+      time24: BoardStrings.time(shown, lang, zone, { clock24: true }),
+      date: BoardStrings.date(now, lang, day, zone),
+      minutes: Number(parts[0]) * 60 + Number(parts[1])
+    };
   }
 
   function activeSceneId() {
@@ -417,7 +443,8 @@
     if (enabled.length < 2) return '';
     const index = enabled.indexOf(previewLanguage);
     const next = enabled[(index + 1 + enabled.length) % enabled.length];
-    return next.toUpperCase() + ' in ' + (documentModel.languages.rotationSeconds || 12) + 's';
+    // the code alone, as a TV prints it (studio-player.js nextLanguageLabel)
+    return next.toUpperCase();
   }
 
   function localFlights() {
@@ -454,7 +481,7 @@
       scene: activeScene,
       sceneLabel: view !== 'full' ? '' : scene ? scene.label : 'Default',
       dataBadge: view === 'full' ? dataPresentation().canvas : '',
-      clock: clockNow(),
+      clock: clockNow(language.code),
       weather: weatherNow,
       rows: { departures: baseRows('departures'), arrivals: baseRows('arrivals') },
       nextLanguage: nextLanguageLabel(),
@@ -467,6 +494,7 @@
     }, overrides || {});
   }
 
+  let partsOn = {};   // since when each module is on the canvas: how it comes on
   function renderCanvas() {
     if (view === 'start') return;
     const canvas = $('#studioCanvas');
@@ -477,6 +505,8 @@
     // v24237 — the canvas in design pixels, as the player draws it: the same
     // screen as on the TV, scaled down (css/studio-modules.css --dp)
     canvas.style.setProperty('--canvas-w', String(documentModel.canvas.width));
+    partsOn = Render.partsSince(partsOn, documentModel, context.scene, context.nowMs);
+    context.since = partsOn;
     canvas.innerHTML = Render.canvasHTML(documentModel, context);
     const blank = view === 'simple' && $('.cm-blank', canvas);
     if (blank) blank.innerHTML = '<b>An empty screen</b><span>Add words, a picture, a clock or a colour box.</span>';
@@ -503,12 +533,17 @@
   }
 
   function renderModulesPane() {
+    $('.search-field').hidden = libraryTab === 'layers';
     if (libraryTab === 'layers') { renderLayers(); return; }
+    const query = $('#studioSearch').value.trim().toLowerCase();
     if (libraryTab === 'blocks') {
-      $('#studioModules').innerHTML = '<div class="library-note">Blocks package reusable content fragments — media playlists, message sets and table presets. They arrive with the media library contract.</div>';
+      const blocks = Schema.BUILDING_BLOCKS.filter(function (block) { return (block.label + ' ' + block.description).toLowerCase().indexOf(query) !== -1; });
+      $('#studioModules').innerHTML = blocks.map(function (block) {
+        return '<button class="module-card" data-add-here="' + block.type + '"><span class="module-code">' + moduleCode(block) + '</span><span><strong>' + escapeHTML(block.label) + '</strong><small>' + escapeHTML(block.description) + '</small></span><span>＋</span></button>';
+      }).join('') || '<div class="library-note">No block has that word.</div>';
+      $$('#studioModules [data-add-here]').forEach(function (button) { button.addEventListener('click', function () { addModuleOfType(button.dataset.addHere); }); });
       return;
     }
-    const query = $('#studioSearch').value.trim().toLowerCase();
     const effectiveList = Render.effectiveModules(documentModel, selectedScene);
     $('#studioModules').innerHTML = effectiveList.slice().sort(function (a, b) { return a.order - b.order; }).map(function (module) {
       const definition = moduleDefinition(module);
@@ -538,13 +573,13 @@
   function renderLayers() {
     const effectiveList = Render.effectiveModules(documentModel, selectedScene);
     const ordered = effectiveList.slice().sort(function (a, b) { return b.order - a.order; });
-    $('#studioModules').innerHTML = '<div class="layer-list">' + ordered.map(function (module) {
+    $('#studioModules').innerHTML = '<div class="layer-list">' + ordered.map(function (module, index) {
       const definition = moduleDefinition(module);
       const overridden = !!moduleOverride(module.id);
       return '<div class="layer-row' + (module.id === selectedModuleId ? ' is-active' : '') + (module.enabled === false ? ' is-off' : '') + '" data-layer="' + module.id + '">' +
         '<span>' + escapeHTML(definition.label) + (overridden ? ' <i class="override-dot" title="Overridden in this state"></i>' : '') + '</span>' +
-        '<button data-move="up" title="Bring forward">↑</button>' +
-        '<button data-move="down" title="Send back">↓</button>' +
+        '<button data-move="up" title="Bring forward"' + (index === 0 ? ' disabled' : '') + '>↑</button>' +
+        '<button data-move="down" title="Send back"' + (index === ordered.length - 1 ? ' disabled' : '') + '>↓</button>' +
         '<button data-visibility title="' + (module.enabled === false ? 'Show in this state' : 'Hide in this state') + '">' + (module.enabled === false ? '○' : '●') + '</button></div>';
     }).join('') + '</div><div class="library-note">Top of the list paints in front. Layer order is shared by every state; visibility and position can differ per state.</div>';
     $$('#studioModules .layer-row').forEach(function (row) {
@@ -553,14 +588,7 @@
         const move = event.target.closest('[data-move]');
         const visibility = event.target.closest('[data-visibility]');
         if (move) {
-          const direction = move.dataset.move === 'up' ? 1 : -1;
-          const sorted = documentModel.modules.slice().sort(function (a, b) { return a.order - b.order; });
-          const index = sorted.indexOf(module);
-          const swap = sorted[index + direction];
-          if (swap) {
-            const keep = module.order; module.order = swap.order; swap.order = keep;
-            renderModulesPane(); renderCanvas(); saveDraft();
-          }
+          if (stepInOrder(module, move.dataset.move === 'up' ? 1 : -1)) { renderModulesPane(); renderCanvas(); saveDraft(); }
           return;
         }
         if (visibility) {
@@ -674,13 +702,14 @@
     if (type === 'oversize-message' || type === 'passenger-message') {
       return wordField(module, 'title', 'Title', false, '') + wordField(module, 'body', 'Message', true, '', true);
     }
-    if (type === 'airline-brand') {
-      return '<div class="field"><label>Airline</label><input data-prop="airline" value="' + escapeHTML(module.props.airline || '') + '" placeholder="AIR CANADA"></div>' +
-        wordField(module, 'counters', 'Counter label', false, 'COUNTERS 01–04', true);
+    if (type === 'airline-brand' || type === 'flight-assignment') {
+      askAirlinesToday();
+      // the words of an older design only where it has them: the counters
+      // module says which counters they are
+      return '<div class="field"><label>' + (type === 'airline-brand' ? 'Airline' : 'Flights of') + '</label><select data-airline>' + airlineOptions(String(module.props.airline || '')) + '</select></div>' +
+        (type === 'airline-brand' && module.props.counters ? wordField(module, 'counters', 'Counter label', false, '', true) : '');
     }
-    if (type === 'counter-status') {
-      return '<div class="field"><label>Counters</label><input data-prop="counters" type="number" min="2" max="8" value="' + (Number(module.props.counters) || 4) + '"></div>';
-    }
+    if (type === 'counter-status') return counterControls(module.props);
     if (type === 'airport-header') {
       const hasLogo = !!(documentModel.brand && documentModel.brand.logo);
       return wordField(module, 'title', 'Title override', false, 'Translated automatically') +
@@ -746,7 +775,7 @@
     $('#studioSelectedCode').textContent = familyCodes[documentModel.family];
     $('#studioSelectedLabel').textContent = module ? moduleDefinition(module).label : 'Nothing selected';
     let html = '';
-    if (!module) {
+    if (!module && selectedTab === 'design') {
       html = '<section class="inspector-section"><h3>Canvas</h3><p style="color:var(--muted);font-size:10px;line-height:1.5">Select a module on the canvas or in the Build pane to edit it. Canvas: ' +
         documentModel.canvas.width + ' × ' + documentModel.canvas.height + '.</p></section>' + canvasFields();
     } else if (selectedTab === 'design') {
@@ -770,13 +799,13 @@
         '<div class="switch-row"><span>Show in this state</span>' + switchHTML('enabled', effective.enabled !== false) + '</div>' +
         '<div class="switch-row"><span>Lock aspect ratio</span>' + switchHTML('lockAspect', module.props.lockAspect === true) + '</div>' +
         '<div class="switch-row"><span>Keep inside safe area</span>' + switchHTML('keepSafe', moduleKeepsSafe(module)) + '</div></section>' +
-        '<section class="inspector-section"><h3>Appearance</h3>' +
-        '<div class="field"><label>Surface</label><select data-prop="surface"><option value=""' + (!effective.props.surface ? ' selected' : '') + '>Airline / airport theme</option><option value="glass"' + (effective.props.surface === 'glass' ? ' selected' : '') + '>Glass</option><option value="solid"' + (effective.props.surface === 'solid' ? ' selected' : '') + '>Solid</option></select></div>' +
-        (propsFields(effective) ? '<div style="margin-top:9px"></div>' + propsFields(effective) : '') + '</section>' +
+        (!Render.takesSurface(module.type) && !propsFields(effective) ? '' : '<section class="inspector-section"><h3>Appearance</h3>' +
+        (!Render.takesSurface(module.type) ? '' : '<div class="field"><label>Surface</label><select data-prop="surface"><option value=""' + (!effective.props.surface ? ' selected' : '') + '>' + (module.type === 'text' || module.type === 'clock' ? 'None' : 'Airline / airport theme') + '</option><option value="glass"' + (effective.props.surface === 'glass' ? ' selected' : '') + '>Glass</option><option value="solid"' + (effective.props.surface === 'solid' ? ' selected' : '') + '>Solid</option></select></div>') +
+        (propsFields(effective) ? '<div style="margin-top:9px"></div>' + propsFields(effective) : '') + '</section>') +
         '<section class="inspector-section inspector-actions"><button data-action="duplicate">⧉ Duplicate module</button><button data-action="remove" class="is-danger">' + (stateScene ? 'Hide in this state' : 'Remove from this display') + '</button></section>';
     } else if (selectedTab === 'data') {
       const dataView = dataPresentation();
-      html = '<section class="inspector-section"><h3>Data binding</h3><div class="field"><label>Source</label><select><option>' + escapeHTML(dataView.label) + '</option></select></div>' +
+      html = '<section class="inspector-section"><h3>Data binding</h3><div class="field"><label>Source</label><input value="' + escapeHTML(dataView.label) + '" readonly></div>' +
         '<div class="field" style="margin-top:9px"><label>Airport</label><input value="' + escapeHTML(documentModel.airport.iata + ' · ' + documentModel.airport.siteHost) + '" readonly></div>' +
         '<div class="field" style="margin-top:9px"><label>Access</label><input value="Read only" readonly></div></section>' +
         '<section class="inspector-section"><h3>Live tokens</h3><p style="color:var(--muted);font-size:9px;margin:0 0 8px">Use these in any text property. Click to copy.</p><div class="token-list">' +
@@ -785,15 +814,32 @@
     } else if (selectedTab === 'languages') {
       html = wordsReadiness() + '<section class="inspector-section"><h3>' + documentModel.languages.enabled.length + ' enabled languages</h3><div class="language-grid">' +
         Schema.LANGUAGES.map(function (language) { return '<button class="language-chip ' + (language.code === previewLanguage ? 'is-active' : '') + '" data-language="' + language.code + '">' + language.code.toUpperCase() + '</button>'; }).join('') +
-        '</div><div class="switch-row"><span>English fallback</span><i class="switch"></i></div><div class="switch-row"><span>Mirror canvas for RTL</span><i class="switch"></i></div></section>';
+        '</div><p class="inspector-note">Click one to see the canvas in it, and to write its words.</p>' +
+        '<div class="field"><label>Seconds in each language</label><input data-rotation type="number" min="4" max="60" value="' + (Number(documentModel.languages.rotationSeconds) || 12) + '"></div>' +
+        '<p class="inspector-note">A TV shows its languages one after the other, as long as this each.</p></section>';
+    } else if (!module) {
+      html = '<section class="inspector-section"><h3>Motion</h3><p class="inspector-note">Select a module on the canvas to say how it comes on.</p></section>';
     } else {
-      html = '<section class="inspector-section"><h3>Motion</h3><div class="field"><label>Entrance</label><select><option>Fade + rise</option><option>Slide</option><option>None</option></select></div><div class="field" style="margin-top:9px"><label>Duration</label><input value="400 ms"></div><div class="switch-row"><span>Reduced-motion fallback</span><i class="switch"></i></div></section>';
+      const props = (effectiveModuleById(module.id) || module).props;
+      const option = function (value, label, now) { return '<option value="' + value + '"' + (String(now) === String(value) ? ' selected' : '') + '>' + label + '</option>'; };
+      const kind = props.entrance || '';
+      const lasts = [400, 800, 1500].reduce(function (best, ms) { return Math.abs(ms - (Number(props.entranceMs) || 800)) < Math.abs(best - (Number(props.entranceMs) || 800)) ? ms : best; }, 800);
+      html = '<section class="inspector-section"><h3>Motion</h3><div class="field-grid"><div class="field"><label>Comes on</label><select data-prop="entrance">' + option('', 'At once', kind) + option('fade', 'Fading in', kind) + option('slide', 'Sliding up', kind) + '</select></div>' +
+        '<div class="field"><label>How fast</label><select data-prop="entranceMs"' + (kind ? '' : ' disabled') + '>' + option(400, 'Quick', lasts) + option(800, 'Normal', lasts) + option(1500, 'Slow', lasts) + '</select></div></div>' +
+        '<div class="inspector-actions" style="margin-top:9px"><button data-action="play-motion" type="button"' + (kind ? '' : ' disabled') + '>▶ Play it here</button></div>' +
+        '<p class="inspector-note">It plays when the screen starts, and when a state switches this module on. A screen set to show less motion has it there at once.</p></section>';
     }
     $('#studioInspectorBody').innerHTML = html;
     bindInspector(module);
   }
 
   function bindInspector(module) {
+    $$('#studioInspectorBody [data-rotation]').forEach(function (input) {
+      input.addEventListener('change', function () {
+        documentModel.languages.rotationSeconds = Math.min(60, Math.max(4, Math.round(Number(input.value)) || 12));
+        renderCanvas(); renderInspector(); saveDraft();
+      });
+    });
     $$('.language-chip').forEach(function (button) {
       button.addEventListener('click', function () { previewLanguage = button.dataset.language; renderInspector(); renderCanvas(); });
     });
@@ -814,8 +860,9 @@
     $$('[data-token]').forEach(function (button) {
       button.addEventListener('click', function () {
         const token = button.dataset.token;
-        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(token).catch(function () {});
-        toast(token + ' copied.');
+        const not = function () { toast('The browser did not copy it. Type ' + token + ' in the words.'); };
+        if (!navigator.clipboard || !navigator.clipboard.writeText) { not(); return; }
+        navigator.clipboard.writeText(token).then(function () { toast(token + ' copied. Paste it in the words.'); }, not);
       });
     });
     $$('#studioInspectorBody [data-canvas]').forEach(function (input) {
@@ -839,6 +886,10 @@
       });
     });
     if (!module) return;
+    $$('#studioInspectorBody [data-airline]').forEach(function (select) {
+      select.addEventListener('change', function () { setAirline(select.value); renderCanvas(); renderInspector(); saveDraft(); });
+    });
+    bindCounters($('#studioInspectorBody'), module, function (message) { renderCanvas(); renderInspector(); saveDraft(message); });
     $$('#studioInspectorBody [data-align]').forEach(function (button) {
       button.addEventListener('click', function () {
         const effective = effectiveModuleById(module.id) || module;
@@ -894,16 +945,22 @@
         if (isWordProp(module, input.dataset.prop)) {
           // the words for the language being edited, beside the others
           const effective = effectiveModuleById(module.id) || module;
-          commitProp(module, input.dataset.prop, wordsWith(effective.props[input.dataset.prop], previewLanguage, input.value.trim()));
+          // (a ready message typed over in the main language is another one:
+          // its other eight languages go, as in the simple view)
+          const words = effective.props[input.dataset.prop];
+          const typed = input.value.trim();
+          commitProp(module, input.dataset.prop, previewLanguage === mainLanguage() && isReady(words) ? typedWords(words, previewLanguage, typed, true) : wordsWith(words, previewLanguage, typed));
           renderCanvas(); renderInspector(); saveDraft();
           return;
         }
-        const value = input.type === 'number' ? Number(input.value) : input.value;
+        const value = input.type === 'number' || input.dataset.prop === 'entranceMs' ? Number(input.value) : input.value;
         commitProp(module, input.dataset.prop, value);
+        // how it comes on is seen at once (partsSince, studio-render.js)
+        if (/^entrance/.test(input.dataset.prop)) { delete partsOn[module.id]; renderInspector(); }
         renderCanvas(); saveDraft();
       });
     });
-    $$('#studioInspectorBody .col-chip').forEach(function (chip) {
+    $$('#studioInspectorBody [data-col]').forEach(function (chip) {
       chip.addEventListener('click', function () {
         const effective = effectiveModuleById(module.id) || module;
         const columns = Object.assign({}, effective.props.columns);
@@ -916,6 +973,7 @@
       button.addEventListener('click', function () {
         const action = button.dataset.action;
         if (action === 'duplicate') { duplicateModule(module); return; }
+        if (action === 'play-motion') { delete partsOn[module.id]; renderCanvas(); return; }
         if (action === 'edit-flights') { openFlightsEditor(); return; }
         if (action === 'ad-add-picture') {
           openAssetPicker(function (path) {
@@ -970,7 +1028,7 @@
       const items = assetManifest.items.filter(function (item) {
         if (item.category === 'weather') return false;
         // a film in the library is not a picture: it showed as an empty tile
-        if (!/\.(svg|png|jpe?g|webp|gif|avif)$/i.test(item.path)) return false;
+        if (!/\.(svg|png|jpe?g|webp|gif)$/i.test(item.path)) return false;
         if (!query) return true;
         return [item.name, item.file, item.iata, item.group, item.category].some(function (value) { return String(value || '').toLowerCase().includes(query); });
       }).slice(0, 60);
@@ -986,9 +1044,10 @@
         '<div class="picker-grid">' + items.map(function (item) { return tile(item.path, item.name); }).join('') + '</div>';
     }
     $('#studioDialogContent').innerHTML = (view === 'full' ? '<h2 class="dialog-title">Asset library</h2><p class="dialog-copy">' +
-      (assetManifest && assetManifest._meta ? assetManifest._meta.total + ' approved assets on this site. ' : '') + 'Click one to place it in the image block.</p>'
+      'The pictures of this site, and the ones in the media library. Click one to use it.</p>'
       : '<h2 class="dialog-title">Pick a picture</h2><p class="dialog-copy">Type a word to search, then click the picture you want.</p>') +
       '<label class="asset-search" style="display:block;margin-bottom:12px"><input id="pickerSearch" type="search" value="' + escapeHTML(requestedQuery || '') + '" placeholder="Search logos, backgrounds, advertising…" style="width:100%"></label>' +
+      (cloud.role === 'admin' ? '<button type="button" class="easy-button" id="pickerUpload" style="margin-bottom:12px">＋ Use a picture from this computer</button>' : '') +
       '<div id="pickerBody">' + body() + '</div>';
     if (!$('#studioDialog').open) $('#studioDialog').showModal();
     const search = $('#pickerSearch');
@@ -998,27 +1057,21 @@
       next.focus();
       next.setSelectionRange(next.value.length, next.value.length);
     });
+    if ($('#pickerUpload')) $('#pickerUpload').addEventListener('click', function () {
+      pictureFromHere('background', function (address) { $('#studioDialog').close(); onPick(address); });
+    });
     $$('[data-pick-src]').forEach(function (button) {
       button.addEventListener('click', function () {
         $('#studioDialog').close();
         onPick(button.dataset.pickSrc);
       });
     });
-    if (!assetManifest) {
-      fetch('../assets/asset-manifest.json').then(function (response) { return response.json(); }).then(function (manifest) {
-        assetManifest = manifest;
-        if ($('#pickerBody')) openAssetPicker(onPick, $('#pickerSearch') && $('#pickerSearch').value);
-      }).catch(function () { toast('The asset catalog could not be read. Pictures in the media library can still be picked.'); });
-    }
-    if (!mediaLibrary) {
-      mediaLibrary = [];
-      api('GET', '/api/media-library').then(function (answer) {
-        mediaLibrary = (Array.isArray(answer.data.items) ? answer.data.items : []).filter(function (item) {
-          return item && item.type === 'image' && typeof item.url === 'string' && /\.(svg|png|jpe?g|webp|gif)$/i.test(item.url);
-        });
-        if ($('#pickerBody') && mediaLibrary.length) openAssetPicker(onPick, $('#pickerSearch') && $('#pickerSearch').value);
-      });
-    }
+    readAssets(function () {
+      if (!$('#studioDialog').open || !$('#pickerBody')) return;
+      const typing = document.activeElement === $('#pickerSearch');
+      openAssetPicker(onPick, $('#pickerSearch').value);
+      if (typing) $('#pickerSearch').focus();
+    });
   }
 
   /* ── Flight list editor ────────────────────────────────────────────── */
@@ -1044,11 +1097,11 @@
       return { flight: row[0], city: String(row[1]).replace(/\s*\([A-Z]{3}\)$/, ''), gate: row[2], time: row[3], status: row[4] };
     });
     $('#studioDialogContent').innerHTML = '<h2 class="dialog-title">Flight list</h2>' +
-      '<p class="dialog-copy">These flights drive every departures table, token and state rule in this document. On the production site the live feed takes over; this list is yours to test with.</p>' +
+      '<p class="dialog-copy">Example flights, to see how the design looks with them: its departures tables, its {tokens} and its state rules. A TV never shows them: it shows the real flights of the airport.</p>' +
       '<div class="flt-head"><span>Flight</span><span>Destination</span><span>Gate</span><span>Time</span><span>Status</span><span></span></div>' +
       '<div class="flt-list" id="fltList">' + current.map(flightEditorRow).join('') + '</div>' +
       '<div class="dialog-actions" style="justify-content:space-between"><span><button class="button button-secondary" id="fltAdd" type="button">＋ Add flight</button> ' +
-      '<button class="button button-secondary" id="fltFeed" type="button" title="Clear this list and read the airport feed again">Use the live feed</button></span>' +
+      '<button class="button button-secondary" id="fltFeed" type="button" title="Clear this list">' + (requestedDataMode === 'pilot' ? 'Use the flights of the airport' : 'Back to the usual examples') + '</button></span>' +
       '<span><button class="button button-secondary" value="close">Cancel</button> <button class="button button-primary" id="fltSave" type="button">Save flights</button></span></div>';
     $('#studioDialog').showModal();
     if (Number.isFinite(settings.focusRow)) {
@@ -1081,13 +1134,13 @@
       documentModel.data.flights = [];
       $('#studioDialog').close();
       renderCanvas(); renderInspector();
-      saveDraft('Back on the airport feed.');
+      saveDraft(requestedDataMode === 'pilot' ? 'The flights of the airport again.' : 'The usual example flights again.');
     });
     $('#fltSave').addEventListener('click', function () {
       documentModel.data.flights = collect();
       $('#studioDialog').close();
       renderCanvas(); renderInspector();
-      saveDraft(documentModel.data.flights.length + ' flights on the board.');
+      saveDraft(documentModel.data.flights.length ? documentModel.data.flights.length + ' example flights on the picture.' : 'The usual example flights again.');
     });
   }
 
@@ -1095,9 +1148,9 @@
     const copy = Schema.normalizeModule({
       type: module.type,
       enabled: module.enabled,
-      order: documentModel.modules.length,
+      order: topOrder(),
       props: JSON.parse(JSON.stringify(module.props)),
-      layout: { x: module.layout.x + 2, y: module.layout.y + 2, w: module.layout.w, h: module.layout.h }
+      layout: clampLayout({ x: module.layout.x + 2, y: module.layout.y + 2, w: module.layout.w, h: module.layout.h }, moduleKeepsSafe(module))
     }, documentModel.family, documentModel.modules.length);
     documentModel.modules.push(copy);
     selectModule(copy.id);
@@ -1116,7 +1169,8 @@
     documentModel.scenes.forEach(function (scene) {
       if (scene.overrides) delete scene.overrides[module.id];
     });
-    selectedModuleId = firstPick();
+    // nothing picked: with the next part picked a second press deleted that one
+    selectedModuleId = null;
     renderModulesPane(); renderCanvas(); renderInspector();
     saveDraft(view === 'full' ? 'Module removed from this display.' : 'Deleted. Undo brings it back.');
   }
@@ -1143,28 +1197,52 @@
     });
   }
 
-  function addModuleOfType(type) {
+  function addModuleOfType(type, props) {
     const layout = Schema.moduleLayoutDefaults(documentModel.family, type);
     const occupied = documentModel.modules.some(function (module) { return module.type === type; });
     if (occupied) { layout.x = Math.min(90, layout.x + 4); layout.y = Math.min(90, layout.y + 4); }
-    const module = Schema.normalizeModule({ type: type, order: documentModel.modules.length, layout: layout }, documentModel.family, documentModel.modules.length);
+    // new words say Welcome in nine languages, as in the simple view: an empty
+    // block showed "edit me" here and nothing on a TV
+    const start = props || (type === 'text' ? newWords() : {});
+    const module = Schema.normalizeModule({ type: type, order: topOrder(), layout: layout, props: start }, documentModel.family, documentModel.modules.length);
     documentModel.modules.push(module);
     selectModule(module.id);
     renderScenes();
     saveDraft('Module added.');
-    if (type === 'image') {
+    if (type === 'image' && !module.props.src) {
       openAssetPicker(function (path) { commitProp(module, 'src', path); renderCanvas(); renderInspector(); saveDraft('Image placed.'); });
     }
+  }
+
+  // v24277 — ONE STEP FORWARD OR BACK. Every part gets its own place in the
+  // order (two parts of the same one had nothing to swap), and the toolbar
+  // steps past the next part it can be seen to pass: one that is shown and
+  // that it stands on or under.
+  function stepInOrder(module, direction, passes) {
+    const sorted = documentModel.modules.slice().sort(function (a, b) { return a.order - b.order; });
+    const from = sorted.indexOf(module);
+    let to = from + direction;
+    if (passes) while (sorted[to] && !passes(sorted[to])) to += direction;
+    if (!sorted[to]) to = from + direction;
+    if (!sorted[to]) return false;
+    sorted.splice(from, 1);
+    sorted.splice(to, 0, module);
+    sorted.forEach(function (item, index) { item.order = index; });
+    return true;
+  }
+  function topOrder() {
+    return documentModel.modules.reduce(function (most, module) { return Math.max(most, module.order); }, -1) + 1;
   }
 
   function shiftSelected(direction) {
     const module = selectedModule();
     if (!module) { toast('Select a module first.'); return; }
-    const sorted = documentModel.modules.slice().sort(function (a, b) { return a.order - b.order; });
-    const index = sorted.indexOf(module);
-    const swap = sorted[index + direction];
-    if (!swap) return;
-    const keep = module.order; module.order = swap.order; swap.order = keep;
+    const here = (effectiveModuleById(module.id) || module).layout;
+    const moved = stepInOrder(module, direction, function (other) {
+      const there = effectiveModuleById(other.id) || other;
+      return there.enabled !== false && here.x < there.layout.x + there.layout.w && there.layout.x < here.x + here.w && here.y < there.layout.y + there.layout.h && there.layout.y < here.y + here.h;
+    });
+    if (!moved) { toast(direction > 0 ? 'It is in front of everything already.' : 'It is behind everything already.'); return; }
     renderModulesPane(); renderCanvas(); saveDraft();
   }
 
@@ -1245,12 +1323,13 @@
   }
 
   function applyPointerLayout(layout) {
-    const element = $('#studioCanvas .canvas-module[data-module-id="' + pointerState.moduleId + '"]');
-    if (!element) return;
-    element.style.left = layout.x + '%';
-    element.style.top = layout.y + '%';
-    element.style.width = layout.w + '%';
-    element.style.height = layout.h + '%';
+    // the part, and the frame above the picture that shows it is picked
+    $$('#studioCanvas .canvas-module[data-module-id="' + pointerState.moduleId + '"], #studioCanvas .cm-frame').forEach(function (element) {
+      element.style.left = layout.x + '%';
+      element.style.top = layout.y + '%';
+      element.style.width = layout.w + '%';
+      element.style.height = layout.h + '%';
+    });
     $$('#studioInspectorBody [data-layout]').forEach(function (input) {
       const axis = input.dataset.layout === 'x' || input.dataset.layout === 'w' ? 'x' : 'y';
       input.value = pxFromPercent(layout[input.dataset.layout], axis) + ' px';
@@ -1296,12 +1375,12 @@
       return;
     }
     const handle = event.target.closest('.cm-handle');
-    const moduleElement = event.target.closest('.canvas-module');
+    const moduleElement = event.target.closest('.canvas-module, .cm-frame');
     if (!moduleElement) {
       if (selectedModuleId) { selectedModuleId = null; renderModulesPane(); renderCanvas(); renderInspector(); }
       return;
     }
-    const id = moduleElement.dataset.moduleId;
+    const id = moduleElement.dataset.moduleId || moduleElement.dataset.frame;
     const now = Date.now();
     const isDouble = doublePress.id === id && now - doublePress.time < 450 &&
       Math.abs(event.clientX - doublePress.x) < 8 && Math.abs(event.clientY - doublePress.y) < 8;
@@ -1309,7 +1388,10 @@
     const moduleForDouble = moduleById(id);
     if (isDouble && moduleForDouble) {
       doublePress.time = 0;
-      moduleDoubleClick(moduleForDouble, event.target);
+      // after the browser is done with this press: it takes the cursor out of
+      // the field the double click has just put it in
+      const pressed = event.target;
+      setTimeout(function () { moduleDoubleClick(moduleForDouble, pressed); }, 0);
       return;
     }
     leaveAutoForEditing();
@@ -1368,18 +1450,25 @@
       duplicateModule(module);
       return;
     }
+    if (event.key === 'Delete' || event.key === 'Backspace') {
+      event.preventDefault();
+      removeModule(module);
+      return;
+    }
     const step = event.shiftKey ? 2 : 0.5;
     const moves = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] };
     if (!moves[event.key]) return;
     event.preventDefault();
     leaveAutoForEditing();
     const effective = effectiveModuleById(module.id) || module;
+    const was = JSON.stringify(effective.layout);
     commitLayout(module, clampLayout({
       x: effective.layout.x + moves[event.key][0],
       y: effective.layout.y + moves[event.key][1],
       w: effective.layout.w,
       h: effective.layout.h
     }, moduleKeepsSafe(module)));
+    if (JSON.stringify((effectiveModuleById(module.id) || module).layout) === was) { toast('It is at the edge of the screen already.'); return; }
     renderCanvas(); renderInspector();
     saveDraft();
   }
@@ -1396,7 +1485,9 @@
     overlay.innerHTML = '<div class="studio-preview-frame" style="aspect-ratio:' + documentModel.canvas.width + ' / ' + documentModel.canvas.height +
       ';--canvas-w:' + documentModel.canvas.width + ';width:min(94vw, calc(88vh * ' + ratio.toFixed(4) + '))" data-direction="' + renderContext().direction + '"></div>' +
       '<p>' + line + '</p>';
-    overlay.firstChild.innerHTML = Render.canvasHTML(documentModel, renderContext({ editing: false, selectedId: null, showGrid: false, showSafe: false }));
+    const shown = renderContext({ editing: false, selectedId: null, showGrid: false, showSafe: false });
+    shown.since = Render.partsSince({}, documentModel, shown.scene, shown.nowMs);
+    overlay.firstChild.innerHTML = Render.canvasHTML(documentModel, shown);
     // v24277 — the whole screen when the browser gives it. The browser takes
     // that Esc for itself, so leaving the whole screen closes the preview too.
     let whole = false;
@@ -1430,9 +1521,17 @@
   }
 
   let openedSection = '';
+  // the tools of the canvas go with the canvas (css .has-tools-away): a press
+  // on Text while a section was open changed a picture nobody saw
+  function showSection() {
+    $('#studioSectionView').hidden = false;
+    $('.studio-workspace').classList.add('has-section');
+    $('#studioApp').classList.add('has-tools-away');
+  }
   function closeSection() {
     openedSection = '';
     $('.studio-workspace').classList.remove('has-section');
+    $('#studioApp').classList.remove('has-tools-away');
     $('#studioSectionView').hidden = true;
     $('#studioSectionView').innerHTML = '';
     $$('.rail-item').forEach(function (item) { item.classList.toggle('is-active', item.dataset.section === 'studio'); });
@@ -1442,7 +1541,7 @@
     if (section === 'studio') { closeSection(); return; }
     openedSection = section;
     if (section === 'templates') { renderTemplateWorkspace('all'); return; }
-    if (section === 'assets') { renderAssetWorkspace('brand'); return; }
+    if (section === 'assets') { renderAssetWorkspace('airline'); return; }
     if (section === 'displays') { renderDisplaysWorkspace(); return; }
     if (section === 'live') { renderLiveWorkspace(); return; }
   }
@@ -1522,10 +1621,11 @@
           '</span></div>';
       }).join('') + '</div>' : '<div class="section-empty" style="margin-bottom:22px">No saved documents for this filter yet — start from a starter below.</div>') +
       '<h2 style="margin:0 0 12px;font-size:16px">Starters</h2>' +
-      '<div class="template-grid">' + starters.map(function (template) { return '<article class="template-card"><div class="template-preview" style="--template-accent:' + template.accent + '"><div class="template-preview-top"><span>' + Schema.DISPLAY_FAMILIES[template.family].label.toUpperCase() + '</span><span>' + documentModel.airport.iata + '</span></div><h3>' + escapeHTML(template.name.toUpperCase()) + '</h3><div class="template-preview-modules"><i></i><i></i><i></i><i></i></div></div><div class="template-info"><h2>' + escapeHTML(template.name) + '</h2><p>' + escapeHTML(template.format + ' · ' + template.description) + '</p><div class="template-meta"><span>Creates a new document</span><button data-use-template="' + template.id + '">Use starter →</button></div></div></article>'; }).join('') + '</div>';
-    view.hidden = false; $('.studio-workspace').classList.add('has-section');
+      '<div class="template-grid">' + starters.map(function (template) { return '<article class="template-card"><div class="template-picture">' + pictureOf(templateDocument(template)) + '</div><div class="template-info"><h2>' + escapeHTML(template.name) + '</h2><p>' + escapeHTML(template.format + ' · ' + template.description) + '</p><div class="template-meta"><span>Creates a new document</span><button data-use-template="' + template.id + '">Use starter →</button></div></div></article>'; }).join('') + '</div>';
+    showSection();
     $('#sectionBack').addEventListener('click', closeSection);
     bindCloudNotice(function () { renderTemplateWorkspace(selected); });
+    $$('.template-picture .scene-thumb').forEach(function (thumb) { Render.fitText(thumb); });
     $('#newTemplate').addEventListener('click', function () {
       const created = Schema.newDocument({ airport: airportContext, family: 'fids', name: documentModel.airport.iata + ' Untitled display' });
       createdHere[created.id] = true;
@@ -1536,10 +1636,9 @@
     $$('[data-use-template]').forEach(function (button) { button.addEventListener('click', function () {
       const template = templateCatalog.find(function (item) { return item.id === button.dataset.useTemplate; });
       if (!template) return;
-      const blank = template.id === 'blank';
-      const created = Schema.newDocument({ airport: airportContext, family: template.family, blank: blank, name: blank ? documentModel.airport.iata + ' Blank display' : template.name.replace('YQM', documentModel.airport.iata) });
+      const created = templateDocument(template);
       createdHere[created.id] = true;
-      adoptDocument(created, blank ? 'Blank canvas ready — press ＋ to start building.' : 'Starter copied into a new document.');
+      adoptDocument(created, template.id === 'blank' ? 'Blank canvas ready — press ＋ to start building.' : 'Starter copied into a new document.');
       saveDraft();
     }); });
     $$('[data-save-document]').forEach(function (button) { button.addEventListener('click', function () {
@@ -1597,44 +1696,93 @@
     }); });
   }
 
-  function assetCategories(meta, selected) {
-    const labels = { brand: 'Brand kits', airline: 'Airline logos', background: 'Backgrounds', ad: 'Advertisements', hotel: 'Hotel media', livery: 'Liveries', symbol: 'Symbols', weather: 'Weather' };
-    return Object.keys(labels).map(function (category) { return '<button data-asset-category="' + category + '" class="' + (category === selected ? 'is-active' : '') + '">' + labels[category] + '<span>' + ((meta.by_category && meta.by_category[category]) || 0) + '</span></button>'; }).join('');
+  // v24277 — THE ASSETS SECTION: the pictures of the site and the ones
+  // uploaded to the media library, by kind. A click puts one on the screen as
+  // an image block; an Admin adds one from this computer. Films are left out:
+  // a design shows pictures (its adverts take them in turn).
+  const PICTURE_FILE = /\.(svg|png|jpe?g|webp|gif)$/i;
+  const ASSET_KINDS = [['uploaded', 'Uploaded pictures'], ['brand', 'Orion logos'], ['airline', 'Airline logos'], ['background', 'Backgrounds'], ['ad', 'Advertisements'], ['hotel', 'Hotels'], ['livery', 'Liveries'], ['symbol', 'Symbols'], ['weather', 'Weather'], ['misc', 'Other']];
+  // where an upload of each kind goes in the media library (the server's four)
+  const UPLOAD_KINDS = { airline: 'airline-logo', background: 'background', ad: 'ads', hotel: 'ads', brand: 'airport-logo' };
+
+  function assetsOf(kind) {
+    if (kind === 'uploaded') return (mediaLibrary || []).map(function (item) { return { path: item.url, name: item.label || item.category || 'Picture', group: item.category || '' }; });
+    return (assetManifest && assetManifest.items || []).filter(function (item) { return item.category === kind && PICTURE_FILE.test(item.path); });
+  }
+
+  function readAssets(done) {
+    if (!assetManifest) fetch('../assets/asset-manifest.json').then(function (response) { return response.json(); }).then(function (manifest) { assetManifest = manifest; done(); }).catch(function () { toast('The pictures of the site could not be read. Try again.'); });
+    if (!mediaLibrary) {
+      mediaLibrary = [];
+      api('GET', '/api/media-library').then(function (answer) {
+        mediaLibrary = (Array.isArray(answer.data.items) ? answer.data.items : []).filter(function (item) {
+          return item && item.type === 'image' && typeof item.url === 'string' && PICTURE_FILE.test(item.url);
+        });
+        done();
+      });
+    }
+  }
+
+  // a picture of this computer, put in the media library (an Admin): `then`
+  // gets its address. Anyone else is told what to do (uploadPicture).
+  function pictureFromHere(kind, then) {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = 'image/png,image/jpeg,image/svg+xml,image/webp,image/gif';
+    input.hidden = true;
+    input.id = 'studioPictureFile';
+    const old = $('#studioPictureFile');
+    if (old) old.remove();
+    document.body.appendChild(input);
+    input.addEventListener('change', function () {
+      const file = input.files && input.files[0];
+      input.remove();
+      if (!file) return;
+      toast('Sending the picture…');
+      uploadPicture(file, file.name.replace(/\.[a-z0-9]+$/i, '').slice(0, 80), kind).then(function (address) { if (address) then(address); });
+    });
+    input.click();
   }
 
   function renderAssetWorkspace(category, requestedPage, requestedQuery) {
-    const selected = category || 'brand';
-    const page = Math.max(1, Number(requestedPage) || 1);
+    const selected = category || 'uploaded';
     const query = String(requestedQuery || '').trim();
-    const normalizedQuery = query.toLowerCase();
+    const words = query.toLowerCase();
     const view = $('#studioSectionView');
-    const meta = assetManifest && assetManifest._meta || { total: 2521, by_category: { brand: 2, airline: 1326, background: 103, ad: 10, hotel: 884, livery: 96, symbol: 4, weather: 83 } };
-    const categoryItems = assetManifest && assetManifest.items ? assetManifest.items.filter(function (item) { return item.category === selected; }) : [];
-    const filteredItems = normalizedQuery ? categoryItems.filter(function (item) {
-      return [item.name, item.file, item.iata, item.group, item.subcategory].some(function (value) { return String(value || '').toLowerCase().includes(normalizedQuery); });
-    }) : categoryItems;
-    const totalPages = Math.max(1, Math.ceil(filteredItems.length / ASSET_PAGE_SIZE));
-    const currentPage = Math.min(page, totalPages);
+    const loaded = selected === 'uploaded' ? !!mediaLibrary : !!assetManifest;
+    const found = assetsOf(selected).filter(function (item) {
+      return !words || [item.name, item.file, item.iata, item.group, item.subcategory].some(function (value) { return String(value || '').toLowerCase().includes(words); });
+    });
+    const totalPages = Math.max(1, Math.ceil(found.length / ASSET_PAGE_SIZE));
+    const currentPage = Math.min(Math.max(1, Number(requestedPage) || 1), totalPages);
     const firstIndex = (currentPage - 1) * ASSET_PAGE_SIZE;
-    const items = filteredItems.slice(firstIndex, firstIndex + ASSET_PAGE_SIZE);
-    const searchTools = '<form class="asset-toolbar" id="assetSearchForm"><label class="asset-search"><span>Search this category</span><input id="assetSearch" type="search" value="' + escapeHTML(query) + '" placeholder="Name, airline code or group"></label><button class="section-button" type="submit">Search</button>' + (query ? '<button class="section-button" id="assetClear" type="button">Clear</button>' : '') + '<small>' + (filteredItems.length ? 'Showing ' + (firstIndex + 1) + '–' + (firstIndex + items.length) + ' of ' + filteredItems.length : '0 matches') + '</small></form>';
-    const assetCards = items.length ? '<div class="asset-browser">' + items.map(function (item) { return '<article class="asset-item" title="' + escapeHTML(item.path) + '"><img src="' + escapeHTML(item.path + '?v=2') + '" alt="' + escapeHTML(item.name) + '" loading="lazy"><small>' + escapeHTML(item.name) + '</small></article>'; }).join('') + '</div>' : '<div class="section-empty">' + (assetManifest ? 'No assets match this search.' : 'Loading the Orion asset catalog…') + '</div>';
-    const pagination = filteredItems.length > ASSET_PAGE_SIZE ? '<nav class="asset-pagination" aria-label="Asset pages"><button class="section-button" id="assetPrevious" ' + (currentPage === 1 ? 'disabled' : '') + '>← Previous</button><span>Page ' + currentPage + ' of ' + totalPages + '</span><button class="section-button" id="assetNext" ' + (currentPage === totalPages ? 'disabled' : '') + '>Next →</button></nav>' : '';
-    const brandPanels = selected === 'brand' ? '<div class="asset-content"><section class="asset-panel"><h2>Approved logos</h2><div class="logo-grid"><div class="logo-tile"><div><div class="logo-mark"></div><small>PRIMARY / DARK</small></div></div><div class="logo-tile light"><div><div class="logo-mark"></div><small>PRIMARY / LIGHT</small></div></div><div class="logo-tile"><div><div class="logo-mark"></div><small>AIRPORT MARK</small></div></div></div></section><div class="brand-grid"><section class="asset-panel"><h2>Brand colours</h2><div class="colour-row"><div class="colour-swatch" style="background:#071321">Night</div><div class="colour-swatch yellow" style="background:#f9c20b">Orbit</div><div class="colour-swatch" style="background:#2f8df4">Flight</div><div class="colour-swatch" style="background:#24c9a0">Operational</div></div></section><section class="asset-panel"><h2>Typography</h2><div class="font-sample">SF Pro</div><p>Primary Studio and display family</p></section><section class="asset-panel"><h2>Airport scope</h2><div class="font-sample">' + escapeHTML(documentModel.airport.iata) + '</div><p>' + escapeHTML(documentModel.airport.siteHost) + '</p></section></div></div>' : '<section class="asset-panel"><h2>' + escapeHTML(selected.charAt(0).toUpperCase() + selected.slice(1)) + ' assets</h2>' + searchTools + assetCards + pagination + '</section>';
-    view.innerHTML = sectionShell('Assets & Brand', 'Approved logos, fonts, colours, advertising and weather resources for ' + documentModel.airport.iata + '.', '<button class="section-button primary" id="uploadAsset">＋ Upload assets</button>') +
-      '<div class="section-stats"><div class="section-stat"><small>Catalogued assets</small><strong>' + meta.total + '</strong></div><div class="section-stat"><small>Weather</small><strong>' + (meta.by_category.weather || 0) + '</strong></div><div class="section-stat"><small>Airline assets</small><strong>' + (meta.by_category.airline || 0) + '</strong></div><div class="section-stat"><small>Validation</small><strong style="color:#0e9f79">Passed</strong></div></div>' +
-      '<div class="assets-layout"><aside class="asset-categories">' + assetCategories(meta, selected) + '</aside><div>' + brandPanels + '</div></div>';
-    view.hidden = false; $('.studio-workspace').classList.add('has-section');
+    const items = found.slice(firstIndex, firstIndex + ASSET_PAGE_SIZE);
+    const kind = ASSET_KINDS.find(function (item) { return item[0] === selected; });
+    const count = function (id) { return id === 'uploaded' ? (mediaLibrary ? assetsOf(id).length : '…') : assetManifest ? assetsOf(id).length : '…'; };
+    const total = assetManifest ? ASSET_KINDS.reduce(function (sum, item) { return sum + (item[0] === 'uploaded' ? 0 : assetsOf(item[0]).length); }, 0) : '…';
+    const empty = !loaded ? 'Loading the pictures…' : query ? 'No picture has that word.' : 'Nothing uploaded yet.';
+    view.innerHTML = sectionShell('Assets', 'Pictures to use on a screen. Click one to put it on “' + documentModel.name + '”.', '<button class="section-button primary" id="uploadAsset">＋ Upload a picture</button>') +
+      '<div class="section-stats"><div class="section-stat"><small>Pictures of the site</small><strong>' + total + '</strong></div><div class="section-stat"><small>Uploaded</small><strong>' + count('uploaded') + '</strong></div><div class="section-stat"><small>Airline logos</small><strong>' + count('airline') + '</strong></div><div class="section-stat"><small>Weather</small><strong>' + count('weather') + '</strong></div></div>' +
+      '<div class="assets-layout"><aside class="asset-categories">' + ASSET_KINDS.map(function (item) { return '<button data-asset-category="' + item[0] + '" class="' + (item[0] === selected ? 'is-active' : '') + '">' + item[1] + '<span>' + count(item[0]) + '</span></button>'; }).join('') + '</aside>' +
+      '<section class="asset-panel"><h2>' + escapeHTML(kind[1]) + '</h2>' +
+      '<form class="asset-toolbar" id="assetSearchForm"><label class="asset-search"><span>Search here</span><input id="assetSearch" type="search" value="' + escapeHTML(query) + '" placeholder="Name, airline code or group"></label><button class="section-button" type="submit">Search</button>' + (query ? '<button class="section-button" id="assetClear" type="button">Clear</button>' : '') +
+      '<small>' + (found.length ? 'Showing ' + (firstIndex + 1) + '–' + (firstIndex + items.length) + ' of ' + found.length : '') + '</small></form>' +
+      (items.length ? '<div class="asset-browser">' + items.map(function (item) {
+        return '<button type="button" class="asset-item" data-asset-src="' + escapeHTML(item.path) + '" title="Put “' + escapeHTML(item.name) + '” on the screen"><img src="' + escapeHTML(item.path) + '" alt="" loading="lazy"><small>' + escapeHTML(item.name) + '</small></button>';
+      }).join('') + '</div>' : '<div class="section-empty">' + empty + '</div>') +
+      (totalPages > 1 ? '<nav class="asset-pagination" aria-label="Pages"><button class="section-button" id="assetPrevious" ' + (currentPage === 1 ? 'disabled' : '') + '>← Previous</button><span>Page ' + currentPage + ' of ' + totalPages + '</span><button class="section-button" id="assetNext" ' + (currentPage === totalPages ? 'disabled' : '') + '>Next →</button></nav>' : '') +
+      '</section></div>';
+    showSection();
     $('#sectionBack').addEventListener('click', closeSection);
-    $('#uploadAsset').addEventListener('click', function () { toast('Uploads will connect to the airport media service in the publishing phase.'); });
+    const placed = function (path) { closeSection(); addModuleOfType('image', { src: path }); };
+    $('#uploadAsset').addEventListener('click', function () { pictureFromHere(UPLOAD_KINDS[selected] || 'background', function () { readAssets(function () { if (openedSection === 'assets') renderAssetWorkspace('uploaded', 1, ''); }); toast('Uploaded. Click it to put it on the screen.'); }); });
+    $$('[data-asset-src]').forEach(function (button) { button.addEventListener('click', function () { placed(button.dataset.assetSrc); }); });
     $$('[data-asset-category]').forEach(function (button) { button.addEventListener('click', function () { renderAssetWorkspace(button.dataset.assetCategory, 1, ''); }); });
-    if (selected !== 'brand') {
-      $('#assetSearchForm').addEventListener('submit', function (event) { event.preventDefault(); renderAssetWorkspace(selected, 1, $('#assetSearch').value); });
-      if ($('#assetClear')) $('#assetClear').addEventListener('click', function () { renderAssetWorkspace(selected, 1, ''); });
-      if ($('#assetPrevious')) $('#assetPrevious').addEventListener('click', function () { renderAssetWorkspace(selected, currentPage - 1, query); });
-      if ($('#assetNext')) $('#assetNext').addEventListener('click', function () { renderAssetWorkspace(selected, currentPage + 1, query); });
-    }
-    if (!assetManifest) fetch('../assets/asset-manifest.json').then(function (response) { return response.json(); }).then(function (manifest) { assetManifest = manifest; renderAssetWorkspace(selected, currentPage, query); }).catch(function () { toast('The asset catalog is unavailable in this local file view.'); });
+    $('#assetSearchForm').addEventListener('submit', function (event) { event.preventDefault(); renderAssetWorkspace(selected, 1, $('#assetSearch').value); });
+    if ($('#assetClear')) $('#assetClear').addEventListener('click', function () { renderAssetWorkspace(selected, 1, ''); });
+    if ($('#assetPrevious')) $('#assetPrevious').addEventListener('click', function () { renderAssetWorkspace(selected, currentPage - 1, query); });
+    if ($('#assetNext')) $('#assetNext').addEventListener('click', function () { renderAssetWorkspace(selected, currentPage + 1, query); });
+    readAssets(function () { if (openedSection === 'assets') renderAssetWorkspace(selected, currentPage, query); });
   }
 
   function showDialog(title, copy, rows, actions) {
@@ -1809,15 +1957,15 @@
   }
 
   /** A picture to the media library (an Admin): its address, or '' with the reason said. */
-  function uploadPicture(file, label) {
+  function uploadPicture(file, label, kind) {
     if (!cloud.signedIn) { toast('Sign in first: pictures go to the media library, and a design keeps only their address.'); return Promise.resolve(''); }
     if (cloud.role !== 'admin') {
       toast('Only an Admin can add a picture to the media library. Ask an Admin to upload it, then choose it from the asset library.');
       return Promise.resolve('');
     }
     const type = file.type || 'image/png';
-    if (!/^image\/(png|jpeg|svg\+xml|webp|gif)$/.test(type)) { toast('A logo is a PNG, JPEG, SVG, WebP or GIF picture.'); return Promise.resolve(''); }
-    return api('POST', '/api/media-library/upload?category=airport-logo&label=' + encodeURIComponent(label), file, type).then(function (answer) {
+    if (!/^image\/(png|jpeg|svg\+xml|webp|gif)$/.test(type)) { toast('A picture is a PNG, JPEG, SVG, WebP or GIF file.'); return Promise.resolve(''); }
+    return api('POST', '/api/media-library/upload?category=' + encodeURIComponent(kind || 'airport-logo') + '&label=' + encodeURIComponent(label), file, type).then(function (answer) {
       if (answer.status !== 200 || !answer.data.item || !answer.data.item.url) { toast(cloudRefusal(answer, 'Not uploaded')); return ''; }
       mediaLibrary = null;
       return answer.data.item.url;
@@ -2238,7 +2386,7 @@
   // board, or a published design of the airport made for that kind of
   // screen. The same choice is on the settings page.
 
-  const BOARD_WORDS = { fids: 'Departures and arrivals', gids: 'Gate', bids: 'Baggage' };
+  const BOARD_WORDS = { fids: 'Departures and arrivals', gids: 'Gate', bids: 'Baggage', checkin: 'Check-in' };
 
   function loadScreensList() {
     return api('GET', '/api/screens').then(function (answer) {
@@ -2294,7 +2442,7 @@
         (note ? '<div class="section-empty">' + escapeHTML(note) + '</div>' : screens.length ? '<div class="display-table">' + rows + '</div>' :
           '<div class="section-empty">No TV of ' + escapeHTML(iata) + ' is in the Screens list yet. A TV is added on the settings page, Screens, with the code it shows.</div>') +
         '<div class="section-note">● A TV whose Design is a Studio design plays its published version and follows any new one. Normal board sends it back. TVs are added, named and removed on the settings page (Screens), where the same Design choice is.</div>';
-      view.hidden = false; $('.studio-workspace').classList.add('has-section');
+      showSection();
       $('#sectionBack').addEventListener('click', closeSection);
       bindCloudNotice(renderDisplaysWorkspace);
       $('#displaysRefresh').addEventListener('click', function () { refreshCloud().then(renderDisplaysWorkspace); });
@@ -2324,7 +2472,7 @@
     const playing = screens.filter(function (screen) { return screen.design; });
     const view = $('#studioSectionView');
     const checkedAt = dataHealth.checkedAt ? new Date(dataHealth.checkedAt).toLocaleTimeString() : 'On load';
-    view.innerHTML = sectionShell('Live operations', 'What the ' + documentModel.airport.iata + ' site is doing right now — read only, without touching the live renderer.', '<button class="section-button" id="liveRefresh">↻ Refresh feeds</button>') +
+    view.innerHTML = sectionShell('Live operations', 'Where the flights on the picture come from, and what the TVs of ' + documentModel.airport.iata + ' show.', '<button class="section-button" id="liveRefresh">↻ Refresh feeds</button>') +
       '<div class="section-stats"><div class="section-stat"><small>Flight feed</small><strong>' + escapeHTML(dataView.label) + '</strong></div><div class="section-stat"><small>Departure rows</small><strong>' + baseRows('departures').length + '</strong></div><div class="section-stat"><small>Arrival rows</small><strong>' + baseRows('arrivals').length + '</strong></div><div class="section-stat"><small>TVs playing a design</small><strong>' + playing.length + '</strong></div></div>' +
       '<div class="live-grid"><section class="live-panel"><h2>Data feeds</h2><div class="live-list">' +
       '<div><span>Flight source</span><strong>' + escapeHTML(dataHealth.source || 'preview') + '</strong></div>' +
@@ -2335,9 +2483,10 @@
       '</div><p style="margin:12px 0 0;color:#667085;font-size:11px;line-height:1.5">' + escapeHTML(dataView.detail) + '</p></section>' +
       '<section class="live-panel"><h2>TVs</h2><div class="live-list">' + (screens.length ? screens.map(function (screen) {
         return '<div><span>' + escapeHTML(screen.name) + '</span><strong>' + (screen.design ? 'Design: ' + escapeHTML((cloud.docs[screen.design] || { name: screen.design }).name) : 'Normal board') + '</strong></div>';
-      }).join('') : '<div><span>' + escapeHTML(cloud.screens ? 'No TV in the Screens list' : 'Open Displays to read the TVs') + '</span><strong></strong></div>') + '</div></section></div>';
-    view.hidden = false; $('.studio-workspace').classList.add('has-section');
+      }).join('') : '<div><span>' + escapeHTML(!cloud.signedIn ? 'Sign in to see the TVs' : cloud.screens ? 'No TV in the Screens list' : cloud.screensError || 'Reading the TVs…') + '</span><strong></strong></div>') + '</div></section></div>';
+    showSection();
     $('#sectionBack').addEventListener('click', closeSection);
+    if (cloud.signedIn && !cloud.screens && !cloud.screensError) loadScreensList().then(function () { if (openedSection === 'live') renderLiveWorkspace(); });
     $('#liveRefresh').addEventListener('click', function () {
       toast('Re-reading the ' + documentModel.airport.iata + ' feeds…');
       reloadData().then(function () { renderLiveWorkspace(); });
@@ -2355,11 +2504,11 @@
     $('#studioDialogContent').innerHTML = '<h2 class="dialog-title">' + (editing ? 'State · ' + escapeHTML(editing.label) : 'Add a state') + '</h2>' +
       '<p class="dialog-copy">' + (isDefault
         ? 'Default is the fallback layout — it shows whenever no other state\'s rule matches, and it has no rule of its own.'
-        : 'A state is its own design over the same modules. Give it a rule and the display switches to it automatically in Auto; operators can always force it manually.') + '</p>' +
+        : 'A state is its own design over the same modules. With a rule, a TV switches to it by itself, and back when the rule no longer fits. Without one, no TV shows it.') + '</p>' +
       '<div class="field"><label>State name</label><input id="sceneName" maxlength="40" value="' + escapeHTML(editing ? editing.label : '') + '"' + (isDefault ? ' disabled' : '') + ' placeholder="Weather hold"></div>' +
       (isDefault ? '' :
         '<div class="field" style="margin-top:10px"><label>Switches on</label><select id="sceneRuleKind">' +
-        '<option value="none"' + (rule.kind === 'none' ? ' selected' : '') + '>Manual only — an operator picks it</option>' +
+        '<option value="none"' + (rule.kind === 'none' ? ' selected' : '') + '>Never by itself: only here, to look at it</option>' +
         '<option value="data"' + (rule.kind === 'data' ? ' selected' : '') + '>Data — when the flight feed matches</option>' +
         '<option value="time"' + (rule.kind === 'time' ? ' selected' : '') + '>Time — during a daily window</option></select></div>' +
         '<div class="field" style="margin-top:10px" id="sceneConditionField"' + (rule.kind !== 'data' ? ' hidden' : '') + '><label>Condition</label><select id="sceneCondition">' + conditionOptions + '</select></div>' +
@@ -3082,6 +3231,45 @@
     return counterRange(1, Number(props.counters) || 4);
   }
 
+  // From, To, and the counters to tap: open or closed. In both views.
+  function counterControls(props) {
+    const range = countersOf(props);
+    const closed = Array.isArray(props.closedCounters) ? props.closedCounters.map(Number) : [];
+    const chips = [];
+    for (let number = range.from; number <= range.to; number += 1) {
+      const shut = closed.indexOf(number) !== -1;
+      chips.push('<button type="button" data-counter="' + number + '" aria-pressed="' + shut + '"><b>' + number + '</b><small>' + (shut ? 'Closed' : 'Open') + '</small></button>');
+    }
+    return '<div class="easy-two"><label class="easy-field"><span>From counter</span><input type="number" min="1" max="99" inputmode="numeric" data-counter-from value="' + range.from + '"></label><label class="easy-field"><span>To counter</span><input type="number" min="1" max="99" inputmode="numeric" data-counter-to value="' + range.to + '"></label></div>' +
+      '<h3>Tap a counter to close it</h3><div class="easy-counters">' + chips.join('') + '</div>';
+  }
+  function bindCounters(box, module, shown) {
+    const now = function () { return (effectiveModuleById(module.id) || module).props; };
+    const keep = function (range, closed) {
+      commitProp(module, 'counterFrom', range.from); commitProp(module, 'counterTo', range.to); commitProp(module, 'counters', null);
+      // none closed in a state whose design has some closed is said ([])
+      commitProp(module, 'closedCounters', closed.length ? closed : overrideTargetScene() && (module.props.closedCounters || []).length ? [] : null);
+    };
+    const shut = function () { return (now().closedCounters || []).map(Number); };
+    $$('[data-counter-from], [data-counter-to]', box).forEach(function (input) {
+      input.addEventListener('change', function () {
+        const range = counterRange($('[data-counter-from]', box).value, $('[data-counter-to]', box).value);
+        keep(range, shut().filter(function (number) { return number >= range.from && number <= range.to; }));
+        shown(range.cut ? 'One screen shows 12 counters at most.' : '');
+      });
+    });
+    $$('[data-counter]', box).forEach(function (button) {
+      button.addEventListener('click', function () {
+        const number = Number(button.dataset.counter);
+        const closed = shut();
+        keep(countersOf(now()), (closed.indexOf(number) === -1 ? closed.concat([number]) : closed.filter(function (item) { return item !== number; })).sort(function (a, b) { return a - b; }));
+        shown();
+        const again = $('[data-counter="' + number + '"]', box);
+        if (again) again.focus();
+      });
+    });
+  }
+
   // The airlines to pick from: the ones flying today first, then every
   // airline of the boards' table that carries passengers, by name.
   function airlineChoices(today, names, off) {
@@ -3102,8 +3290,9 @@
       return source.flights('departures').then(function (rows) { return source.health().then(function (health) { return health.fallback ? [] : rows; }); });
     }).then(function (rows) {
       airlinesToday = rows.map(function (row) { return Render.airlineFromFlight(row.flight).code; }).filter(Boolean);
-      const select = $('#easyPanel [data-airline]');
-      if (select && select !== document.activeElement) select.innerHTML = airlineOptions(select.value);
+      $$('#easyPanel [data-airline], #studioInspectorBody [data-airline]').forEach(function (select) {
+        if (select !== document.activeElement) select.innerHTML = airlineOptions(select.value);
+      });
     }).catch(function () {});
   }
 
@@ -3122,8 +3311,7 @@
   }
   function setAirline(code) {
     documentModel.modules.forEach(function (module) {
-      if (module.type !== 'airline-brand' && module.type !== 'flight-assignment') return;
-      if (code) module.props.airline = code; else delete module.props.airline;
+      if (module.type === 'airline-brand' || module.type === 'flight-assignment') commitProp(module, 'airline', code || null);
     });
   }
 
@@ -3148,17 +3336,7 @@
       html += '<div class="easy-field"><label for="easyAirline">' + (type === 'airline-brand' ? 'Which airline?' : 'Flights of which airline?') + '</label><select id="easyAirline" data-airline>' + airlineOptions(airlineNow()) + '</select></div>';
       askAirlinesToday();
     }
-    if (type === 'counter-status') {
-      const range = countersOf(props);
-      const closed = Array.isArray(props.closedCounters) ? props.closedCounters.map(Number) : [];
-      const chips = [];
-      for (let number = range.from; number <= range.to; number += 1) {
-        const shut = closed.indexOf(number) !== -1;
-        chips.push('<button type="button" data-counter="' + number + '" aria-pressed="' + shut + '"><b>' + number + '</b><small>' + (shut ? 'Closed' : 'Open') + '</small></button>');
-      }
-      html += '<div class="easy-two"><label class="easy-field"><span>From counter</span><input type="number" min="1" max="99" inputmode="numeric" data-counter-from value="' + range.from + '"></label><label class="easy-field"><span>To counter</span><input type="number" min="1" max="99" inputmode="numeric" data-counter-to value="' + range.to + '"></label></div>' +
-        '<h3>Tap a counter to close it</h3><div class="easy-counters">' + chips.join('') + '</div>';
-    }
+    if (type === 'counter-status') html += counterControls(props);
     (Render.WORD_PROPS[type] || []).forEach(function (key) {
       // the counters have their own control: these words only where a design has them
       if (type === 'airline-brand' && key === 'counters' && !props.counters) return;
@@ -3176,6 +3354,8 @@
     if (type === 'box') html += '<h3>Colour</h3>' + swatches('fill', props.fill || '#f9c20b');
     if (['text', 'clock', 'box', 'image'].indexOf(type) !== -1) {
       html += '<h3>Size</h3>' + choiceRow('size', SIZES, sizeNow(module));
+    }
+    if (documentModel.modules.length > 1) {
       html += '<h3>Where things overlap</h3><div class="easy-row"><button type="button" class="easy-button" data-easy="front">Put in front</button><button type="button" class="easy-button" data-easy="behind">Put behind</button></div>';
     }
     return html;
@@ -3254,23 +3434,7 @@
       shown(); again('[data-rows="' + button.dataset.rows + '"]');
     });
     on('[data-airline]', 'change', function (select) { setAirline(select.value); renderCanvas(); saveDraft(); });
-    const counters = function () {
-      const range = counterRange($('[data-counter-from]', box).value, $('[data-counter-to]', box).value);
-      const closed = (module.props.closedCounters || []).map(Number).filter(function (number) { return number >= range.from && number <= range.to; });
-      commitProp(module, 'counterFrom', range.from); commitProp(module, 'counterTo', range.to); commitProp(module, 'counters', null);
-      commitProp(module, 'closedCounters', closed.length ? closed : null);
-      shown(range.cut ? 'One screen shows 12 counters at most.' : '');
-    };
-    on('[data-counter-from], [data-counter-to]', 'change', counters);
-    on('[data-counter]', 'click', function (button) {
-      const number = Number(button.dataset.counter);
-      const range = countersOf(module.props);
-      const closed = (module.props.closedCounters || []).map(Number);
-      const next = (closed.indexOf(number) === -1 ? closed.concat([number]) : closed.filter(function (item) { return item !== number; })).sort(function (a, b) { return a - b; });
-      commitProp(module, 'counterFrom', range.from); commitProp(module, 'counterTo', range.to); commitProp(module, 'counters', null);
-      commitProp(module, 'closedCounters', next.length ? next : null);
-      shown(); again('[data-counter="' + number + '"]');
-    });
+    if (module) bindCounters(box, module, shown);
     on('[data-ad-out]', 'click', function (button) {
       const pictures = Render.adPictures(module.props);
       pictures.splice(Number(button.dataset.adOut), 1);
@@ -3282,7 +3446,7 @@
       const part = hidden[Number(button.dataset.showPart)];
       if (part.id) { const back = moduleById(part.id); back.enabled = true; selectedModuleId = back.id; }
       else {
-        const back = Schema.normalizeModule({ type: part.type, order: documentModel.modules.length, layout: Schema.moduleLayoutDefaults(documentModel.family, part.type) }, documentModel.family, documentModel.modules.length);
+        const back = Schema.normalizeModule({ type: part.type, order: topOrder(), layout: Schema.moduleLayoutDefaults(documentModel.family, part.type) }, documentModel.family, documentModel.modules.length);
         documentModel.modules.push(back); selectedModuleId = back.id;
       }
       shown();
@@ -3330,6 +3494,9 @@
 
   // New words say Welcome in nine languages until other words take their
   // place; a picture is picked first: never an empty block on the picture.
+  function newWords() {
+    return { text: readyWords('greetBoard', airportContext.iata, window.BoardStrings, {}) || { en: 'Welcome' }, size: WORD_SIZES.text.medium };
+  }
   function easyAdd(type) {
     const place = function (props) {
       const layout = Schema.moduleLayoutDefaults(documentModel.family, type);
@@ -3343,7 +3510,7 @@
       renderCanvas(); renderEasyPanel(true); saveDraft();
     };
     if (type === 'image') { openAssetPicker(function (path) { place({ src: path }); }); return; }
-    if (type === 'text') { place({ text: readyWords('greetBoard', airportContext.iata, window.BoardStrings, {}) || { en: 'Welcome' }, size: WORD_SIZES.text.medium }); return; }
+    if (type === 'text') { place(newWords()); return; }
     place(type === 'clock' ? { size: WORD_SIZES.clock.medium } : {});
   }
 
@@ -3670,7 +3837,7 @@
   $('#studioPreview').addEventListener('click', openLivePreview);
   $('#studioPublish').addEventListener('click', publishReview);
   $('#studioAddModule').addEventListener('click', openModulePalette);
-  $('#studioCreateModule').addEventListener('click', function () { showDialog('Create a module', 'A module packages reusable blocks, data requirements, operational states and fallback behaviour. Custom module contracts arrive with the publishing phase — add from the family palette meanwhile.', [['Family', Schema.DISPLAY_FAMILIES[documentModel.family].label], ['Data contract', 'Required'], ['Fallback state', 'Required'], ['Languages', documentModel.languages.enabled.length + ' available']]); });
+  $('#studioAddHere').addEventListener('click', openModulePalette);
   $('#studioAddScene').addEventListener('click', function () { editStateDialog(null); });
   $$('#studioInspectorTabs button').forEach(function (button) { button.addEventListener('click', function () {
     $$('#studioInspectorTabs button').forEach(function (item) { item.classList.toggle('is-active', item === button); });

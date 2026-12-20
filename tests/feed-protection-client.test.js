@@ -648,6 +648,7 @@ test('checkHome, run: back to the assigned board once undocked, nowhere while do
   assert.deepEqual(await run(scr, { docked: ['YYZ'], auto: [] }), [], 'docked by hand: stays too');
   assert.deepEqual(await run(scr, { docked: ['SYD'], auto: [] }), ['/gids.html?ap=YYZ&screen=ABC234&gate=E53'], 'undocked: home');
   assert.deepEqual(await run({ claimed: true, airport: 'YUL', board: 'fids' }, { docked: [], auto: ['YYZ'] }), ['/fids.html?ap=YUL&screen=ABC234'], 'reassigned meanwhile');
+  assert.deepEqual(await run({ claimed: true, airport: 'YQM', board: 'checkin' }, { docked: [], auto: [] }), ['/fids.html?ap=YQM&screen=ABC234'], 'a check-in TV: the page that goes on to its design, never a gate board');
   assert.deepEqual(await run({ claimed: false, id: 'ABC234' }, { docked: [] }), ['/screen.html'], 'forgotten: the pairing page');
   assert.deepEqual(await run(scr, null), [], 'the dock unreadable: stay');
   assert.deepEqual(await run(scr, { error: 'x' }), [], 'a dock without a list: stay');
