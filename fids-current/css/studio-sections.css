@@ -17,3 +17,7 @@
 .studio-versions h3{margin:14px 0 6px;font-size:12px}.version-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 0;border-top:1px solid #edf0f3;font-size:11px}
 .picker-heading{margin:10px 0 6px;font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:#667085}
 .studio-cloud{height:30px;padding:0 12px;font-size:11px}
+/* v24277: from 360 px wide, nothing is off to the side */
+.section-header,.section-actions,.section-tabs,.asset-toolbar,.display-actions{flex-wrap:wrap}
+@media(max-width:999px){.studio-section-view{position:static;padding:18px 12px}.section-stats{grid-template-columns:1fr 1fr}.display-row{grid-template-columns:1fr 1fr}.display-row h3{overflow-wrap:anywhere}.assets-layout,.live-grid{grid-template-columns:minmax(0,1fr)}.brand-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr))}.template-grid{grid-template-columns:repeat(auto-fill,minmax(min(100%,240px),1fr))}.asset-search{min-width:0;flex:1 1 200px}.asset-browser{grid-template-columns:repeat(auto-fill,minmax(100px,1fr))}}
+@media(max-width:560px){.display-row{grid-template-columns:minmax(0,1fr)}.design-pick{flex-wrap:wrap}}

@@ -12,9 +12,37 @@
   <link rel="stylesheet" href="../css/studio-canvas.css?v=8">
 </head>
 <body>
-  <div class="studio-app" id="studioApp">
+  <!-- v24277: what the page opens on: what to make, and the designs there are -->
+  <div class="easy-start" id="easyStart">
+    <header class="easy-top">
+      <a class="easy-link" id="easyLeave" href="../fids">← Back to the board</a>
+      <span class="easy-where" id="easyWhere"></span>
+      <button type="button" class="easy-button" id="easyAccount">Sign in</button>
+    </header>
+    <main class="easy-page">
+      <h1 id="easyStartTitle" tabindex="-1">What do you want to make?</h1>
+      <div class="easy-kinds" id="easyKinds"></div>
+      <p class="easy-line easy-empty"><button type="button" class="easy-link" id="easyBlank">Or start with an empty screen</button></p>
+      <h2>Your designs</h2>
+      <div id="easyDesigns"></div>
+    </main>
+  </div>
+
+  <div class="studio-app" id="studioApp" hidden>
+
+    <!-- the simple view's one bar; the full view has the bars below -->
+    <header class="easy-bar">
+      <button type="button" class="easy-link" id="easyHome">← All screens</button>
+      <label class="easy-name"><input id="easyName" maxlength="80" aria-label="Name of this screen" title="Click to change the name" spellcheck="false"></label>
+      <span class="easy-saved" id="easySaved" role="status"></span>
+      <button type="button" class="easy-button" id="easyUndo" disabled>Undo</button>
+      <button type="button" class="easy-button" id="easyRedo" disabled>Redo</button>
+      <button type="button" class="easy-button" id="easyFull">Full screen</button>
+      <button type="button" class="easy-button easy-go" id="easyPutOn">Put it on a TV</button>
+    </header>
 
     <header class="studio-topbar">
+      <button type="button" class="easy-button" id="studioSimple">← Simple view</button>
       <a class="studio-brand" href="../index.html" aria-label="Return to Orion Connected">
         <span class="studio-orbit" aria-hidden="true"></span>
         <span>ORION <b>DISPLAY STUDIO</b></span>
@@ -67,6 +95,7 @@
         </div>
         <section class="canvas-area">
           <div class="display-canvas" id="studioCanvas"></div>
+          <p class="easy-example">Example flights. The TV shows the real ones.</p>
         </section>
         <section class="studio-section-view" id="studioSectionView" hidden></section>
       </main>
@@ -82,10 +111,12 @@
         </div>
         <div id="studioInspectorBody"></div>
       </aside>
+
+      <aside class="easy-panel" id="easyPanel" aria-label="Change the screen"></aside>
     </div>
 
     <footer class="studio-bottombar">
-      <a class="exit-designer" href="../index.html">← Exit designer</a>
+      <button type="button" class="exit-designer" id="studioExit">← All screens</button>
       <span class="data-status is-preview" id="studioDataStatus"><i></i><span>Preview data</span></span>
       <span class="bottom-meta" id="studioSiteStatus">9 languages · YQM</span>
       <span class="bottom-meta" id="studioAutosave">Autosaved just now</span>
@@ -101,6 +132,11 @@
     </footer>
   </div>
 
+  <!-- the window of the easy way: one question at a time -->
+  <dialog id="easyDialog" class="easy-dialog" aria-labelledby="easyDialogTitle">
+    <button type="button" class="dialog-close" id="easyDialogClose" aria-label="Close">×</button>
+    <div id="easyDialogBody"></div>
+  </dialog>
   <dialog id="studioDialog" class="studio-dialog">
     <form method="dialog">
       <button class="dialog-close" value="close" aria-label="Close">×</button>
