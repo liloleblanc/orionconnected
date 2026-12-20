@@ -562,6 +562,21 @@ test('on a TV: a late answer changes nothing, a picture that is missing leaves n
 });
 
 // ── REPAIRS OF THE BOARD ITSELF, seen on boards with no design at all ───────
+test('the Earth comes back after the map and after the pictures, as often as it is asked for', { timeout: 160000 }, async (t) => {
+  const w = await open(t); if (!w) return;
+  const s = await studio(w, 'fids');
+  // on the screen: the planet drawn, the floor said to be up, nothing see-through
+  const up = "(function(){var l=document.getElementById('ocFloor');return !!l&&l.classList.contains('ready')&&!!l.querySelector(':scope > canvas')&&getComputedStyle(l).opacity==='1'&&document.documentElement.getAttribute('data-fids-floor')==='earth';})()";
+  const gone = "(function(){var l=document.getElementById('ocFloor');return (!l||!l.classList.contains('ready'))&&!document.documentElement.hasAttribute('data-fids-floor');})()";
+  const earth = async (what) => { await s.show(design('fids', { floor: 'earth' })); await w.till('the Earth ' + what, () => s.inside(up), 25000); };
+  const instead = async (what, changes) => { await s.show(design('fids', changes)); await w.till(what, () => s.inside(gone), 15000); };
+  await earth('the first time');
+  await instead('the map', { floor: 'classic' }); await earth('after the map');
+  await instead('the pictures', { floor: 'pictures', floorPics: ['orange'] }); await earth('after the pictures');
+  await instead('the map again', { floor: 'classic' }); await earth('a third time');
+  assert.deepEqual(w.errors, []);
+});
+
 test('the day and night schedule of an airport: light by day, dark by night, and light again, rows and lettering', { timeout: 120000 }, async (t) => {
   const w = await open(t); if (!w) return;
   t.after(() => { delete RECORD.theme; delete RECORD.dayNight; });
