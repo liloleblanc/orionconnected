@@ -204,6 +204,9 @@
   const BOX_NAMES = { aircraft: 'Flight details', media: 'Pictures and boarding', map: 'Map and plane' };
   // an airport whose board has a bottom of its own (fids-core.js): nothing to choose
   const OWN_FLOOR = { MCO: true };
+  // the bottom of before is a map of the world; in Moncton it is the skyline of
+  // the city (css/display-overrides.css, THE OLD BACKDROP)
+  function oldFloor(iata) { return iata === 'YQM' ? { name: 'The city', art: 'is-skyline' } : { name: 'The map', art: 'is-map' }; }
 
   // The parts of each board, as a person would call them, and the page of the
   // panel each one opens. A part with a `line` cannot change: it says why.
@@ -800,7 +803,7 @@
       if (name === 'band') return c.band ? 'My own colour' : 'The usual';
       if (name === 'logo') return c.logo ? c.logo.url ? 'Another logo' : SIZE_NAMES[c.logo.size] : 'The usual';
       if (name === 'weather') return (c.hideWeather === undefined ? u.hideWeather : c.hideWeather) ? 'Left out' : 'Shown';
-      if (name === 'bottom') return { earth: 'The Earth', classic: 'The map', pictures: 'My pictures' }[c.floor || u.floor];
+      if (name === 'bottom') return { earth: 'The Earth', classic: oldFloor(iata).name, pictures: 'My pictures' }[c.floor || u.floor];
       if (name === 'messages') { const n = (c.tickerMessages || u.messages).length; return n ? n + (n === 1 ? ' message more' : ' messages more') : 'The usual'; }
       if (name === 'night') return c.dayNight ? 'From ' + hourName(c.dayNight.nightStart) : 'The usual';
       if (name === 'boxes') return c.blocks ? 'Another order' : 'The usual';
@@ -889,7 +892,7 @@
       },
       bottom: function () {
         const c = doc().changes, now = c.floor || facts().floor;
-        return head('Under the flights') + '<div class="board-tiles">' + tile('floor', 'earth', '<span class="board-floor is-earth"></span>', 'The Earth', now === 'earth') + tile('floor', 'classic', '<span class="board-floor is-map"></span>', 'The map', now === 'classic') +
+        return head('Under the flights') + '<div class="board-tiles">' + tile('floor', 'earth', '<span class="board-floor is-earth"></span>', 'The Earth', now === 'earth') + tile('floor', 'classic', '<span class="board-floor ' + oldFloor(iata).art + '"></span>', oldFloor(iata).name, now === 'classic') +
           tile('floor', 'pictures', '<span class="board-floor is-pictures">' + (c.floorPics ? libraryPicture(c.floorPics[0]) : '') + '</span>', 'My pictures', now === 'pictures') + '</div>' +
           (c.floor === 'pictures' ? pictureList(c.floorPics) : '') + noteSpot('floorPics') + '<p class="board-note is-calm" data-room hidden>The flights fill the board now. It shows when there are fewer.</p>' + usualButton('bottom');
       },
@@ -1348,7 +1351,12 @@
       still.srcdoc = html;
       const fit = function () { still.style.transform = 'scale(' + node.clientWidth / 1920 + ')'; };
       fit();
-      still.addEventListener('load', function () { fit(); still.classList.add('is-there'); });
+      still.addEventListener('load', function () {
+        fit();
+        // nothing moves in a still picture, whatever the styles of the board say
+        try { still.contentDocument.getAnimations().forEach(function (item) { item.pause(); }); } catch (error) {}
+        still.classList.add('is-there');
+      });
       node.appendChild(still);
     }
     function refit() { $$('.board-thumb > iframe').forEach(function (still) { still.style.transform = 'scale(' + still.parentNode.clientWidth / 1920 + ')'; }); }
@@ -1443,13 +1451,15 @@
     const moving = new Set();
     page.getAnimations().forEach(function (item) { const target = item.effect && item.effect.target; if (target && !item.effect.pseudoElement) moving.add(target); });
     const copy = page.documentElement.cloneNode(true);
-    const twins = Array.from(copy.querySelectorAll('*'));
+    const twins = [copy].concat(Array.from(copy.querySelectorAll('*')));      // `all` begins with the page itself
     all.forEach(function (node, index) {
       const twin = twins[index];
       if (moving.has(node)) {
         const now = win.getComputedStyle(node);
         twin.style.setProperty('transform', now.transform, 'important');
         twin.style.setProperty('opacity', now.opacity, 'important');
+        // here, for the board has rules of its own that are stronger than `calm`
+        twin.style.setProperty('animation', 'none', 'important');
       }
       if (node.tagName === 'CANVAS') {
         const still = page.createElement('img');
@@ -1458,6 +1468,17 @@
         const now = win.getComputedStyle(node);
         still.style.cssText = node.style.cssText + ';width:' + now.width + ';height:' + now.height;
         twin.replaceWith(still);
+      }
+      // a weather picture that moves by itself: drawn once, as it is now
+      if (node.tagName === 'IMG' && /\/animated\/|\.gif(\?|$)/i.test(node.src) && node.complete && node.naturalWidth) {
+        const box = page.createElement('canvas');
+        box.width = Math.max(1, node.clientWidth * 2); box.height = Math.max(1, node.clientHeight * 2);
+        try {
+          const scale = Math.min(box.width / node.naturalWidth, box.height / node.naturalHeight), w = node.naturalWidth * scale, h = node.naturalHeight * scale;
+          box.getContext('2d').drawImage(node, (box.width - w) / 2, (box.height - h) / 2, w, h);
+          twin.removeAttribute('srcset');
+          twin.src = box.toDataURL('image/webp', 0.9);
+        } catch (error) {}
       }
     });
     copy.querySelectorAll('script,iframe,video,audio,noscript,link[rel=preload],link[rel=manifest],meta[http-equiv]').forEach(function (node) { node.remove(); });
@@ -1474,6 +1495,6 @@
   return {
     FAMILIES, KEYS, PLACES, MOST, LOOKS, BELT_LOOKS, LETTERS, MESSAGES, PARTS, PAGES, COLOUR_KEYS,
     isBoard, normalize, newDocument, lookKey, changed, setChange, tidyChanges, tidyModules, picture, libraryId, freePlaces, startFor, swapFor, moveTo, fits, mostLetters, longest,
-    usualOf, paintOf, beltOfList, apart, readable, noteWords, refusedLine, shownDocument, partAt, editor, frozen
+    usualOf, paintOf, oldFloor, beltOfList, apart, readable, noteWords, refusedLine, shownDocument, partAt, editor, frozen
   };
 });

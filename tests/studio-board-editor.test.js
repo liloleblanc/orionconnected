@@ -132,6 +132,12 @@ test('places: one thing in each, a colour under it, never over the edge; two of 
   assert.deepEqual([Board.freePlaces(gate, 'text'), Board.freePlaces(gate, 'image')], [[], ['card']], 'one of each on the card of a gate');
 });
 
+test('the older bottom is called what it shows: the city in Moncton, a map elsewhere', () => {
+  const css = read('fids-current', 'css', 'display-overrides.css');
+  assert.match(css, /The Moncton\s+skyline \(v23146, YQM\) and the world-network picture \(every themed board but\s+YQM and MCO\)/);
+  assert.deepEqual([Board.oldFloor('YQM').name, Board.oldFloor('YHZ').name], ['The city', 'The map']);
+});
+
 test('the night look is laid on the picture as the look itself; the design keeps its hours', () => {
   const plan = { enabled: true, day: '', night: 'mist', dayStart: '07:00', nightStart: '19:00' };
   const doc = board('fids', { theme: 'tus-teal', dayNight: plan });
@@ -372,6 +378,10 @@ test('the editor of the real boards, in a browser', { timeout: 420000 }, async (
     await s.till('the board that made them is gone', () => s.js(`!document.querySelector('.board-worker')`));
     const says = await s.js(`[].map.call(document.querySelectorAll('#easyKinds .board-thumb iframe'),function(f){return [f.contentDocument.querySelectorAll('script').length,f.contentDocument.body.textContent.length>200,f.inert,f.sandbox.value];})`);
     assert.deepEqual(says, [0, 1, 2].map(() => [0, true, true, 'allow-same-origin']), 'still copies: no script, no click');
+    // nothing in them moves: a page of still pictures must not keep a computer busy
+    const moves = await s.js(`[].map.call(document.querySelectorAll('#easyKinds .board-thumb iframe'),function(f){var d=f.contentDocument;return [d.getAnimations().filter(function(a){return a.playState==='running';}).length,[].filter.call(d.images,function(i){return /\\/animated\\/|\\.gif/.test(i.src);}).length,d.querySelectorAll('canvas').length];})`);
+    assert.deepEqual(moves, [0, 1, 2].map(() => [0, 0, 0]));
+    assert.equal(await s.js(`(function(d){var f=d.querySelector('#ocFloor');return !!f.querySelector('img')&&!!f.querySelector('svg text');})(document.querySelector('#easyKinds .board-thumb iframe').contentDocument)`), true, 'the Earth, with the names on it');
     const words = await s.js(`[].map.call(document.querySelectorAll('#easyKinds .board-thumb iframe'),function(f){return f.contentDocument.body.innerText;})`);
     assert.match(words[0], /Departures/); assert.match(words[1], /Gate/); assert.match(words[2], /Baggage/);
   });
@@ -444,7 +454,7 @@ test('the editor of the real boards, in a browser', { timeout: 420000 }, async (
       ['logo', async () => { await s.part('Airport logo'); await s.press('Large'); }, { size: 'large' }],
       ['logo', async () => { await s.press('Choose another logo'); await s.window('Mark'); await s.press('Mark', 'dialog[open]'); }, { url: R2 + 'mark.svg', size: 'large' }],
       ['hideWeather', async () => { await s.part('Weather'); await s.press('Leave it out'); }, true],
-      ['floor', async () => { await s.part('Under the flights'); await s.press('The map'); }, 'classic'],
+      ['floor', async () => { await s.part('Under the flights'); await s.press('The city'); }, 'classic'],
       ['floorPics', async () => { await s.press('My pictures'); await choosePictures(['Sea', 'Hills']); }, (d) => assert.deepEqual([d.changes.floor, d.changes.floorPics], ['pictures', ['sea', 'hills']])],
       ['tickerMessages', async () => { await s.part('Message bar'); await s.press('Have a pleasant journey'); await s.press('Welcome to the city'); }, ['welcome-city', 'pleasant-journey']],
       ['dayNight', async () => { await s.part('Night look'); await s.press('Other colours'); await s.press('Light'); await s.pick('nightStart', '20:30'); }, { enabled: true, day: '', night: 'mist', dayStart: '07:00', nightStart: '20:30' }],
@@ -470,7 +480,7 @@ test('the editor of the real boards, in a browser', { timeout: 420000 }, async (
     await s.fresh(); await s.make('fids');
     const earth = () => s.till('the Earth', () => s.js(`(function(){var all=document.querySelectorAll('.board-frame iframe');return all.length===1&&!!all[0].contentDocument.querySelector('#ocFloor.ready > canvas');})()`));
     await earth();
-    await s.part('Under the flights'); await s.press('The map'); await s.now();
+    await s.part('Under the flights'); await s.press('The city'); await s.now();
     await s.till('the map instead', () => s.js(`!document.querySelector('.board-frame iframe').contentDocument.querySelector('#ocFloor.ready > canvas')`));
     await s.js(`document.querySelector('#easyUndo').click()`);
     assert.equal(await s.js(`document.querySelector('.board-wait').hidden`), true, 'the picture of before stays up meanwhile');
