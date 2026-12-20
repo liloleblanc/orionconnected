@@ -73,7 +73,7 @@ const DECK_VARS = (() => {
   return CORE.slice(a, b + last.length);
 })();
 const CITY_FNS = ['fidsAdCityVideos', 'fidsAdAwayTable', '_gateAdHome', '_gateAdCityTable', 'fidsAdCityTogether', '_gateAdCityTogether', 'fidsAdCityStart', 'fidsAdCityNext', 'fidsAdCityFailed', '_gateAdCityBook',
-  'fidsAdCityKeep', '_gateAdCityKept', '_gateAdCityCodes', '_gateAdCityFlight', '_gateAdCityLists', '_gateAdSameFlight', '_gateAdIsList', '_gateAdCityTurn', '_gateAdCityItem',
+  'fidsAdCityKeep', '_gateAdCityKept', '_gateAdCityCodes', '_gateAdCityFlight', '_gateAdCityLists', '_gateAdSameFlight', '_gateAdIsList', '_gateAdCityOf', '_gateAdCityTurn', '_gateAdCityItem',
   '_gateAdMixOut', '_gateAdMixHome', '_gateAdIsHome', '_gateAdHomeUp', '_gateAdHomeEnd', '_gateAdMixFrom', '_gateAdMixVain', '_gateAdMixOutOf', 'fidsAdShuffle', '_gateAdMixHad', 'fidsAdMixOrder', 'fidsAdMixSeen', '_gateAdMixMove', '_gateAdWakeFrame'];
 // v24277 — a turn of a playlist whose videos are known plays one of them by its
 // own address, and a frame comes in sight once its video has played for a moment
@@ -81,7 +81,7 @@ const CITY_FNS = ['fidsAdCityVideos', 'fidsAdAwayTable', '_gateAdHome', '_gateAd
 // seen). This file is the turn that plays the playlist itself, to hear its
 // videos: no videos known, and no moment, so what it says of the order, the
 // place, the city and the airport of the gate is read as it was.
-const CLEAN = [...['FIDS_AD_SETTLE_RATE', 'FIDS_AD_IDS_STORE', 'FIDS_AD_IDS_MS', '_gadIdsBook', '_gadOnePick'].map(topVar), 'var FIDS_AD_SETTLE_MS = 0;', 'function _gateAdOneTurn() { return null; }',
+const CLEAN = [...['FIDS_AD_SETTLE_RATE', 'FIDS_AD_SETTLE_MOST_MS', 'FIDS_AD_IDS_STORE', 'FIDS_AD_IDS_MS', '_gadIdsBook', '_gadOnePick'].map(topVar), 'var FIDS_AD_SETTLE_MS = 0;', 'function _gateAdOneTurn() { return null; }',
   ...['_gateAdTell', '_gateAdCaptionsOff', '_gateAdInSight', '_gateAdHideFrame', '_gateAdClean', '_gateAdUnderHtml', '_gateAdUnderGone'].map(topFn)].join('\n');
 const CODE = [
   DECK_VARS,

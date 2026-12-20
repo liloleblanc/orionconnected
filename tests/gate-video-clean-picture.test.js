@@ -106,8 +106,16 @@ test('the Welcome card of the airline is under the video until it is in sight, a
   assert.equal(f.style.opacity, '');
   assert.equal(P.carousel.kids.indexOf(f), P.carousel.kids.length - 1);
   // as the video ends the frame goes, and the card does not come back for the moment before the next page
-  const r = topFn('_gateAdEnded');
-  assert.ok(r.indexOf('_gateAdUnderGone') < r.indexOf('_gateAdEndNow()') && r.indexOf('_gateAdHideFrame') < r.indexOf('_gateAdEndNow()'), 'before the next page is painted');
+  const out = [], endNow = P.ctx._gateAdEndNow;
+  P.ctx._gateAdEndNow = () => { out.push([f.style.opacity, P.carousel.kids.some((x) => x.getAttribute('data-gad-under') !== null)]); return endNow(); };
+  P.to(30);
+  assert.deepEqual(out[0], ['0', false], 'both gone before the next page is painted');
+  // a video that ends before it was ever in sight leaves the card up
+  const E = page({ len: 1 }).deck(film('one', 'ddddddddddd', { playback: { loop: false } }), picture('promo')).start(), end2 = E.ctx._gateAdEndNow;
+  let card = null;
+  E.ctx._gateAdEndNow = () => { card = E.carousel.kids.some((x) => x.getAttribute('data-gad-under') !== null); return end2(); };
+  E.to(10);
+  assert.equal(card, true);
   // a card that cannot be drawn is none, and the video plays
   const Q = page().deck(list('ac-en', EN), picture('promo'));
   Q.ctx.buildGateAdHtml = () => { throw new Error('no card'); };
@@ -146,6 +154,14 @@ test('what a player tells is heard again after a week, for the videos added sinc
   // a playlist of the table is known from the start, and heard after its first week
   const t2 = new Map(), ac = (at) => { const P = page({ store: t2, at }).deck(list('ac-en', EN), picture('promo')).start().to(8); return !!new URL(P.frames[0].srcs[0]).searchParams.get('list'); };
   assert.deepEqual([ac(T0), ac(T0 + 6 * DAY), ac(T0 + 8 * DAY), ac(T0 + 9 * DAY)], [false, false, true, false]);
+});
+
+test('a browser that still gives the videos it had and takes nothing new: learned for the page, so a list is heard once, not at every turn', () => {
+  const store = new Map([['fids_ad_list_ids', JSON.stringify({ [OTHER]: { ids: THREE.slice(0, 2), t: T0 - 8 * DAY } })]]);
+  const P = page({ ...others, storage: 'full', store }).deck(list('x', OTHER), picture('promo')).start().to_turn(4);
+  P.run(8);
+  assert.deepEqual(P.turns().map((t) => !!new URL(t.f.srcs[0]).searchParams.get('list')), [true, false, false, false]);
+  assert.ok(P.turns().flatMap((t) => t.ids).includes(THREE[2]), 'with the one added');
 });
 
 test('a browser that keeps nothing: learned for the page; a playlist told wrongly is not kept', () => {
@@ -271,6 +287,18 @@ test('a player that tells nothing is shown after its 6 s; one that says it is lo
   assert.equal(Q.frames[0].style.opacity, '0', 'still loading');
   Q.to(16);
   assert.equal(Q.frames[0].style.opacity, '');
+  assertClean(Q);
+});
+
+test('a line that makes the video stop again and again: in sight 12 s after it began at the latest, at its own speed, never out of sight to its end', () => {
+  for (const stall of [{ every: 3, wait: 1 }, { every: 2, wait: 1 }, { every: 3.5, wait: 3 }]) {
+    const P = page({ len: 45, stall }).deck(list('ac-en', EN), picture('promo')).start().to_turn(2);
+    const [t] = P.turns(), play = t.plays[0];
+    assert.ok(play.seen > 25, JSON.stringify(stall) + ' seen: ' + play.seen);
+    assert.ok(play.ended && t.to - t.at < 45 * (1 + stall.wait / stall.every) + 20, 'not at a quarter of its speed: ' + (t.to - t.at));
+  }
+  // a stop in its first seconds still waits for the words of YouTube to go
+  const Q = page({ len: 30, stall: { every: 2, wait: 1, until: 2 } }).deck(list('ac-en', EN), picture('promo')).start().to_turn(3);
   assertClean(Q);
 });
 

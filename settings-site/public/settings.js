@@ -2519,7 +2519,7 @@
   var GATE_LATER = 'The gate screens take the change within about 5 minutes.';
 
   function mediaView() {
-    var top = [heading('Media', 'The pictures and videos you can use, and which airline\'s gate screens play them. The same at every airport.', isAdmin() || canHere()),
+    var top = [heading('Media', 'The pictures and videos you can use, and which airline\'s gate screens play them.', isAdmin() || canHere()),
       !isAdmin() && canHere() ? el('p', { class: 'notice' }, 'You can set how often a video plays at ' + place(state.airport) + '. Only an Admin can change the rest of this page.') : null];
     if (!ready(state.library)) return [top, waiting(state.library, 'the library', loadMedia)];
     return [top, el('div', { class: 'cards single' }, videosCard(), adsCard(), libraryCard())];

@@ -1026,6 +1026,9 @@ test('Videos at the gates: first on Media, for the airport at the top, saved lik
   await ui.until(() => ui.has('card-videos'), 'the card');
   const titles = [...walk(ui.$('main'))].filter((n) => n instanceof Element && n.tagName === 'h2').map((n) => n.textContent);
   assert.deepEqual(titles.slice(0, 2), ['Videos at the gates', 'Ads by airline'], 'above the ads');
+  // the choice is of one airport: only the ads are said to be the same at every airport
+  assert.ok(!/The same at every airport/.test(ui.words()), 'not said of the whole page');
+  assert.match(ui.words(), /the gate screens of that airline, at every airport/);
   const group = [...walk(ui.$('card-videos'))].find((n) => n instanceof Element && n.getAttribute('role') === 'radiogroup');
   assert.equal(group.getAttribute('aria-label'), 'How often a video plays');
   assert.deepEqual([...walk(group)].filter((n) => n instanceof Element && n.tagName === 'label').map((n) => n.textContent),

@@ -16,7 +16,10 @@
 //   - at its end it shows its poster, with the button to play it again,
 //   - a playlist goes on to its next video by itself; a video by itself with
 //     loop=1 starts again,
-//   - it tells where it is four times a second, and each state as it comes.
+//   - it tells where it is four times a second, and each state as it comes,
+//   - on a poor line (stall) it stops to load and goes on, again and again.
+// The board can leave the screen and come back, as in rotate.html (hide, show):
+// its deck and its videos run on meanwhile, and nobody sees them.
 // frame.sights is what a passenger saw of all that: it must stay empty.
 // ═══════════════════════════════════════════════════════════════════════════
 
@@ -76,7 +79,7 @@ let pages = 0;
  */
 function page(opts = {}) {
   const o = { table: TABLE, home: 'HBA', gate: '4', airline: 'AC', store: new Map(), storage: 'on', flight: null, len: 15, lens: {}, fails: [], gone: [], dead: false, silent: false, captions: true,
-    startMs: 700, lists: {}, every: 'always', at: T0, langs: ['en', 'fr'], seed: ++pages, map: false, wx: false, stops: null, isLive: false, moveBefore: false, ...opts };
+    startMs: 700, lists: {}, every: 'always', at: T0, langs: ['en', 'fr'], seed: ++pages, map: false, wx: false, stops: null, isLive: false, moveBefore: false, stall: null, hidden: false, real: false, ...opts };
   let now = o.at, seq = 0;
   const timers = new Map();
   const setT = (fn, ms) => { const id = ++seq; timers.set(id, { id, fn, due: now + Math.max(0, Number(ms) || 0) }); return id; };
@@ -114,7 +117,8 @@ function page(opts = {}) {
     if (tag === 'video') { n.loop = attrs.loop !== undefined; n.paused = false; n.ended = false; n.currentTime = 0; n.duration = NaN; n.plays = []; }
     return n;
   }
-  const visible = (f) => f.isConnected && (!f.style.opacity || Number(f.style.opacity) > 0.05);
+  const wakes = [];
+  const visible = (f) => f.isConnected && !o.hidden && (!f.style.opacity || Number(f.style.opacity) > 0.05);
 
   // ── the player of a frame; loading the frame again starts a new one in it ──
   function load(f) {
@@ -132,7 +136,7 @@ function page(opts = {}) {
       if (now < words) saw('the words of YouTube, ' + id());
       if (caps && state === 1) saw('captions, ' + id());
       if (poster) saw('the poster at the end, ' + id());
-      if (state === 3 || state === -1) saw('a video that has not begun, ' + id());
+      if ((state === 3 && !o.stall) || state === -1) saw('a video that has not begun, ' + id());
       if (play && play.first === null && state === 1) play.first = at();
     };
     const soon = () => setT(() => f.look && f.look(), 40);
@@ -150,7 +154,17 @@ function page(opts = {}) {
       play = { id: id(), at: now, first: null, seen: 0, ended: 0, copy: !!f.closest('[data-ad-fading]') };
       f.plays.push(play);
       become(1);
+      if (o.stall) pause(play, now);
       if (!o.isLive) count(); else beat = setT(function tick() { if (!alive()) return; if (visible(f)) play.seen += 0.25; say('infoDelivery', { currentTime: at(), duration: 3600 + at() }); beat = setT(tick, 250); }, 250);
+    }
+    // a line too slow for it: every stall.every s it stops for stall.wait s, until stall.until s after it began
+    function pause(p, from) {
+      const on = () => alive() && play === p && !p.ended;
+      setT(() => {
+        if (!on() || now - from > (o.stall.until || Infinity) * 1000) return;
+        pos = at(); since = now; still(); become(3);
+        setT(() => { if (!on()) return; since = now; become(1); count(); pause(p, from); }, o.stall.wait * 1000);
+      }, o.stall.every * 1000);
     }
     function end() {
       if (!alive()) return;
@@ -180,7 +194,7 @@ function page(opts = {}) {
     const step = () => {
       if (!v.isConnected || v.ended) return;
       v.currentTime = Math.min(v.duration, v.currentTime + 0.25);
-      if (!v.closest('[data-ad-fading]')) play.seen += 0.25;
+      if (!o.hidden && !v.closest('[data-ad-fading]')) play.seen += 0.25;
       v.fire('timeupdate');
       if (v.currentTime >= v.duration) { if (v.loop) v.currentTime = 0; else { v.ended = true; play.ended = now; v.fire('ended'); return; } }
       setT(step, 250);
@@ -220,7 +234,7 @@ function page(opts = {}) {
     },
     location: { search: '', origin: 'https://fids.orionconnected.com' },
     document: {
-      body, documentElement: { classList: { contains: () => false } },
+      body, documentElement: { classList: { contains: (c) => c === 'fids-stream' && o.stream === true } },
       getElementById: (id) => (id === 'gateAdCarousel' ? carousel : id === 'gadPark' ? body.kids.find((x) => x.attrs.id === 'gadPark') || null : null),
       querySelector: () => null,
       querySelectorAll: (sel) => (/iframe/.test(sel) ? column.kids.flatMap((x) => x.kids).concat(body.kids.flatMap((x) => (x === column ? [] : x.kids))).filter((x) => x.tagName === 'IFRAME') : []),
@@ -233,6 +247,7 @@ function page(opts = {}) {
     // a page that draws itself, beside the ads
     _map3dFlightCtx: () => (o.map ? {} : null), _renderBigCraft: () => { carousel.innerHTML = ''; paint('map'); },
     _wxTurnDue: () => o.wx === true, _renderWxCard: (el) => { el.innerHTML = '<i>weather</i>'; return true; },
+    _ocIdle: () => o.hidden, _ocAfterShow: (fn) => { wakes.push(fn); },
     _airportConfigCache: {}, _normAirportCode: (c) => String(c || '').toUpperCase(), subScreenVal: o.gate
   };
   ctx.window = ctx; ctx.self = ctx; ctx.top = ctx;
@@ -242,8 +257,12 @@ function page(opts = {}) {
   vm.createContext(ctx);
   vm.runInContext(CODE, ctx, { filename: 'fids-core.js (the ad deck)' });
   let deck = [];
-  const built = () => ctx._gateAdCityTogether(deck);
-  ctx._buildGateAdSlideList = built;
+  const built = o.real ? () => ctx._buildGateAdSlideList() : () => ctx._gateAdCityTogether(deck);
+  if (o.real) {
+    // the deck builder of the board, with the library of the airline
+    ctx.FIDS_MEDIA = { getAssignedVideosForAirline: () => deck.filter((x) => x.item && x.item.type === 'video').map((x) => ({ item: x.item })), getAssignedImagesForAirline: () => deck.filter((x) => x.item && x.item.type === 'image').map((x) => ({ item: x.item })) };
+    vm.runInContext(topFn('_buildGateAdSlideList'), ctx);
+  } else ctx._buildGateAdSlideList = built;
   ctx._getGateAdTotalSlots = () => Math.max(1, built().length);
   ctx._getGateAdSlideAt = (i) => { const d = built(); return d[((i % d.length) + d.length) % d.length] || null; };
 
@@ -274,6 +293,9 @@ function page(opts = {}) {
     set(every) { ctx._airportConfigCache[o.home] = { videoEvery: every }; return P; },
     /** the link to YouTube is back */
     revive() { o.dead = false; return P; },
+    /** the board leaves the screen, and comes back (a board that was told nothing is on screen) */
+    hide() { o.hidden = true; return P; },
+    show() { o.hidden = false; frames.forEach((f) => f.look && f.look()); wakes.forEach((fn) => fn()); return P; },
     to_turn(n) { for (let i = 0; i < 200000 && frames.length < n; i++) P.run(1); assert.ok(frames.length >= n, 'video turn ' + n + ' came'); return P; },
     rebuild() { const kept = ctx._gateAdKeepVideo(carousel); column.removeChild(carousel); column.appendChild(carousel); ctx._gateAdPutVideoBack(kept); return P; },
     up: () => (carousel.kids.find((x) => x.plays) ? 'video' : paints[paints.length - 1].what),

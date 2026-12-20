@@ -66,7 +66,7 @@ const DECK_VARS = (() => {
 // (_gateAdClean, gate-video-clean-picture.test.js). That moment is none here, so
 // what this file says of the order, the place, the holds and the ends is read
 // as it was; and its playlist has no videos of 11 letters, so it plays as a list.
-const CLEAN = [...['FIDS_AD_WAKE_MS', 'FIDS_AD_SETTLE_RATE', 'FIDS_AD_IDS_STORE', 'FIDS_AD_IDS_MS', '_gadIdsBook', '_gadOnePick'].map(topVar), 'var FIDS_AD_SETTLE_MS = 0;',
+const CLEAN = [...['FIDS_AD_WAKE_MS', 'FIDS_AD_SETTLE_RATE', 'FIDS_AD_SETTLE_MOST_MS', 'FIDS_AD_IDS_STORE', 'FIDS_AD_IDS_MS', '_gadIdsBook', '_gadOnePick'].map(topVar), 'var FIDS_AD_SETTLE_MS = 0;',
   ...['_gateAdTell', '_gateAdCaptionsOff', '_gateAdInSight', '_gateAdHideFrame', '_gateAdClean', '_gateAdUnderHtml', '_gateAdUnderGone'].map(topFn)].join('\n');
 const CODE = [
   DECK_VARS,

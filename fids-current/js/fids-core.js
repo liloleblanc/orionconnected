@@ -43077,7 +43077,7 @@ try { if (typeof window !== 'undefined') { window._gateLbl = _gateLbl; window._G
 
 // On-screen BUILD TAG (bottom-left, faint) — ends the 'which build am I
 // looking at' guessing during preview reviews. Bump with the cache token.
-var FIDS_BUILD_TAG = 'v24276';
+var FIDS_BUILD_TAG = 'v24277';
 // v23333 — THE SECOND STREAM MOVES TO THE AIRPORT TOUR. The stream box loads
 // rotate.html?ap=MIA&stream=2 once and keeps that page for weeks; only the
 // boards inside it reload on a build-tag change (this line). Miami has had
@@ -67749,6 +67749,9 @@ function renderGateAd(index) {
       try { _one = _gateAdOneTurn(item, slot, !el.firstChild); } catch (eOn) { _one = null; }
       if (_one) item = _gateAdCityItem(item, _one.order[0]);
     }
+    // and a YouTube video by itself plays once in its break, however short it is
+    if (item.type === 'video' && item.source === 'youtube' && item.ytType !== 'playlist' && !fidsAdSeconds(item)
+        && typeof _gateVideoEveryNow === 'function' && _gateVideoEveryNow() > 0) item = _gateAdCityItem(item, item.ytId);
     // Include the media file's basename so a misbehaving slide (e.g. the
     // white/blank video from the 2026-07-12 screenshot) can be identified
     // straight from the corner stamp.
@@ -68873,7 +68876,7 @@ function _gateAdWatchEnd(el) {
     // a new player: what the last one said no longer holds
     n._gadListAt = undefined; n._gadTime = undefined; n._gadTimeAt = 0;
     n._gadState = undefined; n._gadStateAt = 0; n._gadAligned = false; n._gadAskedAt = 0; n._gadAsks = 0;
-    n._gadDur0 = 0; n._gadLive = false; n._gadRun = 0;
+    n._gadDur0 = 0; n._gadLive = false; n._gadRun = 0; n._gadBegan = 0;
     n._gadListIds = undefined; n._gadVid = undefined; n._gadVidAt = undefined; n._gadTook = false;
     var load = n._gadLoads = (n._gadLoads || 0) + 1;
     // v24275 — the clocks of an earlier load, or of a slide that has left the panel, ask and show nothing
@@ -69242,7 +69245,9 @@ function _gateAdListTurnAt(item, slot) {
 //     this browser too (FIDS_AD_CITY_STORE), once a video of it has begun: a
 //     page that loads again on the same flight goes on from there, with what is
 //     left of a city round first. A screen that changes its page every 30 s
-//     (?rotate=) is a new page each time.
+//     (?rotate=) is a new page each time. Where a video plays only every so
+//     often (v24277) _gateVideoPickNow decides when a city round goes on, and
+//     when it starts again as nobody saw it.
 //
 // THE ORDINARY TURNS, AT RANDOM. A playlist of the table, with a flight or not,
 // plays its videos in a random order, and none a second time on this screen
@@ -69354,11 +69359,13 @@ function _gateAdCityTogether(deck) {
  * What is kept for one flight: the round (counted from 0, the even ones are the
  * city rounds), the place of its last turn among the playlists of the city,
  * how many city rounds came before (city: which of two videos of a city), that
- * the first round was joined at its first playlist (whole), and the playlists
- * whose city video failed.
+ * the first round was joined at its first playlist (whole), the playlists
+ * whose city video failed, and for the video breaks (v24277) the place of the
+ * last city video of this round that was seen to play (saw) and whether the
+ * round was started again after a cut (again).
  */
 function fidsAdCityStart() {
-  return { round: 0, city: 0, place: -1, whole: false, failed: {} };
+  return { round: 0, city: 0, place: -1, whole: false, failed: {}, saw: -1, again: false };
 }
 /**
  * The turn a playlist takes now, counted in st (fidsAdCityStart). lists: the
@@ -69377,7 +69384,7 @@ function fidsAdCityNext(st, listId, lists, videos) {
     for (var i = st.place + 1; i < lists.length && left < 0; i++) if (!st.failed[lists[i]]) left = i;
     if (st.round % 2 === 0 && left >= 0) place = left;
     else if (!st.whole) { st.whole = true; st.city++; }   // joined in the middle: now a whole one
-    else if (++st.round % 2 === 0) st.city++;
+    else if (++st.round % 2 === 0) { st.city++; st.saw = -1; st.again = false; }
   }
   st.place = place;
   var id = lists[place], v = videos[id] || [];
@@ -69423,6 +69430,9 @@ function _gateAdCityKept(key, flight) {
     st.round = Math.floor(b.round); st.place = Math.floor(b.place);
     st.city = b.city >= 0 ? Math.floor(b.city) : 0;
     st.whole = b.whole === true;
+    st.saw = b.saw >= 0 ? Math.floor(b.saw) : -1;
+    st.again = b.again === true;
+    st.t = b.t;
   }
   for (k in b.failed || {}) if (b.failed[k] === true) st.failed[k] = true;
   return st;
@@ -69463,6 +69473,10 @@ function _gateAdCityLists(slides, codes, table) {
 function _gateAdCityFlight(cf, codes) {
   return cf ? { no: String(cf.flight || ''), at: Number(cf._sortTs) || 0, dest: codes[0] || '' } : null;
 }
+/** What is counted of the city turns of this flight: in this page, or, for another flight or a page that loaded again, as this browser kept it. Null before its first. */
+function _gateAdCityOf(fl) {
+  return (_gadCityState && _gateAdSameFlight(_gadCityState.flight, fl)) ? _gadCityState : _gateAdCityKept(_gateAdListKey(''), fl);
+}
 /**
  * The turn of a playlist slide on the flight of this gate: what
  * fidsAdCityNext says, or null when the city has no part in it. Asked once a
@@ -69479,13 +69493,9 @@ function _gateAdCityTurn(item, slides, fresh) {
   if (m && m.seq === seq && m.id === item.id && (!fresh || _gateAdSameFlight(m.flight, fl))) return m.turn;
   var listId = _gateAdListId(item), turn = null, table = _gateAdCityTable();
   if (fidsAdCityVideos(listId, codes, table).length) {
-    var key = _gateAdListKey('');
-    if (!_gadCityState || !_gateAdSameFlight(_gadCityState.flight, fl)) {
-      // another flight, or a page that loaded again: on from what was kept of this one
-      _gadCityState = _gateAdCityKept(key, fl) || fidsAdCityStart();
-      _gadCityState.flight = fl;
-    }
-    _gadCityState.key = key;
+    _gadCityState = _gateAdCityOf(fl) || fidsAdCityStart();
+    _gadCityState.flight = fl;
+    _gadCityState.key = _gateAdListKey('');
     var l = _gateAdCityLists(slides, codes, table);
     turn = fidsAdCityNext(_gadCityState, listId, l.lists, l.videos);
   }
@@ -69702,7 +69712,8 @@ function _gateAdWakeFrame(f) {
 //   2. A frame is painted out of sight, with the Welcome card of the airline
 //      under it, and comes in sight FIDS_AD_SETTLE_MS after its video begins
 //      (_gateAdClean). The video runs at a quarter of its speed meanwhile, so
-//      about a second of it is not seen, not four.
+//      about a second of it is not seen, not four. On a line that makes it stop
+//      again and again it comes in sight FIDS_AD_SETTLE_MOST_MS after it began.
 //   3. The frame is out of sight the moment the end is told (_gateAdEnded).
 // Nothing is ever laid over the player: it is shown whole, or not at all.
 //
@@ -69718,6 +69729,7 @@ function _gateAdWakeFrame(f) {
 // more than a week ago (FIDS_AD_IDS_MS), for the videos added to it since.
 // ════════════════════════════════════════════════════════════════════════
 var FIDS_AD_SETTLE_MS = 4000;
+var FIDS_AD_SETTLE_MOST_MS = 12000;
 var FIDS_AD_SETTLE_RATE = 0.25;
 var FIDS_AD_IDS_STORE = 'fids_ad_list_ids';
 var FIDS_AD_IDS_MS = 604800000;
@@ -69754,13 +69766,14 @@ function _gateAdMuteFrame(f) {
  * What a frame shows of the video it is at. state: the one just told, or null;
  * other: the player went to another video, or back to the start of this one.
  * Out of sight at the end and at a new beginning; in sight once the video has
- * played for FIDS_AD_SETTLE_MS without a stop.
+ * played for FIDS_AD_SETTLE_MS without a stop, or FIDS_AD_SETTLE_MOST_MS after it began.
  */
 function _gateAdClean(f, state, other) {
-  if (state === 0 || other) _gateAdHideFrame(f);
+  if (state === 0 || other) { _gateAdHideFrame(f); f._gadBegan = 0; }
   if (other || (state !== null && state !== 1)) f._gadRun = 0;
   if (f._gadState !== 1 || f._gadRun) return;
-  var run = f._gadRun = f._gadRuns = (f._gadRuns || 0) + 1;
+  var run = f._gadRun = f._gadRuns = (f._gadRuns || 0) + 1, now = Date.now();
+  if (!f._gadBegan) f._gadBegan = now;
   _gateAdCaptionsOff(f);
   if (_gateAdInSight(f)) return;
   _gateAdHideFrame(f);
@@ -69769,7 +69782,7 @@ function _gateAdClean(f, state, other) {
     if (f._gadRun !== run || f._gadDone || f._gadHomeEnd || !f.isConnected || (f.closest && f.closest('[data-ad-fading]'))) return;
     _gateAdTell(f, 'setPlaybackRate', [1]);
     _gateAdWakeFrame(f);
-  }, FIDS_AD_SETTLE_MS);
+  }, Math.max(0, Math.min(FIDS_AD_SETTLE_MS, f._gadBegan + FIDS_AD_SETTLE_MOST_MS - now)));
 }
 /** The card under a frame that is out of sight: the Welcome card of the airline. */
 function _gateAdUnderHtml() {
@@ -69784,10 +69797,9 @@ function _gateAdUnderGone(panel) {
 }
 /** What the players told of the videos of each playlist, as this browser keeps it. */
 function _gateAdIdsNow() {
-  var o = null;
-  try { o = JSON.parse(localStorage.getItem(FIDS_AD_IDS_STORE) || 'null'); } catch (e) { o = _gadIdsBook; }
-  if (!o || typeof o !== 'object' || Array.isArray(o)) o = _gadIdsBook || {};
-  return o;
+  var o = _gadIdsBook;   // kept in this page, once the browser has refused it
+  if (!o) { try { o = JSON.parse(localStorage.getItem(FIDS_AD_IDS_STORE) || 'null'); } catch (e) { o = null; } }
+  return (o && typeof o === 'object' && !Array.isArray(o)) ? o : {};
 }
 function _gateAdIdsKeep(book, listId, entry) {
   book[listId] = entry;
@@ -69797,8 +69809,7 @@ function _gateAdIdsKeep(book, listId, entry) {
     keys.sort(function (a, b) { return ((book[a] && book[a].t) || 0) - ((book[b] && book[b].t) || 0); });
     for (var i = 0; i < keys.length - 40; i++) delete book[keys[i]];
   }
-  _gadIdsBook = book;
-  try { localStorage.setItem(FIDS_AD_IDS_STORE, JSON.stringify(book)); } catch (e) {}
+  try { if (!_gadIdsBook) localStorage.setItem(FIDS_AD_IDS_STORE, JSON.stringify(book)); } catch (e) { _gadIdsBook = book; }
 }
 /** A player told the videos of a playlist. */
 function fidsAdIdsTold(listId, ids) {
@@ -70300,19 +70311,29 @@ function _wxTurnDue() {
 //
 // - Counted per screen, in this browser (FIDS_VIDEO_STORE), whatever the gate it
 //   shows, so a page that loads again or goes to another gate plays none early.
-//   A browser that keeps nothing counts in the page. A clock set back counts the
-//   time from the moment it is noticed, never longer than the chosen time.
-// - A break is shown once its video is seen to play (_gateVideoSeen), on a board
-//   that is on screen (not one the rotator has hidden). One that failed, or was
-//   gone before that, is not: the next try is FIDS_VIDEO_RETRY_MS later.
-// - Which one: the video of the deck shown longest ago on this screen, so each
-//   has its turn over the day (_gateVideoNext). But a flight that has not had the
-//   video of its city yet has that first.
+//   A browser that takes nothing (more) counts in the page. A clock set back counts
+//   the time from the moment it is noticed, never longer than the chosen time.
+// - A break is shown once its video is seen to play (_gateVideoSeen). One that
+//   failed, or was gone before that, is not: the next try is FIDS_VIDEO_RETRY_MS
+//   later.
+// - Which one (_gateVideoPickNow): the video of the deck tried longest ago on this
+//   screen, seen or not, so each has its turn over the day and one that cannot
+//   play holds none of the others up. But the city of the flight comes first,
+//   until one of its videos was seen. With nothing seen twice in a row any other
+//   video has every second try, as it may be YouTube that this screen cannot reach.
+// - Both videos of a city are one break. Cut between the two (the page loaded
+//   again, the board left the screen), the second follows within FIDS_VIDEO_REST_MS
+//   of the first, or else the next break has both again, once.
+// - On a screen that shows several boards in turn (rotate.html) the deck of a gate
+//   runs on while the board is out of sight. No break starts there. A break that is
+//   due starts as the board comes back (_gateVideoOnShow), and so does one that had
+//   begun as the board left, from its start: it was no failed try.
 // - The setting is read from the airport record the page reads every 10 s. Until
 //   it has been read no video plays, as the airport may want none.
 // ════════════════════════════════════════════════════════════════════════
 var FIDS_VIDEO_USUAL = 15;
 var FIDS_VIDEO_RETRY_MS = 120000;
+var FIDS_VIDEO_REST_MS = 180000;
 var FIDS_VIDEO_STORE = 'fids_ad_video_at';
 var _gadVideoMem = null;
 var _gadVideoPick = null;
@@ -70329,51 +70350,61 @@ function _gateVideoEveryNow() {
   if (!norm || !(norm in _airportConfigCache)) return -1;
   return fidsVideoEvery((_airportConfigCache[norm] || {}).videoEvery);
 }
-/** What this screen keeps: the end of the last break shown, the last one tried, and when each video was last shown. */
+/** What this screen keeps: the end of the last break shown, the last one tried, how many were tried since without being seen, and the videos in the order of their last try. */
 function _gateVideoBook() {
-  var o = null, num = function (v) { return (typeof v === 'number' && v > 0) ? v : 0; };
-  try { o = JSON.parse(localStorage.getItem(FIDS_VIDEO_STORE) || 'null'); } catch (e) { o = _gadVideoMem; }
-  if (!o || typeof o !== 'object') o = _gadVideoMem || {};
-  return { end: num(o.end), tried: num(o.tried), shown: (o.shown && typeof o.shown === 'object' && !Array.isArray(o.shown)) ? o.shown : {} };
+  var o = _gadVideoMem, num = function (v) { return (typeof v === 'number' && v > 0) ? v : 0; };
+  if (!o) { try { o = JSON.parse(localStorage.getItem(FIDS_VIDEO_STORE) || 'null'); } catch (e) { o = null; } }
+  if (!o || typeof o !== 'object') o = {};
+  return { end: num(o.end), tried: num(o.tried), miss: num(o.miss), had: Array.isArray(o.had) ? o.had : [] };
 }
 function _gateVideoKeep(b) {
-  // at most 60 videos: the ones shown longest ago go first
-  var ids = Object.keys(b.shown);
-  if (ids.length > 60) ids.sort(function (x, y) { return b.shown[x] - b.shown[y]; }).slice(0, ids.length - 60).forEach(function (id) { delete b.shown[id]; });
-  _gadVideoMem = b;
-  try { localStorage.setItem(FIDS_VIDEO_STORE, JSON.stringify(b)); } catch (e) {}
+  // a browser that refuses it once is not read again: it would give back what it had before
+  try { if (!_gadVideoMem) localStorage.setItem(FIDS_VIDEO_STORE, JSON.stringify(b)); } catch (e) { _gadVideoMem = b; }
+  if (_gadVideoMem) _gadVideoMem = b;
 }
-/** Whether a break is due: so long after the end of the last one shown, and not right after one that did not come to play. */
-function _gateVideoDue(ms, now) {
-  var b = _gateVideoBook(), back = b.end > now || b.tried > now;
-  if (back) { b.end = Math.min(b.end, now); b.tried = Math.min(b.tried, now); _gateVideoKeep(b); }
-  if (b.end && now - b.end < ms) return false;
-  return !(b.tried > b.end && now - b.tried < FIDS_VIDEO_RETRY_MS);
-}
-/** The library item of the next break: the city of a flight that has not had it yet, else the video shown longest ago, in the order of the deck. */
-function _gateVideoNext(slides) {
+/**
+ * The city of the flight and the video breaks. first: the playlist its round
+ * starts with; rest: the one a round that was seen in part goes on with; open:
+ * whether a break is owed to it (not had yet, seen by nobody, or cut between
+ * its videos and not started again yet).
+ */
+function _gateVideoCity(slides) {
   var cf = window._gateCurrentFlight || null, codes = _gateAdCityCodes(cf), fl = _gateAdCityFlight(cf, codes);
-  var l = _gateAdCityLists(slides, codes, _gateAdCityTable());
-  if (l.lists.length) {
-    var st = _gadCityState && _gateAdSameFlight(_gadCityState.flight, fl) ? _gadCityState : _gateAdCityKept(_gateAdListKey(''), fl);
-    var first = l.lists.filter(function (id) { return !(st && st.failed[id]); })[0];
-    if (first && !(st && st.place >= 0)) return l.items[first];
-  }
-  var shown = _gateVideoBook().shown, best = '', at = Infinity;
+  var l = _gateAdCityLists(slides, codes, _gateAdCityTable()), st = l.lists.length ? _gateAdCityOf(fl) : null;
+  var from = function (i) { return l.lists.slice(i).filter(function (id) { return !(st && st.failed[id]); })[0] || ''; };
+  var none = !st || st.place < 0, on = !none && st.round % 2 === 0;
+  var rest = (on && st.saw >= 0) ? from(st.saw + 1) : '';
+  return { st: st, flight: fl, items: l.items, first: from(0), rest: rest, open: none || (on && (st.saw < 0 || (!!rest && !st.again))) };
+}
+/** The library item of the break that is due now, or empty: none is, or nobody would see it. */
+function _gateVideoPickNow(slides, every, now) {
+  if (window._ocIdle && window._ocIdle()) return '';
+  var b = _gateVideoBook(), c, st;
+  if (b.end > now || b.tried > now) { b.end = Math.min(b.end, now); b.tried = Math.min(b.tried, now); _gateVideoKeep(b); }
+  if (b.tried > b.end && now - b.tried < FIDS_VIDEO_RETRY_MS) return '';
+  c = _gateVideoCity(slides); st = c.st;
+  // counted from the city video of this flight (fidsAdCityKeep), not from that of another gate
+  var rest = !!c.rest && now >= st.t && now - st.t < FIDS_VIDEO_REST_MS;
+  if (!rest && b.end && now - b.end < every * 60000) return '';
+  // the video tried longest ago; while a break is owed to the city, of those that are not its own
+  var best = '', at = Infinity, owed = !!c.first && c.open, own = Object.keys(c.items).map(function (l) { return c.items[l]; });
   slides.forEach(function (s) {
-    if (!s || s.type !== 'custom' || !s.item || s.item.type !== 'video') return;
-    var t = Number(shown[s.item.id]) || 0;
+    if (!s || s.type !== 'custom' || !s.item || s.item.type !== 'video' || (owed && own.indexOf(s.item.id) >= 0)) return;
+    var t = b.had.indexOf(s.item.id);
     if (t < at) { at = t; best = s.item.id; }
   });
+  if (rest || (owed && !(best && b.miss > 1 && b.miss % 2 === 0))) {
+    if (st) {
+      // on after the last one that was seen, or the whole round again
+      if (!rest && st.saw >= 0) st.again = true;
+      if (!rest) st.saw = -1;
+      st.place = st.saw;
+      st.flight = c.flight;
+      _gadCityState = st;
+    }
+    return c.items[rest ? c.rest : c.first];
+  }
   return best;
-}
-/** Whether a playlist goes on with the city round of the turn before it: the same video break. */
-function _gateVideoGoesOn(item, slides) {
-  var cf = window._gateCurrentFlight || null, codes = _gateAdCityCodes(cf), st = _gadCityState;
-  if (!st || !_gadCityPick || !_gadCityPick.turn || !_gadCityPick.turn.video || !_gateAdIsList(item) || !_gateAdSameFlight(st.flight, _gateAdCityFlight(cf, codes))) return false;
-  // what its turn would be, asked of a copy: nothing is counted
-  var l = _gateAdCityLists(slides, codes, _gateAdCityTable()), copy = JSON.parse(JSON.stringify(st));
-  return !!fidsAdCityNext(copy, _gateAdListId(item), l.lists, l.videos).video && copy.round === st.round;
 }
 /**
  * Whether a video slide plays now. Asked of the first video a turn of the deck
@@ -70381,22 +70412,19 @@ function _gateVideoGoesOn(item, slides) {
  * The answer is kept as the library item that may play (any: every round).
  */
 function _gateVideoMay(item, slides) {
-  var seq = window._gateAdTurnSeq || 0, now = Date.now(), last = _gadVideoPick, p = last;
+  var seq = window._gateAdTurnSeq || 0, now = Date.now(), p = _gadVideoPick;
   var key = seq + '|' + (window._gateCurrentAirline || '') + '|' + _gateAdListKey('');
   if (!p || p.key !== key) {
-    var every = _gateVideoEveryNow(), id = '';
-    if (every === 0) id = '*';
-    else if (every > 0) {
-      if (last && last.up && last.seq === seq - 1 && _gateVideoGoesOn(item, slides)) id = item.id;
-      else if (_gateVideoDue(every * 60000, now)) id = _gateVideoNext(slides);
-    }
-    p = _gadVideoPick = { key: key, seq: seq, id: id, up: '', at: 0, stands: -1 };
+    var every = _gateVideoEveryNow();
+    p = _gadVideoPick = { key: key, seq: seq, id: every === 0 ? '*' : every > 0 ? _gateVideoPickNow(slides, every, now) : '', up: '', at: 0, stands: -1 };
   }
   if (!p.id || (p.id !== '*' && p.id !== item.id)) return false;
   if (p.up !== item.id) {
     p.up = item.id; p.at = 0;
     var b = _gateVideoBook();
-    b.tried = now;
+    b.tried = now; b.miss++;
+    // at most 60 videos, the last one tried at the end
+    b.had = b.had.filter(function (id) { return id !== item.id; }).concat(item.id).slice(-60);
     _gateVideoKeep(b);
   }
   return true;
@@ -70409,15 +70437,35 @@ function _gateVideoStands(slot, set) {
 }
 /** The video of the break is seen to play (written down every 5 s, so a page that goes away has counted it), or a break that was seen ends. */
 function _gateVideoSeen(ends) {
-  var p = _gadVideoPick, now = Date.now();
+  var p = _gadVideoPick, now = Date.now(), st = _gadCityState, m = _gadCityPick;
   if (!p || !p.up || (ends ? !p.at : (p.at && now - p.at < 5000 && now >= p.at))) return;
-  if (window._ocIdle && window._ocIdle()) return;
-  p.at = now;
   var b = _gateVideoBook();
-  b.end = now;
-  b.shown[p.up] = now;
+  if (window._ocIdle && window._ocIdle()) {
+    // it plays, and the board has left the screen before anyone saw it: no failed try
+    if (!p.at && b.tried > b.end) { b.tried = b.end; b.miss = Math.max(0, b.miss - 1); _gateVideoKeep(b); }
+    return;
+  }
+  p.at = now;
+  b.end = now; b.miss = 0;
   _gateVideoKeep(b);
+  // a video of the city: how far its round was seen, and when
+  if (st && m && m.seq === p.seq && m.id === p.up && m.turn && m.turn.video) { st.saw = st.place; fidsAdCityKeep(); }
 }
+/** The board comes back on screen (rotate.html): the break that is due starts with it, at its place in the deck. One that is still being seen goes on. */
+function _gateVideoOnShow() {
+  var every = _gateVideoEveryNow();
+  if (!(every > 0) || typeof _gateAdTurnNow !== 'function' || !document.getElementById('gateAdCarousel')) return;
+  if (_gadVideoPick && _gadVideoPick.at && _gateAdVideoUp()) return;
+  var slides = _buildGateAdSlideList(), id = _gateVideoPickNow(slides, every, Date.now());
+  for (var i = 0; id && i < slides.length; i++) {
+    if (slides[i].type === 'custom' && slides[i].item && slides[i].item.id === id) {
+      _gateAdIndex = (i + slides.length - 1) % slides.length;   // the turn goes on to the next one
+      _gateAdTurnNow();
+      return;
+    }
+  }
+}
+try { if (typeof window !== 'undefined' && typeof window._ocAfterShow === 'function') window._ocAfterShow(_gateVideoOnShow); } catch (e) {}
 
 // ── AD MEDIA PRE-WARM ──────────────────────────────────────────────────────
 // The crossfade paints the incoming slide UNDER the dissolving overlay, but a

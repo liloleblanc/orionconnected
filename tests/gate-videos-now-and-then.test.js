@@ -11,7 +11,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { page, CORE, topFn, EN, FR, T0, MIN, list, film, upload, picture, flight, assertClean } = require('./gate-video-page.js');
+const { page, CORE, topFn, TABLE, EN, FR, PORTER, T0, MIN, list, film, upload, picture, flight, assertClean } = require('./gate-video-page.js');
 
 const YT = (n) => film('film' + n, String(n).repeat(11));
 const abroad = flight('AC9', 'OOL');
@@ -51,7 +51,7 @@ test('the first paint of a screen that has shown none for that long starts with 
 });
 
 test('every round: exactly as before, whatever was shown a moment ago', () => {
-  const store = new Map([['fids_ad_video_at', JSON.stringify({ end: T0 - 1000, tried: T0 - 1000, shown: {} })]]);
+  const store = new Map([['fids_ad_video_at', JSON.stringify({ end: T0 - 1000, tried: T0 - 1000 })]]);
   const P = page({ every: 'always', store, flight: abroad }).deck(YT(1), upload('spot'), picture('promo')).start().to(300);
   assert.deepEqual(inOrder(P, 7), ['film1', 'spot', 'promo', 'film1', 'spot', 'promo', 'film1']);
 });
@@ -122,7 +122,7 @@ test('a browser that keeps nothing counts in the page, and the same', () => {
     assert.ok(gaps(P).length >= 2 && gaps(P).every((m) => m >= 10 && m < 11.5), storage + ' ' + gaps(P));
   }
   // what it kept is not what it should be: read as nothing kept
-  for (const bad of ['x{', '[]', '7', '{"end":"soon","shown":[1]}', 'null']) {
+  for (const bad of ['x{', '[]', '7', '{"end":"soon","miss":"no","had":{"film1":1}}', 'null']) {
     const P = page({ every: '10', store: new Map([['fids_ad_video_at', bad]]), flight: abroad }).deck(YT(1), picture('promo')).start().to(60);
     assert.equal(P.frames.length, 1, bad);
   }
@@ -165,21 +165,12 @@ test('a break cut before it was seen is not counted: a new carrier at the gate, 
   const P = page({ every: '30', flight: abroad }).deck(YT(1), picture('promo'), 'hotel').start().to(3);
   P.deck(picture('other'), YT(2), 'hotel');
   P.ctx._gateCurrentAirline = 'PD'; P.ctx._gateAdTurnSeq = (P.ctx._gateAdTurnSeq || 0) + 1;
-  P.paint(0).to(4 * 60);
-  assert.equal(P.book().shown.film1, undefined);
+  P.paint(0).to(110);
+  assert.equal(P.book().end, 0);
+  P.to(4 * 60);
   const own = P.turns().filter((t) => t.name === 'film2');
   assert.equal(own.length, 1, 'the video of the new carrier has the break');
   assert.ok(own[0].at >= 120, 'two minutes after the one tried');
-});
-
-test('a board the rotator has hidden shows nobody a break: it is not counted', () => {
-  const P = page({ every: '30', flight: abroad }).deck(YT(1), picture('promo'));
-  P.ctx._ocIdle = () => true;
-  P.start().to(20);
-  assert.equal(P.book().end, 0);
-  P.ctx._ocIdle = () => false;
-  P.to(200);
-  assert.ok(P.book().end > 0, 'on screen again: the next one counts');
 });
 
 test('uploaded videos and YouTube count alike, and a picture never does', () => {
@@ -189,7 +180,7 @@ test('uploaded videos and YouTube count alike, and a picture never does', () => 
   assert.ok(P.shown().filter((x) => x === 'promo').length > 30);
 });
 
-test('a break is one video turn, and the next one is of the video shown longest ago: each has its turn over the day', () => {
+test('a break is one video turn, and the next one is of the video tried longest ago: each has its turn over the day', () => {
   const P = page({ every: '10', flight: abroad, len: 30 }).deck(upload('spot'), YT(1), picture('promo'), YT(2), 'hotel', list('ac-en', EN)).start().to(9 * 3600);
   const names = P.turns().map((t) => t.name), n = names.length;
   assert.ok(n > 45, String(n));
@@ -221,7 +212,7 @@ test('on a flight to a city with its video in two playlists the break is both, E
 });
 
 test('the city of the flight first: a flight that has not had its city yet has it in its first break, before any other video', () => {
-  const store = new Map([['fids_ad_video_at', JSON.stringify({ end: T0 - 20 * MIN, tried: T0 - 20 * MIN, shown: { 'ac-en': T0 - 20 * MIN, 'ac-fr': T0 - 40 * MIN } })]]);
+  const store = new Map([['fids_ad_video_at', JSON.stringify({ end: T0 - 20 * MIN, tried: T0 - 20 * MIN, had: ['ac-fr', 'ac-en'] })]]);
   const P = page({ every: '15', store, flight: flight('AC1', 'YYZ') }).deck(upload('spot'), list('ac-en', EN), list('ac-fr', FR), picture('promo')).start().to(100);
   assert.deepEqual(P.turns().map((t) => t.name), ['city EN', 'city FR'], 'though the uploaded one was never shown');
   // the next flight at the gate: its own city, at its own first break
@@ -294,16 +285,268 @@ test('a repaint inside the turn does not count as another break, and does not ta
 
 test('what a screen keeps stays small', () => {
   const P = page({ every: '15' });
-  for (let i = 0; i < 90; i++) { const b = P.ctx._gateVideoBook(); b.shown['v' + i] = T0 + i; P.ctx._gateVideoKeep(b); }
-  const ids = Object.keys(P.book().shown);
+  for (let i = 0; i < 90; i++) { P.setClock(P.now + 16 * MIN); P.ctx._gateAdTurnSeq = i; const it = upload('v' + i); assert.ok(P.ctx._gateVideoMay(it, [{ type: 'custom', item: it }])); P.ctx._gateVideoSeen(false); }
+  const ids = P.book().had;
   assert.equal(ids.length, 60);
-  assert.ok(ids.includes('v89') && !ids.includes('v0'), 'the ones shown last');
+  assert.ok(ids[59] === 'v89' && !ids.includes('v0'), 'the ones that had their turn last');
 });
 
-test('the streams show no videos, whatever the airport chose: they are left out where the deck is built', () => {
-  const build = topFn('_buildGateAdSlideList');
-  assert.match(build, /stream/i);
-  // the setting only ever takes a video away (it is asked of a slide of the deck, never adds one)
-  const painter = topFn('renderGateAd');
-  assert.match(painter, /if \(_gateVideoMay\(slide\.item, slides\)\) break;/);
+test('the streams show no videos, whatever the airport chose: the deck of the board is built without them', () => {
+  for (const every of ['always', '', 'off']) {
+    const deck = [list('ac-en', EN), upload('spot'), picture('promo'), picture('second')];
+    const P = page({ every, real: true, stream: true, flight: flight('AC1', 'YYZ') }).deck(...deck);
+    assert.deepEqual([...P.ctx._buildGateAdSlideList()].map((x) => x.item.id), ['promo', 'second']);
+    P.start().to(1800);
+    assert.equal(P.frames.length, 0);
+    assert.deepEqual([...new Set(P.shown())], ['promo', 'second']);
+    // the same deck on a screen of an airport has them
+    const Q = page({ every, real: true, flight: flight('AC1', 'YYZ') }).deck(...deck);
+    assert.deepEqual([...Q.ctx._buildGateAdSlideList()].map((x) => x.item.id), ['ac-en', 'spot', 'promo', 'second']);
+  }
+});
+
+// ── what the videos do to each other, and what cuts a break ──
+
+test('a video that cannot play holds none of the others up: a film, a playlist, an uploaded file that is gone, first or last in the deck', () => {
+  const dead = [
+    [YT(1), { fails: ['1'.repeat(11)] }, 'film1'],
+    [list('gone', 'PLgone0000000000000'), { gone: ['PLgone0000000000000'] }, 'PLgone0000000000000'],
+    [upload('old'), { fails: ['https://x.test/old.mp4'] }, 'old']
+  ];
+  for (const [bad, o, name] of dead) {
+    for (const last of [false, true]) {
+      const good = [YT(2), upload('spot')];
+      const P = page({ every: '15', flight: abroad, ...o }).deck(...(last ? good.concat(bad) : [bad].concat(good)), picture('promo'), 'hotel').start().to(6 * 3600);
+      const t = P.turns(), seen = (x) => t.filter((y) => y.name === x && y.plays.some((z) => z.seen > 0)).length;
+      assert.ok(seen('film2') >= 9 && seen('spot') >= 9, name + ': ' + seen('film2') + ' and ' + seen('spot') + ' of about 22');
+      assert.equal(seen(name), 0);
+      const tries = t.filter((y) => y.name === name).length;
+      assert.ok(tries >= 5 && tries <= 13, 'tried once a round, and not at every chance: ' + tries);
+      // the next one waits two minutes after it, and the breaks that were seen keep their distance
+      const own = t.filter((y) => y.plays.some((z) => z.seen > 0));
+      own.slice(1).forEach((y, i) => assert.ok((y.at - own[i].to) / 60 >= 15 && (y.at - own[i].to) / 60 < 19, 'gap ' + (y.at - own[i].to) / 60));
+      t.slice(1).forEach((y, i) => assert.ok(y.at - t[i].at >= 120));
+      assertClean(P);
+    }
+  }
+});
+
+test('a clock set back leaves the order of the videos as it was: each still has its turn', () => {
+  const P = page({ every: '10', flight: abroad }).deck(YT(1), YT(2), YT(3), picture('promo')).start().to(25 * 60);
+  assert.deepEqual(P.turns().map((t) => t.name), ['film1', 'film2', 'film3']);
+  P.setClock(P.now - 5 * 3600 * 1000).run(45 * 60);
+  assert.deepEqual(P.turns().map((t) => t.name).slice(0, 6), ['film1', 'film2', 'film3', 'film1', 'film2', 'film3']);
+});
+
+test('the page loads again in the middle of the city: the French follows the English at once, as the rest of the break; later, the next break has both again', () => {
+  const open = (o) => page({ every: '15', flight: flight('AC1', 'YYZ'), ...o }).deck(list('ac-en', EN), list('ac-fr', FR), picture('promo'), 'hotel').start();
+  for (const every of ['10', '15', '60']) {
+    const store = new Map();
+    const A = open({ store, every }).to(12);
+    assert.ok(A.turns()[0].plays[0].seen > 3 && !A.turns()[0].plays[0].ended, 'cut in the middle of the English');
+    const B = open({ store, every, at: T0 + 20000 }).to(3 * 3600);
+    const t = B.turns();
+    assert.equal(t[0].name, 'city FR');
+    assert.ok(t[0].at < 1, 'at once: ' + t[0].at);
+    assert.ok((t[1].at - t[0].to) / 60 >= Number(every), 'then nothing for the time chosen');
+    t.slice(1).forEach((x, i) => { if (x.name === 'city FR') assert.equal(t[i].name, 'city EN', 'never the French alone after that'); });
+  }
+  // it comes back ten minutes later: no French by itself, and nothing early; the next break is the pair
+  const store = new Map();
+  open({ store }).to(12);
+  const C = open({ store, at: T0 + 10 * MIN }).to(40 * 60), c = C.turns();
+  assert.deepEqual(c.slice(0, 3).map((x) => x.name), ['city EN', 'city FR', 'EN']);
+  assert.ok(c[0].at >= 5 * 60 - 5 && c[0].at < 7 * 60, 'fifteen minutes after the end of what was seen: ' + c[0].at);
+  // loaded again before any of it was seen: nothing of it was had
+  const early = new Map();
+  open({ store: early }).to(3);
+  assert.deepEqual(open({ store: early, at: T0 + 5000 }).to(5 * 60).turns().map((x) => x.name), ['city EN', 'city FR']);
+});
+
+test('the French that was cut off follows its own English only: not the video of another gate that was on this screen since', () => {
+  const store = new Map(), o = { every: '10', store };
+  page({ ...o, flight: flight('AC1', 'YYZ') }).deck(list('ac-en', EN), list('ac-fr', FR), picture('promo')).start().to(12);
+  // another gate of this screen has the next break, then the first one comes back
+  const B = page({ ...o, gate: '7', airline: 'PD', flight: flight('PD1', 'OOL'), at: T0 + 11 * MIN }).deck(list('pd', PORTER), picture('promo')).start().to(40);
+  assert.ok(B.turns()[0].plays[0].seen > 10);
+  const C = page({ ...o, flight: flight('AC1', 'YYZ'), at: T0 + 12 * MIN }).deck(list('ac-en', EN), list('ac-fr', FR), picture('promo')).start().to(8 * 60);
+  assert.equal(C.frames.length, 0, 'nothing early');
+  C.to(12 * 60);
+  assert.deepEqual(C.turns().map((t) => t.name), ['city EN', 'city FR']);
+  // the same in one page that goes from gate to gate
+  const P = page({ every: '10', flight: flight('AC1', 'YYZ') }).deck(list('ac-en', EN), list('ac-fr', FR), picture('promo')).start().to(12);
+  const go = (gate, airline, f, ...deck) => { P.deck(...deck); P.carousel.innerHTML = ''; P.carousel._lastKey = null; P.ctx.subScreenVal = gate; P.ctx._gateCurrentAirline = airline; P.ctx._gateCurrentFlight = f; P.ctx._gateAdTurnSeq++; P.paint(0); };
+  go('7', 'PD', flight('PD1', 'OOL'), list('pd', PORTER), picture('promo')); P.run(11 * 60);
+  assert.equal(P.turns()[1].name, 'PD');
+  go('4', 'AC', flight('AC1', 'YYZ'), list('ac-en', EN), list('ac-fr', FR), picture('promo')); P.run(12 * 60);
+  assert.deepEqual(P.turns().map((t) => t.name), ['city EN', 'PD', 'city EN', 'city FR']);
+});
+
+test('a screen whose page never lasts long enough for the pair does not show the English of one flight for ever', () => {
+  const store = new Map(), had = [];
+  for (let k = 0; k < 8; k++) {
+    const P = page({ every: '10', store, at: T0 + k * 14 * MIN, flight: flight('AC1', 'YYZ') }).deck(list('ac-en', EN), list('ac-fr', FR), upload('spot'), picture('promo')).start().to(15);
+    had.push(...P.turns().map((t) => t.name));
+  }
+  assert.deepEqual(had.slice(0, 2), ['city EN', 'city EN'], 'cut, so once more from the start');
+  assert.ok(had.includes('city FR') && had.includes('spot'), had.join());
+});
+
+test('the line to YouTube is dead at first: the flight has its city in the first break that comes to play, not half an hour later', () => {
+  for (const back of [30, 60, 200]) {
+    const P = page({ every: '15', dead: true, flight: flight('AC1', 'YYZ') }).deck(list('ac-en', EN), list('ac-fr', FR), picture('promo'), 'hotel').start().to(back);
+    P.revive().to(40 * 60);
+    const seen = P.turns().filter((t) => t.plays.some((x) => x.seen > 0));
+    assert.deepEqual(seen.slice(0, 2).map((t) => t.name), ['city EN', 'city FR'], 'back after ' + back + ' s');
+    assert.ok(seen[0].at < back + 4 * 60, 'at ' + seen[0].at);
+    assert.ok(seen[1].at - seen[0].to < 0.1, 'and both');
+    assert.ok((seen[2].at - seen[1].to) / 60 >= 15);
+    assertClean(P);
+  }
+});
+
+test('a screen that cannot reach YouTube at all still shows its uploaded video, with a city to show or not', () => {
+  const P = page({ every: '15', flight: flight('AC1', 'YYZ'), gone: [EN, FR], fails: [...Object.keys(TABLE[EN]), ...Object.keys(TABLE[FR])] });
+  P.deck(list('ac-en', EN), list('ac-fr', FR), upload('spot'), picture('promo')).start().to(6 * 3600);
+  assert.ok(P.turns().filter((t) => t.name === 'spot' && t.plays.length).length >= 12, 'a player that says it cannot');
+  // a player that loads for ever and says nothing of it
+  const Q = page({ every: '15', flight: flight('AC1', 'YYZ'), startMs: 1e9 }).deck(list('ac-en', EN), list('ac-fr', FR), upload('spot'), picture('promo')).start().to(6 * 3600);
+  const n = Q.turns().filter((t) => t.name === 'spot' && t.plays.length).length;
+  assert.ok(n >= 12, 'one that only loads: ' + n);
+  assert.ok(Q.turns().filter((t) => t.name.startsWith('city ')).length >= n, 'and the city is still tried');
+});
+
+test('a player that says nothing: its video is taken as seen after its 6 s, so it is counted, and the city with it', () => {
+  const P = page({ every: '15', silent: true, flight: abroad }).deck(YT(1), picture('promo'), 'hotel').start().to(50 * 60);
+  assert.ok(P.frames.length >= 3 && P.frames.length <= 4, String(P.frames.length));
+  assert.ok(gaps(P).every((m) => m >= 14.7), String(gaps(P)));
+  const Q = page({ every: '15', silent: true, flight: flight('AC1', 'YYZ') }).deck(list('ac-en', EN), list('ac-fr', FR), upload('spot'), picture('promo')).start().to(25 * 60);
+  assert.deepEqual(Q.turns().map((t) => t.name), ['city EN', 'city FR', 'spot']);
+});
+
+test('a browser that still gives what it had and takes nothing new: counted in the page from then on', () => {
+  const old = () => new Map([['fids_ad_video_at', JSON.stringify({ end: T0 - 60 * MIN, tried: T0 - 60 * MIN, miss: 0, had: ['film1'] })]]);
+  for (const [every, most] of [['15', 4], ['10', 6], ['60', 1]]) {
+    const P = page({ every, store: old(), storage: 'full', flight: abroad }).deck(YT(1), YT(2), picture('promo'), 'hotel').start().to(59 * 60);
+    assert.ok(P.frames.length >= 1 && P.frames.length <= most, every + ': ' + P.frames.length);
+    assert.ok(gaps(P).every((m) => m >= Number(every)));
+    assert.deepEqual(P.turns().map((t) => t.name).slice(0, 3), ['film2', 'film1', 'film2'].slice(0, P.frames.length), 'in turn, after the one it had');
+  }
+});
+
+test('a first paint with a video that is not due beside the map: the first ad of the deck, not the map', () => {
+  const store = new Map([['fids_ad_video_at', JSON.stringify({ end: T0 - MIN, tried: T0 - MIN })]]);
+  const P = page({ every: '15', map: true, store, flight: abroad }).deck(YT(1), 'map', picture('promo')).start();
+  assert.equal(P.shown()[0], 'promo');
+  assert.equal(P.ctx._firstRealAdIndex(), 2);
+  const Q = page({ every: '15', map: true, flight: abroad }).deck(YT(1), 'map', picture('promo')).start();
+  assert.equal(Q.shown()[0], 'film1', 'due: the video');
+});
+
+test('a short YouTube film by itself is played once in its break, with no Welcome card between two plays of it', () => {
+  for (const pb of [undefined, { loop: true }, { loop: false }]) {
+    const P = page({ every: '15', len: 12, flight: abroad }).deck(film('film1', '1'.repeat(11), pb ? { playback: pb } : {}), picture('promo'), 'hotel').start().to(40 * 60);
+    const t = P.turns();
+    assert.equal(t.length, 3);
+    t.forEach((x) => { assert.equal(x.plays.length, 1, 'once'); assert.ok(x.plays[0].ended && x.to - x.at < 18, 'and the break ends with it: ' + (x.to - x.at)); });
+    assertClean(P);
+  }
+  // with a time on screen of its own, or every round, as before: again until its time is up
+  const own = page({ every: '15', len: 12, flight: abroad }).deck(film('film1', '1'.repeat(11), { playback: { duration: 40 } }), picture('promo')).start().to(120);
+  assert.ok(own.turns()[0].plays.length >= 3 && own.turns()[0].to >= 40);
+  const round = page({ every: 'always', len: 12, flight: abroad }).deck(YT(1), picture('promo')).start().to(60);
+  assert.equal(round.turns()[0].plays.length, 2);
+});
+
+// ── a screen that shows several boards in turn (rotate.html): the gate is on screen a part of the time ──
+
+/** As rotate.html does it: the gate stays dwell seconds and then to the end of a page, the other boards dwell seconds each. What was seen, and when. */
+function turns(P, dwell, boards, hours) {
+  let ended = false;
+  P.ctx.top = {}; P.ctx.parent = { postMessage: (m) => { if (m.ocGateBoundary) ended = true; } };
+  P.start().to(dwell);
+  const seen = [];
+  while (P.sec < hours * 3600) {
+    P.show(); ended = false;
+    const from = P.sec, up = P.carousel.kids.find((x) => x.plays);
+    assert.ok(!up || !up.plays.some((x) => x.seen === 0 && x.at < P.now), 'never a video that had gone on behind the other boards');
+    do { ended = false; P.run(0.5); } while (!(ended && P.sec - from >= dwell) && P.sec - from < Math.max(dwell * 3, dwell + 120));
+    P.hide().run((boards - 1) * dwell + 1);
+  }
+  P.turns().forEach((t) => t.plays.forEach((x) => { if (x.seen > 0) seen.push({ name: t.name, at: t.at, cut: !x.ended || x.seen < 5 }); }));
+  return seen;
+}
+
+test('a board out of sight starts no break and counts no try; the one that is due starts as it comes back', () => {
+  const P = page({ every: '15', hidden: true, flight: abroad }).deck(YT(1), picture('promo'), 'hotel').start().to(20 * 60);
+  assert.equal(P.frames.length, 0);
+  assert.equal(P.store.has('fids_ad_video_at'), false, 'nothing is written down');
+  P.show().run(1);
+  assert.equal(P.up(), 'video', 'at once, wherever the deck was');
+  P.run(30).hide().run(14 * 60).show().run(60);
+  assert.equal(P.frames.length, 1, 'not due yet');
+  P.hide().run(60).show().run(2);
+  assert.equal(P.frames.length, 2, 'due');
+  // every round, and no videos: as they were, and the page that is up stays up as the board comes back
+  for (const every of ['always', 'off']) {
+    const Q = page({ every, flight: abroad }).deck(YT(1), picture('promo'), 'hotel', picture('second')).start();
+    while (Q.up() !== 'promo') Q.run(1);
+    const n = Q.paints.length;
+    Q.hide().run(5).show().run(5);
+    assert.equal(Q.paints.length, n, every);
+  }
+  assert.ok(page({ every: 'always', hidden: true, flight: abroad }).deck(YT(1), picture('promo')).start().to(300).frames.length > 3);
+  assert.equal(page({ every: 'off', hidden: true, flight: abroad }).deck(YT(1), picture('promo')).start().to(300).show().run(60).frames.length, 0);
+});
+
+test('a break that had just begun as the board left was no failed try: it starts again, from its start, as the board comes back', () => {
+  const P = page({ every: '15', len: 40, flight: abroad }).deck(YT(1), picture('promo'), 'hotel').start().to(2).hide().to(30);
+  assert.equal(P.book().end, 0);
+  P.show().run(1);
+  assert.equal(P.frames.length, 2, 'half a minute later, not two');
+  P.run(44);
+  assert.ok(P.turns()[1].plays[0].seen > 35 && P.turns()[1].plays[0].ended, 'whole');
+  // the French that was to follow as the board left
+  const Q = page({ every: '15', flight: flight('AC1', 'YYZ') }).deck(list('ac-en', EN), list('ac-fr', FR), picture('promo'), 'hotel').start();
+  Q.to_turn(2).hide().run(60).show().run(30);
+  assert.deepEqual(Q.turns().filter((t) => t.plays.some((x) => x.seen > 3)).map((t) => t.name), ['city EN', 'city FR']);
+  // one that is being seen is not started again
+  const R = page({ every: '15', len: 120, flight: abroad }).deck(YT(1), picture('promo'), 'hotel').start().to(30).hide().run(20).show().run(80);
+  assert.equal(R.frames.length, 1);
+  // nor does the French take its place before its end
+  const E = page({ every: '15', len: 60, flight: flight('AC1', 'YYZ') }).deck(list('ac-en', EN), list('ac-fr', FR), picture('promo'), 'hotel').start().to(20).hide().run(10).show().run(20);
+  assert.deepEqual(E.turns().map((t) => t.name), ['city EN']);
+  E.run(90);
+  assert.deepEqual(E.turns().map((t) => [t.name, t.plays.length, !!t.plays[0].ended]), [['city EN', 1, true], ['city FR', 1, true]]);
+  // a player that cannot play is a failed try, on screen or not: no sooner than two minutes
+  const D = page({ every: '15', dead: true, flight: abroad }).deck(YT(1), picture('promo'), 'hotel').start().to(30).hide().run(30).show().run(5);
+  assert.equal(D.frames.length, 1);
+  D.run(60).hide().run(30).show().run(5);
+  assert.equal(D.frames.length, 2);
+});
+
+test('a day of a screen with three boards: the videos come as often as was chosen, whole, whatever the deck and the time of each board', () => {
+  const decks = {
+    westjet: [{ airline: 'WS', map: true, flight: flight('WS1', 'YYC') }, [YT(1), 'map', picture('promo'), 'weather']],
+    porter: [{ airline: 'PD', home: 'YQM', flight: flight('PD1', 'YOW') }, [list('pd', PORTER), 'PD house', 'hotel']],
+    uploaded: [{ airline: 'XX', flight: abroad }, [upload('spot'), picture('promo')]]
+  };
+  for (const [name, [o, deck]] of Object.entries(decks)) {
+    for (const [dwell, boards] of [[60, 3], [60, 2], [30, 3], [120, 3]]) {
+      const P = page({ every: '15', len: 20, ...o }).deck(...deck), seen = turns(P, dwell, boards, 12), what = name + ', ' + dwell + ' s, ' + boards + ' boards: ';
+      assert.ok(seen.length >= 28, what + seen.length + ' in twelve hours');
+      seen.slice(1).forEach((x, i) => assert.ok((x.at - seen[i].at) / 60 >= 15 && (x.at - seen[i].at) / 60 < 15.5 + 2 * dwell * boards / 60, what + (x.at - seen[i].at) / 60));
+      assert.ok(seen.filter((x) => x.cut).length === 0, what + 'cut ' + seen.filter((x) => x.cut).length);
+    }
+  }
+});
+
+test('three boards and a flight to a city: the pair comes whole, the French never without the English before it', () => {
+  for (const [dwell, boards] of [[60, 3], [30, 3], [20, 2], [60, 2]]) {
+    const P = page({ every: '15', flight: flight('AC1', 'YYZ') }).deck(list('ac-en', EN), list('ac-fr', FR), picture('promo'), 'hotel');
+    const seen = turns(P, dwell, boards, 8), names = seen.map((x) => x.name);
+    assert.ok(names.filter((x) => x === 'city EN').length >= 6, names.join());
+    names.forEach((x, i) => { if (x === 'city FR') assert.equal(names[i - 1], 'city EN', dwell + ' s: ' + names.join()); if (x === 'city EN' && i < names.length - 1) assert.equal(names[i + 1], 'city FR', dwell + ' s: ' + names.join()); });
+    seen.forEach((x, i) => { if (x.name === 'city FR') assert.ok(x.at - seen[i - 1].at < 200); });
+  }
 });
