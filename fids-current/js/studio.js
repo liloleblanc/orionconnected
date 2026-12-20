@@ -4133,7 +4133,7 @@
   // New words say Welcome in every language until other words take their
   // place; a picture is picked first: never an empty block on the picture.
   function newWords() {
-    return { text: readyWords('greetBoard', airportContext.iata, window.BoardStrings, {}) || { en: 'Welcome' }, size: WORD_SIZES.text.medium };
+    return { text: readyWords('greetBoard', airportContext.iata, window.BoardStrings, {}) || { en: 'Welcome' }, size: WORD_SIZES.text.medium, uppercase: false };
   }
   // ── ROOM ON A CHECK-IN SCREEN (v24278) ──────────────────────────────────
   // Its parts fill it from top to bottom, so something new has no free corner

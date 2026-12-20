@@ -1752,7 +1752,7 @@
     const right = props.align === 'right' || desk && !props.align && context.direction === 'rtl';
     // v24237 — never under 1cqw (19 px on a 1920 TV): 0.6, the smallest the
     // editor offered, was 11 px on the wall
-    const style = (desk ? 'font-family:' + escapeHTML(ckFont(context)) + ';direction:ltr;' : '') + 'font-size:' + safeNumber(props.size, 1, 12, 2) + 'cqw;' +
+    const style = (desk || context.ownOnly ? 'font-family:' + escapeHTML(ckFont(context)) + ';' : '') + (desk ? 'direction:ltr;' : '') + 'font-size:' + safeNumber(props.size, 1, 12, 2) + 'cqw;' +
       'font-weight:' + safeNumber(props.weight, 300, 900, 700) + ';' +
       'color:' + safeColor(props.color, '#ffffff') + ';' +
       'justify-content:' + (props.align === 'center' ? 'center' : right ? 'flex-end' : 'flex-start') + ';' +
@@ -1796,7 +1796,7 @@
     // retired Template Designer's 12/24 choice); otherwise the language on
     // screen decides, as on the boards (5:35pm in English, 17:35 in the rest)
     const time = props.clock24 === true && context.clock.time24 ? context.clock.time24 : context.clock.time;
-    return '<div class="fx-clockblock" style="color:' + safeColor(props.color, '#ffffff') + '"><b data-fit style="font-size:' + size + 'cqw">' + escapeHTML(time) + '</b>' + date + '</div>';
+    return '<div class="fx-clockblock" style="' + (context.ownOnly ? 'font-family:' + escapeHTML(ckFont(context)) + ';' : '') + 'color:' + safeColor(props.color, '#ffffff') + '"><b data-fit style="font-size:' + size + 'cqw">' + escapeHTML(time) + '</b>' + date + '</div>';
   }
 
   // ── WORDS STAFF TYPE (v24237) ───────────────────────────────────────────
@@ -2041,6 +2041,7 @@
       (picture ? 'background-image:url(&quot;' + escapeHTML(picture) + '&quot;);background-position:center;' + BACKDROP_FITS[fit] + ';' : '') + '"></div>';
   }
 
+  const OWN_PARTS = ['text', 'image', 'clock', 'box'];
   function canvasHTML(documentModel, context) {
     const modules = effectiveModules(documentModel, context.scene).sort(function (a, b) { return (a.order || 0) - (b.order || 0); });
     let visible = modules.filter(function (module) { return module.enabled !== false; });
@@ -2050,6 +2051,9 @@
       visible = ckPlaces(modules, context);
       ground = ckGround(Object.assign({}, context, { canvas: documentModel.canvas }));
     }
+    // a screen made from empty is in the letters of the boards; beside the
+    // drawn parts of an older design, words keep the letters of those
+    else if (visible.length && visible.every(function (module) { return OWN_PARTS.indexOf(module.type) !== -1; })) context = Object.assign({}, context, { ownOnly: true });
     const picked = context.editing && visible.find(function (module) { return module.id === context.selectedId; });
     let html = backdropHTML(documentModel.canvas) + ground + visible.map(function (module) { return moduleHTML(module, context); }).join('') + (picked ? frameHTML(picked) : '');
     if (!visible.length && context.editing) {

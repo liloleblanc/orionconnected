@@ -177,6 +177,10 @@ test('building blocks render styled content with sanitized values', () => {
   const image = Render.moduleContent(Schema.normalizeModule({ type: 'image', props: {} }, 'fids', 0), context({ editing: true }));
   assert.ok(image.includes('Pick a picture'));
   assert.equal(Render.moduleContent(Schema.normalizeModule({ type: 'image', props: {} }, 'fids', 0), context()), '');
+  // a screen made from empty is in the letters of the boards; an older design keeps its own
+  const drawn = (with_) => { const d = Schema.newDocument({ family: 'fids', airport: context().airport }); d.modules = (with_ ? d.modules : []).concat(['text', 'clock'].map((type, i) => Schema.normalizeModule({ type, id: 'own' + i, order: 30 + i, props: type === 'text' ? { text: { en: 'Hello' } } : {} }, 'fids', i))); return Render.canvasHTML(d, context()); };
+  assert.equal((drawn(false).match(/class="fx-(text|clockblock)"[^>]*font-family:[^"]*Bricolage/g) || []).length, 2);
+  assert.doesNotMatch(drawn(true), /Bricolage/);
   const clock = Render.moduleContent(Schema.normalizeModule({ type: 'clock', props: {} }, 'fids', 0), context());
   assert.ok(clock.includes('9:21 PM'));
 });
