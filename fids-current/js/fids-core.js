@@ -10619,11 +10619,11 @@ function updateDedicatedTimeOnly() {
     // v24212 — the air traffic screen wears the same banner, so the same
     // clock: it read 9:41AM at boot and 09:41 AM from the first tick.
     if (banClock) banClock.textContent = _ocClockTime1(now, tz);
-    if (bidsDate) bidsDate.innerHTML = _ocClockDate(now, tz);
+    _ocDateInto(bidsDate, _ocClockDate(now, tz));
   } else {
     if (banClock) banClock.textContent = timeStr;
     // v23970 — the board's two languages (it was French · English always)
-    if (bidsDate) bidsDate.innerHTML = _ocClockDate(now, tz);
+    _ocDateInto(bidsDate, _ocClockDate(now, tz));
   }
   const emptyTime = document.getElementById('dedicatedEmptyTime');
   // v23973 — the gate-change screen's band (_gateChangeSoloHtml) reads 5:00 PM, not 05:00 PM.
@@ -52703,6 +52703,16 @@ function _ocClockTime(now, tz) {
   }
   return out.join(' | ');
 }
+// v24278 — the date is written when it changes, not on every tick. The clock
+// wrote the same words again each second, and the bar between two languages
+// came back at the end of the line the fitter had taken it from: an upright
+// list read Sunday, December 20 | with the French under it.
+function _ocDateInto(el, html) {
+  if (!el || (el.__ocDate === html && el.firstChild)) return;
+  el.__ocDate = html;
+  el.innerHTML = html;
+  if (el.classList && el.classList.contains('fx-wrap')) _fxBreakSeps(el, true);
+}
 function _ocClockDate(now, tz) {
   // v22959 — the banner date follows the SELECTED languages
   // This hardcoded en-US + fr-CA — the sixth
@@ -52774,7 +52784,7 @@ function tick() {
   // '<City> Local Time | Heure Locale à <City>' label are DELETED — markup,
   // driver and styling — not hidden.
   document.getElementById('clock').textContent = _ocClockTime1(now, tz);
-  document.getElementById('clockDate').innerHTML = _ocClockDate(now, tz);
+  _ocDateInto(document.getElementById('clockDate'), _ocClockDate(now, tz));
 }
 
 // ── AUTO PAGING CAROUSEL ─────────────────────────────────────────────────

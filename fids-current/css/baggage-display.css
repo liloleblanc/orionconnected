@@ -810,6 +810,10 @@ html.fids-day #baggageView .b5 .b5-scrim {
 html.fids-day #baggageView .b5 .b5-wxi > .b5-wxi-d { opacity: 1; }
 html.fids-day #baggageView .b5 .b5-wxi > .b5-wxi-n { opacity: 0; }
 #baggageView .b5 .b5-wxi img, #baggageView .b5 .b5-wxi .fids-wx-cell { width: 100% !important; height: 100% !important; }
+/* v24278 — by day the card is white and so are the clouds of the weather
+   icons (#f3f7fe): snow was three flakes with no cloud. The day icon has an
+   edge of the blue of the card's words; by night the card is dark. */
+#baggageView .b5 .b5-wxi > .b5-wxi-d img { filter: drop-shadow(0 0 1px rgba(22, 58, 104, .75)) drop-shadow(0 1px 2px rgba(22, 58, 104, .35)); }
 #baggageView .b5 .b5-deg { font-size: calc(48 * var(--u)); font-weight: 580; line-height: 1; font-variant-numeric: tabular-nums; white-space: nowrap; }
 #baggageView .b5 .b5-wxw { display: flex; flex-direction: column; align-items: flex-end; gap: calc(5 * var(--u)); text-align: end; flex: none; max-width: calc(330 * var(--u)); }
 #baggageView .b5 .b5-wxc { font-size: calc(22 * var(--u)); font-weight: 560; white-space: nowrap; }

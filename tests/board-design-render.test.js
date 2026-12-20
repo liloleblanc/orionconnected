@@ -614,6 +614,38 @@ test('an upright belt sign: the weather stays in its card and no column name run
   assert.deepEqual(w.errors, []);
 });
 
+test('an upright flight list: the aeroplane is on the screen, every status ends on one line, and no bar is left at the end of the date', { timeout: 160000 }, async (t) => {
+  const w = await open(t); if (!w) return;
+  const usual = RECORD.langs; t.after(() => { RECORD.langs = usual; });
+  await w.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1080, height: 1920, deviceScaleFactor: 1, mobile: false });
+  const LOOK = `(function(){var ink=function(e){var r=document.createRange();r.selectNodeContents(e);return r.getBoundingClientRect();},i=document.getElementById('fidsBoardIcon').getBoundingClientRect(),
+    words=[].map.call(document.querySelectorAll('#hdrBoard > *'),ink),ends=[].map.call(document.querySelectorAll('#fidsTable tbody td.td-status'),function(e){return Math.round(ink(e).right);}),
+    d=document.querySelector('.fids-banner-time-block .fids-banner-date'),u=[].map.call(d.querySelectorAll('.fx-unit'),function(e){return e.getBoundingClientRect();}),s=d.querySelector('.fx-brk');
+    return {icon:i.left,gap:Math.min.apply(0,words.map(function(b){return b.left;}))-i.right,right:Math.max.apply(0,words.map(function(b){return b.right;})),ends:ends,head:Math.round(ink(document.querySelector('#fidsTable th.col-status')).right),twoLines:u.length>1&&u[1].top>u[0].bottom-4,bar:!!s&&s.getClientRects().length>0};})()`;
+  for (const pair of ['en', 'en,fr', 'de,pt', 'ar,en']) {
+    RECORD.langs = pair.split(',');
+    await w.js('window.__old=1').catch(() => 0); await w.cdp.send('Page.navigate', { url: w.origin + '/fids.html?ap=YQM&holiday=none&langs=' + pair });
+    await w.till('the list in ' + pair, () => w.js("!window.__old&&document.readyState==='complete'&&document.fonts.status==='loaded'&&" + READY.fids));
+    await w.still();
+    // the clock ticks: what it writes must not undo what the fitter settled
+    await w.js('tick();tick();1');
+    const o = await w.js(LOOK), say = pair + ' ' + JSON.stringify(o);
+    assert.ok(o.icon >= 12 && o.gap >= 8 && o.right <= 400, say);
+    assert.ok(o.ends.length > 3 && o.ends.every((x) => x === o.ends[0]) && Math.abs(o.ends[0] - o.head) <= 5, say);
+    if (pair.includes(',')) assert.equal(o.bar, !o.twoLines, say);
+    if (pair === 'en,fr') assert.ok(o.twoLines, say);
+    if (process.env.PICS) w.keep('upright-' + pair, await w.grab());
+    await w.js('localStorage.clear()');
+  }
+  assert.deepEqual(w.errors, []);
+});
+
+test('the weather icons of the belt sign have an edge on the white card of the day, and none on the dark one', () => {
+  const css = fs.readFileSync(path.join(ROOT, 'css', 'baggage-display.css'), 'utf8');
+  assert.match(css, /#baggageView \.b5 \.b5-wxi > \.b5-wxi-d img \{ filter: drop-shadow\(0 0 1px rgba\(22, 58, 104, \.75\)\)/);
+  assert.doesNotMatch(css, /b5-wxi-n[^{}]*\{[^}]*drop-shadow/);
+});
+
 // ── THE PREVIEW ────────────────────────────────────────────────────────────
 // what a board asks about a flight, an aircraft or a position
 const LOOKUP = /^\w+ \/(flights|proxy|adsb|fararr|acinfo|opinfo|oskypos|oskywant|fltrack|aircrafts|yqm|wxmap)\b/;

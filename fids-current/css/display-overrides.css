@@ -8508,6 +8508,19 @@ html.fids-portrait:not(#_):not(#_) #fidsTable thead th { font-size: 13px !import
 html.fids-portrait:not(#_):not(#_) #fidsTable thead th.col-airline { font-size: 0 !important; }
 html.fids-portrait:not(#_):not(#_) #fidsBanner .fids-board-filter { font-size: 22px !important; }
 
+/* ── v24278 — THE TITLE OF AN UPRIGHT LIST, AND ITS STATUS COLUMN
+   The title box asked for 360px at least, inside a 330px panel that centres
+   what it holds: the aeroplane before the title stood 38px past the left
+   edge of the screen, on every upright list. The box is as wide as its words
+   now, and the row begins at the left.
+   The time beside a status carried the 24px of its cell a second and a third
+   time (td.td-status * { padding-right }), so 'On time' ended short of
+   'Cancelled' and of the column's own heading. Only the cell has it now. */
+html.fids-portrait #fidsBanner .fids-banner-board { justify-content: flex-start !important; }
+html.fids-portrait #fidsBanner .fids-board-label { min-width: 0 !important; }
+html.fids-portrait #fidsBanner .fids-board-icon { margin-left: 10px !important; }
+html.fids-portrait #fidsTable td.td-status * { padding-right: 0 !important; }
+
 /* ── v22892 — AC PLATE TEXTURE A/B
 A side-by-side trial on
    the live board, not a commitment:
