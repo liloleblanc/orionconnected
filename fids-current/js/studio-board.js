@@ -358,7 +358,7 @@
     let usual = null, usualConfig = null;       // the settings of the airport
     let frame = null, frameFamily = '', ready = false, waitTimer = null, late = false;
     let parts = [], places = [], notes = [];
-    let rev = 0, sent = '', docs = {}, good = '';
+    let rev = 0, sent = '', docs = {}, good = '', shownAt = 0;
     let page = '', picked = '', hover = '', module = '', placing = null;
     let upright = false, night = false, empty = false, noFlight = false, arrivals = false;
     let ownOpen = false;                        // the single colours of a belt set are being changed
@@ -439,7 +439,6 @@
       clearTimeout(waitTimer);
       if (frame) frame.remove();
       frame = null; frameFamily = ''; ready = false; late = false; parts = []; places = []; notes = []; sent = ''; docs = {}; good = '';
-      empty = false; noFlight = false; arrivals = false;
     }
     function waiting(words, button) {
       const node = $('.board-wait', stage());
@@ -460,12 +459,18 @@
       if (!view) return;
       const area = box.parentNode, whole = box.classList.contains('is-whole');
       const wide = window.matchMedia('(min-width:1000px)').matches;
-      const room = whole ? { w: window.innerWidth * 0.96, h: window.innerHeight - 70 } : wide ? { w: area.clientWidth - 40, h: area.clientHeight - 112 } : { w: area.clientWidth - 24, h: upright ? window.innerHeight * 0.62 : Infinity };
+      const stays = !wide && !whole && !upright && window.innerHeight >= 500;
+      const room = whole ? { w: window.innerWidth * 0.96, h: window.innerHeight - 70 } : wide ? { w: area.clientWidth - 40, h: area.clientHeight - 112 } : { w: area.clientWidth - 24, h: window.innerHeight * (upright ? 0.62 : 0.5) };
       const real = size();
       const scale = Math.max(0.05, Math.min(room.w / real.w, room.h / real.h));
       view.style.width = Math.floor(real.w * scale) + 'px';
       view.style.height = Math.floor(real.h * scale) + 'px';
       if (frame) { frame.style.width = real.w + 'px'; frame.style.height = real.h + 'px'; frame.style.transform = 'scale(' + scale + ')'; }
+      // on a narrow page the picture stays under the bar while the choices go
+      // by, so every change is seen; what is above it goes out of the way
+      const app = $('#studioApp'), above = $('.easy-bar').offsetHeight;
+      app.style.setProperty('--board-top', stays ? above - Math.round(view.getBoundingClientRect().top - area.getBoundingClientRect().top) + 'px' : '-9999px');
+      app.style.setProperty('--board-cover', (stays ? above + view.offsetHeight + 20 : above + 12) + 'px');
       lines();
     }
 
@@ -482,6 +487,7 @@
       if (key === sent) return;
       sent = key;
       rev += 1;
+      shownAt = Date.now();
       docs[rev] = JSON.stringify(now);
       post({ action: 'show', rev: rev, document: shown });
     }
@@ -647,7 +653,8 @@
             family === 'gids' ? row('gate', [['flight', 'With a flight'], ['empty', 'No flight']], empty ? 'empty' : 'flight') : '');
     }
     function look(what, value) {
-      if (what === 'shape') { upright = value === 'upright'; hover = ''; parts = []; layout(); }
+      // a board lays itself out for the TV it starts on: another shape is the board opened anew
+      if (what === 'shape' && upright !== (value === 'upright')) { upright = value === 'upright'; hover = ''; open(true); }
       if (what === 'hour') { night = value === 'night'; show(); }
       if (what === 'list') { arrivals = value === 'arr'; post({ action: 'dir', dir: value }); }
       if (what === 'gate') {
@@ -746,6 +753,8 @@
         return '<button type="button" data-act="' + act + '" data-value="' + esc(item[0]) + '" aria-pressed="' + (item[0] === now) + '"' + (item[2] ? ' disabled title="' + esc(item[2]) + '"' : '') + '>' + esc(item[1]) + '</button>';
       }).join('') + '</div>';
     }
+    // one choice with its name beside it: a panel that shows everything at once
+    function row(name, html) { return '<div class="board-row"><span>' + name + '</span>' + html + '</div>'; }
     // how the lines stand, as every writing program draws it
     function aligns(now) {
       return '<div class="easy-choices board-aligns" role="group">' + [['left', 'To the left'], ['center', 'In the middle'], ['right', 'To the right']].map(function (item) {
@@ -778,11 +787,13 @@
       if (name === 'weather') return (c.hideWeather === undefined ? u.hideWeather : c.hideWeather) ? 'Left out' : 'Shown';
       if (name === 'bottom') return { earth: 'The Earth', classic: 'The map', pictures: 'My pictures' }[c.floor || u.floor];
       if (name === 'messages') { const n = (c.tickerMessages || u.messages).length; return n ? n + (n === 1 ? ' message more' : ' messages more') : 'The usual'; }
-      if (name === 'night') return c.dayNight ? 'From ' + c.dayNight.nightStart : 'The usual';
+      if (name === 'night') return c.dayNight ? 'From ' + hourName(c.dayNight.nightStart) : 'The usual';
       if (name === 'boxes') return c.blocks ? 'Another order' : 'The usual';
       if (name === 'empty') return c.bg ? { photo: 'City photos', airline: 'Airline scenes', custom: 'My pictures' }[c.bg.mode] : 'The usual';
       return '';
     }
+    // as the clock field beside it writes it, in the way of this computer
+    function hourName(time) { const at = time.split(':'); return new Date(2000, 0, 1, Number(at[0]), Number(at[1])).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); }
     function lookName(value) { const hit = LOOKS.filter(function (item) { return item.value === value; })[0]; return hit ? hit.label : value === 'custom' ? 'My own' : 'The usual'; }
     function beltLook(paint) { const hit = BELT_LOOKS.concat([{ label: 'As the flight list', paint: beltOfList(facts().listPaint) }]).filter(function (item) { return same(inOrder(item.paint, COLOUR_KEYS.bids), paint); })[0]; return hit ? hit.label : 'My own'; }
     function pagesHere() { return PAGES[doc().family].filter(function (item) { return item[0] !== 'bottom' || !OWN_FLOOR[iata]; }); }
@@ -831,9 +842,9 @@
       letters: function () {
         const font = doc().changes.font || facts().font, group = lettersOf(font);
         return head('Letters') + '<div class="board-letters">' + LETTERS.map(function (item) {
-          return '<button type="button" data-act="font" data-value="' + item.cuts[0][0] + '" aria-pressed="' + (item === group) + '" style="font-family:\'' + item.face + '\'">' + item.label + '</button>';
+          return '<button type="button" data-act="font" data-value="' + item.cuts[0][0] + '" aria-pressed="' + (item === group) + '" style="font-family:\'' + item.face + '\',sans-serif">' + item.label + '</button>';
         }).join('') + '</div>' + (group.cuts.length > 1 ? '<h3>' + (group === LETTERS[0] ? 'How wide' : 'How heavy') + '</h3><div class="board-cuts">' + group.cuts.map(function (cut) {
-          return '<button type="button" data-act="font" data-value="' + cut[0] + '" aria-pressed="' + (cut[0] === font) + '" style="font-family:\'' + cut[2] + '\'">' + cut[1] + '</button>';
+          return '<button type="button" data-act="font" data-value="' + cut[0] + '" aria-pressed="' + (cut[0] === font) + '" style="font-family:\'' + cut[2] + '\',sans-serif">' + cut[1] + '</button>';
         }).join('') + '</div>' : '') + usualButton('letters');
       },
       langs: function () {
@@ -848,7 +859,7 @@
       },
       band: function () {
         const own = facts().listPaint.bg;
-        const list = SWATCHES.some(function (item) { return item[0] === own; }) ? SWATCHES : [[own, 'A colour of ' + iata]].concat(SWATCHES);
+        const list = SWATCHES.some(function (item) { return item[0] === own; }) ? SWATCHES : [[own, 'A colour of ' + iata]].concat(SWATCHES.slice(0, -1));
         return head('Top band') + '<h3>Colour</h3>' + swatches('band', list, doc().changes.band || '') + '<p class="easy-line">The middle stays light, so the logo can be seen.</p>' + usualButton('band') +
           '<h3>Also in the band</h3><div class="board-list"><button type="button" data-go="logo"' + (changedPage('logo') ? ' class="is-changed"' : '') + '><strong>Airport logo</strong><span>' + esc(state('logo')) + '</span></button></div>';
       },
@@ -875,7 +886,7 @@
       },
       night: function () {
         const plan = doc().changes.dayNight, own = doc().changes.customColors;
-        return head('Night look') + '<p class="easy-line">Other colours when it is dark outside.</p><br>' + choices('night', [['off', 'The usual'], ['on', 'Other colours at night']], plan ? 'on' : 'off') +
+        return head('Night look') + '<p class="easy-line">Other colours when it is dark outside.</p><br>' + choices('night', [['off', 'The usual'], ['on', 'Other colours']], plan ? 'on' : 'off') +
           (plan ? '<h3>At night</h3><div class="board-tiles">' + LOOKS.map(function (item) { return tile('nightLook', item.value, paintPicture(item.paint), item.label, plan.night === item.value); }).join('') + (own ? tile('nightLook', 'custom', paintPicture(own), 'My own colours', plan.night === 'custom') : '') + '</div>' +
             '<div class="easy-two"><label class="easy-field"><span>Night begins</span><input type="time" data-pick="nightStart" value="' + plan.nightStart + '"></label><label class="easy-field"><span>Day begins</span><input type="time" data-pick="dayStart" value="' + plan.dayStart + '"></label></div>' : '') + usualButton('night');
       },
@@ -916,22 +927,22 @@
           const meta = host.language(lang);
           return '<div class="easy-field"><label for="boardWord-' + lang + '">' + esc(meta.label) + '</label><textarea id="boardWord-' + lang + '" data-word="' + lang + '" rows="2" maxlength="' + most + '" lang="' + lang + '" dir="' + meta.direction + '" placeholder="Type your words">' + esc(host.wordIn(p.text, lang)) + '</textarea></div>';
         }).join('') + '<p class="easy-langs' + (left.length ? ' is-short' : '') + '" data-left>' + leftLine(p.text) + '</p>' + noteSpot(now.id) +
-          '<div class="easy-row"><button type="button" class="easy-button" data-act="ready">Pick a ready message</button><button type="button" class="easy-button" data-act="nine">9 languages</button></div>';
+          '<div class="easy-row"><button type="button" class="easy-button" data-act="ready">Ready messages</button><button type="button" class="easy-button" data-act="nine">All 9 languages</button></div>';
       }
       if (now.type === 'image') {
         html += '<p class="board-logo"><img src="' + esc(p.src) + '" alt=""></p>' + noteSpot(now.id) + '<div class="easy-row"><button type="button" class="easy-button" data-act="picture">Choose another picture</button></div><h3>In its place</h3>' + choices('fit', [['contain', 'Show all of it'], ['cover', 'Fill the place']], p.fit || 'contain');
       }
-      if (now.type === 'clock') html += '<h3>Shows</h3>' + choices('date', [['both', 'Time and date'], ['time', 'Time only']], p.showDate === false ? 'time' : 'both');
-      if (now.type === 'text' || now.type === 'clock') html += '<h3>Colour</h3>' + swatches('ink', INKS, p.color || '', true) + (now.type === 'clock' ? noteSpot(now.id) : '') + '<h3>In its place</h3>' + aligns(p.align || 'center');
+      if (now.type === 'clock') html += row('Shows', choices('date', [['both', 'Time and date'], ['time', 'Time only']], p.showDate === false ? 'time' : 'both'));
+      if (now.type === 'text' || now.type === 'clock') html += '<h3>Colour</h3>' + swatches('ink', INKS, p.color || '', true) + (now.type === 'clock' ? noteSpot(now.id) : '') + row(now.type === 'text' ? 'Words' : 'Time', aligns(p.align || 'center'));
       if (now.type === 'box') html += '<h3>Colour</h3>' + swatches('fill', SWATCHES, p.fill);
       if (!gate) {
         const long = longest(p.text);
-        html += '<h3>Place on the board</h3>' + choices('move', PLACES.map(function (name, start) { return [name, PLACE_NAMES[name], name !== now.place && !swapFor(doc(), now, start) ? 'There is no room there' : '']; }), now.place) +
-          '<h3>Width</h3>' + choices('span', [['1', 'One third'], ['2', 'Two thirds'], ['3', 'All of it']].map(function (item) {
+        html += row('Place', choices('move', PLACES.map(function (name, start) { return [name, PLACE_NAMES[name], name !== now.place && !swapFor(doc(), now, start) ? 'There is no room there' : '']; }), now.place)) +
+          row('Width', choices('span', [['1', 'One third'], ['2', 'Two thirds'], ['3', 'All of it']].map(function (item) {
             const span = Number(item[0]);
             return item.concat([startFor(doc(), now, span) === -1 ? 'Other things are in the way' : now.type === 'text' && long > MOST[span] ? 'The words are too long for it' : '']);
-          }), String(now.span)) +
-          '<h3>Height of the strip</h3>' + choices('foot', [['small', 'Low'], ['medium', 'Medium'], ['large', 'High']], doc().changes.foot || 'medium');
+          }), String(now.span))) +
+          row('Height', choices('foot', [['small', 'Low'], ['medium', 'Medium'], ['large', 'High']], doc().changes.foot || 'medium'));
       }
       return html + '<div class="easy-row easy-part-foot"><button type="button" class="easy-button easy-bad" data-act="out">Take it out</button></div>';
     }
@@ -1259,7 +1270,11 @@
     function key(event) {
       if ((event.key === 'Delete' || event.key === 'Backspace') && page === 'module' && moduleOf(module)) { event.preventDefault(); takeOut(module); }
     }
-    function fresh() { page = ''; picked = ''; module = ''; placing = null; hover = ''; night = false; upright = false; if (empty || arrivals) close(); }
+    function fresh() {
+      if (empty || arrivals || upright) close();
+      page = ''; picked = ''; module = ''; placing = null; hover = ''; night = false; upright = false;
+      empty = false; noFlight = false; arrivals = false;
+    }
 
     function draw() {
       if (!active()) return;
@@ -1269,9 +1284,11 @@
       show();
       bar();
     }
-    // the design is left: its picture for the start page is the one on screen
+    // the design is left: its picture for the start page is the one on screen,
+    // when the board has had the time to draw the last change (the Earth is the
+    // slowest); if not, it is taken there
     function leave() {
-      if (frame && ready && !upright && !night && !empty && !arrivals && isBoard(doc()) && sent === JSON.stringify([shownDocument(doc(), false).changes, shownDocument(doc(), false).modules])) {
+      if (frame && ready && Date.now() - shownAt > 5000 && !upright && !night && !empty && !arrivals && isBoard(doc()) && sent === JSON.stringify([shownDocument(doc(), false).changes, shownDocument(doc(), false).modules])) {
         try { shots[lookKey(doc())] = frozen(frame.contentWindow); } catch (error) {}
       }
       close();
@@ -1286,7 +1303,8 @@
 
     const shots = {};
     const wanted = {};
-    let seeing = null, worker = null, working = false;
+    let failed = {};
+    let seeing = null, worker = null, working = false, callOff = null;
 
     function pictureHtml(design) {
       const name = lookKey(design);
@@ -1320,7 +1338,7 @@
     }
     function refit() { $$('.board-thumb > iframe').forEach(function (still) { still.style.transform = 'scale(' + still.parentNode.clientWidth / 1920 + ')'; }); }
     function next() {
-      const node = $$('.board-thumb').filter(function (item) { return item.dataset.seen && !shots[item.dataset.shot] && wanted[item.dataset.shot]; })[0];
+      const node = $$('.board-thumb').filter(function (item) { const name = item.dataset.shot; return item.dataset.seen && !shots[name] && !failed[name] && wanted[name]; })[0];
       return node ? node.dataset.shot : '';
     }
     function work() {
@@ -1328,25 +1346,40 @@
       const name = host.view() === 'start' && !document.hidden ? next() : '';
       if (!name) { rest(); return; }
       working = true;
-      take(wanted[name]).then(function (html) { shots[name] = html || ' '; }, function () { shots[name] = ' '; }).then(function () {
+      take(wanted[name]).then(function (html) {
         working = false;
+        // null: called off half way, so it is taken another time
+        if (html) shots[name] = html; else if (html !== null) failed[name] = true;
         $$('.board-thumb').forEach(function (node) { if (node.dataset.seen) hang(node); });
         work();
       });
     }
-    function rest() { if (worker) { worker.frame.remove(); window.removeEventListener('message', worker.heard); worker = null; } }
+    // the page out of sight goes, and a picture that was being taken with it
+    function rest() {
+      if (callOff) callOff();
+      if (!worker) return;
+      worker.frame.remove();
+      window.removeEventListener('message', worker.heard);
+      worker = null;
+    }
     function take(design) {
-      return new Promise(function (give, fail) {
-        if (worker && worker.family !== design.family) rest();
+      if (worker && worker.family !== design.family) rest();
+      return new Promise(function (give) {
         const started = Date.now();
-        let quiet = null;
-        const finish = function () {
+        let quiet = null, end = null;
+        const finish = function (html) {
           clearTimeout(quiet); clearTimeout(end);
-          try { give(host.view() === 'start' && worker ? frozen(worker.frame.contentWindow) : ''); } catch (error) { fail(error); }
+          if (worker) worker.then = null;
+          callOff = null;
+          give(html);
         };
-        const end = setTimeout(function () { if (worker) worker.then = null; if (worker && worker.ready) finish(); else { rest(); fail(new Error('late')); } }, WAIT_MS);
-        const settle = function () { clearTimeout(quiet); quiet = setTimeout(function () { worker.then = null; finish(); }, Date.now() - started > 4000 ? 50 : 700); };
-        const ask = function () { worker.rev = (worker.rev || 0) + 1; worker.frame.contentWindow.postMessage({ type: MSG, v: 1, action: 'show', rev: worker.rev, document: shownDocument(design, false) }, location.origin); };
+        const snap = function () { let html = ''; try { html = frozen(worker.frame.contentWindow); } catch (error) {} finish(html); };
+        callOff = function () { finish(null); };
+        end = setTimeout(function () { if (worker.ready) snap(); else { finish(''); rest(); } }, WAIT_MS);
+        // the board goes on saying where its parts are while it draws: the
+        // picture is taken once it has been quiet for a moment
+        const settle = function () { clearTimeout(quiet); quiet = setTimeout(snap, Date.now() - started > 4000 ? 50 : 700); };
+        const ask = function () { worker.rev += 1; worker.frame.contentWindow.postMessage({ type: MSG, v: 1, action: 'show', rev: worker.rev, document: shownDocument(design, false) }, location.origin); };
         if (!worker) {
           const made = document.createElement('iframe');
           made.className = 'board-worker'; made.inert = true; made.tabIndex = -1; made.title = ''; made.setAttribute('aria-hidden', 'true');
@@ -1358,7 +1391,7 @@
         }
         worker.then = function (m) {
           if (m.event === 'ready') { worker.ready = true; ask(); }
-          else if (m.event === 'refused') { worker.then = null; clearTimeout(end); give(''); }
+          else if (m.event === 'refused') finish('');
           else if (worker.rev) settle();
         };
         if (worker.ready) ask();
@@ -1376,7 +1409,9 @@
     box.addEventListener('pointerleave', function () { if (active() && hover) { hover = ''; lines(); } });
 
     return {
-      draw: draw, panel: panel, leave: leave, fresh: fresh, back: back, key: key, wholeScreen: wholeScreen, pictureHtml: pictureHtml, fill: fill, rest: rest,
+      draw: draw, panel: panel, leave: leave, fresh: fresh, back: back, key: key, wholeScreen: wholeScreen, pictureHtml: pictureHtml, fill: fill,
+      // the start page is left: a picture that could not be had is asked for again next time
+      rest: function () { failed = {}; rest(); },
       hide: function () { const node = stage(); if (node) node.hidden = true; close(); },
       mainLanguage: function () { return langs()[0]; },
       state: function () { return { ready: ready, rev: rev, parts: parts, places: places, notes: notes, page: page, picked: picked, module: module, hover: hover, placing: !!placing, late: late }; }
