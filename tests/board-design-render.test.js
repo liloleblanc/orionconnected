@@ -167,10 +167,11 @@ const PICS = { orange: '#c8641e', teal: '#148c8c' };
 const LIBRARY = { items: [...Object.keys(PICS), 'whitelogo', 'gone', 'away'].map((id) => ({ id, type: 'image', name: id, url: R2 + id + (id === 'whitelogo' ? '.svg' : '.png') })), updatedAt: 1 };
 const WHITE_LOGO = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 80"><rect x="20" y="20" width="160" height="40" fill="#ffffff"/></svg>';
 const RECORD = { iata: 'YQM', updatedAt: 1, floor: 'classic', langs: ['en'] };
+const WX = {};   // what a test adds to the weather
 // the flights of a TV, in the shape of the feed: Moncton is four hours behind
 const FEED = (() => {
   const row = ([al, num, ap, off, gate, status]) => { const t = Math.round((NOW / 1000 - 4 * 3600 + off * 60) / 300) * 300, d = new Date(t * 1000), h = d.getUTCHours(), at = (h % 12 || 12) + ':' + String(d.getUTCMinutes()).padStart(2, '0') + (h >= 12 ? ' PM' : ' AM'); return { flightId: al + num, airlineCode: al, flightNumber: String(num), airportCode: ap, localTimestamp: t, scheduledTime: at, actualTime: at, status, gate, terminal: null }; };
-  return { flights: [['AC', 649, 'YYZ', 115, '4', 'On Time'], ['PD', 2296, 'YTZ', 150, '3', 'On Time'], ['TS', 186, 'PUJ', 190, '2', 'On Time'], ['PB', 902, 'YDF', 225, '1', 'Cancelled'], ['PD', 2552, 'YHU', 270, '3', 'On Time'], ['AC', 8663, 'YUL', 330, '4', 'On Time']].map(row) };
+  return { row, flights: [['AC', 649, 'YYZ', 115, '4', 'On Time'], ['PD', 2296, 'YTZ', 150, '3', 'On Time'], ['TS', 186, 'PUJ', 190, '2', 'On Time'], ['PB', 902, 'YDF', 225, '1', 'Cancelled'], ['PD', 2552, 'YHU', 270, '3', 'On Time'], ['AC', 8663, 'YUL', 330, '4', 'On Time']].map(row) };
 })();
 const HOST = `<!doctype html><body style="margin:0"><iframe id="f" style="position:fixed;left:0;top:0;border:0;width:${W}px;height:${H}px"></iframe><script>
 window.log=[];var f=document.getElementById('f');addEventListener('message',function(e){if(e.source===f.contentWindow)log.push(e.data);});
@@ -196,7 +197,7 @@ async function open(t) {
     const give = (type, body) => { r.writeHead(200, { 'content-type': type, 'cache-control': 'no-store' }); r.end(body); };
     if (u.pathname === '/frame.html') return give(TYPES['.html'], HOST);
     if (u.pathname === '/logoimg') { const p = picture(u.searchParams.get('u') || ''); if (p) return give(p.type, p.body); r.writeHead(404); return r.end(); }
-    if (u.pathname === '/wxcurrent') return give(TYPES['.json'], JSON.stringify({ current: { temperature_2m: -10, weather_code: 71, is_day: 1, relative_humidity_2m: 70, wind_speed_10m: 12 } }));
+    if (u.pathname === '/wxcurrent') return give(TYPES['.json'], JSON.stringify({ current: { temperature_2m: -10, weather_code: 71, is_day: 1, relative_humidity_2m: 70, wind_speed_10m: 12, ...WX } }));
     let file = path.join(ROOT, path.normalize(decodeURIComponent(u.pathname)));
     if (!fs.existsSync(file) && fs.existsSync(file + '.html')) file += '.html';
     if (!file.startsWith(ROOT) || !fs.existsSync(file) || !fs.statSync(file).isFile()) { r.writeHead(404); return r.end(); }
@@ -579,6 +580,36 @@ test('the day and night schedule of an airport: light by day, dark by night, and
   for (const [what, minutes, look] of [['by night', 25, teal], ['the next day', 65, mist], ['the next night', 25, teal], ['and day again', 0, mist]]) {
     await w.js('window.__ahead=' + minutes * 60000); let now = null;
     await w.till(what + ' the rows and the names are those of the look', async () => { now = JSON.parse(await w.js(ROWS)); return JSON.stringify(now) === JSON.stringify(look); }, 8000).catch(() => assert.deepEqual(now, look, what));
+  }
+  assert.deepEqual(w.errors, []);
+});
+
+test('an upright belt sign: the weather stays in its card and no column name runs into the next, in every pair tried', { timeout: 160000 }, async (t) => {
+  const w = await open(t); if (!w) return;
+  const usual = RECORD.langs, flights = FEED.flights;
+  t.after(() => { RECORD.langs = usual; FEED.flights = flights; delete WX.apparent_temperature; });
+  WX.apparent_temperature = -18; FEED.flights = [['AC', 651, 'YYZ', -8, '4', 'On Time'], ['PD', 2298, 'YTZ', 25, '3', 'On Time']].map(FEED.row).concat(flights);
+  await w.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1080, height: 1920, deviceScaleFactor: 1, mobile: false });
+  // the longest words of the weather, and how far anything in the card is past it
+  const LOOK = `(function(){var b=document.querySelector('#baggageView .b5'),ink=function(e){var r=document.createRange();r.selectNodeContents(e);return r.getBoundingClientRect();},c=b.querySelector('.b5-clockwx').getBoundingClientRect(),past=-999;
+    [].forEach.call(b.querySelectorAll('.b5-clock,.b5-date,.b5-deg,.b5-wxc,.b5-feels'),function(e){var r=ink(e);past=Math.max(past,c.left-r.left,r.right-c.right,c.top-r.top,r.bottom-c.bottom);});
+    var h=[].slice.call(b.querySelectorAll('.b5-cols .b5-h')),gaps=h.slice(1).map(function(e,i){return Math.round(ink(e).left-ink(h[i]).right);});
+    return {past:Math.round(past),gaps:gaps,words:b.querySelector('.b5-wxc').textContent,small:Math.min.apply(0,[].map.call(b.querySelectorAll('.b5-wxc,.b5-feels,.b5-h'),function(e){return parseFloat(getComputedStyle(e).fontSize);})),dots:[].map.call(b.querySelectorAll('.b5-h-main > .b5-dot'),function(d){var a=ink(d.previousElementSibling),n=ink(d.nextElementSibling.querySelector('.fx-unit'));return [d.getClientRects().length>0,n.top<(a.top+a.bottom)/2];})};})()`;
+  for (const pair of ['en,fr', 'de,pt', 'en,de']) {
+    RECORD.langs = pair.split(',');
+    await w.js('window.__old=1').catch(() => 0); await w.cdp.send('Page.navigate', { url: w.origin + '/bids.html?ap=YQM&holiday=none&langs=' + pair });
+    await w.till('the belt in ' + pair, () => w.js("!window.__old&&document.readyState==='complete'&&document.fonts.status==='loaded'&&!!document.querySelector('#baggageView .b5-port .b5-row')&&!!document.querySelector('.b5-feels')"));
+    await w.js('localStorage.clear()');
+    const codes = await w.js(`Object.keys(TIO_KEY).sort(function(a,b){var n=function(c){return Math.max.apply(0,langs.map(function(l){return (BoardStrings.bs(TIO_KEY[c],l)||'').length;}));};return n(b)-n(a);}).slice(0,10)`);
+    for (const code of codes) {
+      await w.js(`TOMORROW_WX.YQM.current.code=${+code};dedicatedRenderKey='';renderDedicatedScreen();1`); let o = null;
+      await w.till('fitted', async () => { o = await w.js(LOOK); return o.past <= -8 && Math.min(...o.gaps) >= 10; }, 3000).catch(() => assert.fail(pair + ' ' + JSON.stringify(o)));
+      assert.ok(o.small >= 14, pair + ' is read from afar: ' + JSON.stringify(o));
+    }
+    // [is the dot drawn, are the pairs on its two sides on one line]: a dot between them, none beside the break
+    const { dots } = await w.js(LOOK); assert.equal(dots.length, 2); assert.ok(dots.every(([drawn, oneLine]) => drawn === oneLine), pair + ' ' + JSON.stringify(dots));
+    assert.equal(dots.filter(([, oneLine]) => !oneLine).length, pair === 'en,fr' ? 0 : 1, pair + ' ' + JSON.stringify(dots));
+    if (process.env.PICS) w.keep('belt-' + pair, await w.grab());
   }
   assert.deepEqual(w.errors, []);
 });

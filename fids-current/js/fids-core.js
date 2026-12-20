@@ -5174,7 +5174,11 @@ var FIDS_FIT_RULES = [
   // every time on the page at one size (the smallest any of them needs)
   { sel: '.b5 .b5-tm > .b5-t, .b5 .b5-rv > .b5-t', box: '.b5-tm, .b5-rv', lines: 1, group: '.b5-list' },
   { sel: '.b5 .b5-aname', box: '.b5-main', lines: 1 },
-  { sel: '.b5 .b5-h-main', lines: 1 },
+  // (v24278: the first title holds three pairs. In German beside a second
+  // language they are wider than the column of an upright belt even at the
+  // smallest size, and ran into Time | Zeit: they take a second line, broken
+  // between two pairs, never inside one, its dot dropped.)
+  { sel: '.b5 .b5-h-main', lines: 2, h: function (el) { var r = el.closest('.b5-cols'); return r ? r.clientHeight - 2 : 0; } },
   { sel: '.b5 .b5-h', lines: 2, units: true, h: function (el) { var r = el.closest('.b5-cols'); return r ? r.clientHeight - 2 : 0; } },
   { sel: '.b5 .b5-kick', box: '.b5-greet', lines: 1, units: true },
   { sel: '.b5 .b5-welcome', box: '.b5-greet', lines: 2, units: true },
@@ -9317,9 +9321,10 @@ function _b5BandHtml(c) {
     + '</div></div></header>';
 }
 function _b5ColsHtml(c) {
-  var dot = ' <span class="b5-dot">·</span> ';
+  var dot = ' <span class="b5-dot fx-brk">·</span> ';
+  var whole = function (k) { return '<span class="b5-hw">' + _b5Pair(_b5Word(k), c.L) + '</span>'; };
   return '<div class="b5-cols fids-dn-fade">'
-    + '<div class="b5-h b5-h-main">' + _b5Pair(_b5Word('airline'), c.L) + dot + _b5Pair(_b5Word('flight'), c.L) + dot + _b5Pair(_b5Word('destArr'), c.L) + '</div>'
+    + '<div class="b5-h b5-h-main">' + whole('airline') + dot + whole('flight') + dot + whole('destArr') + '</div>'
     + '<div class="b5-h">' + _b5Pair(_b5Word('time'), c.L) + '</div>'
     + '<div class="b5-h">' + _b5Pair(_b5Word('revised'), c.L) + '</div>'
     + '<div class="b5-h">' + _b5Pair(_b5Word('status'), c.L) + '</div>'
