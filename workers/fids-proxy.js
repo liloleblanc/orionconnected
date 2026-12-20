@@ -3630,7 +3630,9 @@ async function handleStudioSave(request, env, payload, origin, code, id) {
 __name(handleStudioSave, "handleStudioSave");
 
 // Writes live, the kept versions and the index, each once. The working copy
-// (doc), when given, is written first: the one place a publish saves.
+// (doc), when given, is written first: the one place a publish saves. The
+// design and its version have one time: a later one in the list says that the
+// design was saved since (tvsBehind, studio.js).
 async function studioPutLive(env, ap, id, index, doc, version, by, working) {
   const publishedAt = Date.now();
   const live = { version, publishedAt, document: { ...doc, status: "published" } };
@@ -3640,7 +3642,7 @@ async function studioPutLive(env, ap, id, index, doc, version, by, working) {
   if (working) await studioPut(env, "studio:doc:" + ap + ":" + id, JSON.stringify(working));
   await studioPut(env, "studio:live:" + ap + ":" + id, JSON.stringify(live));
   await studioPut(env, "studio:hist:" + ap + ":" + id, JSON.stringify({ versions: versions.slice(0, STUDIO_HISTORY_KEEP) }));
-  index.docs[id] = { ...(index.docs[id] || { id }), name: doc.name, family: doc.family, ...(doc.base ? { base: doc.base } : {}), published: { version, publishedAt }, updatedAt: Date.now(), updatedBy: by || "" };
+  index.docs[id] = { ...(index.docs[id] || { id }), name: doc.name, family: doc.family, ...(doc.base ? { base: doc.base } : {}), published: { version, publishedAt }, updatedAt: publishedAt, updatedBy: by || "" };
   index.v = 1;
   await studioPut(env, "studio:index:" + ap, JSON.stringify(index));
   return live;

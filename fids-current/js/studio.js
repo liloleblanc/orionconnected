@@ -317,7 +317,10 @@
     historySnapshot = documentSnapshot();
     if (!documentModel.modules.some(function (module) { return module.id === selectedModuleId; })) selectedModuleId = null;
     if (!documentModel.scenes.some(function (scene) { return scene.id === selectedScene; })) selectedScene = 'default';
+    documentModel.updatedAt = new Date().toISOString();
     persistDraft();
+    // a step back is a change: the airport keeps it too
+    if (!lookOnly()) { noteChange(documentModel.id, true); scheduleCloudSave(); }
     render();
     // its fields too, also with the cursor in one: they would go on writing
     // to the design from before this step back
@@ -2197,6 +2200,7 @@
         }
         nowKept(model);
         cloud.docs[model.id] = { id: model.id, name: model.name, family: model.family, base: model.base, updatedAt: Number(answer.data.updatedAt) || Date.now(), published: answer.data.published || null };
+        keepCopy('designs', model.id, cloud.docs[model.id].updatedAt, answer.data.document);
         markSynced(model, answer.data.updatedAt);
         adoptZone(model, answer.data.document);
         delete createdHere[model.id];
@@ -2541,6 +2545,7 @@
           markSynced(model, answer.data.updatedAt);
           adoptZone(model, answer.data.document);
           delete createdHere[id];
+          keepCopy('designs', id, cloud.docs[id].updatedAt, answer.data.document);
         }
         if (answer.status === 422 && Array.isArray(answer.data.missing)) {
           updateSaveState(); renderCloudChip();
@@ -2555,6 +2560,7 @@
           return false;
         }
         cloud.docs[id].published = { version: answer.data.version, publishedAt: answer.data.publishedAt };
+        keepCopy('live', id, answer.data.version, answer.data.document);
         publishLocalCopy(answer.data.version);
         updateSaveState(); renderCloudChip();
         toast('“' + model.name + '” v' + answer.data.version + ' is published for ' + iata + '. Its TVs change within about a minute.');
@@ -2601,6 +2607,9 @@
     if ($('#easyProblemText').textContent !== problem) $('#easyProblemText').textContent = problem;
     $('#easyProblemGo').hidden = !refused || !refused.next;
     $('#easyProblemGo').textContent = refused && refused.next === 'signin' ? 'Sign in' : 'Try now';
+    const behind = refused ? [] : tvsBehind(documentModel.id);
+    $('#easyBehind').hidden = !behind.length;
+    if (behind.length) { node.textContent += ' · ' + behindLine(behind); $('#easyBehindText').textContent = behindLine(behind); $('#easyBehindGo').textContent = sendWords(behind); }
   }
 
   // A copy of the published version in this browser, so the player opened
@@ -3167,13 +3176,15 @@
       : !cloud.signedIn && list.length ? '<p class="easy-line">Sign in to keep them for ' + escapeHTML(iata) + '. <button type="button" class="easy-link" data-start="signin">Sign in</button></p>' : '';
     const cards = list.map(function (entry) {
       const status = checking ? 'Checking…' : designStatus(entry.id, cloud.docs[entry.id], screens);
+      const behind = checking ? [] : tvsBehind(entry.id);
       const doc = entry.local ? wordsToMaps(Schema.normalizeDocument(entry.local)) : copiesRead[entry.id + '|' + entry.at];
       return {
         picture: '<button type="button" class="easy-picture" data-open="' + escapeHTML(entry.id) + '" data-picture="' + escapeHTML(entry.id) + '" tabindex="-1" aria-hidden="true">' +
           (doc && doc !== 'none' ? pictureOf(doc) : '<span class="scene-thumb" style="aspect-ratio:16 / 9"></span>') + '</button>',
         about: '<h3>' + escapeHTML(entry.name || 'No name') + '</h3><p class="easy-status' + (/^On TV/.test(status) ? ' is-on' : '') + '">' + escapeHTML(status) +
           '<small class="easy-older" data-older="' + escapeHTML(entry.id) + '"' + (olderKind(doc) ? '' : ' hidden') + '>Older kind</small></p>' +
-          (cloud.refused[entry.id] ? '<p class="easy-why">' + escapeHTML(iata + ' did not keep it: ' + cloud.refused[entry.id].why) + '.</p>' : '') +
+          (cloud.refused[entry.id] ? '<p class="easy-why">' + escapeHTML(iata + ' did not keep it: ' + cloud.refused[entry.id].why) + '.</p>'
+            : behind.length ? '<p class="easy-line easy-under">' + behindLine(behind) + ' <button type="button" class="easy-link" data-send="' + escapeHTML(entry.id) + '">' + escapeHTML(sendWords(behind)) + '</button></p>' : '') +
           '<div class="easy-row"><button type="button" class="easy-button" data-open="' + escapeHTML(entry.id) + '">Open</button>' +
           '<button type="button" class="easy-button easy-go" data-put="' + escapeHTML(entry.id) + '">' + (entry.family === 'baggage' ? 'Show it' : 'Put it on a TV') + '</button>' +
           '<span class="easy-menu-at"><button type="button" class="easy-button easy-dots" data-menu="' + escapeHTML(entry.id) + '" aria-label="More for ' + escapeHTML(entry.name || 'No name') + '" aria-haspopup="true" aria-expanded="false">⋯</button></span></div>'
@@ -3197,6 +3208,7 @@
     $$('#easyDesigns [data-put]').forEach(function (button) { button.addEventListener('click', function () {
       takeDesign(button.dataset.put).then(function (ok) { if (ok) putOnTv(); });
     }); });
+    $$('#easyDesigns [data-send]').forEach(function (button) { button.addEventListener('click', function () { sendChange(button.dataset.send); }); });
     $$('#easyDesigns [data-menu]').forEach(function (button) { button.addEventListener('click', function () { openMenu(button); }); });
     $$('#easyDesigns [data-start]').forEach(function (button) { button.addEventListener('click', function () {
       if (button.dataset.start === 'again') { cloud.loaded = false; renderStart(); refreshCloud(); } else signInDialog();
@@ -3272,6 +3284,50 @@
 
   // the TVs of the airport that show a design
   function tvsWith(id) { return (screensHere() || []).filter(function (screen) { return screen.design === id; }); }
+
+  // THE TVS THAT STILL SHOW AN EARLIER VERSION. A TV plays the version that was
+  // put on it; what is changed afterwards is kept for the airport alone. The
+  // two copies of the server are laid side by side, so a change that was taken
+  // back is none, and neither is a save without a change or a new name.
+  const copiesKept = {};
+  function keepCopy(which, id, mark, doc) { if (doc) copiesKept[which + '|' + id] = { mark: mark, doc: doc }; }
+  function copyOf(which, id, mark) {
+    const key = which + '|' + id, have = copiesKept[key];
+    if (have && have.mark === mark) return have.doc;
+    copiesKept[key] = { mark: mark, doc: null };
+    api('GET', '/api/studio/' + which + '/' + encodeURIComponent(airportContext.iata) + '/' + encodeURIComponent(id)).then(function (answer) {
+      if (answer.status !== 200 || !answer.data.document || (which === 'live' && answer.data.version !== mark) || copiesKept[key].mark !== mark) return;
+      keepCopy(which, id, mark, answer.data.document);
+      if (view === 'start') renderStart(); else updateSaveState();
+    });
+    return null;
+  }
+  function asDrawn(doc) { return JSON.stringify(Object.assign(wordsToMaps(Schema.normalizeDocument(JSON.parse(JSON.stringify(doc)))), { updatedAt: '', status: '', name: '' })); }
+  function tvsBehind(id) {
+    const saved = cloud.docs[id], live = saved && saved.published, on = live && cloud.canChange ? tvsWith(id) : [];
+    if (!on.length || !(saved.updatedAt > live.publishedAt)) return [];
+    const now = copyOf('designs', id, saved.updatedAt), then = copyOf('live', id, live.version);
+    return now && then && asDrawn(now) !== asDrawn(then) ? on : [];
+  }
+  function behindLine(on) { return on.length === 1 ? 'The TV still shows the earlier version.' : 'The TVs still show the earlier version.'; }
+  function sendWords(on) { return 'Send the change to ' + (on.length === 1 ? on[0].name : 'the TVs'); }
+  // Sent the way a design is put on a TV (tvNext): the sign-in and the words
+  // are asked for when they lack, and then it is published. No TV is picked:
+  // the ones that show it take the new version by themselves.
+  function sendChange(id) { return takeDesign(id).then(function (ok) { if (ok) putOnTv(true); }); }
+  function tvSend(error) {
+    const on = tvsWith(documentModel.id), where = on.length === 1 ? on[0].name : 'The TVs';
+    const send = function () {
+      easyBusy('Sending…');
+      publishOnce().then(function (ok) {
+        if (!ok) { notPublished(tvSend); return; }
+        if (view === 'start') renderStart();
+        easyWindow('Done', '<p class="easy-done">' + escapeHTML(where) + (on.length === 1 ? ' shows' : ' show') + ' the change within about a minute.</p>', [['Close', easyClose, 'go']]);
+      });
+    };
+    easyWindow('Send the change', error ? errorLine(error) : '<p>One moment…</p>', [['Cancel', easyClose], [error ? 'Try again' : sendWords(on), send, 'go']]);
+    if (!error) send();
+  }
 
   // Off a TV, at any time after it was put on it: which one, then it is asked
   // once, with what the TV will show.
@@ -4041,9 +4097,9 @@
   let tv = null;
   const publishedAs = {};
 
-  function putOnTv() {
+  function putOnTv(send) {
     saveDraft();
-    tv = { asks: null, asked: 0, words: null, at: 0, code: '', change: null, added: '', error: '' };
+    tv = { asks: null, asked: 0, words: null, at: 0, code: '', change: null, added: '', error: '', send: send === true };
     tvNext();
   }
 
@@ -4072,6 +4128,7 @@
     if (tv.at < tv.words.length) { tvWords(''); return; }
     const left = missingWords(documentModel);
     if (left.length) { tv.words = left; tv.at = 0; tvWords(''); return; }
+    if (tv.send) { tvSend(''); return; }
     if (documentModel.family === 'baggage') { tvOnlyHere(''); return; }
     easyWindow('Which TV?', '<p class="easy-line">Looking for the TVs of ' + escapeHTML(airportContext.iata) + '…</p>', [['Cancel', easyClose]]);
     loadScreensList().then(function () { if ($('#easyDialog').open) tvWhich(cloud.screens ? '' : 'The list of TVs could not be read. Check the internet, then press Try again.'); });
@@ -4410,6 +4467,7 @@
       if (typed && view === 'start') renderStart();
       if (view === 'simple') renderEasyPanel(true);
     });
+    $('#easyBehindGo').addEventListener('click', function () { sendChange(documentModel.id); });
     $('#easyProblemGo').addEventListener('click', function () {
       const refused = cloud.refused[documentModel.id];
       if (refused && refused.next === 'signin') signInDialog();
