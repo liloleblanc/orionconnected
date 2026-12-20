@@ -26,10 +26,9 @@
   // nine languages (apHdr and its code) and the design has that same airport,
   // a French screen writes it in French. Any other name stays as it is.
   function airportSaid(context) {
-    const key = 'apHdr' + context.airport.iata;
     const name = context.airport.name || '';
-    const known = name && Strings ? Strings.entry(key) : null;
-    if (known && known.en === name) return T(key, context);
+    const key = name && Strings ? Strings.keyForEnglish(name, 'apHdr' + context.airport.iata) : '';
+    if (key) return T(key, context);
     return name || TF('airportNamed', context, { IATA: context.airport.iata });
   }
   // v23995 — the weather's condition in the canvas's language: the store's
