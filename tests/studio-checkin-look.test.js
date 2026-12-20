@@ -323,7 +323,8 @@ test('the art on the band is that of the gate sign, and every picture is a file 
   const styles = CSS.slice(CSS.indexOf('/* ── CHECK-IN (v24277)'), CSS.indexOf('/* the baggage office'));
   const files = [...styles.matchAll(/url\("([^"]+)"\)/g)].map((m) => m[1]);
   assert.ok(files.length >= 8);
-  for (const file of files) assert.ok(there(file), file);
+  // a small picture written out in the styles is one of the boards, as it is there
+  for (const file of files) assert.ok(file.startsWith('data:') ? read('css/display-overrides.css').includes(file) : there(file), file);
 });
 
 test('the typefaces are the approved ones of the boards, with the fonts of Japanese, Chinese and Arabic; their file is loaded', () => {
@@ -487,6 +488,132 @@ test('the winter snow falls from 1 to 30 December where the boards have it', () 
   assert.equal(at('MIA', 'America/New_York'), true);
   assert.equal(at('HND', 'Asia/Tokyo', 'JP'), false);
   assert.equal(at('HND', 'Asia/Tokyo'), false, 'no country known: none, as on the boards');
+});
+
+test('New Year, 31 December and 1 January: the boards\' own airports and days, their art and no words; the snow before it as it was', () => {
+  // the rule: the same countries, and for every airport of the boards the same answer
+  const off = Object.keys(vm.runInNewContext('(' + /var OFF = (\{[^}]*\})/.exec(cut('\nfunction _fidsNewYearOn(').text)[1] + ')'));
+  assert.deepEqual(T.noNewYear.split(' ').sort(), off.sort());
+  const AP = new Function(CORE.slice(CORE.indexOf('const AP = {'), CORE.indexOf('\n};\n', CORE.indexOf('const AP = {')) + 3) + 'return AP;')();
+  const countryOf = new Function(CORE.slice(CORE.indexOf('const _IATA_CC_GROUPS = {'), CORE.indexOf('\n}\n', CORE.indexOf('function airportCountry(')) + 2) + 'return airportCountry;')();
+  const board = new Function('AP', 'location', 'FidsRemembrance', 'airportCountry', ['fidsLocalDateKey', '_fidsAirportYmd', '_fidsChristmasOn', '_fidsNewYearOn', '_fidsNewYearEveLook', '_fidsHolidayFor'].map((name) => cut('\nfunction ' + name + '(').text).join('\n') + '\nreturn _fidsHolidayFor;')(
+    AP, { search: '' }, require('../fids-current/js/remembrance.js'), countryOf);
+  const codes = Object.keys(AP);
+  assert.ok(codes.length > 200);
+  let on = 0;
+  for (const iso of ['2026-12-31T12:00:00Z', '2027-01-01T12:00:00Z', '2026-12-31T04:10:00Z', '2027-01-02T04:10:00Z', '2026-12-30T12:00:00Z', '2027-01-02T12:00:00Z', '2026-07-01T12:00:00Z']) for (const iata of codes) {
+    const at = new Date(iso), want = board(iata, at) === 'new-year';
+    assert.equal(!!Render.newYear({ iata, timezone: AP[iata].tz }, at.getTime()), want, iata + ' ' + iso);
+    if (want) on += 1;
+  }
+  assert.ok(on > 400, 'and it is on at most of them');
+  // what the band shows: one season at a time
+  const band = (iso, props, more) => screen(props, { ...more, context: { nowMs: Date.parse(iso), ...((more || {}).context || {}) } }).parts['airline-brand'].html;
+  const AC = { 'airline-brand': { airline: 'AC' }, 'counter-status': { counterFrom: 5, counterTo: 8 } };
+  for (const props of [{}, AC]) {
+    const snow = band('2026-12-30T17:20:00Z', props), eve = band('2026-12-31T21:20:05Z', props), day = band('2027-01-01T15:20:05Z', props), after = band('2027-01-02T15:20:05Z', props);
+    assert.match(snow, /has-snow/); assert.doesNotMatch(snow, /has-year|ck-ny/);
+    for (const html of [eve, day]) { assert.match(html, /has-year/); assert.doesNotMatch(html, /has-snow|ck-flakes/); assert.match(html, /class="ck-ribbon"/); }
+    assert.doesNotMatch(after, /has-snow|has-year|ck-ny|ck-ribbon/);
+    const year = (html) => [...html.matchAll(/new-year\/digit-(\d)\.webp/g)].map((m) => m[1]).join('');
+    assert.deepEqual([year(eve), year(day)], ['2026', '2027']);
+    assert.match(eve, /data-ck-ny="eve:2026" aria-hidden="true"/);
+    assert.match(eve, /<b class="ck-ny-num">6:39:55<\/b>/);
+    assert.match(eve, /--ck-drop:0\.0000/);
+    assert.match(day, /data-ck-ny="new:2027"/);
+    assert.doesNotMatch(day, /ck-ny-num|ck-ny-ball|ck-ny-mast/);
+    // no words: nothing of it but the digits of the time left
+    const block = eve.slice(eve.indexOf('<div class="ck-ny '), eve.indexOf('<span class="ck-ny-year">'));
+    assert.equal(words(block), '6:39:55');
+    // the pictures are the licensed ones of the boards, with their own stamp
+    const files = [...new Set([...(eve + day).matchAll(/\/holidays\/new-year\/[a-z0-9-]+\.webp\?v=\d+/g)].map((m) => m[0]))];
+    assert.ok(files.length >= 5);
+    const stamp = /\/holidays\/new-year\/ball\.webp(\?v=\d+)/.exec(CORE + read('css/display-overrides.css'));
+    for (const file of files) { assert.ok(there(file), file); if (stamp) assert.ok(file.endsWith(stamp[1]), file); }
+  }
+  // the colours of the list: the band and its ivory middle
+  const colours = vm.runInNewContext('(' + cut('\nvar HOLIDAY_BAND = {').body + ')')['new-year'];
+  assert.equal(T.newYearBand, '--ck-dark:' + colours[0] + ';--ck-accent:' + colours[1] + ';--ck-white:#FFF8E8;');
+  assert.ok(read('css/display-overrides.css').toUpperCase().includes('#FFF8E8'));
+  assert.ok(band('2026-12-31T21:20:05Z').includes(T.newYearBand) && !band('2026-12-31T21:20:05Z', AC).includes('--ck-white'), 'the band of an airline keeps its own');
+  assert.match(CSS, /var\(--ck-white,#F5FAFF\) 47%,var\(--ck-white,#F5FAFF\) 53%/);
+});
+
+test('the countdown of 31 December and the turn of the year, by the clock of the airport, as on the boards', () => {
+  const timer = new Function(cut('\nfunction _nyTimer(').text + '\nreturn _nyTimer;')();
+  for (const left of [86400, 86399.4, 43200, 3600, 3599.2, 600, 61, 60, 59.5, 11, 10.2, 10, 9.1, 1, 0.4, 0]) assert.deepEqual(plain(T.left(left)), plain(timer(left)), String(left));
+  const part = (iso, airport) => screen({}, { airport, context: { nowMs: Date.parse(iso) } }).parts['airline-brand'].html;
+  const state = (html) => (/data-ck-ny="([^"]*)"/.exec(html) || [])[1] || '';
+  const number = (html) => (/ck-ny-num">([^<]*)</.exec(html) || [])[1];
+  const drop = (html) => Number(/--ck-drop:([\d.]+)/.exec(html)[1]);
+  // Moncton, four hours behind UTC
+  assert.deepEqual([state(part('2026-12-31T03:59:59Z')), state(part('2026-12-31T04:00:00Z')), number(part('2026-12-31T04:00:00Z'))], ['', 'eve:2026', '23:59:59']);
+  assert.deepEqual([number(part('2027-01-01T03:59:00Z')), drop(part('2027-01-01T03:59:00Z'))], ['0:01:00', 0]);
+  assert.deepEqual([number(part('2027-01-01T03:59:30Z')), drop(part('2027-01-01T03:59:30Z'))], ['0:00:30', 0.5]);
+  const last = part('2027-01-01T03:59:53Z');
+  assert.equal(number(last), '7');
+  assert.match(last, /ck-ny-cap is-big/);
+  const first = part('2027-01-01T04:00:00Z');
+  assert.equal(state(first), 'first:2027');
+  assert.equal(drop(first), 1, 'the ball at the foot of its mast');
+  assert.match(first, /class="ck-ny is-first is-turning"/);
+  assert.equal((first.match(/ck-ny-digit is-turned/g) || []).length, 1, 'the one digit that changed turns over');
+  assert.doesNotMatch(part('2027-01-01T04:00:20Z'), /is-turning/);
+  assert.match(part('2027-01-01T04:01:00Z'), /class="ck-ny is-new is-opening" data-ck-ny="new:2027"/);
+  assert.match(part('2027-01-01T04:02:00Z'), /class="ck-ny is-new" data-ck-ny="new:2027"/);
+  assert.equal(state(part('2027-01-02T04:00:00Z')), '');
+  // the numbers are the same whatever the language on screen
+  for (const language of Strings.LANGS) {
+    const html = screen({}, { language, context: { nowMs: Date.parse('2026-12-31T21:20:05Z') } }).parts['airline-brand'].html;
+    assert.deepEqual([state(html), number(html)], ['eve:2026', '6:39:55'], language);
+  }
+  // the same moment where it is still 31 December
+  assert.equal(number(part('2027-01-01T04:00:00Z', { id: 'yvr', iata: 'YVR', name: 'x', timezone: 'America/Vancouver' })), '4:00:00');
+  // nothing moves aside at midnight: the block has its place and its width
+  const place = (html) => /class="ck-ny [^"]*"[^>]*style="([^"]*)"/.exec(html)[1];
+  for (const size of [{ width: 1920, height: 1080 }, { width: 1920, height: 1200 }, { width: 1080, height: 1920 }]) {
+    const at = (iso) => screen({}, { change: (doc) => Object.assign(doc.canvas, size), context: { nowMs: Date.parse(iso) } }).parts['airline-brand'].html;
+    const eve = place(at('2027-01-01T03:59:59Z'));
+    assert.equal(eve, place(at('2027-01-01T04:00:01Z')));
+    assert.ok(Number(/width:([\d.]+)em/.exec(eve)[1]) >= 14, eve);
+  }
+  // a long date gives way to the year, in every pair of languages and shape:
+  // the block has room for its digits (nothing is drawn under 11em)
+  for (const size of [{ width: 1920, height: 1080 }, { width: 1920, height: 1200 }, { width: 1080, height: 1920 }]) for (const desks of [{}, { counterFrom: 5, counterTo: 8 }]) for (const a of Strings.LANGS) for (const b of Strings.LANGS) {
+    const html = screen({ 'counter-status': desks }, { language: a, change: (doc) => Object.assign(doc.canvas, size), context: { languages: a === b ? [a] : [a, b], nowMs: Date.parse('2026-12-31T21:20:05Z') } }).parts['airline-brand'].html;
+    assert.ok(Number(/width:([\d.]+)em/.exec(place(html))[1]) > 12, [size.width, size.height, a, b, place(html)].join(' '));
+    assert.ok(Number(/--ck-date:([\d.]+)em/.exec(html)[1]) >= 1.7);
+  }
+  assert.match(CSS, /@container \(max-width:11em\)\{\.ck-ny-in\{display:none\}\}/);
+  // both dates end at the edge of the clock, an Arabic one under an English one too
+  assert.match(CSS, /\n\.is-airport \.ck-now\{[^}]*text-align:right\}/);
+  assert.match(CSS, /\n\[data-direction="rtl"\] \.is-airport \.ck-now\{text-align:left\}/);
+  // once a second on a TV: the number and the ball are set where they stand,
+  // and the picture is drawn again when it is another one
+  const piece = (attrs) => ({ attrs: attrs || {}, textContent: '', style: { set: {}, setProperty(k, v) { this.set[k] = v; } }, classList: { on: {}, toggle(k, v) { this.on[k] = v; } }, getAttribute(k) { return this.attrs[k]; } });
+  const parts = { '.ck-ny-cap': piece(), '.ck-ny-num': piece(), '.ck-ny-ball': piece() };
+  const block = Object.assign(piece({ 'data-ck-ny': 'eve:2026' }), { querySelector: (sel) => parts[sel] });
+  const tick = (iso, root) => Render.newYearTick(root || { querySelector: () => block }, { airport: YQM, nowMs: Date.parse(iso) });
+  assert.equal(tick('2027-01-01T03:59:51Z'), false);
+  assert.deepEqual([parts['.ck-ny-num'].textContent, parts['.ck-ny-cap'].classList.on['is-big'], parts['.ck-ny-ball'].style.set['--ck-drop']], ['9', true, '0.8500']);
+  assert.equal(tick('2027-01-01T04:00:00Z'), true, 'midnight');
+  block.attrs['data-ck-ny'] = 'first:2027';
+  assert.equal(tick('2027-01-01T04:00:59Z'), false);
+  assert.equal(tick('2027-01-01T04:01:00Z'), true, 'the ball gives way');
+  block.attrs['data-ck-ny'] = 'new:2027';
+  assert.equal(tick('2027-01-01T12:00:00Z'), false);
+  assert.equal(tick('2027-01-02T04:00:00Z'), true, 'the day is over');
+  assert.equal(tick('2027-01-01T04:00:00Z', { querySelector: () => null }), false, 'a band without it');
+  // who asked for less motion has none of it
+  assert.match(CSS, /@media \(prefers-reduced-motion:reduce\)\{\.ck-ny\.is-eve \.ck-ny-ball\{--ck-drop:0!important;transition:none\}/);
+});
+
+test('Thanksgiving and Remembrance Day, looks of the list: the band of a check-in screen stays its everyday one', () => {
+  const look = (iso, props) => { const html = screen(props, { context: { nowMs: Date.parse(iso) } }).parts['airline-brand'].html; return html.replace(/<span class="ck-date"[\s\S]*?<\/span><\/div>/g, '').replace(/\d+(\.\d+)?(em|%)/g, ''); };
+  for (const props of [{}, { 'airline-brand': { airline: 'AC' } }]) for (const iso of ['2026-10-12T16:00:00Z', '2026-11-11T15:00:00Z']) {
+    assert.doesNotMatch(look(iso, props), /has-snow|has-year|ck-ribbon|\/holidays?\//, iso);
+    assert.equal(look(iso, props), look('2026-09-15T15:00:00Z', props), iso);
+  }
 });
 
 test('the other kinds of screen are drawn as they were before', () => {

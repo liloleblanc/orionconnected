@@ -1094,6 +1094,48 @@ test('a check-in TV whose line says it is turned: drawn upright and painted on i
   assert.deepEqual((await play({ design: 'hall-look', board: 'fids', turned: '90' })).style(), flat);
 });
 
+test('a check-in TV on 31 December: the countdown runs each second, the year turns at midnight, and no timer runs on other days', async () => {
+  const w = await world();
+  await saveAndPublish(w, 'admin', design('desk-look', 'checkin'));
+  const lines = { CHKN22: { claimed: true, id: 'CHKN22', name: 'x', airport: 'YQM', board: 'checkin', gate: '', belt: '', choices: {}, design: 'desk-look' } };
+  const answer = answerFrom(server(w, lines));
+  await answer.prime([API + '/api/screens/CHKN22', API + '/api/studio/live/YQM/desk-look', API + '/api/dry-dock']);
+  const play = async (iso) => {
+    const clock = { ms: Date.parse(iso) };
+    const ticks = [], waits = [];
+    const tv = await playerTv('?ap=YQM&screen=CHKN22&design=desk-look&board=checkin', answer, { beforePlayer: (win) => {
+      vm.runInContext('this.setClock = function (c) { var R = Date; Date = class extends R { constructor(...a) { if (a.length) super(...a); else super(c.ms); } static now() { return c.ms; } }; };', win);
+      win.setClock(clock);
+      const tick = win.OrionStudioRender.newYearTick;
+      win.OrionStudioRender.newYearTick = (root, c) => { ticks.push(c.nowMs); return tick({ querySelector: (sel) => {
+        const html = tv0().innerHTML;
+        return sel === '.ck-ny' && /data-ck-ny="/.test(html) ? { getAttribute: () => /data-ck-ny="([^"]*)"/.exec(html)[1], querySelector: () => null } : null;
+      } }, c); };
+      const wait = win.setTimeout;
+      win.setTimeout = (f, ms) => { if (ms <= 1020 && /newYearTick/.test(String(f))) { waits.push({ f, ms }); return 1; } return wait(f, ms); };
+      const tv0 = () => win.document.querySelector('#playerFrame');
+    } });
+    const pass = async (iso2) => { clock.ms = Date.parse(iso2); const next = waits.pop(); assert.ok(next, 'the next second is waited for'); next.f(); await settle(); };
+    const state = () => (/data-ck-ny="([^"]*)"/.exec(tv.nodes.playerFrame.innerHTML) || [])[1] || '';
+    return { tv, clock, ticks, waits, pass, state };
+  };
+  const eve = await play('2027-01-01T03:59:58.400Z');
+  assert.equal(eve.state(), 'eve:2026');
+  assert.equal(eve.waits.length, 1, 'one timer, however often the screen is drawn');
+  assert.equal(eve.waits[0].ms, 620, 'as the next second begins');
+  await eve.pass('2027-01-01T03:59:59.020Z');
+  assert.equal(eve.state(), 'eve:2026');
+  await eve.pass('2027-01-01T04:00:00.020Z');
+  assert.equal(eve.state(), 'first:2027', 'midnight at Moncton, drawn at once');
+  await eve.pass('2027-01-01T04:01:00.020Z');
+  assert.equal(eve.state(), 'new:2027');
+  assert.equal(eve.waits.length, 1);
+  await eve.pass('2027-01-02T04:00:00.020Z');
+  assert.equal(eve.state(), '', 'the day is over');
+  assert.equal(eve.waits.length, 0, 'and so is the timer');
+  for (const iso of ['2026-12-20T17:20:05Z', '2026-12-30T17:20:05Z', '2027-01-02T17:20:05Z']) assert.equal((await play(iso)).waits.length, 0, iso);
+});
+
 // ═══ THE SETTINGS PAGE ════════════════════════════════════════════════════
 // The page itself in a small stand-in for a browser (as in
 // screen-own-choices.test.js), against the real server over a store in memory.

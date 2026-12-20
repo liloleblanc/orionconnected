@@ -32,6 +32,9 @@
 .cm-in-fade{animation:cm-in-fade .8s ease-out backwards}
 .cm-in-slide{animation:cm-in-slide .8s cubic-bezier(.2,.7,.3,1) backwards}
 @media (prefers-reduced-motion:reduce){.cm-in-fade,.cm-in-slide{animation:none}}
+/* the turn of the year on a check-in screen (.ck-ny, below) */
+@keyframes ck-ny-turn{0%{transform:rotateX(0);opacity:0}1%{transform:rotateX(-90deg);opacity:.4}to{transform:none;opacity:1}}
+@keyframes ck-ny-open{from{transform:scale(.35);opacity:0}}
 
 .preview-ad,.preview-panel{border:1px solid #24476d;border-radius:.6em;background:#07172a;overflow:hidden}
 .status-good{color:var(--green,#39d98f)}
@@ -229,7 +232,7 @@
 
 /* no airline: the silk band of the departures list, the airport in its middle */
 .ck-head.is-airport{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;border-start-start-radius:3em;color:#fff;
-  background:linear-gradient(100deg,var(--ck-dark) 0%,var(--ck-dark) var(--ck-s1,32%),var(--ck-accent) calc((var(--ck-s1,32%) + 47%) / 2),#F5FAFF 47%,#F5FAFF 53%,var(--ck-accent) calc((var(--ck-s2,68%) + 53%) / 2),var(--ck-dark) var(--ck-s2,68%),var(--ck-dark) 100%)}
+  background:linear-gradient(100deg,var(--ck-dark) 0%,var(--ck-dark) var(--ck-s1,32%),var(--ck-accent) calc((var(--ck-s1,32%) + 47%) / 2),var(--ck-white,#F5FAFF) 47%,var(--ck-white,#F5FAFF) 53%,var(--ck-accent) calc((var(--ck-s2,68%) + 53%) / 2),var(--ck-dark) var(--ck-s2,68%),var(--ck-dark) 100%)}
 .ck-silk{position:absolute;inset:0;background:url("/logos/Backgrounds/banner-silk-mirror.jpg?v=1") center/cover no-repeat;mix-blend-mode:overlay;opacity:.8}
 .ck-silk::after{content:"";position:absolute;inset:0;background:inherit;mix-blend-mode:screen;opacity:.18}
 .ck-head.is-airport>*{position:relative}
@@ -243,7 +246,9 @@
 .is-airport.has-desks .ck-date,.is-airport.has-desks .ck-range{margin-top:.28em;line-height:1.12}
 .ck-apmark.is-name b{display:block;font-size:5em;font-weight:900;line-height:1}
 .ck-apmark.is-name small{display:block;max-width:8em;margin-top:.15em;font-size:2.3em;font-weight:700;line-height:1.1}
-.is-airport .ck-now{min-width:0;display:block;padding-inline-end:5.2em;text-align:end}
+.is-airport .ck-now{min-width:0;display:block;padding-inline-end:5.2em;text-align:right}
+/* a date in another direction than the page ends at the same edge */
+[data-direction="rtl"] .is-airport .ck-now{text-align:left}
 .is-airport .ck-clock{display:block;font-size:7em}
 .is-airport .ck-date,.is-airport .ck-range{display:block;margin-top:.35em;font-size:1.95em;letter-spacing:.01em;white-space:nowrap}
 /* as on the list, the snow stands on both sides of the airport: from the words
@@ -254,7 +259,7 @@
 .is-airport.has-desks .ck-flakes.is-second{bottom:47%}
 .is-airport .ck-flakes.is-second::before{background-position:72% 30%;-webkit-mask-image:linear-gradient(90deg,transparent,#000 22%,#000 78%,transparent),linear-gradient(180deg,#000 45%,transparent 96%);-webkit-mask-composite:source-in;mask-image:linear-gradient(90deg,transparent,#000 22%,#000 78%,transparent),linear-gradient(180deg,#000 45%,transparent 96%);mask-composite:intersect}
 .is-airport>.ck-ribbon{position:absolute;height:.7em;background:linear-gradient(90deg,#9FC4E8,#FFF 35%,#C9DDF0 60%,#7FA9D4)}
-.ck-head.is-airport.is-tall{grid-template-columns:auto minmax(0,1fr);grid-template-rows:14.5em minmax(0,1fr);background:linear-gradient(100deg,#F5FAFF 0%,#F5FAFF 26%,var(--ck-accent) 37%,var(--ck-dark) 47%,var(--ck-dark) 100%)}
+.ck-head.is-airport.is-tall{grid-template-columns:auto minmax(0,1fr);grid-template-rows:14.5em minmax(0,1fr);background:linear-gradient(100deg,var(--ck-white,#F5FAFF) 0%,var(--ck-white,#F5FAFF) 26%,var(--ck-accent) 37%,var(--ck-dark) 47%,var(--ck-dark) 100%)}
 .is-airport.is-tall .ck-apmark{grid-column:1;grid-row:1;justify-self:start;margin-inline-start:3.4em}
 .is-airport.is-tall .ck-now{grid-column:2;grid-row:1}
 .is-airport.is-tall .ck-date{font-size:2.5em}
@@ -266,6 +271,66 @@
 .is-airport.is-tall .ck-flakes{top:0;bottom:auto;height:14em;inset-inline-start:33%;width:26%}
 .is-airport.is-tall .ck-flakes::before{background-size:46em auto}
 .is-airport.is-tall .ck-flakes.is-second{display:none}
+
+/* NEW YEAR, 31 December and 1 January: the ball drop of the boards
+   (css/display-overrides.css, "A HOLIDAY LOOK: NEW YEAR"), in one block: the
+   mast, and beside it the countdown, then the bursts, over the year. The block
+   is a container: its pieces take the size their place has (the year at 33 of
+   100 of its width is as wide as the place), the mast comes where there is room
+   for it too, and nothing is drawn in a place under 11em. Gold on the airline's
+   paper or on the navy band, so nothing red stands beside a maple leaf. */
+.ck-ny{container-type:inline-size;min-width:0}
+.has-year .ck-band>.ck-ny{flex:1 1 15em;min-width:15em;align-self:stretch;margin-inline:-1em}
+.is-airport>.ck-ny{position:absolute;top:0;bottom:.7em}
+.is-airport.is-tall>.ck-ny{bottom:auto;height:14.5em}
+.is-airport>.ck-ny-far{position:absolute}
+.ck-ny-in{--ck-y:min(5.2em,33cqw);height:100%;display:flex;align-items:center;justify-content:center;gap:.9em;direction:ltr}
+.is-airport .ck-ny-in{--ck-y:min(6em,33cqw)}
+.ck-ny-main{flex:none;display:flex;flex-direction:column;align-items:center;gap:.5em}
+.ck-ny-top{position:relative;width:100%;height:3.1em;display:flex;align-items:center;justify-content:center}
+.ck-ny-year{position:relative;display:flex;align-items:flex-end;height:var(--ck-y)}
+.ck-ny-digit{display:block;flex:none;width:auto;height:100%;margin-inline-start:calc(var(--ck-y) * -.06);filter:drop-shadow(0 .14em .2em rgba(0,0,0,.45))}
+.ck-ny-digit:first-child{margin-inline-start:0}
+.ck-ny-cap{display:flex;align-items:center;gap:.55em;height:3.1em;padding:0 1.3em 0 1.1em;border-radius:3em;background:linear-gradient(180deg,rgba(14,24,46,.94),rgba(4,9,22,.94));box-shadow:inset 0 0 0 .1em rgba(232,196,110,.62),0 .08em .25em rgba(0,0,0,.45)}
+.ck-ny-glass{flex:none;width:1.35em;height:1.8em;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 16'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' x2='1'%3E%3Cstop offset='0' stop-color='%23B8862B'/%3E%3Cstop offset='.5' stop-color='%23FFF1C4'/%3E%3Cstop offset='1' stop-color='%23C99A3A'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M2 1.2h8M2 14.8h8M3 1.2c0 4.2 6 4.6 6 6.8s-6 2.6-6 6.8M9 1.2c0 4.2-6 4.6-6 6.8s6 2.6 6 6.8' stroke='url%28%23g%29' fill='none' stroke-width='1.3' stroke-linecap='round'/%3E%3Cpath d='M4.1 13.9h3.8L6 11.2z' fill='%23E9C46A'/%3E%3Cpath d='M4.6 4.6h2.8L6 6.6z' fill='%23E9C46A' opacity='.8'/%3E%3C/svg%3E") 50% 50%/100% no-repeat}
+.ck-ny-num{font-size:2.15em;font-weight:500;line-height:1;letter-spacing:.04em;font-variant-numeric:tabular-nums lining-nums;white-space:nowrap;color:transparent;background:linear-gradient(180deg,#FFF3CC 0%,#F2D27E 45%,#C9962F 100%);-webkit-background-clip:text;background-clip:text}
+/* the last ten seconds: the number alone, larger */
+.ck-ny-cap.is-big{height:3.7em;box-shadow:inset 0 0 0 .13em rgba(255,220,140,.9),0 0 .8em rgba(255,200,100,.45)}
+.ck-ny-cap.is-big .ck-ny-num{font-size:3.1em;font-weight:650;letter-spacing:.02em;background-image:linear-gradient(180deg,#FFFBEA 0%,#FFE08A 50%,#E7B347 100%)}
+.ck-ny-pole{display:none;position:relative;flex:none;width:3.3em;height:9.6em}
+.is-airport .ck-ny-pole{height:11.4em}
+.ck-ny-mast{position:absolute;left:50%;top:.8em;bottom:0;width:.28em;margin-left:-.14em;border-radius:.14em;background:linear-gradient(90deg,#7A5A12,#F3D98A 45%,#FFF4CF 55%,#B8862B);box-shadow:0 0 .25em rgba(255,214,120,.35)}
+.ck-ny-mast::before{content:"";position:absolute;left:50%;top:-.8em;width:1.5em;height:1.5em;margin-left:-.75em;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-10 -10 20 20'%3E%3Cpath d='M0-10L1.5-1.5 10 0 1.5 1.5 0 10-1.5 1.5-10 0-1.5-1.5Z' fill='%23FFF8E2'/%3E%3C/svg%3E") 50% 50%/100% no-repeat}
+.ck-ny-mast::after{content:"";position:absolute;left:50%;bottom:0;width:2.6em;height:.28em;margin-left:-1.3em;border-radius:.14em;background:linear-gradient(90deg,#6E4F10 0%,#B8862B 18%,#F3D98A 45%,#FFF4CF 55%,#D7AE4E 75%,#7A5A12 100%)}
+/* on an airline's paper the gold has an edge, as on the gate sign */
+.is-airline .ck-ny-mast,.is-airline .ck-ny-mast::after{box-shadow:0 0 0 .05em rgba(90,62,12,.55)}
+.is-airline .ck-ny-mast::before{filter:drop-shadow(0 0 .06em rgba(96,66,10,.95))}
+.ck-ny-ball{position:absolute;left:50%;top:calc(1.3em + var(--ck-drop,0) * (100% - 4.3em));width:2.9em;height:2.9em;margin-left:-1.45em;transition:top 1s linear}
+.ck-ny-ball::before{content:"";position:absolute;inset:-85%;border-radius:50%;background:radial-gradient(circle,rgba(255,222,140,.75) 0%,rgba(255,206,110,.28) 38%,rgba(255,200,100,0) 70%);opacity:.32}
+.ck-ny-gold{position:relative;display:block;width:100%;height:100%;object-fit:contain;filter:drop-shadow(0 .08em .16em rgba(0,0,0,.5))}
+.is-first .ck-ny-ball::before{opacity:1}
+.is-first .ck-ny-gold{filter:brightness(1.38) saturate(1.12) drop-shadow(0 0 .9em rgba(255,226,150,.95))}
+.ck-ny-burst{position:absolute;display:block;object-fit:contain;filter:drop-shadow(0 0 .45em rgba(255,214,120,.55))}
+.is-airline .ck-ny-burst{filter:saturate(1.7) drop-shadow(0 0 .05em rgba(96,66,10,.95)) drop-shadow(0 0 .15em rgba(140,100,24,.5))}
+.ck-ny-top .ck-ny-burst{left:0;bottom:-1.5em;width:5.8em;height:5.8em}
+.ck-ny-top .ck-ny-burst+.ck-ny-burst{left:auto;right:3%;bottom:-.7em;width:4.6em;height:4.6em;transform:rotate(38deg)}
+.ck-ny-pole .ck-ny-burst{left:50%;top:50%;width:7em;height:7em;margin:-3.5em 0 0 -3.5em;transform:rotate(-24deg)}
+.ck-ny-far{inset-inline-start:calc(var(--ck-s1,32%) - 2.8%);top:1.6em;width:8.4em;height:8.4em;transform:rotate(61deg)}
+@container (min-width:19.5em){.ck-ny-in{--ck-y:min(5.6em,calc(33cqw - 1.4em))} .is-airport .ck-ny-in{--ck-y:min(6.2em,calc(33cqw - 1.4em))} .ck-ny-pole{display:block}}
+@container (max-width:11em){.ck-ny-in{display:none}}
+.ck-ny.is-turning .ck-ny-digit.is-turned{animation:ck-ny-turn .7s ease-out backwards}
+.ck-ny.is-turning .ck-ny-burst,.ck-ny.is-opening .ck-ny-pole .ck-ny-burst{animation:ck-ny-open .6s .15s ease-out backwards}
+.ck-ny.is-turning .ck-ny-burst+.ck-ny-burst{animation-delay:.4s}
+@media (prefers-reduced-motion:reduce){.ck-ny.is-eve .ck-ny-ball{--ck-drop:0!important;transition:none} .ck-ny :is(.ck-ny-digit,.ck-ny-burst){animation:none!important}}
+/* the gold line in the place of the winter one; the date in two lines under the
+   clock, so the year has its room */
+.has-year .ck-ribbon{background:linear-gradient(90deg,#6E4F10 0%,#B8862B 18%,#F3D98A 45%,#FFF4CF 55%,#D7AE4E 75%,#7A5A12 100%)}
+.is-airport.has-year>.ck-ribbon{background:linear-gradient(90deg,#6E4F10 0%,#B8862B 18%,#F3D98A 45%,#FFF4CF 55%,#D7AE4E 75%,#7A5A12 100%)}
+.is-airport.has-year .ck-date,.is-airport.is-tall.has-year .ck-date,.is-airport.has-year:not(.is-tall) .ck-range{font-size:var(--ck-date,1.95em)}
+.is-airport.has-year:not(.is-tall) .ck-clock{font-size:6.2em}
+.is-airport.has-year:not(.is-tall).has-desks .ck-clock{font-size:4.1em}
+/* four lines stand clear of the gold one */
+.is-airport.has-year:not(.is-tall).has-desks .ck-now{padding-block-end:1em}
 
 /* the flights: the head and the rows of the departures list */
 .ck-flights{--ck-gap:calc(28 * var(--dp));height:100%;display:flex;flex-direction:column;overflow:hidden;border-radius:calc(14 * var(--dp));background:var(--ck-back);font-weight:700}

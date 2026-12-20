@@ -274,6 +274,20 @@
     if (turn) frame.style.transform = turn;
   }
 
+  // The countdown of 31 December on the band of a check-in screen, and the turn
+  // of the year (studio-render.js, NEW YEAR): looked at as each second begins,
+  // on those two days only.
+  let yearTimer = 0;
+  function followYear() {
+    if (yearTimer || !documentModel || documentModel.family !== 'checkin' || !Render.newYear(documentModel.airport, Date.now())) return;
+    yearTimer = setTimeout(function () {
+      yearTimer = 0;
+      if (!documentModel || leaving) return;
+      if (Render.newYearTick($('#playerFrame'), { airport: documentModel.airport, nowMs: Date.now() })) drawFrame();
+      followYear();
+    }, 1020 - Date.now() % 1000);
+  }
+
   function renderFrame() {
     if (!documentModel) return;
     const frame = $('#playerFrame');
@@ -341,6 +355,7 @@
       showSafe: false
     });
     fitFrame(frame);
+    followYear();
     const badgeNode = $('#playerBadge');
     badgeNode.hidden = false;
     badgeNode.className = 'player-badge' + (badge.fallback ? ' is-fallback' : '');

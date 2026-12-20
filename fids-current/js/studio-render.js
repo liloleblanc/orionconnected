@@ -740,6 +740,17 @@
   const CK_LOOKS = Object.freeze({ 'tus-teal': '#1E7EB8 #2DA4C4 #0D4D8B #FFFFFF', 'tus-teal-deep': '#117C8A #2DA4C4 #0A5563 #FFFFFF', mist: '#E7E3DD #DDD7D0 #C7D2DD #16283C' });
   // The countries with no winter snow in December (_fidsChristmasOn).
   const CK_NO_CHRISTMAS = 'AE BH KW OM QA SA DZ MA TN EG ET IL TR CN JP TH VN TW IR AF LY MV YE';
+  // New Year, 31 December and 1 January: the countries without it
+  // (_fidsNewYearOn), and the airports of the boards that have it whose country
+  // a design does not say (every one but those of Canada and the United States,
+  // which ckCountry knows).
+  const CK_NO_NEW_YEAR = 'EG ET IL IN LK OM QA SA PK IR AF';
+  const CK_NEW_YEAR_AT = 'ABV ABZ ACE ADB AEP AGP AKL ALC ALG AMM AMS ARN ATH AUA AUH BAH BCM BCN BDS BER BFS BGY BHD BHX BIO BKK BLL BLQ BMA BNE BOG BOJ BRS BRU BSL BUD BVA ' +
+    'CAN CBR CDG CFN CFU CGH CGK CIA CLJ CMN CPH CPT CUN CWL DMK DND DUB DUS DWC DXB EDI EMA EXT EZE FAO FCO FLR FRA GCI GCM GIG GLA GMP GRO GRU GUA GVA ' +
+    'HAJ HAM HAN HBA HEL HKG HND IBZ ICN INV IOM IST ITM JER JNB KEF KGL KIN KIR KIX KRK KUL KWI LBA LCA LCJ LCY LDY LGW LHR LIM LIN LIS LOS LPB LPL LST ' +
+    'LTN LUX LYS MAD MAN MBJ MEL MEX MLA MNL MRS MUC MXP NAP NAS NBO NCE NCL NRT NTE OPO ORK ORY OSL OTP PDL PEK PKX PMI POS PRG PSA PUJ PVG PVR REU RIX ' +
+    'RMO RMU SAL SAW SCL SCQ SDU SHA SIN SJD SJO SNN SOF SOU SPU STN STR SVQ SXM SYD TAO TIA TLS TPE TRS TUN VCE VIE VLC VRA VRN WAW ZAG ZRH';
+  const CK_NEW_YEAR_ART = '/holidays/new-year/';
 
   // ── THE AIRPORT'S OWN RECORD: its languages, its typeface, its logo and the
   // colours of its rows, from the address the boards read it at. It is asked
@@ -984,19 +995,97 @@
       ';--ck-good:' + p.good + ';--ck-warn:' + p.warn + ';--ck-bad:' + p.bad + ';--ck-disc:' + p.disc + ';--ck-disc-ink:' + p.discInk + ';--ck-label:' + p.label + ';--ck-label-end:' + p.labelEnd + ';--ck-label-ink:' + p.labelInk + ';--ck-label-line:' + p.line + ';';
   }
 
+  // The country of the airport, as far as a design says it.
+  function ckCountry(airport) {
+    const iata = String(airport.iata || '').toUpperCase();
+    return String(airport.country || '').toUpperCase() || (/^Y[A-Z]{2}$/.test(iata) ? 'CA' : Strings && Strings.tempUnit && Strings.tempUnit('', airport.timezone) === 'F' ? 'US' : '');
+  }
   // The winter snow, 1 to 30 December at the airport, where Christmas Day is a
   // holiday (fids-core.js _fidsHolidayFor). An airport whose country is not
   // known has none, as on the boards.
   function ckSnow(context) {
     const airport = context.airport || {};
-    const iata = String(airport.iata || '').toUpperCase();
-    const country = String(airport.country || '').toUpperCase() || (/^Y[A-Z]{2}$/.test(iata) ? 'CA' : Strings && Strings.tempUnit && Strings.tempUnit('', airport.timezone) === 'F' ? 'US' : '');
+    const country = ckCountry(airport);
     if (!/^[A-Z]{2}$/.test(country) || CK_NO_CHRISTMAS.split(' ').indexOf(country) !== -1) return false;
     try {
       const now = new Date(Number.isFinite(context.nowMs) ? context.nowMs : Date.now());
       const part = function (only) { return parseInt(Strings.date(now, langOf(context), only, airport.timezone || undefined), 10); };
       return part({ month: 'numeric' }) === 12 && part({ day: 'numeric' }) <= 30;
     } catch (error) { return false; }
+  }
+
+  // ── NEW YEAR: THE BALL DROP (v24278) ────────────────────────────────────
+  // The look of the boards for 31 December and 1 January (fids-core.js, "NEW
+  // YEAR: THE BALL DROP"): their days, their countries, the clock of the
+  // airport, their licensed pictures, and no words.
+  //   eve    31 December: the year that ends, the gold ball at the top of its
+  //          mast, the time left to midnight beside an hourglass. The ball
+  //          slides down over the last minute; for the last ten seconds the
+  //          seconds stand alone.
+  //   first  the first minute: the year that begins (the digits that changed
+  //          turn over), the ball lit at the foot, the bursts.
+  //   new    the rest of 1 January: the year and the bursts, a large one where
+  //          the ball stood.
+  // Nothing moves but in those two minutes. A picture of the clock at 10:10
+  // (BoardStrings.demoClock: the Studio) holds its countdown still, as there.
+  function ckNewYear(context) {
+    const airport = context.airport || {};
+    const country = ckCountry(airport);
+    if (country ? CK_NO_NEW_YEAR.split(' ').indexOf(country) !== -1 : CK_NEW_YEAR_AT.split(' ').indexOf(String(airport.iata || '').toUpperCase()) === -1) return null;
+    if (!Strings) return null;
+    try {
+      const zone = airport.timezone || undefined;
+      let now = new Date(Number.isFinite(context.nowMs) ? context.nowMs : Date.now());
+      if (Strings.demoClock && Strings.demoClock()) now = new Date(Math.floor(Strings.clockNow(now, zone).getTime() / 60000) * 60000);
+      const part = function (name) { const only = {}; only[name] = 'numeric'; return parseInt(Strings.date(now, langOf(context), only, zone), 10); };
+      const month = part('month'), day = part('day');
+      if (!(month === 12 && day === 31) && !(month === 1 && day === 1)) return null;
+      const clock = Strings.time(now, langOf(context), zone, { clock24: true, seconds: true }).split(':').map(Number);
+      const gone = clock[0] * 3600 + clock[1] * 60 + clock[2] + (now.getTime() % 1000) / 1000;
+      const year = part('year');
+      if (!Number.isFinite(gone) || !Number.isFinite(year)) return null;
+      const eve = month === 12;
+      return { key: (eve ? 'eve' : gone < 60 ? 'first' : 'new') + ':' + year, eve: eve, year: year, gone: gone, left: 86400 - gone };
+    } catch (error) { return null; }
+  }
+  // the countdown (fids-core.js _nyTimer): H:MM:SS, the seconds alone at the end
+  function ckLeft(left) {
+    const s = Math.min(86399, Math.max(0, Math.ceil(left - 1e-6)));
+    if (s <= 10) return { big: true, text: String(s) };
+    const two = function (n) { return String(n).padStart(2, '0'); };
+    return { big: false, text: Math.floor(s / 3600) + ':' + two(Math.floor(s % 3600 / 60)) + ':' + two(s % 60) };
+  }
+  // how far down its mast the ball is: 0 at the top, 1 at the foot
+  function ckDrop(left) { return left > 60 ? 0 : Math.min(1, 1 - left / 60); }
+  function ckYearArt(name, cls) { return '<img class="' + cls + '" src="' + CK_NEW_YEAR_ART + name + '.webp?v=24224" alt="">'; }
+  // The pieces, in one block: the mast, and beside it the countdown (then the
+  // bursts) over the year, which keeps its place at midnight. They take the size
+  // their place has, and are left out of one too small (css/studio-modules.css).
+  function ckYearContent(state, place) {
+    const turning = !state.eve && state.gone < 1.5, opening = !state.eve && state.gone >= 60 && state.gone < 61.5;
+    const was = String(state.year - 1);
+    const digits = String(state.year).split('').map(function (digit, index) { return ckYearArt('digit-' + digit, 'ck-ny-digit' + (digit === was.charAt(index) ? '' : ' is-turned')); }).join('');
+    const timer = state.eve ? ckLeft(state.left) : null;
+    const kind = state.key.split(':')[0];
+    const pole = kind === 'new' ? ckYearArt('burst', 'ck-ny-burst') : '<i class="ck-ny-mast"></i><span class="ck-ny-ball" style="--ck-drop:' + (state.eve ? ckDrop(state.left) : 1).toFixed(4) + '">' + ckYearArt('ball', 'ck-ny-gold') + '</span>';
+    const over = timer ? '<span class="ck-ny-cap' + (timer.big ? ' is-big' : '') + '"><i class="ck-ny-glass"></i><b class="ck-ny-num">' + timer.text + '</b></span>' : ckYearArt('burst', 'ck-ny-burst') + ckYearArt('burst', 'ck-ny-burst');
+    return '<div class="ck-ny is-' + kind + (turning ? ' is-turning' : '') + (opening ? ' is-opening' : '') + '" data-ck-ny="' + state.key + '" aria-hidden="true"' + (place ? ' style="' + place + '"' : '') + '><div class="ck-ny-in">' +
+      '<span class="ck-ny-pole">' + pole + '</span><span class="ck-ny-main"><span class="ck-ny-top">' + over + '</span><span class="ck-ny-year">' + digits + '</span></span></div></div>';
+  }
+  // Once a second on a TV (studio-player.js): the countdown and the ball are set
+  // in the picture that is there. true when the picture itself is another one:
+  // midnight, the minute of the ball over, the day over.
+  function newYearTick(root, context) {
+    const block = root && typeof root.querySelector === 'function' ? root.querySelector('.ck-ny') : null;
+    if (!block) return false;
+    const state = ckNewYear(context);
+    if (!state || block.getAttribute('data-ck-ny') !== state.key) return true;
+    if (!state.eve) return false;
+    const timer = ckLeft(state.left), cap = block.querySelector('.ck-ny-cap'), number = block.querySelector('.ck-ny-num'), ball = block.querySelector('.ck-ny-ball');
+    if (number && number.textContent !== timer.text) number.textContent = timer.text;
+    if (cap) cap.classList.toggle('is-big', timer.big);
+    if (ball) ball.style.setProperty('--ck-drop', ckDrop(state.left).toFixed(4));
+    return false;
   }
 
   // ── SIZES ───────────────────────────────────────────────────────────────
@@ -1172,6 +1261,9 @@
     return typeof city === 'string' ? city.toLowerCase().replace(/(^|[\s\-'’(])(\p{L})/gu, function (all, before, letter) { return before + letter.toUpperCase(); }) : '';
   }
 
+  // New Year on the band of the list: midnight navy and an ivory middle
+  // (fids-core.js HOLIDAY_BAND, css/display-overrides.css)
+  const CK_NEW_YEAR_BAND = '--ck-dark:#07101F;--ck-accent:#22385C;--ck-white:#FFF8E8;';
   function airlineBrandContent(module, context) {
     const props = module.props || {};
     const chosen = context.checkin && context.checkin.airline || airlineOf(props.airline);
@@ -1199,15 +1291,19 @@
       return half.lang === 'ar' ? Object.assign(half, { html: half.html.replace(run, '<bdi dir="ltr">' + run + '</bdi>') }) : half;
     }) : [];
     const snow = ckSnow(context);
-    const flakes = snow ? '<i class="ck-flakes" aria-hidden="true"></i>' : '<i class="ck-gap" aria-hidden="true"></i>';
+    const year = snow ? null : ckNewYear(context);
+    const season = snow ? ' has-snow' : year ? ' has-year' : '';
+    const ribbon = season ? '<i class="ck-ribbon" aria-hidden="true"></i>' : '';
+    const flakes = snow ? '<i class="ck-flakes" aria-hidden="true"></i>' : year ? ckYearContent(year) : '<i class="ck-gap" aria-hidden="true"></i>';
     const words = function (px) { return '<div class="ck-words" data-fit style="font-size:' + px.toFixed(2) + 'em">' + ckStack(title, 'ck-word') + '</div>'; };
     const side = function (px) { return '<div class="ck-words is-side" data-fit style="font-size:' + px.toFixed(2) + 'em">' + ckSide(title, 'ck-word') + '</div>'; };
     let date = '<span class="ck-date" data-fit>' + ckSide(dates) + '</span>';
     let desks = counters.length ? '<span class="ck-range" data-fit>' + ckSide(counters) + '</span>' : '';
-    const open = function (kind, em, ends) { return '<div class="ck-head ' + kind + (tall ? ' is-tall' : '') + (snow ? ' has-snow' : '') + '" style="font-size:' + em.toFixed(4) + 'em;' + ckVars(Object.assign({}, context, { checkin: Object.assign({}, context.checkin, { airline: airline }) })) + (ends ? '--ck-s1:' + ends.toFixed(1) + '%;--ck-s2:' + (100 - ends).toFixed(1) + '%;' : '') + '">'; };
+    let dateAt = '';   // the size of the date beside the year
+    const open = function (kind, em, ends) { return '<div class="ck-head ' + kind + (tall ? ' is-tall' : '') + season + '" style="font-size:' + em.toFixed(4) + 'em;' + ckVars(Object.assign({}, context, { checkin: Object.assign({}, context.checkin, { airline: airline }) })) + (year && !airline ? CK_NEW_YEAR_BAND + dateAt : '') + (ends ? '--ck-s1:' + ends.toFixed(1) + '%;--ck-s2:' + (100 - ends).toFixed(1) + '%;' : '') + '">'; };
     if (airline) {
       // the gate sign at the size of this band: 1em is its 10 px
-      const em = tall ? Math.min(box.w / 860, box.h / 240) : Math.min(box.h / 139, box.w / 10 / ((snow ? 92 : 84) + longest * 5 + 7));
+      const em = tall ? Math.min(box.w / 860, box.h / 240) : Math.min(box.h / 139, box.w / 10 / ((snow ? 92 : year ? 97 : 84) + longest * 5 + 7));
       const room = tall ? box.h / em / 10 - 14.6 - (desks ? 3 : 0) : 0;
       const wide = box.w / em / 10 - 8;
       const one = Math.min(room * 0.6, wide / ckTogether(title)), two = Math.min(room / title.length * 0.84, wide / longest);
@@ -1223,7 +1319,7 @@
       }
       const flat = CK_FLAT_BANDS.split(' ').indexOf(airline.mark || '') !== -1;
       return open('is-airline', em) + '<div class="ck-band' + (flat ? '' : ' has-folds') + '">' + ckAirlineArt(airline) + flakes +
-        '<div class="ck-now">' + ckAirportMark(context) + '<i class="ck-bar" aria-hidden="true"></i><b class="ck-clock" data-fit>' + clock + '</b></div>' + (snow ? '<i class="ck-ribbon" aria-hidden="true"></i>' : '') + '</div>' +
+        '<div class="ck-now">' + ckAirportMark(context) + '<i class="ck-bar" aria-hidden="true"></i><b class="ck-clock" data-fit>' + clock + '</b></div>' + ribbon + '</div>' +
         '<div class="ck-datebar">' + (tall || !desks ? '<i class="ck-gap"></i>' : desks) + date + '</div><div class="ck-tab">' + tab + (tall ? desks : '') + '</div></div>';
     }
     // no airline: the band of the departures list, the airport in its middle
@@ -1241,10 +1337,30 @@
     const ends = tall ? 0 : Math.max(30, Math.min(42, (15.5 + longest * size + 1.5) / wide * 100));
     const row = tall ? box.h / em / 10 - 14.5 - (desks ? 3 : 0) : 0;
     const one = Math.min(row * 0.6, (wide - 8) / ckTogether(title)), two = Math.min(row / title.length * 0.84, (wide - 8) / longest);
+    let pieces = snow ? '<i class="ck-flakes" aria-hidden="true"></i><i class="ck-flakes is-second" aria-hidden="true"></i>' : '';
+    if (year) {
+      // between the white behind the airport and the clock, the date under the
+      // clock in two lines to leave the room: as wide as the date of either of
+      // the two days leaves it, so nothing moves aside at midnight
+      const now = Number.isFinite(context.nowMs) ? context.nowMs : Date.now();
+      const longDate = Math.max.apply(null, [now, now + (year.eve ? 1 : -1) * 86400000].map(function (day) {
+        const at = Object.assign({}, context, { clock: null, nowMs: day });
+        return Math.max.apply(null, langs.map(function (lang) { return ckEms(ckDate(at, lang)); }));
+      }));
+      const from = tall ? Math.max(27.6, wide * 0.335) : wide * (1.53 - ends / 100) / 2 + 0.8;
+      // a long date (Donnerstag, 31. Dezember), or the counters in two long
+      // words, are made a little smaller where the year would not have its room
+      const line = Math.max(longDate, tall ? 0 : ckTogether(counters));
+      const under = Math.max(tall ? 1.95 : 1.7, Math.min(tall ? 2.5 : 1.95, (wide - from - 6.6 - 15) / line / 1.05));
+      dateAt = '--ck-date:' + under.toFixed(3) + 'em;';
+      const aside = Math.max(line * under * 1.05, ckEms('10:00PM') * (tall ? 5.6 : desks ? 4.1 : 6.2) * 1.12) + 5.2 + 1.4;
+      pieces = ckYearContent(year, 'inset-inline-start:' + from.toFixed(2) + 'em;width:' + Math.max(0, wide - aside - from).toFixed(2) + 'em') + (year.eve || tall ? '' : ckYearArt('burst', 'ck-ny-burst ck-ny-far'));
+    }
+    const stacked = tall || !!year;
     return open('is-airport' + (desks && !tall ? ' has-desks' : ''), em, ends) + '<i class="ck-silk" aria-hidden="true"></i>' +
-      (tall ? '' : '<div class="ck-title"><i class="ck-ico ck-ico-pass" aria-hidden="true"></i>' + words(size) + '</div>') + (snow ? '<i class="ck-flakes" aria-hidden="true"></i><i class="ck-flakes is-second" aria-hidden="true"></i>' : '') + centre +
-      '<div class="ck-now"><b class="ck-clock" data-fit>' + clock + '</b><span class="ck-date" data-fit>' + (tall ? ckStack(dates) : ckSide(dates)) + '</span>' + (tall ? '' : desks) + '</div>' +
-      (tall ? '<div class="ck-title">' + (title.length === 1 || one >= two ? side(one) : words(two)) + desks + '</div>' : '') + (snow ? '<i class="ck-ribbon" aria-hidden="true"></i>' : '') + '</div>';
+      (tall ? '' : '<div class="ck-title"><i class="ck-ico ck-ico-pass" aria-hidden="true"></i>' + words(size) + '</div>') + pieces + centre +
+      '<div class="ck-now"><b class="ck-clock" data-fit>' + clock + '</b><span class="ck-date" data-fit>' + (stacked ? ckStack(dates) : ckSide(dates)) + '</span>' + (tall ? '' : desks) + '</div>' +
+      (tall ? '<div class="ck-title">' + (title.length === 1 || one >= two ? side(one) : words(two)) + desks + '</div>' : '') + ribbon + '</div>';
   }
 
   // ── THE FLIGHTS ─────────────────────────────────────────────────────────
@@ -1925,8 +2041,10 @@
     counterRange,
     countersChosen,
     airportRecord,
+    newYear: function (airport, nowMs) { return ckNewYear({ airport: airport, nowMs: nowMs }); },
+    newYearTick,
     // what is copied from the boards, for the test that holds it equal to them
-    checkinTables: Object.freeze({ colours: CK_COLOURS, gate: CK_GATE, plates: CK_PLATES, labels: CK_LABELS, flatBands: CK_FLAT_BANDS, looks: CK_LOOKS, cardOf: ckGate, lockups: CK_LOCKUPS, lightArt: CK_LIGHT_ART, letteringAlone: CK_LETTERING_ALONE, fonts: CK_FONTS, airportMarks: CK_AIRPORT_MARKS, states: CK_STATE, noChristmas: CK_NO_CHRISTMAS }),
+    checkinTables: Object.freeze({ colours: CK_COLOURS, gate: CK_GATE, plates: CK_PLATES, labels: CK_LABELS, flatBands: CK_FLAT_BANDS, looks: CK_LOOKS, cardOf: ckGate, lockups: CK_LOCKUPS, lightArt: CK_LIGHT_ART, letteringAlone: CK_LETTERING_ALONE, fonts: CK_FONTS, airportMarks: CK_AIRPORT_MARKS, states: CK_STATE, noChristmas: CK_NO_CHRISTMAS, noNewYear: CK_NO_NEW_YEAR, newYearAt: CK_NEW_YEAR_AT, newYearArt: CK_NEW_YEAR_ART, newYearBand: CK_NEW_YEAR_BAND, left: ckLeft }),
     canvasHTML,
     wxIconName,
     fitText,
