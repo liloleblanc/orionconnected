@@ -108,6 +108,9 @@
   function picture(address) { return typeof address === 'string' && address.indexOf('..') === -1 && (SITE_PIC.test(address) || BUCKET_PIC.test(address)); }
   function libraryId(address) { const hit = /\/media-library\/([A-Za-z0-9-]{1,64})\.[a-z0-9]+(\?|$)/i.exec(String(address || '')); return hit ? hit[1] : ''; }
 
+  // how a picture starts: a photo fills its place, a logo is shown whole
+  function fitFor(address) { return /\.(jpe?g|webp|avif)(\?|$)/i.test(String(address || '')) ? 'cover' : 'contain'; }
+
   /* Where things are on the strip --------------------------------------------- */
 
   function startOf(module) { return PLACES.indexOf(module.place); }
@@ -728,7 +731,7 @@
         const first = $('.board-places button', stage());
         if (first && window.matchMedia('(hover:hover)').matches) first.focus({ preventScroll: true });
       };
-      if (type === 'image') { host.pickPicture(function (src) { start({ src: src, fit: 'contain' }); }, picture); return; }
+      if (type === 'image') { host.pickPicture(function (src) { start({ src: src, fit: fitFor(src) }); }, picture); return; }
       if (type === 'text') { start({ text: newWords(), align: 'center' }); return; }
       start(type === 'clock' ? { align: 'center', showDate: true } : { fill: '#1668c4' });
     }
@@ -1494,7 +1497,7 @@
 
   return {
     FAMILIES, KEYS, PLACES, MOST, LOOKS, BELT_LOOKS, LETTERS, MESSAGES, PARTS, PAGES, COLOUR_KEYS,
-    isBoard, normalize, newDocument, lookKey, changed, setChange, tidyChanges, tidyModules, picture, libraryId, freePlaces, startFor, swapFor, moveTo, fits, mostLetters, longest,
+    isBoard, normalize, newDocument, lookKey, changed, setChange, tidyChanges, tidyModules, picture, libraryId, fitFor, freePlaces, startFor, swapFor, moveTo, fits, mostLetters, longest,
     usualOf, paintOf, oldFloor, beltOfList, apart, readable, noteWords, refusedLine, shownDocument, partAt, editor, frozen
   };
 });

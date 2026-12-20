@@ -471,7 +471,8 @@
   }
 
   function partHtml(m) {
-    if (m.type === 'image') return '<img class="oc-d-pic oc-d-' + m.fit + '" alt="" src="' + BoardStrings.esc(m.src) + '">';
+    // a photo shown whole touches two sides of its place; a logo has air around it
+    if (m.type === 'image') return '<img class="oc-d-pic oc-d-' + m.fit + (/\.(jpe?g|webp|avif)(\?|$)/i.test(m.src) ? ' oc-d-photo' : '') + '" alt="" src="' + BoardStrings.esc(m.src) + '">';
     if (m.type === 'clock') return '<div class="oc-d-clock">' + clockHtml(m) + '</div>';
     return '<div class="oc-d-words">' + wordsHtml(m) + '</div>';
   }
@@ -1322,6 +1323,7 @@
       '.oc-d-card .oc-d-cell{flex:1 1 0}',
       '.oc-d-card .oc-d-is-image{flex:2.2 1 0}',
       '.oc-d-card .oc-d-contain{inset:5%;width:90%;height:90%;object-fit:contain}',
+      '.oc-d-card .oc-d-contain.oc-d-photo,#ocDesignFoot .oc-d-contain.oc-d-photo{inset:0;width:100%;height:100%}',
       '.oc-d-card .oc-d-words,.oc-d-card .oc-d-clock{inset:7% 6%}'
     ].join('\n');
     doc.head.appendChild(s);

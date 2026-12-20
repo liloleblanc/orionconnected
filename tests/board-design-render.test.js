@@ -188,7 +188,7 @@ async function open(t) {
   const chrome = findChrome();
   if (!chrome) { t.skip('no Chrome or Chromium installed'); return null; }
   const picture = (url) => {
-    const m = /\/media-library\/([a-z0-9]+)\.(png|svg)/.exec(url);
+    const m = /\/media-library\/([a-z0-9]+)\.(png|svg|jpg)/.exec(url);
     if (!m) return null;
     return m[2] === 'svg' ? { type: TYPES['.svg'], body: Buffer.from(WHITE_LOGO) } : PICS[m[1]] ? { type: TYPES['.png'], body: flat(PICS[m[1]], 480, 270) } : null;
   };
@@ -368,6 +368,13 @@ test('the gate: the order of the boxes, the map, the background and an added pic
   assert.equal(a.event, 'applied'); assert.deepEqual(a.notes.map((n) => n.part + ' ' + n.why), ['say contrast'], 'dark words on the dark card are corrected, and said'); const c = (await s.parts()).places[0].rect, p = await w.still(true);
   assert.ok(near(p.at(c.x + c.w / 2, c.y + c.h / 4), PICS.orange, 6)); assert.match(await s.inside("document.querySelector('.oc-d-card .oc-d-words').textContent"), /Enjoy your flight/);
   for (const n of ['aircraft', 'band', 'map']) assert.deepEqual((await s.parts()).box(n), p0.box(n), 'the flight, the gate and the map stay where they are');
+  // shown whole, a photo touches two opposite sides of the card and a logo has air around it
+  for (const [kind, air] of [['jpg', false], ['png', true]]) {
+    assert.equal((await s.show(design('gids', {}, [{ id: 'pic', type: 'image', place: 'card', span: 1, props: { src: R2 + 'orange.' + kind, fit: 'contain' } }]))).event, 'applied', kind);
+    await w.till('the ' + kind, () => s.inside(`(function(){var i=document.querySelector('.oc-d-card .oc-d-pic');return !!i&&i.src.indexOf('orange.${kind}')!==-1&&i.complete&&i.naturalWidth>0;})()`), 8000);
+    const q = await w.still(true), sides = [2, c.w - 3].map((x) => near(q.at(c.x + x, c.y + c.h / 2), PICS.orange, 8));
+    assert.deepEqual(sides, [!air, !air], kind + ' ' + hexOf(q.at(c.x + 2, c.y + c.h / 2))); w.keep('card-' + kind, q);
+  }
   await s.show(null); await w.till('the card is gone', () => s.inside("!document.querySelector('.oc-d-card')&&document.getElementById('gateAdCarousel').children.length>0"), 8000);
   // the background is the one of a gate with no flight
   await w.js("send({action:'state',state:'empty'})"); await w.till('an empty gate', () => s.inside("!document.querySelector('#gateView .g8-r1-gate')"), 8000); s.home = await w.still(true);

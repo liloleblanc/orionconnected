@@ -119,6 +119,11 @@ test('two designs that are the same read the same, whatever the order they were 
   assert.deepEqual([a.base, a.scenes.length, Board.isBoard(a), Board.isBoard(Schema.newDocument({ airport: AIR, family: 'fids', name: 'B' }))], ['board', 0, true, false]);
 });
 
+test('a photo starts by filling its place, a logo by being shown whole', () => {
+  for (const photo of ['/logos/a.jpg', '/logos/a.JPEG?v=2', 'https://x/media-library/a.webp', 'https://x/media-library/a.avif']) assert.equal(Board.fitFor(photo), 'cover', photo);
+  for (const logo of ['/logos/a.svg', 'https://x/media-library/a.png', '/logos/a.gif', '', null]) assert.equal(Board.fitFor(logo), 'contain', String(logo));
+});
+
 test('places: one thing in each, a colour under it, never over the edge; two of a size change places', () => {
   const doc = board('fids', {}, [part('text', 'left', 2), part('clock', 'right', 1)]);
   assert.deepEqual(Board.freePlaces(doc, 'image'), []);
