@@ -1482,7 +1482,7 @@ test('the Studio saves for the airport, offers a design only in this browser onc
   assert.deepEqual(options({ board: 'gids', design: '' }), [['', 'Normal board'], ['gate-look', 'Winter gate (v2)']]);
   assert.deepEqual(options({ board: 'gids', design: 'gone-look' }), [['', 'Normal board'], ['gate-look', 'Winter gate (v2)'], ['gone-look', 'A design not published any more']]);
   // v24278 — what the normal board is, where the kind of the TV does not say it
-  assert.deepEqual(options({ board: 'checkin', design: '' }), [['', 'Normal board (the departures)']]);
+  assert.deepEqual(options({ board: 'checkin', design: '' }), [['', 'Normal board (the flight list)']]);
   assert.deepEqual(options({ board: 'checkin', design: 'x', before: { board: 'gids' } })[0], ['', 'Normal board (its gate)']);
   // the player of a staff preview stays (?doc=), and the old local displays address is gone
   assert.match(PLAYER, /const directDocumentId = params\.get\('doc'\) \|\| '';/);

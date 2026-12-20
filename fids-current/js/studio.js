@@ -543,6 +543,7 @@
     if (view === 'start') return;
     const canvas = $('#studioCanvas');
     canvas.hidden = onBoard();
+    $('.easy-example').hidden = !onBoard() && !showsFlights(Render.effectiveModules(documentModel, selectedScene));
     if (onBoard()) { boardEditor.draw(); return; }
     boardEditor.hide();
     const context = renderContext();
@@ -559,6 +560,12 @@
     if (blank) blank.innerHTML = '<b>An empty screen</b><span>Add words, a picture, a clock or a colour box.</span>';
     Render.fitText(canvas);
     updateZoomLabel();
+  }
+
+  // "Example flights" stands under the picture where there are flights on it
+  const FLIGHT_PARTS = ['flight-table', 'claim-table', 'gate-flight', 'belt-hero', 'flight-assignment', 'ramp-milestones', 'transfer-bags', 'passenger-preview'];
+  function showsFlights(modules) {
+    return modules.some(function (module) { return module.enabled !== false && (FLIGHT_PARTS.indexOf(module.type) !== -1 || JSON.stringify(module.props || {}).indexOf('{flight') !== -1); });
   }
 
   function updateZoomLabel() {
@@ -2530,7 +2537,7 @@
 
   const BOARD_WORDS = { fids: 'Departures and arrivals', gids: 'Gate', bids: 'Baggage', checkin: 'Check-in' };
   // what a TV shows without a design; Check-in has no board of its own
-  const SHOWS = { fids: 'the flight list', gids: 'its gate', bids: 'the baggage list', checkin: 'the departures' };
+  const SHOWS = { fids: 'the flight list', gids: 'its gate', bids: 'the baggage list', checkin: 'the flight list' };
 
   // a TV as the server keeps it. v24278 — `before`: the line it had, while a
   // design of another kind plays on it (screenLineBefore in fids-proxy.js)
@@ -2597,7 +2604,7 @@
         const select = '<select data-screen-design="' + escapeHTML(screen.code) + '" aria-label="Design of ' + escapeHTML(screen.name) + '"' + (cloud.canChange ? '' : ' disabled') + '>' +
           options.map(function (option) { return '<option value="' + escapeHTML(option[0]) + '"' + (option[0] === screen.design ? ' selected' : '') + '>' + escapeHTML(option[1]) + '</option>'; }).join('') + '</select>';
         return '<div class="display-row"><div><h3>' + escapeHTML(screen.name) + '</h3><small>Code ' + escapeHTML(screen.code) + ' · ' + escapeHTML(where) + '</small></div>' +
-          '<span class="display-meta">' + (screen.design ? 'Plays ' + escapeHTML(chosen ? chosen.name : screen.design) : screen.board === 'checkin' ? 'The departures' : 'Its normal board') + '</span>' +
+          '<span class="display-meta">' + (screen.design ? 'Plays ' + escapeHTML(chosen ? chosen.name : screen.design) : screen.board === 'checkin' ? 'The flight list' : 'Its normal board') + '</span>' +
           '<span class="family-chip">' + escapeHTML((Schema.DISPLAY_FAMILIES[screen.board] || { label: screen.board }).label) + '</span>' +
           (screen.design ? '<span class="status-chip is-online"><i></i>Studio design</span>' : '<span class="status-chip is-legacy"><i></i>Normal board</span>') +
           '<span class="display-actions"><label class="design-pick">Design ' + select + '</label>' +
@@ -2885,12 +2892,32 @@
     return tag === 'input' && ['button', 'checkbox', 'radio', 'submit', 'range', 'file'].indexOf(node.type) === -1;
   }
 
-  // Esc, one thing at a time: a field is only left; an open window closes
-  // itself (the browser does it); the rest is stepBack.
+  // Esc, one thing at a time: a field of the page, or one somebody typed in, is
+  // only left; an open window closes itself (the browser does it); the rest is
+  // stepBack. A window opens with the cursor in its first field, so while
+  // nothing is typed the first Esc closes it. What was typed there, and is kept
+  // nowhere yet, is not lost without a word: the second Esc closes it.
+  let typedHere = '';   // '' | 'typed' | 'said'
+  // (words in the languages are kept as they are typed; a search is nothing to keep)
+  function typedInWindow(event) { if (!event.target.closest('[data-nine],[type="search"]')) typedHere = 'typed'; }
   function onEscape(event) {
     if (event.key !== 'Escape' || event.repeat || event.isComposing) return;
+    const box = ['#easyDialog', '#studioDialog'].map(function (id) { return $(id); }).find(function (dialog) { return dialog.open; });
+    if (box) {
+      if (typedHere !== 'typed' || box.dataset.busy) return;
+      event.preventDefault();
+      if (isField(event.target)) event.target.blur();
+      typedHere = 'said';
+      const old = $('[data-esc]', box), foot = $('.easy-foot,.dialog-actions', box);
+      if (old) old.remove();
+      const line = document.createElement('p');
+      line.className = 'easy-error'; line.dataset.esc = ''; line.setAttribute('role', 'alert');
+      line.textContent = 'This is not kept yet. Press Esc again to close.';
+      foot.parentNode.insertBefore(line, foot);
+      line.scrollIntoView({ block: 'nearest' });
+      return;
+    }
     if (isField(event.target)) { event.preventDefault(); event.target.blur(); return; }
-    if ($('#easyDialog').open || $('#studioDialog').open) return;
     event.preventDefault();
     stepBack();
   }
@@ -3209,7 +3236,7 @@
       return;
     }
     const draw = function (error) {
-      easyWindow('Delete “' + (entry.name || 'No name') + '”?', '<p>' + on.map(function (screen) { return escapeHTML(screen.name + ' shows it now and goes back to ' + normalWords(screen)) + '. '; }).join('') + 'It cannot be brought back.</p>' + errorLine(error),
+      easyWindow('Delete “' + (entry.name || 'No name') + '”?', '<p>' + on.map(function (screen) { return escapeHTML(screen.name + ' shows it now and goes back to ' + normalWords(screen)) + '. '; }).join('') + 'The design is gone for good.</p>' + errorLine(error),
         [['Keep it', easyClose], ['Delete', function () {
           easyBusy('Deleting…');
           removeDesign(id).then(function (problem) {
@@ -3278,6 +3305,9 @@
   // buttons: [label, what it does, 'go' | 'bad' | '', off]
   function easyWindow(title, body, buttons) {
     const box = $('#easyDialog');
+    // the same window drawn again, with what is wrong, still has what was typed
+    if (box.dataset.title !== title) typedHere = '';
+    box.dataset.title = title;
     box.dataset.busy = '';
     $('#easyDialogBody').innerHTML = '<h2 id="easyDialogTitle" tabindex="-1">' + escapeHTML(title) + '</h2>' + body +
       (buttons && buttons.length ? '<div class="easy-foot">' + buttons.map(function (item, index) {
@@ -3702,6 +3732,10 @@
     return rows ? '<div class="board-list easy-parts">' + rows + '</div>' : '';
   }
 
+  // Of these two a screen has one, in its place: copied, hidden or put behind
+  // another they make no screen. More tools still does all of it.
+  const STAYS_PUT = ['airline-brand', 'counter-status'];
+
   // what is not on the picture: the hidden parts, and the deleted parts of its kind
   function hiddenParts() {
     const off = documentModel.modules.filter(function (module) { return module.enabled === false; }).map(function (module) { return { id: module.id, name: PLAIN_NAMES[module.type] || module.type }; });
@@ -3741,7 +3775,7 @@
     if (['text', 'clock', 'box', 'image'].indexOf(type) !== -1) {
       html += '<h3>Size</h3>' + choiceRow('size', SIZES, sizeNow(module));
     }
-    if (documentModel.modules.length > 1) {
+    if (documentModel.modules.length > 1 && STAYS_PUT.indexOf(type) === -1) {
       html += '<h3>Where things overlap</h3><div class="easy-row"><button type="button" class="easy-button" data-easy="front">Put in front</button><button type="button" class="easy-button" data-easy="behind">Put behind</button></div>';
     }
     return html;
@@ -3769,7 +3803,7 @@
     const hidden = module ? [] : hiddenParts();
     box.innerHTML = '<div class="easy-panel-main">' + (module
       ? '<button type="button" class="easy-link board-up" data-easy="up">← All parts</button><h2>' + escapeHTML(PLAIN_NAMES[module.type] || moduleDefinition(module).label) + '</h2>' + partControls(module) +
-        '<div class="easy-row easy-part-foot"><button type="button" class="easy-button" data-easy="copy">Copy</button><button type="button" class="easy-button" data-easy="hide">Hide</button><button type="button" class="easy-button easy-bad" data-easy="delete">Delete</button></div>'
+        '<div class="easy-row easy-part-foot">' + (STAYS_PUT.indexOf(module.type) === -1 ? '<button type="button" class="easy-button" data-easy="copy">Copy</button><button type="button" class="easy-button" data-easy="hide">Hide</button>' : '') + '<button type="button" class="easy-button easy-bad" data-easy="delete">Delete</button></div>'
       : '<p class="easy-lead">Click anything on the picture to change it.</p>' +
         (documentModel.family === 'checkin' ? checkinList() + pairControls() : '') +
         '<h3>Add</h3><div class="easy-add">' + [['text', 'Words'], ['image', 'Picture'], ['clock', 'Clock'], ['box', 'Colour box']].map(function (item) {
@@ -4069,7 +4103,8 @@
   function showsNow(screen, id) {
     if (screen.design === id) return 'Shows this design now';
     if (screen.design) return 'Shows “' + (cloud.docs[screen.design] || { name: 'another design' }).name + '” now';
-    return 'Shows ' + normalWords(screen) + ' now';
+    // a check-in TV has no board of its own, and a TV added a moment ago still shows its code
+    return screen.board === 'checkin' || tv && tv.added === screen.code ? 'Nothing on it yet' : 'Shows ' + normalWords(screen) + ' now';
   }
 
   function tvWhich(error) {
@@ -4083,7 +4118,7 @@
       return '<button type="button" class="easy-choice" data-tv-code="' + escapeHTML(screen.code) + '" aria-pressed="' + (screen.code === tv.code) + '"><strong>' + escapeHTML(screen.name) + '</strong><small>' + escapeHTML(showsNow(screen, id)) + '</small></button>';
     };
     const also = all.filter(function (screen) { return screen.design === id && screen.code !== tv.code; }).map(function (screen) { return screen.name; });
-    const notes = (picked && picked.board !== family ? '<p class="easy-line">' + escapeHTML(picked.name + ' ' + showsNow(picked, id).replace(/^S/, 's')) + '. It changes to this design.</p>' : '') +
+    const notes = (picked && picked.board !== family ? '<p class="easy-line">' + escapeHTML(picked.name + ' ' + showsNow(picked, id).replace(/^S/, 's').replace(/^N/, 'has n')) + '. It changes to this design.</p>' : '') +
       (picked && also.length ? '<p class="easy-line">' + escapeHTML(also.join(', ')) + (also.length === 1 ? ' shows' : ' show') + ' this design too, and ' + (also.length === 1 ? 'changes' : 'change') + ' with it.</p>' : '');
     easyWindow('Which TV?', (mine.length ? '<div class="easy-list">' + mine.map(row).join('') + '</div>' : cloud.screens ? '<p class="easy-line">No TV of ' + escapeHTML(airportContext.iata) + ' shows ' + (family === 'checkin' ? 'check-in' : SHOWS[family] || 'this') + ' yet.</p>' : '') +
       (others.length ? '<details class="easy-others"' + (picked && picked.board !== family ? ' open' : '') + '><summary>Use a TV that shows something else</summary><div class="easy-list">' + others.map(row).join('') + '</div></details>' : '') +
@@ -4230,7 +4265,7 @@
       easyWindow('Done', '<p class="easy-done">' + escapeHTML(screen.name) + ' shows it within about a minute.</p>' +
         (tv.added === screen.code ? '<p class="easy-line">If the TV still shows a code, it must be ' + escapeHTML(screen.code) + '.</p>' : '') + errorLine(error) +
         '<div class="easy-row"><a class="easy-button" href="' + escapeHTML(lookAddress(screen.gate)) + '" target="_blank" rel="noopener">Look at it</a><button type="button" class="easy-button" data-tv="back">' +
-        ((screen.before || screen).board === 'checkin' ? 'Show the departures instead' : 'Put the normal board back') + '</button></div>', [['Close', close, 'go']]);
+        ((screen.before || screen).board === 'checkin' ? 'Show the flight list instead' : 'Put the normal board back') + '</button></div>', [['Close', close, 'go']]);
       $('#easyDialogBody [data-tv="back"]').addEventListener('click', function () {
         easyBusy('Close');
         putNormalBack(screen, name).then(function (problem) { if (problem) draw(problem); else offDone(screen); });
@@ -4277,6 +4312,10 @@
     $('#easyFull').addEventListener('click', openLivePreview);
     $('#easyPutOn').addEventListener('click', putOnTv);
     $('#easyDialogClose').addEventListener('click', function () { if (!$('#easyDialog').dataset.busy) easyClose(); });
+    ['#easyDialog', '#studioDialog'].forEach(function (id) {
+      $(id).addEventListener('input', typedInWindow);
+      $(id).addEventListener('close', function () { typedHere = ''; });
+    });
     $('#easyDialog').addEventListener('cancel', function (event) { if (event.target === this && this.dataset.busy) event.preventDefault(); });
     // closed in any way (Esc, the ×, Back): the words typed in it are saved
     $('#easyDialog').addEventListener('close', function () {

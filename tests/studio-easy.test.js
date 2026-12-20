@@ -71,7 +71,7 @@ function constant(name) {
 function studio(names, constants, given) {
   const box = Object.assign({ NINE, Schema, Render, Boards, JSON, Promise, URLSearchParams, setTimeout, clearTimeout, console,
     // a design on a real board has an editor of its own (studio-board-editor.test.js); nothing here is one
-    boardEditor: null, freshOne: null, onHistory() {}, onBoard: () => Boards.isBoard(box.documentModel), untouched: () => false, keepFresh() {} }, given);
+    typedHere: '', boardEditor: null, freshOne: null, onHistory() {}, onBoard: () => Boards.isBoard(box.documentModel), untouched: () => false, keepFresh() {} }, given);
   vm.createContext(box);
   vm.runInContext((constants || []).map(constant).join('').replace(/\n  const /g, '\n  var ') + names.map((n) => lift(STUDIO, n)).join('\n'), box);
   return box;
@@ -127,7 +127,7 @@ function page() {
 // what the TV step, its windows and its way back are made of, with a server
 // that answers as told and a store that counts what is kept
 const TV_STEP = ['easyWindow', 'easyClose', 'easyBusy', 'errorLine', 'plainRefusal', 'tvNext', 'tvWords', 'tvWhich', 'tvAdd', 'newTvProblem', 'putItOn', 'publishOnce', 'publishedNow', 'notPublished', 'tvDone', 'offDone', 'askOff', 'offWhich', 'tvsWith', 'screensHere',
-  'putNormalBack', 'normalLine', 'normalWords', 'tvLine', 'showsNow', 'loadScreensList', 'wordHome', 'nineFields', 'languagesLeft', 'wordIn', 'mainLanguage', 'languageOf', 'missingWords', 'keepSoon', 'keepNow', 'playAddress', 'lookAddress', 'wireEasyWay', 'signInWindow', 'showHere',
+  'putNormalBack', 'normalLine', 'normalWords', 'tvLine', 'showsNow', 'loadScreensList', 'wordHome', 'nineFields', 'languagesLeft', 'wordIn', 'mainLanguage', 'languageOf', 'missingWords', 'keepSoon', 'keepNow', 'playAddress', 'lookAddress', 'wireEasyWay', 'signInWindow', 'showHere', 'typedInWindow',
   'neverChosen', 'tvAsk', 'tvBack', 'inDesign', 'airlineNow', 'setAirline', 'sayAllAirlines', 'allAirlinesSaid', 'airlineOptions', 'airlinesOf', 'airlineKey', 'noFlightsLine', 'airlineChoices', 'countersOf', 'counterRange', 'commitProp', 'overrideTargetScene', 'overrideEntry'];
 const store = (kept) => ({ getItem: (k) => (k in kept ? kept[k] : null), setItem(k, v) { kept[k] = String(v); }, removeItem(k) { delete kept[k]; } });
 function tvStep(doc, screens, given) {
@@ -262,6 +262,7 @@ test('Delete asks first, says what the TVs do, and takes the design off the airp
   assert.match(lift(STUDIO, 'openMenu'), /askDelete\(id\)/);
   assert.match(lift(STUDIO, 'askDelete'), /'Keep it'/);
   assert.match(lift(STUDIO, 'askDelete'), /shows it now and goes back to ' \+ normalWords\(screen\)/, 'what each TV will show, by name');
+  assert.match(lift(STUDIO, 'askDelete'), /'The design is gone for good\.<\/p>'/, 'what is gone is the design, not what the TV shows');
   const calls = [];
   let kept = [{ id: 'x' }, { id: 'y' }];
   const box = studio(['removeDesign', 'plainRefusal'], [], {
@@ -310,18 +311,29 @@ test('Esc closes what is on top, one thing at a time, then goes one page back', 
   assert.match(lift(STUDIO, 'goStart'), /saveDraft\(\);\s+showView\('start'\);/, 'the work is kept');
 });
 
-test('Esc in a field only leaves the field; an open window closes itself', () => {
-  const run = (target, open) => {
-    const calls = [];
-    const box = studio(['onEscape', 'isField'], [], { $: () => ({ open }), stepBack: () => calls.push('back') });
-    const event = { key: 'Escape', target: Object.assign({ blur: () => calls.push('blur') }, target), preventDefault: () => calls.push('kept') };
+test('Esc: a window nobody typed in closes at the first; typed in, it says so first; a field of the page is only left', () => {
+  const run = (target, open, typed) => {
+    const calls = [], lines = [];
+    const foot = { parentNode: { insertBefore: (line) => lines.push(line.textContent) } };
+    const window = { open: !!open, dataset: {}, querySelector: (q) => (q === '[data-esc]' ? null : foot) };
+    const box = studio(['onEscape', 'isField', 'typedInWindow'], [], { $: (q, at) => at ? at.querySelector(q) : q === '#easyDialog' ? window : { open: false }, stepBack: () => calls.push('back'),
+      document: { createElement: () => ({ dataset: {}, setAttribute() {}, scrollIntoView() {} }) } });
+    const event = { key: 'Escape', target: Object.assign({ blur: () => calls.push('blur'), closest: () => null }, target), preventDefault: () => calls.push('kept') };
+    if (typed) box.typedInWindow(event);
     box.onEscape(event);
-    return calls;
+    return { calls, lines, again() { calls.length = 0; box.onEscape(event); return calls; } };
   };
-  assert.deepEqual(run({ tagName: 'INPUT', type: 'text' }, true), ['kept', 'blur']);
-  assert.deepEqual(run({ tagName: 'TEXTAREA' }, false), ['kept', 'blur']);
-  assert.deepEqual(run({ tagName: 'BODY' }, true), [], 'the browser closes its window');
-  assert.deepEqual(run({ tagName: 'BUTTON' }, false), ['kept', 'back']);
+  const field = { tagName: 'INPUT', type: 'text' };
+  assert.deepEqual(run(field, true).calls, [], 'the cursor is in its field, nothing is typed: the browser closes the window');
+  assert.deepEqual(run({ tagName: 'SELECT' }, true).calls, []);
+  const typed = run(field, true, true);
+  assert.deepEqual([typed.calls, typed.lines], [['kept', 'blur'], ['This is not kept yet. Press Esc again to close.']]);
+  assert.deepEqual(typed.again(), [], 'the second one closes it');
+  assert.deepEqual(run({ tagName: 'BUTTON' }, true, true).calls, ['kept'], 'also with the cursor on a button');
+  assert.deepEqual(run(Object.assign({ }, field, { closest: () => ({}) }), true, true).calls, [], 'words in the languages are kept as they are typed');
+  assert.deepEqual(run({ tagName: 'TEXTAREA' }, false).calls, ['kept', 'blur']);
+  assert.deepEqual(run({ tagName: 'BODY' }, true).calls, [], 'the browser closes its window');
+  assert.deepEqual(run({ tagName: 'BUTTON' }, false).calls, ['kept', 'back']);
   assert.match(STUDIO, /document\.addEventListener\('keydown', onEscape\);/);
   assert.doesNotMatch(lift(STUDIO, 'openLivePreview'), /addEventListener\('keydown'/, 'one place hears Esc');
 });
@@ -330,7 +342,7 @@ test('Esc in a field only leaves the field; an open window closes itself', () =>
 
 const panelBox = (doc) => studio(
   ['partControls', 'wordControl', 'languageLine', 'languagesLeft', 'wordIn', 'logoControl', 'swatches', 'choiceRow', 'sizeNow', 'nearestSize', 'countersOf', 'counterRange', 'counterControls', 'airlineOptions', 'airlinesOf', 'airlineKey', 'noFlightsLine', 'airlineChoices', 'airlineNow', 'mainLanguage', 'languageOf', 'hiddenParts'],
-  ['PLAIN_NAMES', 'WORD_LABELS', 'PART_LABELS', 'COLOURS', 'SIZES', 'WORD_SIZES', 'BOX_SIZES', 'COUNTERS_MOST', 'MAIN_CODES'],
+  ['PLAIN_NAMES', 'WORD_LABELS', 'PART_LABELS', 'COLOURS', 'SIZES', 'WORD_SIZES', 'BOX_SIZES', 'COUNTERS_MOST', 'MAIN_CODES', 'STAYS_PUT'],
   { documentModel: doc, escapeHTML: Render.escapeHTML, previewLanguage: 'en', window: SHARED }
 );
 
@@ -349,6 +361,40 @@ test('the simple panel speaks plainly: no pixels, percentages, tokens or Studio 
   assert.match(lift(STUDIO, 'renderEasyPanel'), /Click anything on the picture to change it\./);
   for (const word of ['Words', 'Picture', 'Clock', 'Colour box']) assert.ok(lift(STUDIO, 'renderEasyPanel').includes("'" + word + "'"), word);
   assert.match(lift(STUDIO, 'renderEasyPanel'), /<h3>Background<\/h3>/);
+});
+
+test('the counters and the band of the airline have no Copy, Hide, in front or behind: one of each, in its place; Delete can be taken back', () => {
+  const doc = design('checkin', 'A', 'a');
+  const foot = (type) => {
+    const panel = { dataset: {}, contains: () => false, innerHTML: '' };
+    const box = panelBox(doc);
+    Object.assign(box, { view: 'simple', document: {}, $: () => panel, selectedModule: () => doc.modules.find((m) => m.type === type), moduleDefinition: () => ({ label: '' }), bindEasyPanel() {} });
+    require('node:vm').runInContext(lift(STUDIO, 'renderEasyPanel'), box);
+    box.renderEasyPanel(true);
+    return [...panel.innerHTML.matchAll(/data-easy="(copy|hide|delete|front|behind)"/g)].map((m) => m[1]);
+  };
+  for (const type of ['airline-brand', 'counter-status']) {
+    assert.deepEqual(foot(type), ['delete'], type);
+    const kept = doc.modules;
+    doc.modules = kept.filter((m) => m.type !== type);
+    assert.ok(plain(panelBox(doc).hiddenParts()).some((part) => part.type === type), 'deleted, it can be shown again');
+    doc.modules = kept;
+  }
+  assert.deepEqual(foot('flight-assignment'), ['front', 'behind', 'copy', 'hide', 'delete']);
+  for (const action of ['data-action="duplicate"', 'data-action="remove"']) assert.ok(STUDIO.includes(action), 'More tools has it: ' + action);
+});
+
+test('"Example flights" stands under the picture only where there are flights on it', () => {
+  const { showsFlights } = studio(['showsFlights'], ['FLIGHT_PARTS'], {});
+  for (const family of ['fids', 'gids', 'bids', 'checkin', 'baggage']) assert.equal(showsFlights(design(family, 'A', 'a').modules), true, family);
+  const doc = design('checkin', 'A', 'a');
+  doc.modules.find((m) => m.type === 'flight-assignment').enabled = false;
+  assert.equal(showsFlights(doc.modules), false);
+  assert.equal(showsFlights([]), false, 'an empty screen');
+  assert.equal(showsFlights([{ type: 'text', props: { text: { en: 'Welcome' } } }]), false);
+  assert.equal(showsFlights([{ type: 'text', props: { text: { en: 'To {flight.destination}' } } }]), true);
+  assert.match(lift(STUDIO, 'renderCanvas'), /\$\('\.easy-example'\)\.hidden = !onBoard\(\) && !showsFlights\(/);
+  assert.match(HTML, /<p class="easy-example">Example flights\./);
 });
 
 test('nothing left the Studio: More tools opens all of it, with a way back, and the choice is remembered', () => {
@@ -767,7 +813,7 @@ const whole = (family, name, id) => {
 };
 
 test('on a TV of each kind and back: the board, the gate, and the name it had; three presses publish and send once', async () => {
-  const shows = { GATE44: 'its gate', HALL22: 'the flight list', BAGS23: 'the baggage list', DESK24: 'the departures' };
+  const shows = { GATE44: 'its gate', HALL22: 'the flight list', BAGS23: 'the baggage list', DESK24: 'the flight list' };
   for (const code of Object.keys(TVS())) {
     const screens = TVS(), was = plain(screens[code]);
     const step = tvStep(whole('checkin', 'Desk', 'a'), screens);
@@ -779,7 +825,7 @@ test('on a TV of each kind and back: the board, the gate, and the name it had; t
     await soon(); await soon(); await soon();
     assert.equal(step.title(), 'Done', code);
     assert.deepEqual(step.sent, ['publish', ['PUT /api/screens/' + code, { name: was.name, airport: 'YQM', board: 'checkin', gate: '', design: 'a' }]], 'one press, one publish');
-    const back = step.button(code === 'DESK24' ? 'Show the departures instead' : 'Put the normal board back');
+    const back = step.button(code === 'DESK24' ? 'Show the flight list instead' : 'Put the normal board back');
     back.click(); back.click();
     await soon(); await soon();
     assert.deepEqual(step.sent[2], ['PUT /api/screens/' + code, { name: was.name, airport: 'YQM', board: was.board, gate: was.gate, design: null }], 'its own board and gate; belt and choices are the server\'s to put back');
@@ -817,7 +863,7 @@ test('off a TV at any time after: from the design\'s own menu and from Which TV?
   // two TVs: which one first
   step.box.offWhich('a');
   assert.equal(step.title(), 'Take it off which TV?');
-  assert.match(step.says(), /Gate 4 Goes back to its gate Porter desk Goes back to the departures/);
+  assert.match(step.says(), /Gate 4 Goes back to its gate Porter desk Goes back to the flight list/);
   step.$('#easyDialogBody [data-off="0"]').click();
   assert.equal(step.title(), 'Take it off Gate 4?');
   assert.match(step.says(), /Gate 4 goes back to its gate\. Your design is kept\./);
@@ -844,11 +890,16 @@ test('off a TV at any time after: from the design\'s own menu and from Which TV?
   assert.match(menu, /if \(on\.length === 1\) askOff\(on\[0\]\); else offWhich\(id\);/);
 });
 
-test('a check-in TV without a design shows the departures, and is never said to show check-in', () => {
+test('a check-in TV without a design has nothing on it yet, as a TV that was just added; the board it goes back to has one name', () => {
   const step = tvStep(whole('checkin', 'Desk', 'a'), {});
   const now = (line) => step.box.showsNow(step.box.tvLine('X', line), 'a');
-  assert.equal(now({ name: 'D', board: 'checkin' }), 'Shows the departures now');
+  assert.equal(now({ name: 'D', board: 'checkin' }), 'Nothing on it yet');
   assert.equal(now({ name: 'D', board: 'gids', gate: '4' }), 'Shows its gate now');
+  step.box.tv.added = 'X';
+  assert.equal(now({ name: 'D', board: 'gids', gate: '4' }), 'Nothing on it yet', 'added a moment ago');
+  step.box.tv.added = '';
+  assert.equal(step.box.normalWords({ board: 'checkin' }), step.box.normalWords({ board: 'fids' }), 'the same board');
+  assert.doesNotMatch(STUDIO, /[Tt]he departures (instead|now)|'[Tt]he departures'/);
   assert.equal(now({ name: 'D', board: 'checkin', design: 'a' }), 'Shows this design now');
   step.box.cloud.docs.b = { name: 'Winter' };
   assert.equal(now({ name: 'D', board: 'checkin', design: 'b' }), 'Shows “Winter” now');
