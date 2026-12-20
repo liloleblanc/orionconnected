@@ -933,6 +933,12 @@ return {scrolls:b.scrollHeight>b.clientHeight+40,count:all.length,under:all.filt
     await s.press('Put it on a TV', '.easy-bar'); await s.window('Which TV?');
     await s.js('history.back()'); await s.till('the window is gone', () => s.js(`!document.querySelector('dialog[open]')`));
     assert.equal((await s.state()).start, false);
+    // another screen opened before the browser has gone back: it stays open, and Back still leads to the start page
+    await s.js(`new Promise(function(done){addEventListener('popstate',function(){setTimeout(done,0);},{once:true});document.querySelector('#easyHome').click();document.querySelector('[data-make="bids"]').click();})`);
+    assert.equal((await s.state()).start, false, 'nobody is sent back to the start page'); await s.opened();
+    await s.part('Letters'); assert.equal(await s.js('location.search'), '?ap=YQM', 'nothing changed yet: the address names no design');
+    await s.js('history.back()'); await s.till('the start page', async () => (await s.state()).start);
+    await open(); await s.till('the address names it again', () => s.js(`new URLSearchParams(location.search).get('design')===${JSON.stringify(id)}`));
     await s.home();
   });
 

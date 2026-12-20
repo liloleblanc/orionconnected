@@ -2927,11 +2927,18 @@
   // Esc and "All screens" do: opening a design adds one step to the history
   // of the tab, and the step behind it is the start page.
   function editing() { try { return !!history.state && history.state.studio === 'edit'; } catch (error) { return false; } }
+  let leaving = false;         // the step back of "All screens" is under way: the browser takes a moment for it
   function enterEditing() {
     if (editing()) return;
     try { nameAddress(''); history.pushState({ studio: 'edit' }, '', location.href); } catch (error) {}
   }
   function onHistory() {
+    if (leaving) {
+      leaving = false;
+      // a design opened in that moment stays open, with a step of its own
+      if (view !== 'start') { enterEditing(); nameAddress(untouched() ? '' : documentModel.id); }
+      return;
+    }
     if (editing()) {
       // Forward: the design it names again, when it is still there
       const id = new URLSearchParams(location.search).get('design') || '';
@@ -2968,7 +2975,7 @@
     $('#studioApp').classList.toggle('is-simple', next === 'simple');
     $('#studioApp').classList.toggle('is-board', onBoard());
     closeSection();
-    if (next === 'start') { if (editing()) history.back(); else nameAddress(''); renderStart(); window.scrollTo(0, 0); return; }
+    if (next === 'start') { if (!leaving) { if (editing()) { leaving = true; history.back(); } else nameAddress(''); } renderStart(); window.scrollTo(0, 0); return; }
     if (was !== next) {
       selectedModuleId = firstPick();
       // the simple view shows and changes the design itself, not a state of it
