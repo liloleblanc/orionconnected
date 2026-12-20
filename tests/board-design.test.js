@@ -261,6 +261,17 @@ test('a design is published with its added words in all nine languages, and with
   const doc = design('fids', {}, [text()]); assert.equal((await w.put(doc)).status, 200); assert.equal((await w.publish(doc)).status, 200);
 });
 
+test('a picture block may wait for its picture in a draft, and is not published without one', async () => {
+  const w = await studio(), board = boardDesign();
+  for (const f of ['fids', 'gids', 'bids']) {
+    const pic = { id: 'pic', type: 'image', place: f === 'gids' ? 'card' : 'left', span: 1, props: {} }, doc = design(f, {}, [pic]);
+    const r = await w.put(doc); assert.equal(r.status, 200, 'a draft');
+    assert.ok(board.check(f, r.json.document).error, 'a TV would go back to its usual board');
+    const p = await w.publish(doc); assert.equal(p.status, 422, f + ' ' + JSON.stringify(p.json)); assert.deepEqual(p.json.missing.map((m) => [m.module, m.prop]), [['pic', 'src']]);
+    assert.equal((await w.put(design(f, {}, [{ ...pic, enabled: false }]))).status, 200); assert.equal((await w.publish(doc)).status, 200, 'one that is off is not on the board');
+  }
+});
+
 test('a board design is a flight list, a gate or a belt, without states of its own; what it is made on never changes once it is published', async () => {
   const w = await studio();
   assert.equal((await w.put(design('fids', {}, [], { base: 'player' }))).status, 400);
