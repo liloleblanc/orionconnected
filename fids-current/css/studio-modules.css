@@ -234,7 +234,7 @@
    Its four colours (--ck-b1 to --ck-b4) and where each stands are worked out
    with the words and the logo on it (js/studio-render.js ckLight) */
 .ck-head.is-airport{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;border-start-start-radius:3em;color:#fff;
-  background:linear-gradient(100deg,var(--ck-b1) 0%,var(--ck-b1) var(--ck-s1),var(--ck-b2) var(--ck-m1),var(--ck-white) var(--ck-w1),var(--ck-white) var(--ck-w2),var(--ck-b3) var(--ck-m2),var(--ck-b4) var(--ck-s2),var(--ck-b4) 100%)}
+  background:linear-gradient(var(--ck-turn,100deg),var(--ck-b1) 0%,var(--ck-b1) var(--ck-s1),var(--ck-b2) var(--ck-m1),var(--ck-white) var(--ck-w1),var(--ck-white) var(--ck-w2),var(--ck-b3) var(--ck-m2),var(--ck-b4) var(--ck-s2),var(--ck-b4) 100%)}
 .ck-silk{position:absolute;inset:0;background:url("/logos/Backgrounds/banner-silk-mirror.jpg?v=1") center/cover no-repeat;mix-blend-mode:overlay;opacity:.8}
 .ck-silk::after{content:"";position:absolute;inset:0;background:inherit;mix-blend-mode:screen;opacity:.18}
 .ck-head.is-airport>*{position:relative}
@@ -244,7 +244,7 @@
 .is-airport .ck-words{text-align:start;font-weight:800;line-height:1.04}
 .is-airport .ck-apmark{justify-self:center;text-align:center;color:#0D2440}
 .is-airport .ck-apmark{margin-inline:1.2em}
-.is-airport .ck-apmark img{height:10.2em;max-width:var(--ck-logo,24em);margin:0 auto}
+.is-airport .ck-apmark img{height:var(--ck-logo-h,10.2em);max-width:var(--ck-logo,24em);margin:0 auto}
 .is-airport.has-desks .ck-clock{font-size:5.6em}
 .is-airport.has-desks .ck-date,.is-airport.has-desks .ck-range{margin-top:.28em;line-height:1.12}
 .ck-apmark.is-name b{display:block;font-size:5em;font-weight:900;line-height:1}
@@ -264,6 +264,8 @@
 .is-airport>.ck-ribbon{position:absolute;height:.7em;background:linear-gradient(90deg,#9FC4E8,#FFF 35%,#C9DDF0 60%,#7FA9D4)}
 .ck-head.is-airport.is-tall{grid-template-columns:auto minmax(0,1fr);grid-template-rows:14.5em minmax(0,1fr);background:linear-gradient(var(--ck-turn,100deg),var(--ck-white) 0%,var(--ck-white) var(--ck-w2),var(--ck-b3) var(--ck-m2),var(--ck-b4) var(--ck-s2),var(--ck-b4) 100%)}
 [data-direction="rtl"] .ck-head.is-airport.is-tall{--ck-turn:260deg}
+/* (the wide one leans the other way there, as the words do: its colours stay) */
+[data-direction="rtl"] .ck-head.is-airport:not(.is-tall){--ck-turn:80deg}
 .is-airport.is-tall .ck-apmark{grid-column:1;grid-row:1;justify-self:start;margin-inline-start:3.4em}
 .is-airport.is-tall .ck-now{grid-column:2;grid-row:1}
 .is-airport.is-tall .ck-date{font-size:2.5em}

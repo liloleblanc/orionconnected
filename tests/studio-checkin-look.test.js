@@ -474,6 +474,15 @@ test('one flight is told on the cards of the gate sign, two and more in rows, at
   assert.doesNotMatch(open, /Something new/, 'a status the boards have no word for is not on a TV');
 });
 
+// what the boards have on a day, for every airport they know
+function boardDays() {
+  const AP = new Function(CORE.slice(CORE.indexOf('const AP = {'), CORE.indexOf('\n};\n', CORE.indexOf('const AP = {')) + 3) + 'return AP;')();
+  const countryOf = new Function(CORE.slice(CORE.indexOf('const _IATA_CC_GROUPS = {'), CORE.indexOf('\n}\n', CORE.indexOf('function airportCountry(')) + 2) + 'return airportCountry;')();
+  const board = new Function('AP', 'location', 'FidsRemembrance', 'airportCountry', ['fidsLocalDateKey', '_fidsAirportYmd', '_fidsChristmasOn', '_fidsNewYearOn', '_fidsNewYearEveLook', '_fidsHolidayFor'].map((name) => cut('\nfunction ' + name + '(').text).join('\n') + '\nreturn _fidsHolidayFor;')(
+    AP, { search: '' }, require('../fids-current/js/remembrance.js'), countryOf);
+  return { AP, board };
+}
+
 test('the winter snow falls from 1 to 30 December where the boards have it', () => {
   const off = Object.keys(vm.runInNewContext('(' + /var OFF = (\{[^}]*\})/.exec(cut('\nfunction _fidsChristmasOn(').text)[1] + ')'));
   assert.deepEqual(T.noChristmas.split(' ').sort(), off.sort());
@@ -487,17 +496,22 @@ test('the winter snow falls from 1 to 30 December where the boards have it', () 
   const at = (iata, timezone, country) => snow('2026-12-20T12:00:00Z', { id: iata.toLowerCase(), iata, name: iata, timezone, country });
   assert.equal(at('MIA', 'America/New_York'), true);
   assert.equal(at('HND', 'Asia/Tokyo', 'JP'), false);
-  assert.equal(at('HND', 'Asia/Tokyo'), false, 'no country known: none, as on the boards');
+  // a design does not always say the country: each airport of the boards has what its list has
+  const { AP, board } = boardDays();
+  let on = 0, none = 0;
+  for (const iso of ['2026-12-15T12:00:00Z', '2026-11-30T12:00:00Z']) for (const iata of Object.keys(AP)) {
+    const want = board(iata, new Date(iso)) === 'christmas-snow';
+    assert.equal(snow(iso, { id: iata.toLowerCase(), iata, name: iata, timezone: AP[iata].tz }), want, iata + ' ' + iso);
+    if (want) on += 1; else if (iso.startsWith('2026-12')) none += 1;
+  }
+  assert.ok(on > 200 && none > 20, on + ' and ' + none);
 });
 
 test('New Year, 31 December and 1 January: the boards\' own airports and days, their art and no words; the snow before it as it was', () => {
   // the rule: the same countries, and for every airport of the boards the same answer
   const off = Object.keys(vm.runInNewContext('(' + /var OFF = (\{[^}]*\})/.exec(cut('\nfunction _fidsNewYearOn(').text)[1] + ')'));
   assert.deepEqual(T.noNewYear.split(' ').sort(), off.sort());
-  const AP = new Function(CORE.slice(CORE.indexOf('const AP = {'), CORE.indexOf('\n};\n', CORE.indexOf('const AP = {')) + 3) + 'return AP;')();
-  const countryOf = new Function(CORE.slice(CORE.indexOf('const _IATA_CC_GROUPS = {'), CORE.indexOf('\n}\n', CORE.indexOf('function airportCountry(')) + 2) + 'return airportCountry;')();
-  const board = new Function('AP', 'location', 'FidsRemembrance', 'airportCountry', ['fidsLocalDateKey', '_fidsAirportYmd', '_fidsChristmasOn', '_fidsNewYearOn', '_fidsNewYearEveLook', '_fidsHolidayFor'].map((name) => cut('\nfunction ' + name + '(').text).join('\n') + '\nreturn _fidsHolidayFor;')(
-    AP, { search: '' }, require('../fids-current/js/remembrance.js'), countryOf);
+  const { AP, board } = boardDays();
   const codes = Object.keys(AP);
   assert.ok(codes.length > 200);
   let on = 0;

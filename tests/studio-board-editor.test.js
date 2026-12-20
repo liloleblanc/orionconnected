@@ -190,6 +190,13 @@ test('the usual of an airport is read from its settings; in Quebec French comes 
   assert.deepEqual([usual.theme, usual.font, usual.rowSize, usual.langs, usual.hideWeather], ['mist', 'cabinet', 'large', ['en', 'fr'], true]);
   assert.equal(Board.usualOf('fids', 'YUL', { langs: ['en', 'fr'] }, Strings).langs[0], 'fr');
   assert.equal(Board.usualOf('fids', 'YQM', null, Strings).langs.length, 2, 'settings that cannot be read are no reason to stop');
+  // an airport whose rows are in the colours of its logo: those are its usual,
+  // and its ready look without them is a choice like the others
+  const logo = { rowOdd: '#002742', rowEven: '#003a63', text: '#ffffff' }, list = Board.usualOf('fids', 'YQM', { theme: 'tus-teal' }, Strings, logo);
+  assert.deepEqual(plain(list.paint), { bg: '#0d4d8b', rowOdd: '#002742', rowEven: '#003a63', text: '#ffffff', hdrText: '#ffffff' }); assert.equal(list.theme, '');
+  assert.equal(Board.beltOfList(list.paint).rowOdd, '#002742', 'the belt as the flight list is as that one');
+  const belt = Board.usualOf('bids', 'YQM', { theme: 'tus-teal' }, Strings, logo);
+  assert.deepEqual(plain(belt.paint), plain(Board.usualOf('bids', 'YQM', { theme: 'tus-teal' }, Strings).paint), 'its own usual colours stay');
 });
 
 test('the colour sets of an airport: each look once, each with a name of its own', () => {
@@ -591,6 +598,24 @@ test('the editor of the real boards, in a browser', { timeout: 600000 * PACE }, 
     await s.press('Colour sets saved for YQM'); await s.window('Harbour');
     assert.deepEqual((await tiles()).filter((x) => x[1]), [['Set 17', true]], 'the one in use is shown first'); assert.equal((await tiles()).length, 12);
     await s.press('Cancel', 'dialog[open]'); await s.home();
+  });
+
+  await t.test('where the rows are in the colours of the logo, the usual is drawn so, and own colours begin so', async () => {
+    const url = R2 + 'mark.svg';
+    s.record = { rowPalette: 'airport', logo: { url } };
+    try {
+      // (the logo has been read before: the page finds its colours as it opens)
+      await s.go(); await s.js(`localStorage.setItem('fids_logo_palette3_YQM',${JSON.stringify(JSON.stringify({ url, pal: ['#004473', '#1b75bc', '#1b9ad6', '#005580'] }))})`); await s.fresh();
+      await s.make('fids'); await s.part('Colours');
+      const drawn = (name) => s.js(`(function(b){return [].map.call(b.querySelectorAll('.board-paint>i'),function(i){return getComputedStyle(i).backgroundColor;}).slice(0,2);})([].find.call(document.querySelectorAll('#easyPanel .board-tile'),function(b){return b.textContent===${JSON.stringify(name)};}))`);
+      const dark = ['rgb(0, 39, 66)', 'rgb(0, 58, 99)'];
+      await s.till('the rows of the logo', async () => JSON.stringify(await drawn('The usual')) === JSON.stringify(dark));
+      assert.deepEqual(await drawn('My own colours'), dark);
+      await s.press('My own colours');
+      const own = (await s.now()).changes.customColors;
+      assert.deepEqual([own.rowOdd, own.rowEven], ['#002742', '#003a63'], 'nothing jumps on the picture');
+      await s.home();
+    } finally { s.record = null; await s.js(`localStorage.removeItem('fids_logo_palette3_YQM')`); }
   });
 
   await t.test('the Earth is back when the map or a picture is undone, on the picture and in the small ones', async () => {

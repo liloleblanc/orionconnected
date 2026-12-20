@@ -4700,6 +4700,7 @@
       pickPicture: function (then, allowed) { openAssetPicker(then, '', allowed); },
       library: function (then) { readLibrary().then(then); },
       upload: pictureFromHere, mayUpload: function () { return cloud.role === 'admin'; },
+      logoRows: function () { return Render.logoRows(airportContext.iata); },
       config: function () { return api('GET', '/api/airport-config/' + encodeURIComponent(airportContext.iata)).then(function (answer) { return answer.status === 200 ? answer.data : null; }); }
     });
   }
@@ -4816,10 +4817,11 @@
   document.addEventListener('keydown', onKeyDown);
   document.addEventListener('keydown', onEscape);
   // the renderer says "resize" too when the record of the airport came in: the
-  // small pictures take it, and the panel its two languages
+  // small pictures take it, and the panel its two languages. Not while
+  // something is being dragged in More tools: it is drawn when it is let go.
   window.addEventListener('resize', function () {
     if (view === 'start') { drawCheckinPictures(); return; }
-    if (view !== 'simple') { updateZoomLabel(); return; }
+    if (view !== 'simple') { if (pointerState.mode) updateZoomLabel(); else { renderCanvas(); renderScenes(); } return; }
     renderCanvas();
     const pair = $('#easyPanel').dataset.pair;
     if (pair && !onBoard() && pair !== checkinPair(documentModel).join()) renderEasyPanel();

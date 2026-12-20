@@ -270,18 +270,20 @@
   }
 
   // what the board of the airport has by itself, read from its settings
-  function usualOf(family, iata, config, strings) {
+  // (fromLogo: the rows it has from its logo, where it chose so)
+  function usualOf(family, iata, config, strings, fromLogo) {
     const cfg = plain(config) ? config : {};
     const look = cfg.theme === 'custom' ? null : LOOKS.filter(function (item) { return item.value === cfg.theme; })[0] || LOOKS[0];
     const own = plain(cfg.customColors) ? cfg.customColors : {};
     const paint = {};
     COLOUR_KEYS.fids.forEach(function (key) { paint[key] = look ? look.paint[key] : /^#[0-9a-f]{6}$/i.test(own[key] || '') ? own[key].toLowerCase() : LOOKS[0].paint[key]; });
+    if (fromLogo) Object.assign(paint, fromLogo);
     const langs = (Array.isArray(cfg.langs) ? cfg.langs : typeof cfg.langs === 'string' ? cfg.langs.split(',') : []).filter(function (lang) { return strings.LANGS.indexOf(lang) !== -1; }).slice(0, 2);
     const list = langs.length ? langs : strings.defaultLangs(iata).slice(0, 2);
     if (strings.isFrFirst(iata)) list.sort(function (a, b) { return (b === 'fr') - (a === 'fr'); });
     const gate = plain(cfg.gateBg) ? cfg.gateBg.mode : plain(cfg.screenBg) && plain(cfg.screenBg.gids) ? cfg.screenBg.gids.mode : '';
     return {
-      theme: cfg.theme === 'custom' ? 'custom' : look.value, paint: family === 'bids' ? BELT_USUAL : paint, listPaint: paint, langs: list, font: LETTERS.some(function (group) { return group.cuts.some(function (cut) { return cut[0] === cfg.font; }); }) ? cfg.font : 'bricolage',
+      theme: fromLogo ? '' : cfg.theme === 'custom' ? 'custom' : look.value, paint: family === 'bids' ? BELT_USUAL : paint, listPaint: paint, langs: list, font: LETTERS.some(function (group) { return group.cuts.some(function (cut) { return cut[0] === cfg.font; }); }) ? cfg.font : 'bricolage',
       rowSize: SIZES.indexOf(cfg.logoSize) !== -1 ? cfg.logoSize : 'small', logo: plain(cfg.logo) && typeof cfg.logo.url === 'string' ? cfg.logo.url : '', logoSize: plain(cfg.logo) && SIZES.indexOf(cfg.logo.size) !== -1 ? cfg.logo.size : 'large',
       hideWeather: cfg.hideWeather === true, floor: cfg.floor === 'classic' ? 'classic' : 'earth',
       messages: MESSAGES.map(function (item) { return item[0]; }).filter(function (id) { return Array.isArray(cfg.tickerMessages) && cfg.tickerMessages.indexOf(id) !== -1; }),
@@ -417,7 +419,11 @@
 
     function doc() { return host.document(); }
     function active() { return isBoard(doc()) && host.view() === 'simple'; }
-    function facts() { return usual && usual.family === doc().family ? usual.facts : (usual = { family: doc().family, facts: usualOf(doc().family, iata, usualConfig, Strings) }).facts; }
+    function facts() {
+      const rows = usualConfig && host.logoRows ? host.logoRows() : null, family = doc().family;
+      if (!usual || usual.family !== family || !same(usual.rows, rows)) usual = { family: family, rows: rows, facts: usualOf(family, iata, usualConfig, Strings, rows) };
+      return usual.facts;
+    }
     function moduleOf(id) { return doc().modules.filter(function (item) { return item.id === id; })[0] || null; }
     function langs() { return doc().changes.langs || facts().langs; }
 
@@ -1548,7 +1554,13 @@
     }
 
     window.addEventListener('message', heard);
-    window.addEventListener('resize', function () { if (active()) layout(); else refit(); });
+    window.addEventListener('resize', function () {
+      if (!active()) { refit(); return; }
+      layout();
+      // the colours of the airport's logo have come in: the small drawings follow
+      const was = usual;
+      if (page === 'colours' && facts() && usual !== was) panel(true);
+    });
     document.addEventListener('visibilitychange', work);
     const box = $('#easyPanel');
     box.addEventListener('click', onPanelClick);

@@ -2053,7 +2053,7 @@
   function pickLogoSize(code, size) {
     if (size === logoSize()) return Promise.resolve(true);
     // the baggage and air traffic bands follow the size too (display-overrides.css)
-    var change = airportChange('logo-size', code, {}, 'the departures, arrivals, baggage and air traffic boards at ' + place(code));
+    var change = airportChange('logo-size', code, {}, 'the departures, arrivals, baggage, check-in and air traffic boards at ' + place(code));
     change.send = function () {
       return readAirport(code).then(function (cfg) {
         var old = plainObject(cfg.logo), logo = {};

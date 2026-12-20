@@ -21,6 +21,7 @@ const read = (file) => fs.readFileSync(path.join(SITE, file), 'utf8');
 const CORE = read('js/fids-core.js');
 const COPY = read('js/airport-colours.js');
 const CSS = read('css/studio-modules.css');
+const LIST = read('css/display-overrides.css');
 const Colours = require('../fids-current/js/airport-colours.js');
 const Schema = require('../fids-current/js/studio-schema.js');
 
@@ -52,8 +53,10 @@ const LOGO = 'https://pub-e392224bda1a4096843ed05df504ca91.r2.dev/airports/yqm/l
 const YQM = { id: 'yqm', iata: 'YQM', name: 'Greater Moncton Roméo LeBlanc International Airport', timezone: 'America/Moncton' };
 const OWN = { rowOdd: '#004880', rowEven: '#6D88A2', bg: '#0054A3', text: '#E1E1F9' };
 const BLUES = ['#004473', '#1b75bc', '#1b9ad6', '#005580'];
-const DEC = Date.parse('2026-12-20T17:20:05Z'), FEB = Date.parse('2027-02-10T17:20:05Z'), EVE = Date.parse('2026-12-31T21:20:05Z');
+const DEC = Date.parse('2026-12-20T17:20:05Z'), FEB = Date.parse('2027-02-10T17:20:05Z'), EVE = Date.parse('2026-12-31T21:20:05Z'), AUG = Date.parse('2027-08-15T17:20:05Z');
 const ROWS = [['PD 2254', 'Ottawa (YOW)', '3', '2:15 PM', 'On time'], ['AC 651', 'Toronto (YYZ)', '4', '6:05 PM', 'On time']];
+// (a page of its own: what one page was still reading is not the next one's)
+const fresh = () => { delete globalThis.OrionAirportColours; ['studio-render', 'airport-colours'].forEach((name) => { delete require.cache[require.resolve('../fids-current/js/' + name + '.js')]; }); };
 async function page(record, palette, use) {
   const names = ['document', 'fetch', 'Image', 'localStorage', 'Event', 'dispatchEvent', 'OrionStudioRender'];
   const was = names.map((n) => Object.getOwnPropertyDescriptor(globalThis, n));
@@ -61,13 +64,13 @@ async function page(record, palette, use) {
   const set = (n, value) => Object.defineProperty(globalThis, n, { value, configurable: true, writable: true });
   set('document', { addEventListener: (what, fn) => { heard[what] = fn; } });
   set('fetch', async (url) => { seen.asked.push(String(url)); return { ok: true, status: 200, json: async () => record }; });
-  set('Image', class { set src(v) { seen.picture = this; this.at = v; } });
+  set('Image', class { set src(v) { seen.picture = this; seen.pictures = (seen.pictures || 0) + 1; this.at = v; } });
   set('localStorage', { getItem: (k) => kept[k] || null, setItem: (k, v) => { kept[k] = v; } });
   set('Event', class { constructor(type) { this.type = type; } });
   set('dispatchEvent', (e) => { if (e.type === 'resize') seen.drawn += 1; return true; });
   if (palette) kept.fids_logo_palette3_YQM = JSON.stringify({ url: LOGO, pal: palette });
   try {
-    delete require.cache[require.resolve('../fids-current/js/studio-render.js')];
+    fresh();
     const Render = require('../fids-current/js/studio-render.js');
     const draw = (o) => {
       const doc = Schema.newDocument({ family: 'checkin', airport: YQM });
@@ -82,7 +85,7 @@ async function page(record, palette, use) {
     return await use({ draw, seen, arrives, Render });
   } finally {
     names.forEach((n, i) => { if (was[i]) Object.defineProperty(globalThis, n, was[i]); else delete globalThis[n]; });
-    delete require.cache[require.resolve('../fids-current/js/studio-render.js')];
+    fresh();
   }
 }
 const value = (html, name) => (new RegExp('--ck-' + name + ':([^;"]*)').exec(html) || [])[1];
@@ -96,13 +99,16 @@ const RECORD = { theme: 'custom', customColors: OWN, rowPalette: 'airport', logo
 test('the rows and the column titles are in the colours of the logo where the airport chose so, and as before where it did not', async () => {
   const plan = board.plan(BLUES);
   assert.deepEqual([plan.odd, plan.even, plan.head], ['#002742', '#003a63', '#004473'], 'the dark blues of the flight list of Moncton');
-  await page(RECORD, BLUES, ({ draw }) => {
+  await page(RECORD, BLUES, ({ draw, Render }) => {
     const html = draw();
     assert.deepEqual([value(html, 'odd'), value(html, 'even'), value(html, 'odd-ink'), value(html, 'even-ink'), value(html, 'back')], [plan.odd, plan.even, '#FFFFFF', '#FFFFFF', OWN.bg]);
     assert.ok(value(html, 'cols').endsWith(',' + plan.head), value(html, 'cols'));
+    // and the small drawing of the usual look of the flight list has them
+    assert.deepEqual(Render.logoRows('YQM'), { rowOdd: plan.odd, rowEven: plan.even, text: '#ffffff' });
   });
-  for (const record of [{ ...RECORD, rowPalette: '' }, { ...RECORD, rowPalette: undefined }]) await page(record, BLUES, ({ draw }) => {
+  for (const record of [{ ...RECORD, rowPalette: '' }, { ...RECORD, rowPalette: undefined }]) await page(record, BLUES, ({ draw, Render }) => {
     const html = draw();
+    assert.equal(Render.logoRows('YQM'), null);
     assert.deepEqual([value(html, 'odd'), value(html, 'even'), value(html, 'cols')], [OWN.rowOdd, OWN.rowEven, undefined]);
   });
   // it stands over the look of the hour too, as on the board
@@ -110,7 +116,7 @@ test('the rows and the column titles are in the colours of the logo where the ai
   // a logo all in red reads as Cancelled: the column titles alone
   const reds = ['#8e1020', '#c8102e', '#d42341', '#a50d24'], red = board.plan(reds);
   assert.equal(red.rows, false);
-  await page(RECORD, reds, ({ draw }) => { const html = draw(); assert.equal(value(html, 'odd'), OWN.rowOdd); assert.ok(value(html, 'cols').endsWith(',' + red.head)); });
+  await page(RECORD, reds, ({ draw, Render }) => { const html = draw(); assert.equal(Render.logoRows('YQM'), null); assert.equal(value(html, 'odd'), OWN.rowOdd); assert.ok(value(html, 'cols').endsWith(',' + red.head)); });
   assert.match(CSS, /\.ck-cols\{[^}]*background:var\(--ck-cols,linear-gradient\(180deg,#9AA2AC/);
 });
 
@@ -123,8 +129,14 @@ test('the band wears the holiday of the day, else the colours of the logo, else 
     same(four(draw({ at: EVE })), HOLIDAY['new-year'], 'New Year');
     same(four(draw({ at: FEB })), [board.end(BLUES[0]), BLUES[1], BLUES[2], board.end(BLUES[3])], 'a day like any other');
     assert.deepEqual([DEC, EVE, FEB].map((at) => value(head(draw({ at })), 'white')), ['#F5FAFF', '#FFF8E8', '#ffffff']);
+    // the flag of Acadia, the first half of August at Moncton
+    const season = vm.runInNewContext('(' + /var ACADIAN_SEASON = (\{[^}]*\});/.exec(CORE)[1] + ')');
+    assert.deepEqual({ ...season }, { iata: 'YQM', style: 'silk-acadian', tz: 'America/Moncton', month: 8, from: 1, to: 15 });
+    const flag = /body\[data-fids-banner="silk-acadian"\] \.fids-banner \{\s*background: linear-gradient\(100deg,\s*(#\w+) 0%, (#\w+) 18%, (#\w+) 43%, #\w+ 57%, (#\w+) 82%, (#\w+) 100%\)/.exec(LIST);
+    same(four(draw({ at: AUG })), [flag[1], flag[2], flag[4], flag[5]], 'Acadia'); assert.equal(value(head(draw({ at: AUG })), 'white'), flag[3]);
+    assert.doesNotMatch(head(draw({ at: AUG })), /has-snow|has-year/);
+    for (const at of [AUG + 86400000, AUG - 15 * 86400000]) same(four(draw({ at })), [board.end(BLUES[0]), BLUES[1], BLUES[2], board.end(BLUES[3])], new Date(at).toISOString());
   });
-  const LIST = read('css/display-overrides.css');
   await page({ ...RECORD, logo: undefined }, null, ({ draw }) => {
     const bare = four(draw({ at: FEB }));
     bare.forEach((colour, i) => assert.ok(LIST.includes('var(--fids-band-' + (i + 1) + ', ' + colour + ')'), colour));
@@ -144,6 +156,43 @@ test('a logo that is not known yet is read once, as the board reads it, and the 
     assert.equal(seen.drawn, before[0] + 1, 'once');
     arrives(LOGO, 0, 0);
     assert.equal(seen.drawn, before[0] + 1, 'a picture that says no size changes nothing');
+    // the logo a design brought with it is another picture: its shape counts too
+    const known = Render.airportLook('YQM');
+    arrives('data:image/png;base64,AAAA', 1200, 300);
+    assert.notEqual(Render.airportLook('YQM'), known);
+  });
+});
+
+test('a TV that starts before its network reads the logo again, a logo with no colours less and less often', async () => {
+  const clock = Date.now;
+  let later = 0;
+  Date.now = () => clock() + later;
+  try {
+    await page(RECORD, null, async ({ draw, seen }) => {
+      const rest = async () => { for (let i = 0; i < 20; i++) await new Promise((done) => setImmediate(done)); };
+      const fails = async () => { seen.picture.onerror(); await rest(); draw(); await rest(); };
+      const minutes = [];
+      draw(); await rest(); await fails();
+      for (let m = 1; m <= 60; m++) { const before = seen.pictures; later = m * 60000 + 1000; draw(); await rest(); if (seen.pictures > before) { minutes.push(m); await fails(); } }
+      assert.deepEqual(minutes, [1, 3, 7, 15, 25, 35, 45, 55], 'after a minute, then later and later, then every ten');
+      // the network is there: the colours are in with the next reading
+      localStorage.setItem('fids_logo_palette3_YQM', JSON.stringify({ url: LOGO, pal: BLUES }));
+      later = 70 * 60000;
+      assert.equal(value(draw(), 'odd'), board.plan(BLUES).odd);
+      const last = seen.pictures; later = 700 * 60000; draw(); await rest();
+      assert.equal(seen.pictures, last, 'and it is not read again');
+    });
+  } finally { Date.now = clock; }
+});
+
+test('the logo is as large as the airport has it on its boards', async () => {
+  const size = (name) => vm.runInNewContext('(' + /function _fidsApLogoScale\(size\) \{[\s\S]*?\n\}/.exec(CORE)[0] + ')')(name);
+  let wide = Infinity;
+  for (const name of ['large', 'medium', 'small']) await page({ ...RECORD, logo: { url: LOGO, size: name } }, BLUES, ({ draw, arrives }) => {
+    arrives(LOGO, 860, 350);
+    const band = head(draw()), light = parseFloat(value(band, 'w2')) - parseFloat(value(band, 'w1'));
+    assert.equal(value(band, 'logo-h'), (10.2 * size(name)).toFixed(2) + 'em', name);
+    assert.ok(light < wide, name + ': and its light with it'); wide = light;
   });
 });
 
@@ -175,8 +224,10 @@ test('the light is as wide as the logo, the words stand on solid colour on both 
     }
   });
   const rule = /\.ck-head\.is-airport\{[^}]*\}/.exec(CSS)[0];
-  assert.match(rule, /linear-gradient\(100deg,var\(--ck-b1\) 0%,var\(--ck-b1\) var\(--ck-s1\),var\(--ck-b2\) var\(--ck-m1\),var\(--ck-white\) var\(--ck-w1\),var\(--ck-white\) var\(--ck-w2\),var\(--ck-b3\) var\(--ck-m2\),var\(--ck-b4\) var\(--ck-s2\),var\(--ck-b4\) 100%\)/);
-  assert.match(CSS, /\.is-airport \.ck-apmark img\{height:10\.2em;max-width:var\(--ck-logo,24em\)/);
+  assert.match(rule, /linear-gradient\(var\(--ck-turn,100deg\),var\(--ck-b1\) 0%,var\(--ck-b1\) var\(--ck-s1\),var\(--ck-b2\) var\(--ck-m1\),var\(--ck-white\) var\(--ck-w1\),var\(--ck-white\) var\(--ck-w2\),var\(--ck-b3\) var\(--ck-m2\),var\(--ck-b4\) var\(--ck-s2\),var\(--ck-b4\) 100%\)/);
+  assert.match(CSS, /\.is-airport \.ck-apmark img\{height:var\(--ck-logo-h,10\.2em\);max-width:var\(--ck-logo,24em\)/);
   // upright in a language written from the right, the logo and its light are at the right
   assert.match(CSS, /\[data-direction="rtl"\] \.ck-head\.is-airport\.is-tall\{--ck-turn:260deg\}/);
+  // and the wide one leans the other way: the same on both sides, so every stop holds
+  assert.match(CSS, /\[data-direction="rtl"\] \.ck-head\.is-airport:not\(\.is-tall\)\{--ck-turn:80deg\}/);
 });
