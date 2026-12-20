@@ -187,6 +187,12 @@ test('no empty band: the place of a part with nothing to show goes to the flight
   const full = screen(desks, { change: hidden(['queue-guidance', 'passenger-message']) }).parts;
   assert.ok(Math.abs(foot(full) - 98) < 0.05 && full['counter-status'].h > 28 && full['flight-assignment'].h > 38);
   assert.ok(full['counter-status'].y >= full['flight-assignment'].y + full['flight-assignment'].h, 'one under the other');
+  // deleted is as hidden, both of them or one of each
+  const deleted = (types) => (doc) => { doc.modules = doc.modules.filter((m) => !types.includes(m.type)); };
+  const places = (parts) => Object.entries(parts).map(([type, p]) => [type, ...[p.x, p.y, p.w, p.h].map((n) => Math.round(n * 100))]);
+  const gone = [deleted(['queue-guidance', 'passenger-message']), (doc) => { hidden(['queue-guidance'])(doc); deleted(['passenger-message'])(doc); }];
+  for (const change of gone) assert.deepEqual(places(screen(desks, { change }).parts), places(full));
+  assert.ok(Math.abs(foot(screen({}, { change: deleted(['counter-status', 'queue-guidance', 'passenger-message']) }).parts) - 98) < 0.05, 'the flights alone fill it');
   const none = screen(desks, { change: hidden(['flight-assignment']) }).parts;
   assert.ok(Math.abs(none['counter-status'].y - 20) < 0.05, 'the counters of a screen without flights start at the top');
   // the places of a design made before, and one where a picture stands in the free place

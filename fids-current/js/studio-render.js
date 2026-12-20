@@ -861,6 +861,8 @@
 
   // ── WHAT IS DRAWN, AND WHERE ────────────────────────────────────────────
   const CK_PARTS = ['flight-assignment', 'counter-status', 'queue-guidance', 'passenger-message'];
+  // a part as a new design has it: its place, and what the editor asks in it
+  function ckMade(type) { return Schema.MODULE_REGISTRY.checkin.find(function (item) { return item.type === type; }) || {}; }
   // a part a TV has nothing to show in: no counters chosen, no words typed
   function ckEmpty(module) {
     const props = module.props || {};
@@ -868,8 +870,8 @@
     if (module.type !== 'queue-guidance') return false;
     return !(typeof props.body === 'string' ? props.body.trim() : props.body && Object.keys(props.body).some(function (code) { return props.body[code]; }));
   }
-  // NO EMPTY BAND: the place of a part with nothing in it, or that staff hid,
-  // goes to the flights and the counters of its column. Nothing else moves:
+  // NO EMPTY BAND: the place of a part with nothing in it, or that staff hid
+  // or deleted, goes to the flights and the counters of its column. Nothing else moves:
   // a place somebody put another part over is that part's, parts that stand
   // over one another are left alone, and the editor shows every part where it
   // is kept, so it can be picked and moved.
@@ -880,6 +882,11 @@
     const box = function (module) { const l = module.layout || {}; return { x: Number(l.x) || 0, y: Number(l.y) || 0, r: (Number(l.x) || 0) + (Number(l.w) || 0), b: (Number(l.y) || 0) + (Number(l.h) || 0) }; };
     const meet = function (a, b) { return a.x < b.r - 0.5 && b.x < a.r - 0.5 && a.y < b.b - 0.2 && b.y < a.b - 0.2; };
     const parts = modules.filter(function (module) { return CK_PARTS.indexOf(module.type) !== -1; });
+    // a part staff deleted gives its place as one they hid does
+    CK_PARTS.forEach(function (type) {
+      const made = ckMade(type);
+      if (made.layout && !parts.some(function (module) { return module.type === type; })) parts.push({ id: '', type: type, layout: made.layout });
+    });
     const free = parts.filter(function (module) {
       return drawn.indexOf(module) === -1 && !drawn.some(function (other) { return meet(box(module), box(other)); });
     });
@@ -906,7 +913,7 @@
     open.forEach(function (here, index) { if (here.length === 1 && (here[0].type === 'flight-assignment' || here[0].type === 'counter-status')) growers.push(index); });
     const column = rows.length ? { x: Math.min.apply(null, rows.map(function (row) { return row.x; })), y: rows[0].y, r: Math.max.apply(null, rows.map(function (row) { return row.r; })), b: rows[rows.length - 1].b } : null;
     const clear = !!column && !others.some(function (module) { return meet(column, box(module)); });
-    const wide = rows.every(function (row) { return row.r - row.x >= 85; });
+    const wide = rows.every(function (row, index) { return !open[index].length || row.r - row.x >= 85; });
     if (growers.length && clear && wide && open.some(function (here) { return !here.length; })) {
       const gap = 2;
       const kept = rows.filter(function (row, index) { return open[index].length; });
@@ -1215,10 +1222,7 @@
   // words and the shape, not by the colour alone. They stand in as many lines
   // as makes the numbers largest with the words still read from far.
   // what the Studio asks where a part has nothing yet (studio-schema.js)
-  function ckAsked(module) {
-    const part = Schema.MODULE_REGISTRY.checkin.find(function (item) { return item.type === module.type; });
-    return part && part.ask || '';
-  }
+  function ckAsked(module) { return ckMade(module.type).ask || ''; }
   function counterStatusContent(module, context) {
     const props = module.props || {};
     if (!countersChosen(props)) {

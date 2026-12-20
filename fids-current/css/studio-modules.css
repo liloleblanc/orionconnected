@@ -240,10 +240,13 @@
 .is-airport .ck-now{min-width:0;display:block;padding-inline-end:5.2em;text-align:end}
 .is-airport .ck-clock{display:block;font-size:7em}
 .is-airport .ck-date,.is-airport .ck-range{display:block;margin-top:.35em;font-size:1.95em;letter-spacing:.01em;white-space:nowrap}
-.is-airport .ck-flakes{top:0;bottom:0;inset-inline-start:calc(var(--ck-s1,32%) - 1%);width:calc(46% - var(--ck-s1,32%))}
-.is-airport .ck-flakes::before{opacity:.85;background-image:url("/holidays/christmas/snowflakes-ice.webp?v=24219")}
-.is-airport .ck-flakes.is-second{inset-inline-start:55%}
-.is-airport .ck-flakes.is-second::before{background-position:72% 40%}
+/* as on the list, the snow stands on both sides of the airport: from the words
+   to the white, and from the white to the clock, over the date */
+.is-airport .ck-flakes{top:0;bottom:0;inset-inline-start:calc(var(--ck-s1,32%) - 1.5%);width:calc(47.5% - var(--ck-s1,32%))}
+.is-airport .ck-flakes::before{max-width:none;opacity:.8;background:url("/holidays/christmas/snowflakes-ice.webp?v=24219") 38% 42%/58em auto;-webkit-mask-image:linear-gradient(90deg,transparent,#000 22%,#000 78%,transparent);mask-image:linear-gradient(90deg,transparent,#000 22%,#000 78%,transparent)}
+.is-airport .ck-flakes.is-second{inset-inline-start:54.5%;width:21.5%;bottom:30%}
+.is-airport.has-desks .ck-flakes.is-second{bottom:47%}
+.is-airport .ck-flakes.is-second::before{background-position:72% 30%;-webkit-mask-image:linear-gradient(90deg,transparent,#000 22%,#000 78%,transparent),linear-gradient(180deg,#000 45%,transparent 96%);-webkit-mask-composite:source-in;mask-image:linear-gradient(90deg,transparent,#000 22%,#000 78%,transparent),linear-gradient(180deg,#000 45%,transparent 96%);mask-composite:intersect}
 .is-airport>.ck-ribbon{position:absolute;height:.7em;background:linear-gradient(90deg,#9FC4E8,#FFF 35%,#C9DDF0 60%,#7FA9D4)}
 .ck-head.is-airport.is-tall{grid-template-columns:auto minmax(0,1fr);grid-template-rows:14.5em minmax(0,1fr);background:linear-gradient(100deg,#F5FAFF 0%,#F5FAFF 26%,var(--ck-accent) 37%,var(--ck-dark) 47%,var(--ck-dark) 100%)}
 .is-airport.is-tall .ck-apmark{grid-column:1;grid-row:1;justify-self:start;margin-inline-start:3.4em}
