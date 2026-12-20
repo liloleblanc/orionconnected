@@ -181,19 +181,47 @@
     return liveDesign ? BoardStrings.frenchFirst(list, airport.iata) : list;
   }
 
+  // v24277 — A CHECK-IN SCREEN SPEAKS TWO LANGUAGES AT A TIME, as the boards
+  // do: those of this TV, or those the design was narrowed to, else those of
+  // the airport (its record, as a board reads them), French first in Quebec.
+  // With more than two, pairs take turns; every other kind shows one.
+  function languageTurns() {
+    const list = languagesShown();
+    if (documentModel.family !== 'checkin') return list.map(function (code) { return [code]; });
+    if (fixedLanguage) return [[fixedLanguage]];
+    let own = list;
+    if (!(tvLanguages && tvLanguages.length) && documentModel.languages.enabled.length >= Schema.LANGUAGES.length) {
+      own = BoardStrings.resolveLangs({ iata: airport.iata, configured: Render.airportRecord(airport.iata).langs }).langs;
+    }
+    own = BoardStrings.frenchFirst(own, airport.iata);
+    const turns = [];
+    for (let at = 0; at < own.length; at += 2) turns.push(own.slice(at, at + 2));
+    return turns;
+  }
+  function activeLanguages() {
+    const turns = languageTurns();
+    return turns[languageIndex % turns.length];
+  }
   function activeLanguage() {
-    if (fixedLanguage) return fixedLanguage;
-    const enabled = languagesShown();
-    return enabled[languageIndex % enabled.length];
+    return fixedLanguage || activeLanguages()[0];
+  }
+  // A check-in screen fills the TV it is on: its canvas takes the shape of
+  // the screen, 16:10 or upright, as a board does. The design is not changed.
+  function canvasShown() {
+    const canvas = documentModel.canvas;
+    const ratio = window.innerWidth / window.innerHeight;
+    if (documentModel.family !== 'checkin' || !(ratio >= 0.5 && ratio <= 2.4)) return canvas;
+    const width = ratio < 1 ? 1080 : 1920;
+    return Object.assign({}, canvas, { width: width, height: Math.round(width / ratio) });
   }
 
   function nextLanguageLabel() {
     if (fixedLanguage) return '';
-    const enabled = languagesShown();
-    if (enabled.length < 2) return '';
+    const turns = languageTurns();
+    if (turns.length < 2) return '';
     // the next language's code alone: the footer chip is on the passenger
     // screen, and 'FR in 12s' was English whatever was showing
-    return enabled[(languageIndex + 1) % enabled.length].toUpperCase();
+    return turns[(languageIndex + 1) % turns.length][0].toUpperCase();
   }
 
   function dataBadge() {
@@ -225,7 +253,8 @@
     turnsDrawn = turnsAt(scene, rows, nowMs);
     const sceneEntry = documentModel.scenes.find(function (item) { return item.id === scene; });
     const badge = dataBadge();
-    const ratio = documentModel.canvas.width / documentModel.canvas.height;
+    const canvas = canvasShown();
+    const ratio = canvas.width / canvas.height;
     frame.hidden = false;
     $('#playerSetup').hidden = true;
     frame.dataset.direction = language.direction;
@@ -233,12 +262,12 @@
     // direction, so Japanese, Chinese and Arabic take their own fonts and
     // Arabic reads right to left (the frame sat under the page's lang="en")
     try { BoardStrings.setLang(frame, language.code); } catch (eL) {}
-    frame.style.aspectRatio = documentModel.canvas.width + ' / ' + documentModel.canvas.height;
+    frame.style.aspectRatio = canvas.width + ' / ' + canvas.height;
     frame.style.width = 'min(100vw, calc(100vh * ' + ratio.toFixed(4) + '))';
     // v24237 — the canvas's own width in design pixels: every module is
     // sized in them (css/studio-modules.css --dp), so a 1920-wide TV draws
     // the type of the boards, whatever size the editor showed it at
-    if (typeof frame.style.setProperty === 'function') frame.style.setProperty('--canvas-w', String(documentModel.canvas.width));
+    if (typeof frame.style.setProperty === 'function') frame.style.setProperty('--canvas-w', String(canvas.width));
     partsOn = Render.partsSince(partsOn, documentModel, scene, nowMs);
     frame.innerHTML = Render.canvasHTML(documentModel, {
       // since when each part is on: how it comes on is drawn once (the Motion
@@ -246,8 +275,9 @@
       since: partsOn,
       airport: documentModel.airport,
       family: documentModel.family,
-      canvas: documentModel.canvas,
+      canvas: canvas,
       language: language.code,
+      languages: activeLanguages(),
       direction: language.direction,
       scene: scene,
       // the scene's name is the operator's; the canvas shows it only in the
@@ -575,6 +605,12 @@
     }
   }
 
+  // the screen of a check-in design changed its shape, or the record of its
+  // airport came in (studio-render.js airportRecord)
+  window.addEventListener('resize', function () {
+    if (documentModel && documentModel.family === 'checkin') drawFrame();
+  });
+
   window.addEventListener('storage', function (event) {
     if (!event.key || liveDesign) return;
     if (event.key.indexOf(PUBLISHED_KEY) === 0) reloadDocument();
@@ -598,11 +634,11 @@
   let rotationCounter = 0;
   setInterval(function () {
     if (!documentModel || fixedLanguage) return;
-    if (languagesShown().length < 2) return;
+    if (languageTurns().length < 2) return;
     rotationCounter += 1;
     if (rotationCounter < (documentModel.languages.rotationSeconds || 12)) return;
     rotationCounter = 0;
-    languageIndex = (languageIndex + 1) % languagesShown().length;
+    languageIndex = (languageIndex + 1) % languageTurns().length;
     drawFrame();
   }, 1000);
 
