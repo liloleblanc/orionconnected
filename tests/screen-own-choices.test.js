@@ -963,3 +963,29 @@ test('Screens list: the choices fit a phone 390 px wide', () => {
   assert.match(CSS, /\.ticks \{ display: grid; grid-template-columns: repeat\(auto-fill, minmax\(230px, 1fr\)\);/);
   assert.ok(230 <= room, 'a gate block tick box fits');
 });
+
+test('the first moment of a TV with a design is already in the languages of the design, when its kept copy has them', () => {
+  const src = read('fids-current', 'js', 'board-strings.js');
+  const boot = (path, search, keep, o) => {
+    const box = {
+      URLSearchParams, resolveLangs: BS.resolveLangs, cleanList: (x) => x, boardLangs: () => null, document: { documentElement: { clientWidth: 0 } }, sessionStorage: mem({}),
+      location: { pathname: path, search }, localStorage: mem(keep), window: { innerWidth: (o && o.width) || 1920, fidsScreenChoices: { langs: () => (o && o.screen) || '' } }
+    };
+    vm.createContext(box);
+    vm.runInContext(lift(src, 'keptDesignLangs') + lift(src, 'bootLangs') + '\nthis.l = bootLangs().join();', box);
+    return box.l;
+  };
+  const copy = (d) => ({ 'oc_board_design:YQM:winter-look': JSON.stringify({ version: 3, document: { family: 'fids', base: 'board', changes: { v: 1, langs: ['de', 'it'] }, modules: [], ...d } }), fids_langs_YQM: 'es,en' });
+  const at = '?ap=YQM&design=winter-look';
+  assert.equal(boot('/fids.html', at, copy()), 'de,it');
+  assert.equal(boot('/fids', at, copy()), 'de,it', 'the address with no .html');
+  assert.equal(boot('/gids', at, copy({ family: 'gids' })), 'de,it'); assert.equal(boot('/bids.html', at, copy({ family: 'bids' })), 'de,it');
+  // who wins: the address, the TV's own choice, the design
+  assert.equal(boot('/fids.html', at + '&langs=fr,en', copy()), 'fr,en'); assert.equal(boot('/fids.html', at, copy(), { screen: 'pt,en' }), 'pt,en');
+  // no copy, another kind of board, a design of the older Studio, no languages in it, a phone, the preview: as if there were no design
+  const none = boot('/fids.html', '?ap=YQM', copy()); assert.equal(none, 'es,en');
+  for (const [p, s, k, o] of [['/fids.html', '?ap=YQM&design=other-look', copy()], ['/gids.html', at, copy()], ['/fids.html', at, copy({ base: undefined })], ['/fids.html', at, copy({ changes: { v: 1 } })], ['/fids.html', at + '&studio=1', copy()],
+    ['/fids.html', '?ap=YQM&design=../x', copy()], ['/fids.html', at, { ...copy(), 'oc_board_design:YQM:winter-look': '{' }], ['/fids.html', at, copy(), { width: 799 }]]) assert.equal(boot(p, s, k, o), none, p + s);
+  // the copy is the one js/board-design.js keeps
+  assert.match(read('fids-current', 'js', 'board-design.js'), /'oc_board_design:' \+ AP \+ ':' \+ ID/);
+});

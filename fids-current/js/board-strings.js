@@ -2500,10 +2500,25 @@
   // fids-core.js decides it (narrower than 700px; fids_mobile_lang once the
   // board's one-time recovery has run, else the phone's own language). A
   // phone's loader greeted in English and French before the board had loaded.
+  // v24278 — a TV that plays a Studio design made on the real board
+  // (?design=) greets in the languages of that design, read from the copy it
+  // keeps of it: js/board-design.js, which plays it, is not there yet (same
+  // key and same widths as there: a phone has its own cards, and no design).
+  function keptDesignLangs(q, iata) {
+    try {
+      var id = q.get('design') || '';
+      if (!iata || !/^[A-Za-z0-9_-]{3,64}$/.test(id) || q.get('studio') === '1') return '';
+      var m = /(gids|bids)(\.html)?$/.exec(String(location.pathname || '')), family = m ? m[1] : 'fids';
+      if ((window.innerWidth || document.documentElement.clientWidth) < (family === 'fids' ? 800 : 700)) return '';
+      var d = (JSON.parse(localStorage.getItem('oc_board_design:' + iata + ':' + id) || 'null') || {}).document;
+      var l = d && d.base === 'board' && d.family === family && d.changes && d.changes.langs;
+      return Array.isArray(l) ? l.join(',') : '';
+    } catch (e) { return ''; }
+  }
   function bootLangs() {
     var L = boardLangs();
     if (L) return cleanList(L);
-    var iata = '', search = '', saved = null, phone = false, phoneSaved = null, screen = '';
+    var iata = '', search = '', saved = null, phone = false, phoneSaved = null, screen = '', design = '';
     try { screen = (window.fidsScreenChoices && window.fidsScreenChoices.langs()) || ''; } catch (e0) {}
     try {
       search = String(location.search || '');
@@ -2512,12 +2527,13 @@
       if (!iata) { try { iata = sessionStorage.getItem('fids_airport') || ''; } catch (e1) {} }
       iata = iata.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4);
       try { saved = localStorage.getItem('fids_langs_' + iata); } catch (e2) {}
+      design = keptDesignLangs(q, iata);
       phone = (window.innerWidth || document.documentElement.clientWidth) < 700;
       if (phone) {
         try { if (localStorage.getItem('fids_lang_recovery_v27_done')) phoneSaved = localStorage.getItem('fids_mobile_lang'); } catch (e3) {}
       }
     } catch (e) {}
-    return resolveLangs({ iata: iata, search: search, screen: screen, saved: saved, phone: phone, phoneSaved: phoneSaved }).langs;
+    return resolveLangs({ iata: iata, search: search, screen: screen, design: design, saved: saved, phone: phone, phoneSaved: phoneSaved }).langs;
   }
   // A loader status line: the board's first language, in capitals, trailing
   // ellipsis ('CHARGEMENT…'); `bare` leaves the ellipsis off ('PORTE 4').

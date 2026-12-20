@@ -167,10 +167,11 @@ const PICS = { orange: '#c8641e', teal: '#148c8c' };
 const LIBRARY = { items: [...Object.keys(PICS), 'whitelogo', 'gone', 'away'].map((id) => ({ id, type: 'image', name: id, url: R2 + id + (id === 'whitelogo' ? '.svg' : '.png') })), updatedAt: 1 };
 const WHITE_LOGO = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 80"><rect x="20" y="20" width="160" height="40" fill="#ffffff"/></svg>';
 const RECORD = { iata: 'YQM', updatedAt: 1, floor: 'classic', langs: ['en'] };
+const WX = {};   // what a test adds to the weather
 // the flights of a TV, in the shape of the feed: Moncton is four hours behind
 const FEED = (() => {
   const row = ([al, num, ap, off, gate, status]) => { const t = Math.round((NOW / 1000 - 4 * 3600 + off * 60) / 300) * 300, d = new Date(t * 1000), h = d.getUTCHours(), at = (h % 12 || 12) + ':' + String(d.getUTCMinutes()).padStart(2, '0') + (h >= 12 ? ' PM' : ' AM'); return { flightId: al + num, airlineCode: al, flightNumber: String(num), airportCode: ap, localTimestamp: t, scheduledTime: at, actualTime: at, status, gate, terminal: null }; };
-  return { flights: [['AC', 649, 'YYZ', 115, '4', 'On Time'], ['PD', 2296, 'YTZ', 150, '3', 'On Time'], ['TS', 186, 'PUJ', 190, '2', 'On Time'], ['PB', 902, 'YDF', 225, '1', 'Cancelled'], ['PD', 2552, 'YHU', 270, '3', 'On Time'], ['AC', 8663, 'YUL', 330, '4', 'On Time']].map(row) };
+  return { row, flights: [['AC', 649, 'YYZ', 115, '4', 'On Time'], ['PD', 2296, 'YTZ', 150, '3', 'On Time'], ['TS', 186, 'PUJ', 190, '2', 'On Time'], ['PB', 902, 'YDF', 225, '1', 'Cancelled'], ['PD', 2552, 'YHU', 270, '3', 'On Time'], ['AC', 8663, 'YUL', 330, '4', 'On Time']].map(row) };
 })();
 const HOST = `<!doctype html><body style="margin:0"><iframe id="f" style="position:fixed;left:0;top:0;border:0;width:${W}px;height:${H}px"></iframe><script>
 window.log=[];var f=document.getElementById('f');addEventListener('message',function(e){if(e.source===f.contentWindow)log.push(e.data);});
@@ -178,7 +179,8 @@ function send(a){f.contentWindow.postMessage(Object.assign({type:'oc-board-desig
 function ans(r){return log.filter(function(m){return (m.event==='applied'||m.event==='refused')&&m.rev===r;})[0]||null;}</script>`;
 // The clock stands still, and what moves by itself stands still or is out of
 // the picture: the falling snow of an icon, the clouds, the Earth.
-const STILL = `(function(){var R=Date;function P(a,b,c,d,e,f,g){if(!(this instanceof P))return new R(${NOW}).toString();var n=arguments.length;if(!n)return new R(${NOW});if(n===1)return new R(a);return new R(a,b,c===undefined?1:c,d||0,e||0,f||0,g||0);}P.prototype=R.prototype;P.now=function(){return ${NOW};};P.parse=R.parse;P.UTC=R.UTC;window.Date=P;
+// A test may move it: window.__ahead, in milliseconds.
+const STILL = `(function(){var R=Date;function P(a,b,c,d,e,f,g){if(!(this instanceof P))return new R(${NOW}).toString();var n=arguments.length;if(!n)return new R(${NOW}+(window.__ahead||0));if(n===1)return new R(a);return new R(a,b,c===undefined?1:c,d||0,e||0,f||0,g||0);}P.prototype=R.prototype;P.now=function(){return ${NOW}+(window.__ahead||0);};P.parse=R.parse;P.UTC=R.UTC;window.Date=P;
 var si=window.setInterval;window.setInterval=function(f,ms){var a=[].slice.call(arguments);if(ms===60000)a[1]=700;return si.apply(window,a);};
 addEventListener('DOMContentLoaded',function(){var s=document.createElement('style');s.textContent='*,*::before,*::after{animation-duration:1ms !important;animation-delay:0s !important;animation-iteration-count:1 !important;transition:none !important}.b5-wxi,.v2-rc-shelf,.v2-rc-shelf *,#ocFloor canvas{visibility:hidden !important}';document.head.appendChild(s);});})();`;
 
@@ -195,7 +197,7 @@ async function open(t) {
     const give = (type, body) => { r.writeHead(200, { 'content-type': type, 'cache-control': 'no-store' }); r.end(body); };
     if (u.pathname === '/frame.html') return give(TYPES['.html'], HOST);
     if (u.pathname === '/logoimg') { const p = picture(u.searchParams.get('u') || ''); if (p) return give(p.type, p.body); r.writeHead(404); return r.end(); }
-    if (u.pathname === '/wxcurrent') return give(TYPES['.json'], JSON.stringify({ current: { temperature_2m: -10, weather_code: 71, is_day: 1, relative_humidity_2m: 70, wind_speed_10m: 12 } }));
+    if (u.pathname === '/wxcurrent') return give(TYPES['.json'], JSON.stringify({ current: { temperature_2m: -10, weather_code: 71, is_day: 1, relative_humidity_2m: 70, wind_speed_10m: 12, ...WX } }));
     let file = path.join(ROOT, path.normalize(decodeURIComponent(u.pathname)));
     if (!fs.existsSync(file) && fs.existsSync(file + '.html')) file += '.html';
     if (!file.startsWith(ROOT) || !fs.existsSync(file) || !fs.statSync(file).isFile()) { r.writeHead(404); return r.end(); }
@@ -556,5 +558,123 @@ test('on a TV: a late answer changes nothing, a picture that is missing leaves n
   await w.till('the gate', () => w.js("location.pathname==='/gids.html'&&document.readyState==='complete'&&!!document.querySelector('#gateView .g8-r1-gate')")); await noted('pic');
   const turns = () => w.js("_buildGateAdSlideList().filter(function(x){return x.type==='ocdesign';}).length");
   assert.equal(await turns(), 0); PICS.never = '#c8641e'; await w.till('the turn of the picture', async () => (await turns()) === 1, 10000);
+  assert.deepEqual(w.errors, []);
+});
+
+// ── REPAIRS OF THE BOARD ITSELF, seen on boards with no design at all ───────
+test('the day and night schedule of an airport: light by day, dark by night, and light again, rows and lettering', { timeout: 120000 }, async (t) => {
+  const w = await open(t); if (!w) return;
+  t.after(() => { delete RECORD.theme; delete RECORD.dayNight; });
+  const ROWS = `(function(){var r=[].filter.call(document.querySelectorAll('#fidsTable tbody tr'),function(x){return !/row-(?!click)[a-z]/.test(x.className.replace('fids-row-clickable',''));}).slice(0,2);return JSON.stringify({theme:document.body.getAttribute('data-fids-theme'),light:document.body.classList.contains('fids-light-board'),rows:r.map(function(x){var d=x.querySelector('td.td-dest');return getComputedStyle(x).backgroundColor+' '+getComputedStyle(d).color;}),name:(document.querySelector('#fidsTable td.td-airline img[src*="wordmark"]').src.match(/-(light|dark)\\./)||[])[1]});})()`;
+  const load = async (rec) => {
+    delete RECORD.theme; delete RECORD.dayNight; Object.assign(RECORD, rec);
+    await w.js('window.__old=1').catch(() => 0); await w.cdp.send('Page.navigate', { url: w.origin + '/fids.html?ap=YQM&holiday=none' });
+    await w.till('the board', () => w.js(`!window.__old&&document.readyState==='complete'&&/AC649/.test(document.getElementById('fidsTable').textContent)&&${READY.fids}`)); await w.js('localStorage.clear()');
+    await w.still(); return JSON.parse(await w.js(ROWS));
+  };
+  // what each of the two looks is on a board that never changes
+  const teal = await load({ theme: 'tus-teal' }), mist = await load({ theme: 'mist' });
+  assert.deepEqual([teal.light, teal.name, mist.light, mist.name], [false, 'light', true, 'dark'], JSON.stringify([teal, mist])); assert.notDeepEqual(teal.rows, mist.rows);
+  // 13:20 in Moncton: mist. At 13:40 the schedule turns to teal, at 14:20 back to mist
+  assert.deepEqual(await load({ theme: 'mist', dayNight: { enabled: true, day: 'mist', night: 'tus-teal', dayStart: '14:20', nightStart: '13:40' } }), mist, 'by day');
+  for (const [what, minutes, look] of [['by night', 25, teal], ['the next day', 65, mist], ['the next night', 25, teal], ['and day again', 0, mist]]) {
+    await w.js('window.__ahead=' + minutes * 60000); let now = null;
+    await w.till(what + ' the rows and the names are those of the look', async () => { now = JSON.parse(await w.js(ROWS)); return JSON.stringify(now) === JSON.stringify(look); }, 8000).catch(() => assert.deepEqual(now, look, what));
+  }
+  assert.deepEqual(w.errors, []);
+});
+
+test('an upright belt sign: the weather stays in its card and no column name runs into the next, in every pair tried', { timeout: 160000 }, async (t) => {
+  const w = await open(t); if (!w) return;
+  const usual = RECORD.langs, flights = FEED.flights;
+  t.after(() => { RECORD.langs = usual; FEED.flights = flights; delete WX.apparent_temperature; });
+  WX.apparent_temperature = -18; FEED.flights = [['AC', 651, 'YYZ', -8, '4', 'On Time'], ['PD', 2298, 'YTZ', 25, '3', 'On Time']].map(FEED.row).concat(flights);
+  await w.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1080, height: 1920, deviceScaleFactor: 1, mobile: false });
+  // the longest words of the weather, and how far anything in the card is past it
+  const LOOK = `(function(){var b=document.querySelector('#baggageView .b5'),ink=function(e){var r=document.createRange();r.selectNodeContents(e);return r.getBoundingClientRect();},c=b.querySelector('.b5-clockwx').getBoundingClientRect(),past=-999;
+    [].forEach.call(b.querySelectorAll('.b5-clock,.b5-date,.b5-deg,.b5-wxc,.b5-feels'),function(e){var r=ink(e);past=Math.max(past,c.left-r.left,r.right-c.right,c.top-r.top,r.bottom-c.bottom);});
+    var h=[].slice.call(b.querySelectorAll('.b5-cols .b5-h')),gaps=h.slice(1).map(function(e,i){return Math.round(ink(e).left-ink(h[i]).right);});
+    return {past:Math.round(past),gaps:gaps,words:b.querySelector('.b5-wxc').textContent,small:Math.min.apply(0,[].map.call(b.querySelectorAll('.b5-wxc,.b5-feels,.b5-h'),function(e){return parseFloat(getComputedStyle(e).fontSize);})),dots:[].map.call(b.querySelectorAll('.b5-h-main > .b5-dot'),function(d){var a=ink(d.previousElementSibling),n=ink(d.nextElementSibling.querySelector('.fx-unit'));return [d.getClientRects().length>0,n.top<(a.top+a.bottom)/2];})};})()`;
+  for (const pair of ['en,fr', 'de,pt', 'en,de']) {
+    RECORD.langs = pair.split(',');
+    await w.js('window.__old=1').catch(() => 0); await w.cdp.send('Page.navigate', { url: w.origin + '/bids.html?ap=YQM&holiday=none&langs=' + pair });
+    await w.till('the belt in ' + pair, () => w.js("!window.__old&&document.readyState==='complete'&&document.fonts.status==='loaded'&&!!document.querySelector('#baggageView .b5-port .b5-row')&&!!document.querySelector('.b5-feels')"));
+    await w.js('localStorage.clear()');
+    const codes = await w.js(`Object.keys(TIO_KEY).sort(function(a,b){var n=function(c){return Math.max.apply(0,langs.map(function(l){return (BoardStrings.bs(TIO_KEY[c],l)||'').length;}));};return n(b)-n(a);}).slice(0,10)`);
+    for (const code of codes) {
+      await w.js(`TOMORROW_WX.YQM.current.code=${+code};dedicatedRenderKey='';renderDedicatedScreen();1`); let o = null;
+      await w.till('fitted', async () => { o = await w.js(LOOK); return o.past <= -8 && Math.min(...o.gaps) >= 10; }, 3000).catch(() => assert.fail(pair + ' ' + JSON.stringify(o)));
+      assert.ok(o.small >= 14, pair + ' is read from afar: ' + JSON.stringify(o));
+    }
+    // [is the dot drawn, are the pairs on its two sides on one line]: a dot between them, none beside the break
+    const { dots } = await w.js(LOOK); assert.equal(dots.length, 2); assert.ok(dots.every(([drawn, oneLine]) => drawn === oneLine), pair + ' ' + JSON.stringify(dots));
+    assert.equal(dots.filter(([, oneLine]) => !oneLine).length, pair === 'en,fr' ? 0 : 1, pair + ' ' + JSON.stringify(dots));
+    if (process.env.PICS) w.keep('belt-' + pair, await w.grab());
+  }
+  assert.deepEqual(w.errors, []);
+});
+
+// ── THE PREVIEW ────────────────────────────────────────────────────────────
+// what a board asks about a flight, an aircraft or a position
+const LOOKUP = /^\w+ \/(flights|proxy|adsb|fararr|acinfo|opinfo|oskypos|oskywant|fltrack|aircrafts|yqm|wxmap)\b/;
+test('the preview: ten past ten with flights to match, nothing looked up, and the two languages alike', { timeout: 200000 }, async (t) => {
+  const w = await open(t); if (!w) return;
+  // the list: one gone, one at its final call, one boarding, then the rest of the day
+  let s = await studio(w, 'fids');
+  const read = () => s.inside("JSON.stringify([].map.call(document.querySelectorAll('#fidsTable tbody tr'),function(r){return [r.querySelector('td.td-time').textContent.replace(/\\s+/g,' ').trim(),(r.querySelector('td.td-status')||{}).textContent.trim()];}))").then(JSON.parse);
+  const ten = (rows, where) => {
+    assert.deepEqual(rows.slice(0, 3), [['9:55 AM', 'Departed'], ['10:20 AM', 'Final call'], ['10:35 AM', 'Boarding']], where + ' ' + JSON.stringify(rows.slice(0, 5)));
+    const at = (x) => { const m = /(\d+):(\d+) ([AP])M/.exec(x); return (m[1] % 12 + (m[3] === 'P' ? 12 : 0)) * 60 + +m[2]; };
+    for (const [time, status] of rows.slice(3, 12)) { assert.ok(at(time) >= 640, where + ' ' + time); assert.doesNotMatch(status, /Departed|Boarding|Final call/, where + ' ' + time + ' ' + status); }
+    assert.ok(rows.length > 8, where);
+  };
+  ten(await read(), 'Moncton'); assert.match(await s.inside("document.querySelector('.fids-banner-time').textContent"), /10:10/);
+  // the hours pass while a design is being made, and the flights are laid again
+  await w.js('f.contentWindow.__ahead=9*3600000'); await s.inside('loadDemo();1'); ten(await read(), 'nine hours on');
+  // the words that are added: the second language as heavy as the first
+  await s.show(design('fids', { langs: ['en', 'fr'] }, [say('left', 2, {}), hour('right', 1, { showDate: true })]));
+  const heavy = await s.inside("JSON.stringify([].map.call(document.querySelectorAll('.oc-d-words [lang]'),function(e){return [e.lang,getComputedStyle(e).fontWeight];}))").then(JSON.parse);
+  assert.deepEqual(heavy.map((x) => x[0]), ['en', 'fr']); assert.equal(heavy[0][1], heavy[1][1], 'one weight for the two languages: ' + JSON.stringify(heavy));
+  // the belt: what has landed is before ten past ten, what is on its way is after it
+  s = await studio(w, 'bids');
+  const belt = JSON.parse(await s.inside("JSON.stringify([].map.call(document.querySelectorAll('#baggageView .b5-row'),function(r){return [r.querySelector('.b5-tm').textContent.trim(),r.querySelector('.b5-st').textContent.trim()];}))"));
+  assert.ok(belt.length > 1 && belt.every(([time]) => /^(9|10|11):\d\d ?am$/i.test(time)), JSON.stringify(belt));
+  // an airport with no example list of its own, five hours behind, at the hour of its own place
+  await w.js("log.length=0;f.src='/fids.html?ap=YYZ&studio=1&holiday=none'"); await w.till('Toronto', () => w.js("log.some(function(m){return m.event==='ready'&&m.airport==='YYZ';})"));
+  s = { inside: s.inside }; await w.till('its flights', async () => (await read()).length > 3); ten(await read(), 'Toronto');
+  assert.deepEqual(w.asked.filter((x) => LOOKUP.test(x)), [], 'nothing is looked up'); assert.deepEqual(w.errors, []);
+});
+
+test('the preview of a gate: a still picture stands where the map is until its streets are there, and nothing is looked up', { timeout: 120000 }, async (t) => {
+  const w = await open(t); if (!w) return;
+  const s = await studio(w, 'gids', '&gate=4&scene=ad');
+  assert.match(await s.inside("document.querySelector('#gateView').textContent"), /11:05 ?am/i, 'the flight of the gate is of this morning');
+  // the picture: over the whole box, the ground in it, the line and the two places
+  const look = `(function(){var c=document.getElementById('ocDesignMap'),b=document.getElementById('gateMapBox');if(!c||c.getAttribute('data-ready')!=='1')return null;var a=c.getBoundingClientRect(),d=b.getBoundingClientRect(),x=c.getContext('2d').getImageData(0,0,c.width,c.height).data,n={},black=0,i,k,white=0;for(i=0;i<x.length;i+=4){k=(x[i]>>3)+','+(x[i+1]>>3)+','+(x[i+2]>>3);n[k]=1;if(x[i]+x[i+1]+x[i+2]<12)black++;if(x[i]>250&&x[i+1]>250&&x[i+2]>250)white++;}return {off:Math.max(Math.abs(a.left-d.left),Math.abs(a.top-d.top),Math.abs(a.width-d.width),Math.abs(a.height-d.height)),colours:Object.keys(n).length,black:black/(x.length/4),white:white};})()`;
+  const pic = await w.till('the still picture', () => s.inside(look), 15000);
+  assert.ok(pic.off <= 1, 'it covers the box: ' + JSON.stringify(pic)); assert.ok(pic.colours > 200 && pic.black < 0.2 && pic.white > 200, 'the ground, the line and the names: ' + JSON.stringify(pic));
+  // the board draws its gate again: the picture is still there; the streets come in: it goes; they are lost: it is back
+  await s.inside("window._lastGateKey='';dedicatedRenderKey='';renderDedicatedScreen();1"); await w.till('after the gate is drawn again', () => s.inside("!!document.getElementById('ocDesignMap')&&document.getElementById('ocDesignMap').parentNode===document.getElementById('gateMapBox').parentNode"), 8000);
+  await s.inside("(function(){var b=document.getElementById('gateMapBox');for(var i=0;i<4;i++){var m=document.createElement('img');m.className='leaflet-tile'+(i<2?' leaflet-tile-loaded':'');m.alt='';b.appendChild(m);}})()"); await w.till('the streets', () => s.inside("!document.getElementById('ocDesignMap')"), 5000);
+  await s.inside("[].forEach.call(document.querySelectorAll('#gateMapBox .leaflet-tile'),function(e){e.remove();});1"); await w.till('back', () => s.inside("!!document.getElementById('ocDesignMap')"), 5000);
+  // nothing goes out for a flight, an aircraft or a position, even when the board asks
+  const said = await s.inside("Promise.all(['/flights/number/AC1960/2026-12-20?withLocation=true','/adsb?x=1','/oskypos?a=1','/fltrack/1','/acinfo?f=AC1960'].map(function(p){return fetch('https://fids-proxy.n-leblanc1984.workers.dev'+p).then(function(r){return r.status;});}).concat([fetch('https://fids-proxy.n-leblanc1984.workers.dev/api/screens/HALL',{method:'PUT',body:'{}'}).then(function(r){return r.status;}),fetch('/logos/none.json').then(function(r){return r.status;})])).then(function(r){return r.join();})");
+  assert.equal(said, '404,404,404,404,404,404,404'); assert.deepEqual(w.asked.filter((x) => LOOKUP.test(x) || /^(PUT|POST|DELETE)/.test(x)), []);
+  assert.ok(w.asked.includes('GET /api/airport-config/YQM'), 'the settings of the airport are still read'); assert.deepEqual(w.errors, []);
+});
+
+test('Esc, undo and redo pressed while the picture has the focus reach the Studio, and no other key does', { timeout: 90000 }, async (t) => {
+  const w = await open(t); if (!w) return;
+  const s = await studio(w, 'fids'); await w.js('f.focus();log.length=0');
+  const press = async (key, modifiers, more) => { const v = { Escape: 27 }[key] || key.toUpperCase().charCodeAt(0); for (const type of ['rawKeyDown', 'keyUp']) await w.cdp.send('Input.dispatchKeyEvent', { type, key, code: key.length === 1 ? 'Key' + key.toUpperCase() : key, windowsVirtualKeyCode: v, modifiers: modifiers || 0, ...more }); };
+  const ALT = 1, CTRL = 2, META = 4, SHIFT = 8;
+  await s.inside("window.__heard=0;document.addEventListener('keydown',function(){window.__heard++;});1");
+  for (const [k, m, more] of [['Escape', 0], ['Escape', 0, { autoRepeat: true }], ['z', META], ['Z', META | SHIFT], ['z', CTRL], ['Z', CTRL | SHIFT], ['y', CTRL], ['z', 0], ['a', META], ['y', 0], ['z', CTRL | ALT], ['b', 0]]) await press(k, m, more);
+  await w.till('the last of them', () => w.js("log.filter(function(m){return m.event==='key';}).length>=6"), 5000);
+  assert.deepEqual(await w.js("log.filter(function(m){return m.event==='key';})"), ['Escape', 'undo', 'redo', 'undo', 'redo', 'redo'].map((key) => ({ type: 'oc-board-design', v: 1, event: 'key', key })));
+  assert.equal(await s.inside('window.__heard'), 0, 'no key reaches the board'); assert.equal(differ(s.home, await w.still(true)), 0);
+  // a board on a TV says nothing to a page around it
+  await w.js("log.length=0;f.src='/fids.html?ap=YQM&holiday=none'"); await w.till('a board', () => w.js(`f.contentWindow.location.search.indexOf('studio')<0&&f.contentDocument.readyState==='complete'`)); await w.js('f.focus()'); await press('Escape');
+  await w.still(true); assert.equal(await w.js("log.filter(function(m){return m&&m.type==='oc-board-design';}).length"), 0);
   assert.deepEqual(w.errors, []);
 });
