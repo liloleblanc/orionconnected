@@ -128,7 +128,7 @@ function page() {
 // that answers as told and a store that counts what is kept
 const TV_STEP = ['easyWindow', 'easyClose', 'easyBusy', 'errorLine', 'plainRefusal', 'tvNext', 'tvWords', 'tvWhich', 'tvAdd', 'newTvProblem', 'putItOn', 'publishOnce', 'publishedNow', 'notPublished', 'tvDone', 'offDone', 'askOff', 'offWhich', 'tvsWith', 'screensHere',
   'putNormalBack', 'normalLine', 'normalWords', 'tvLine', 'showsNow', 'loadScreensList', 'wordHome', 'nineFields', 'languagesLeft', 'wordIn', 'mainLanguage', 'languageOf', 'missingWords', 'keepSoon', 'keepNow', 'playAddress', 'lookAddress', 'wireEasyWay', 'signInWindow', 'showHere',
-  'neverChosen', 'tvAsk', 'tvBack', 'inDesign', 'airlineNow', 'setAirline', 'sayAllAirlines', 'allAirlinesSaid', 'airlineOptions', 'airlineChoices', 'countersOf', 'counterRange', 'commitProp', 'overrideTargetScene', 'overrideEntry'];
+  'neverChosen', 'tvAsk', 'tvBack', 'inDesign', 'airlineNow', 'setAirline', 'sayAllAirlines', 'allAirlinesSaid', 'airlineOptions', 'airlinesHere', 'airlineChoices', 'countersOf', 'counterRange', 'commitProp', 'overrideTargetScene', 'overrideEntry'];
 const store = (kept) => ({ getItem: (k) => (k in kept ? kept[k] : null), setItem(k, v) { kept[k] = String(v); }, removeItem(k) { delete kept[k]; } });
 function tvStep(doc, screens, given) {
   const p = page(), sent = [], saves = [];
@@ -329,7 +329,7 @@ test('Esc in a field only leaves the field; an open window closes itself', () =>
 // ═══ THE SIMPLE VIEW ══════════════════════════════════════════════════════
 
 const panelBox = (doc) => studio(
-  ['partControls', 'wordControl', 'languageLine', 'languagesLeft', 'wordIn', 'logoControl', 'swatches', 'choiceRow', 'sizeNow', 'nearestSize', 'countersOf', 'counterRange', 'counterControls', 'airlineOptions', 'airlineChoices', 'airlineNow', 'mainLanguage', 'languageOf', 'hiddenParts'],
+  ['partControls', 'wordControl', 'languageLine', 'languagesLeft', 'wordIn', 'logoControl', 'swatches', 'choiceRow', 'sizeNow', 'nearestSize', 'countersOf', 'counterRange', 'counterControls', 'airlineOptions', 'airlinesHere', 'airlineChoices', 'airlineNow', 'mainLanguage', 'languageOf', 'hiddenParts'],
   ['PLAIN_NAMES', 'WORD_LABELS', 'PART_LABELS', 'COLOURS', 'SIZES', 'WORD_SIZES', 'BOX_SIZES', 'COUNTERS_MOST'],
   { documentModel: doc, escapeHTML: Render.escapeHTML, previewLanguage: 'en', window: SHARED }
 );
@@ -1135,7 +1135,7 @@ test('More tools has the airline and the counters of a check-in screen, as the s
   const doc = design('checkin', 'A', 'a');
   const brand = doc.modules.find((m) => m.type === 'airline-brand'), desk = doc.modules.find((m) => m.type === 'counter-status');
   brand.props.airline = 'PD'; desk.props = { counterFrom: 5, counterTo: 7, closedCounters: [6] };
-  const box = studio(['propsFields', 'counterControls', 'countersOf', 'counterRange', 'airlineOptions', 'airlineChoices'], ['COUNTERS_MOST'],
+  const box = studio(['propsFields', 'counterControls', 'countersOf', 'counterRange', 'airlineOptions', 'airlinesHere', 'airlineChoices'], ['COUNTERS_MOST'],
     { documentModel: doc, escapeHTML: Render.escapeHTML, window: SHARED, wordField: (m, k) => '[' + k + ']' });
   assert.match(box.propsFields(brand), /<select data-airline>[\s\S]*<option value="PD" selected>/);
   assert.doesNotMatch(box.propsFields(brand), /\[counters\]/, 'the words of an older design only where it has them');
@@ -1143,6 +1143,23 @@ test('More tools has the airline and the counters of a check-in screen, as the s
   assert.match(box.propsFields(brand), /\[counters\]/);
   assert.match(box.propsFields(desk), /data-counter="6" aria-pressed="true"/);
   for (const view of ['bindEasyPanel', 'bindInspector']) assert.match(lift(STUDIO, view), /bindCounters\(/, view);
+});
+
+test('the airlines seen at the airport stand first in the list, each airline once', () => {
+  const Examples = require('../fids-current/js/studio-examples.js');
+  const list = (iata, now) => {
+    const doc = design('checkin', 'A', 'a'); doc.airport.iata = iata;
+    const html = studio(['airlineOptions', 'airlineChoices', 'airlinesHere'], [], { documentModel: doc, escapeHTML: Render.escapeHTML, window: Object.assign({}, SHARED, { OrionStudioExamples: Examples }) }).airlineOptions(now);
+    return { html, codes: [...html.matchAll(/<option value="([A-Z0-9]{2})"/g)].map((m) => m[1]), groups: [...html.matchAll(/<optgroup label="([^"]+)">([\s\S]*?)<\/optgroup>/g)].map((m) => [m[1], [...m[2].matchAll(/value="([A-Z0-9]{2})"/g)].map((x) => x[1])]) };
+  };
+  const here = list('YQM', 'PD');
+  assert.deepEqual(here.groups.map((g) => g[0]), ['At YQM', 'Every other airline']);
+  assert.deepEqual(here.groups[0][1].slice().sort(), ['AC', 'PB', 'PD', 'TS', 'WS']);
+  assert.equal(new Set(here.codes).size, here.codes.length, 'nobody is there twice');
+  assert.equal((here.html.match(/ selected/g) || []).length, 1);
+  // an airport the table does not know: one list, as long as before
+  const far = list('ZZZ', null);
+  assert.deepEqual(far.groups, []); assert.deepEqual(far.codes.slice().sort(), here.codes.slice().sort());
 });
 
 test('in a state, the counters and the airline of that state only', () => {

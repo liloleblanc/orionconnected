@@ -3584,12 +3584,22 @@
       .sort(function (a, b) { return a.name.localeCompare(b.name, 'en') || (a.code < b.code ? -1 : 1); });
   }
 
+  // The airlines seen at this airport (the table of the example flights), so the
+  // few that fly here stand first in a list of hundreds.
+  function airlinesHere() {
+    const table = window.OrionStudioExamples ? window.OrionStudioExamples.of(documentModel.airport.iata) : null;
+    return table && table.known ? table.dep.concat(table.arr).map(function (flight) { return flight.airline; }) : [];
+  }
+
   // null: nobody said yet, so the first line of the list is a question
   function airlineOptions(now) {
     const choices = airlineChoices(window.FIDS_SHARED_AIRLINE || {}, window.FIDS_SHARED_OFF_BOARD);
     const known = !now || choices.some(function (item) { return item.code === now; });
+    const here = airlinesHere(), near = choices.filter(function (item) { return here.indexOf(item.code) !== -1; });
+    const lines = function (list) { return list.map(function (item) { return '<option value="' + escapeHTML(item.code) + '"' + (item.code === now ? ' selected' : '') + '>' + escapeHTML(item.name) + ' (' + escapeHTML(item.code) + ')</option>'; }).join(''); };
+    const group = function (title, list) { return '<optgroup label="' + escapeHTML(title) + '">' + lines(list) + '</optgroup>'; };
     return (now === null ? '<option value="?" selected disabled>Pick one</option>' : '') + '<option value="">All airlines</option>' + (known ? '' : '<option value="' + escapeHTML(now) + '" selected>' + escapeHTML(now) + '</option>') +
-      choices.map(function (item) { return '<option value="' + escapeHTML(item.code) + '"' + (item.code === now ? ' selected' : '') + '>' + escapeHTML(item.name) + ' (' + escapeHTML(item.code) + ')</option>'; }).join('');
+      (near.length ? group('At ' + documentModel.airport.iata, near) + group('Every other airline', choices.filter(function (item) { return near.indexOf(item) === -1; })) : lines(choices));
   }
 
   // one airline for the whole check-in screen: its name and its flights

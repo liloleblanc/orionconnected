@@ -1598,7 +1598,9 @@
   function queueGuidanceContent(module, context) {
     const words = module.props && module.props.body ? ckTyped(module.props.body, context) : [];
     if (words.length) return ckLine(words, module, context);
-    return context.editing ? ckLine(ckWord('queueSample', context, { N: '…' }).slice(0, 1), module, context, true) : '';
+    // a question, as the counters have: an example sentence read like the truth
+    const ask = context.editing ? ckAsked(module) : '';
+    return ask ? ckLine([{ lang: 'en', text: ask, html: escapeHTML(ask) }], module, context, true) : '';
   }
 
   // A line for the passengers. With nothing typed it greets: when check-in

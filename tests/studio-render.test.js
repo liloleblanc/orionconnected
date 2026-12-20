@@ -451,7 +451,7 @@ test('check-in: no waiting time that nobody measured: a TV shows the words staff
   assert.ok(!desk({}, { strictWords: false }).html.includes('data-module-type="queue-guidance"'));
   const editor = desk({}, { strictWords: false, editing: true }).part('queue-guidance');
   assert.match(editor, /ck-example/);
-  assert.doesNotMatch(editor.slice(editor.indexOf('ck-half')).replace(/<[^>]*>/g, '').slice(0, 80), /\d/, 'and no number there either');
+  assert.equal(editor.slice(editor.indexOf('ck-line')).replace(/^[^>]*>/, '').replace(/<[^>]*>/g, '').trim().slice(0, 20), 'Words for the queue?', 'a question, and nothing that reads like the truth');
 });
 
 test('a part that is picked stays where it is in the pile: its frame is above the picture, not the part', () => {
