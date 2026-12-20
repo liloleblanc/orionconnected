@@ -1258,6 +1258,13 @@
     ['click', 'dblclick', 'mousedown', 'mouseup', 'pointerdown', 'pointerup', 'touchstart', 'touchend', 'contextmenu', 'keydown', 'keyup', 'submit'].forEach(function (n) {
       root.addEventListener(n, function (e) {
         e.stopImmediatePropagation(); if (e.cancelable) e.preventDefault();
+        // the three keys of the Studio, pressed while its picture has the focus
+        if (n === 'keydown') {
+          var k = String(e.key || ''), low = k.toLowerCase(), mod = (e.metaKey || e.ctrlKey) && !e.altKey;
+          if (k === 'Escape') { if (!e.repeat) post('key', { key: k }); }
+          else if (mod && low === 'z') post('key', { key: e.shiftKey ? 'redo' : 'undo' });
+          else if (e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && low === 'y') post('key', { key: 'redo' });
+        }
         if (n !== 'click') return;
         var cell = e.target && e.target.closest ? e.target.closest('.oc-d-cell') : null;
         post('click', { part: partAt(e.clientX, e.clientY), place: cell ? cell.getAttribute('data-place') || 'card' : '', module: cell ? cell.getAttribute('data-id') || '' : '', x: Math.round(e.clientX), y: Math.round(e.clientY) });

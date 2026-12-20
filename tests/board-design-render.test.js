@@ -662,3 +662,19 @@ test('the preview of a gate: a still picture stands where the map is until its s
   assert.equal(said, '404,404,404,404,404,404,404'); assert.deepEqual(w.asked.filter((x) => LOOKUP.test(x) || /^(PUT|POST|DELETE)/.test(x)), []);
   assert.ok(w.asked.includes('GET /api/airport-config/YQM'), 'the settings of the airport are still read'); assert.deepEqual(w.errors, []);
 });
+
+test('Esc, undo and redo pressed while the picture has the focus reach the Studio, and no other key does', { timeout: 90000 }, async (t) => {
+  const w = await open(t); if (!w) return;
+  const s = await studio(w, 'fids'); await w.js('f.focus();log.length=0');
+  const press = async (key, modifiers, more) => { const v = { Escape: 27 }[key] || key.toUpperCase().charCodeAt(0); for (const type of ['rawKeyDown', 'keyUp']) await w.cdp.send('Input.dispatchKeyEvent', { type, key, code: key.length === 1 ? 'Key' + key.toUpperCase() : key, windowsVirtualKeyCode: v, modifiers: modifiers || 0, ...more }); };
+  const ALT = 1, CTRL = 2, META = 4, SHIFT = 8;
+  await s.inside("window.__heard=0;document.addEventListener('keydown',function(){window.__heard++;});1");
+  for (const [k, m, more] of [['Escape', 0], ['Escape', 0, { autoRepeat: true }], ['z', META], ['Z', META | SHIFT], ['z', CTRL], ['Z', CTRL | SHIFT], ['y', CTRL], ['z', 0], ['a', META], ['y', 0], ['z', CTRL | ALT], ['b', 0]]) await press(k, m, more);
+  await w.till('the last of them', () => w.js("log.filter(function(m){return m.event==='key';}).length>=6"), 5000);
+  assert.deepEqual(await w.js("log.filter(function(m){return m.event==='key';})"), ['Escape', 'undo', 'redo', 'undo', 'redo', 'redo'].map((key) => ({ type: 'oc-board-design', v: 1, event: 'key', key })));
+  assert.equal(await s.inside('window.__heard'), 0, 'no key reaches the board'); assert.equal(differ(s.home, await w.still(true)), 0);
+  // a board on a TV says nothing to a page around it
+  await w.js("log.length=0;f.src='/fids.html?ap=YQM&holiday=none'"); await w.till('a board', () => w.js(`f.contentWindow.location.search.indexOf('studio')<0&&f.contentDocument.readyState==='complete'`)); await w.js('f.focus()'); await press('Escape');
+  await w.still(true); assert.equal(await w.js("log.filter(function(m){return m&&m.type==='oc-board-design';}).length"), 0);
+  assert.deepEqual(w.errors, []);
+});
