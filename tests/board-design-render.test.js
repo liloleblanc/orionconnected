@@ -178,7 +178,8 @@ function send(a){f.contentWindow.postMessage(Object.assign({type:'oc-board-desig
 function ans(r){return log.filter(function(m){return (m.event==='applied'||m.event==='refused')&&m.rev===r;})[0]||null;}</script>`;
 // The clock stands still, and what moves by itself stands still or is out of
 // the picture: the falling snow of an icon, the clouds, the Earth.
-const STILL = `(function(){var R=Date;function P(a,b,c,d,e,f,g){if(!(this instanceof P))return new R(${NOW}).toString();var n=arguments.length;if(!n)return new R(${NOW});if(n===1)return new R(a);return new R(a,b,c===undefined?1:c,d||0,e||0,f||0,g||0);}P.prototype=R.prototype;P.now=function(){return ${NOW};};P.parse=R.parse;P.UTC=R.UTC;window.Date=P;
+// A test may move it: window.__ahead, in milliseconds.
+const STILL = `(function(){var R=Date;function P(a,b,c,d,e,f,g){if(!(this instanceof P))return new R(${NOW}).toString();var n=arguments.length;if(!n)return new R(${NOW}+(window.__ahead||0));if(n===1)return new R(a);return new R(a,b,c===undefined?1:c,d||0,e||0,f||0,g||0);}P.prototype=R.prototype;P.now=function(){return ${NOW}+(window.__ahead||0);};P.parse=R.parse;P.UTC=R.UTC;window.Date=P;
 var si=window.setInterval;window.setInterval=function(f,ms){var a=[].slice.call(arguments);if(ms===60000)a[1]=700;return si.apply(window,a);};
 addEventListener('DOMContentLoaded',function(){var s=document.createElement('style');s.textContent='*,*::before,*::after{animation-duration:1ms !important;animation-delay:0s !important;animation-iteration-count:1 !important;transition:none !important}.b5-wxi,.v2-rc-shelf,.v2-rc-shelf *,#ocFloor canvas{visibility:hidden !important}';document.head.appendChild(s);});})();`;
 
@@ -556,5 +557,28 @@ test('on a TV: a late answer changes nothing, a picture that is missing leaves n
   await w.till('the gate', () => w.js("location.pathname==='/gids.html'&&document.readyState==='complete'&&!!document.querySelector('#gateView .g8-r1-gate')")); await noted('pic');
   const turns = () => w.js("_buildGateAdSlideList().filter(function(x){return x.type==='ocdesign';}).length");
   assert.equal(await turns(), 0); PICS.never = '#c8641e'; await w.till('the turn of the picture', async () => (await turns()) === 1, 10000);
+  assert.deepEqual(w.errors, []);
+});
+
+// ── REPAIRS OF THE BOARD ITSELF, seen on boards with no design at all ───────
+test('the day and night schedule of an airport: light by day, dark by night, and light again, rows and lettering', { timeout: 120000 }, async (t) => {
+  const w = await open(t); if (!w) return;
+  t.after(() => { delete RECORD.theme; delete RECORD.dayNight; });
+  const ROWS = `(function(){var r=[].filter.call(document.querySelectorAll('#fidsTable tbody tr'),function(x){return !/row-(?!click)[a-z]/.test(x.className.replace('fids-row-clickable',''));}).slice(0,2);return JSON.stringify({theme:document.body.getAttribute('data-fids-theme'),light:document.body.classList.contains('fids-light-board'),rows:r.map(function(x){var d=x.querySelector('td.td-dest');return getComputedStyle(x).backgroundColor+' '+getComputedStyle(d).color;}),name:(document.querySelector('#fidsTable td.td-airline img[src*="wordmark"]').src.match(/-(light|dark)\\./)||[])[1]});})()`;
+  const load = async (rec) => {
+    delete RECORD.theme; delete RECORD.dayNight; Object.assign(RECORD, rec);
+    await w.js('window.__old=1').catch(() => 0); await w.cdp.send('Page.navigate', { url: w.origin + '/fids.html?ap=YQM&holiday=none' });
+    await w.till('the board', () => w.js(`!window.__old&&document.readyState==='complete'&&/AC649/.test(document.getElementById('fidsTable').textContent)&&${READY.fids}`)); await w.js('localStorage.clear()');
+    await w.still(); return JSON.parse(await w.js(ROWS));
+  };
+  // what each of the two looks is on a board that never changes
+  const teal = await load({ theme: 'tus-teal' }), mist = await load({ theme: 'mist' });
+  assert.deepEqual([teal.light, teal.name, mist.light, mist.name], [false, 'light', true, 'dark'], JSON.stringify([teal, mist])); assert.notDeepEqual(teal.rows, mist.rows);
+  // 13:20 in Moncton: mist. At 13:40 the schedule turns to teal, at 14:20 back to mist
+  assert.deepEqual(await load({ theme: 'mist', dayNight: { enabled: true, day: 'mist', night: 'tus-teal', dayStart: '14:20', nightStart: '13:40' } }), mist, 'by day');
+  for (const [what, minutes, look] of [['by night', 25, teal], ['the next day', 65, mist], ['the next night', 25, teal], ['and day again', 0, mist]]) {
+    await w.js('window.__ahead=' + minutes * 60000); let now = null;
+    await w.till(what + ' the rows and the names are those of the look', async () => { now = JSON.parse(await w.js(ROWS)); return JSON.stringify(now) === JSON.stringify(look); }, 8000).catch(() => assert.deepEqual(now, look, what));
+  }
   assert.deepEqual(w.errors, []);
 });

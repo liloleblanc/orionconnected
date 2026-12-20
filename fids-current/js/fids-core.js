@@ -32355,6 +32355,7 @@ function renderDedicatedScreen() {
   // board's renderer, so every light-board rule (Revised dashes, adaptive
   // headers, status inks) silently skipped gate/baggage screens (
   // the hyphens were still white).
+  _wordmarkAgain();
   try { document.body.classList.toggle('fids-light-board', wordmarkVariant() === 'dark'); } catch (e) {}
   try {
     var _apClsIata = (document.getElementById('apSel') || {}).value || '';
@@ -38983,7 +38984,29 @@ const IATA_TO_WORDMARK = {
 //
 // Returns 'dark' or 'light' — append it to the wordmark base to form
 // the full filename: `${base}-wordmark-${variant}.svg`.
+//
+// v24278 - MEASURED WITHOUT THE ANSWER OF BEFORE. body.fids-light-board is set
+// from this measurement, and its own rules paint the rows light. A board that
+// went from a light look to a dark one (the day and night schedule of the
+// airport, a look picked in the menu) therefore measured the light rows its
+// own class was painting, stayed a light board and kept light rows under white
+// words until it was loaded again. The class is off while the rows are read,
+// in one go, so nothing is seen of it. A render asks this once per row: on a
+// light board the answer is kept for that render, and the two places that set
+// the class read the rows they just drew (_wordmarkAgain).
+var _wordmarkKept = '';
+function _wordmarkAgain() { _wordmarkKept = ''; }
 function wordmarkVariant() {
+  var cls = null;
+  try { cls = document.body.classList; } catch (e) {}
+  if (!cls || !cls.contains('fids-light-board')) return _wordmarkMeasured();
+  if (_wordmarkKept) return _wordmarkKept;
+  cls.remove('fids-light-board');
+  try { _wordmarkKept = _wordmarkMeasured(); } finally { cls.add('fids-light-board'); }
+  Promise.resolve().then(_wordmarkAgain);
+  return _wordmarkKept;
+}
+function _wordmarkMeasured() {
   // Rule: EVERY theme (built-in, custom, future) must adapt automatically —
   // light backgrounds get the colored wordmark artwork, dark backgrounds get
   // the white variant. Measure the actual row background luminance instead
@@ -44102,6 +44125,7 @@ function render() {
   // Light/dark board flag — same luminance measurement as the wordmark ink.
   // CSS keys off body.fids-light-board so headers (and anything else that
   // must flip with the background) adapt on EVERY theme automatically.
+  _wordmarkAgain();
   try { document.body.classList.toggle('fids-light-board', wordmarkVariant() === 'dark'); } catch (e) {}
   try {
     var _apClsIata = (document.getElementById('apSel') || {}).value || '';

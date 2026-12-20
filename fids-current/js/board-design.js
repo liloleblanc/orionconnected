@@ -778,20 +778,6 @@
     if (c.logo && c.logo.url && logoSeen[c.logo.url] && logoSeen[c.logo.url] !== 'ok') note('logo', logoSeen[c.logo.url] === 'light' ? 'light' : 'missing');
   }
 
-  // body.fids-light-board is measured from the rows (wordmarkVariant), and its
-  // own rules paint the rows of a light board light: after a light look it
-  // measured itself, and the rows stayed light under white words. With a
-  // design it is measured again without it, in one go, so nothing is seen of it.
-  function relight() {
-    if (FAMILY !== 'fids' || (!STUDIO && !ID)) return;
-    try {
-      var c = doc.body.classList;
-      if (!c.contains('fids-light-board')) return;
-      c.remove('fids-light-board');
-      c.toggle('fids-light-board', root.wordmarkVariant() === 'dark');
-    } catch (e) {}
-  }
-
   // ── PUTTING IT ON THE BOARD ──────────────────────────────────────────────
   // applyAirportConfigToBoard (fids-core.js) applies the airport and calls
   // applied() at its end; nothing else here writes to the board.
@@ -801,7 +787,6 @@
     notes = [];
     if (AP && String(iata || '').toUpperCase() !== AP) { footOff(); floorOff(); beltPaint(); return; }
     css();
-    relight();
     bandOff();
     floorPaint();
     beltPaint();
