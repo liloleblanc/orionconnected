@@ -667,6 +667,62 @@ test('the TV follows its line: another design, forgotten, docked; offline it kee
   assert.deepEqual(docked.went, ['/rotate?tour=1&screen=GATE44']);
 });
 
+test('a TV goes from the player straight to the board for a design made on the real board, and back, without a loop', async () => {
+  const w = await publishedWorld();
+  const drawn = { claimed: true, id: 'GATE44', name: 'Gate 4', airport: 'YQM', board: 'gids', gate: '4', belt: '', choices: { langs: ['fr', 'en'] }, design: 'gate-look' };
+  const onBoard = { ...drawn, design: 'sea-look', designBase: 'board' };
+  const lines = { GATE44: { ...drawn } };
+  const answer = answerFrom(server(w, lines));
+  const urls = [API + '/api/screens/GATE44', API + '/api/studio/live/YQM/gate-look', API + '/api/dry-dock'];
+  await answer.prime(urls);
+  const tv = await playerTv('?ap=YQM&screen=GATE44&design=gate-look', answer);
+  assert.deepEqual(tv.went, [], 'a design drawn in the Studio plays here');
+  lines.GATE44 = { ...onBoard };
+  await answer.prime(urls);
+  await tv.run(30000);
+  const there = '/gids.html?ap=YQM&screen=GATE44&gate=4&design=sea-look';
+  assert.deepEqual(tv.went, [there], 'one step, never by way of the player again');
+  assert.deepEqual(JSON.parse(tv.win.localStorage.getItem('oc_screen_choices')).choices, { langs: ['fr', 'en'] }, 'with its own choices');
+  assert.equal(tv.win.localStorage.getItem('oc_screen_design_off'), null, 'no failure: no note');
+  // what the board and the pairing page make of the same line
+  const drift = (address, doc) => {
+    const u = new URL(address, 'https://x');
+    const box = { URLSearchParams, Date, JSON, Number, localStorage: mem(), window: { location: { pathname: u.pathname, search: u.search } } };
+    vm.createContext(box);
+    vm.runInContext(lift(CORE, '_fidsScreenBoardPage') + lift(CORE, '_fidsScreenDrift') + '\nvar FIDS_SCREEN_DESIGN_OFF_MS = 600000;\nthis.drift = _fidsScreenDrift;', box);
+    return box.drift(doc, 'GATE44');
+  };
+  const pairing = (doc) => {
+    const box = { ID: 'GATE44', localStorage: mem(), JSON, Date, Number };
+    vm.createContext(box); vm.runInContext(lift(read('fids-current', 'screen.html'), 'boardUrl') + '\nthis.url = boardUrl;', box);
+    return box.url(doc);
+  };
+  assert.equal(drift(there, onBoard), '', 'the board stays: no loop');
+  assert.equal(pairing(onBoard), there, 'and the pairing page opens the very same address');
+  // and back: the board sends it to the player, which plays and stays
+  const back = drift(there, drawn);
+  assert.equal(back, '/studio/player.html?ap=YQM&screen=GATE44&design=gate-look&board=gids&gate=4');
+  lines.GATE44 = { ...drawn };
+  await answer.prime(urls);
+  const again = await playerTv(back.slice(back.indexOf('?')), answer);
+  assert.deepEqual(again.went, []);
+  assert.match(again.nodes.playerFrame.innerHTML, /Welcome to Moncton/);
+  // the player opened for a design made on the board (an address kept from
+  // before, or the same id): it leaves at once and draws nothing of it
+  for (const [board, extra, page] of [['fids', {}, '/fids.html?ap=YQM&screen=GATE44'], ['bids', { belt: '2' }, '/bids.html?ap=YQM&screen=GATE44&belt=2'], ['gids', { gate: '4' }, '/gids.html?ap=YQM&screen=GATE44&gate=4']]) {
+    lines.GATE44 = { ...onBoard, gate: '', ...extra, board };
+    await answer.prime(urls);
+    const first = await playerTv('?ap=YQM&screen=GATE44&design=sea-look&board=' + board, answer);
+    assert.deepEqual(first.went, [page + '&design=sea-look'], board);
+    assert.ok(!first.nodes.playerFrame || !first.nodes.playerFrame.innerHTML, board + ': nothing is drawn before it leaves');
+    assert.equal(drift(page + '&design=sea-look', lines.GATE44), '', board + ': the board stays');
+  }
+  // a name that is no design id: the usual board, as everywhere else
+  lines.GATE44 = { ...onBoard, design: '../x' };
+  await answer.prime(urls);
+  assert.deepEqual((await playerTv('?ap=YQM&screen=GATE44&design=gate-look', answer)).went, ['/gids.html?ap=YQM&screen=GATE44&gate=4']);
+});
+
 test('a design missing, broken, for another kind of screen or failing to draw: the TV shows its normal board, and the board does not send it straight back', async () => {
   const w = await publishedWorld();
   const line = (designId, extra) => ({ claimed: true, id: 'GATE44', name: 'Gate 4', airport: 'YQM', board: 'gids', gate: '4', belt: '', choices: {}, design: designId, ...extra });

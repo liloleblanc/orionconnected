@@ -373,6 +373,10 @@
     let address = '/' + page + '?ap=' + encodeURIComponent(line.airport) + '&screen=' + encodeURIComponent(tvScreen);
     if (line.gate) address += '&gate=' + encodeURIComponent(line.gate);
     if (line.belt && line.board === 'bids') address += '&belt=' + encodeURIComponent(line.belt);
+    // a design made on the real board (designBase: board) is played by the
+    // board page itself, which reads it by the id in its address
+    // (js/board-design.js; the same address as screen.html boardUrl)
+    if (line.designBase === 'board' && /^[A-Za-z0-9_-]{3,64}$/.test(String(line.design || ''))) address += '&design=' + encodeURIComponent(line.design);
     return address;
   }
 
@@ -413,9 +417,12 @@
       tvLine = line;
       const langs = line.choices && Array.isArray(line.choices.langs) ? line.choices.langs.filter(function (code) { return BoardStrings.isLang(code); }) : [];
       tvLanguages = langs.length ? langs : null;
-      const moved = !line.design || line.design !== liveDesign || String(line.airport || '').toUpperCase() !== airport.iata;
+      // a design made on the real board is never played here: straight to the
+      // board, also when it has the id this page was opened with
+      const onBoard = line.designBase === 'board';
+      const moved = onBoard || !line.design || line.design !== liveDesign || String(line.airport || '').toUpperCase() !== airport.iata;
       if (moved) {
-        if (line.design && line.airport) {
+        if (line.design && line.airport && !onBoard) {
           leaving = true;
           let next = '/studio/player.html?ap=' + encodeURIComponent(line.airport) + '&screen=' + encodeURIComponent(tvScreen) + '&design=' + encodeURIComponent(line.design);
           if (TV_BOARD_RE.test(line.board || '')) next += '&board=' + encodeURIComponent(line.board);
