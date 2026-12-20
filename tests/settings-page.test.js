@@ -1030,7 +1030,7 @@ test('Videos at the gates: first on Media, for the airport at the top, saved lik
   assert.equal(group.getAttribute('aria-label'), 'How often a video plays');
   assert.deepEqual([...walk(group)].filter((n) => n instanceof Element && n.tagName === 'label').map((n) => n.textContent),
     ['Every round', 'One every 10 minutes', 'One every 15 minutes (usual)', 'One every 30 minutes', 'One an hour', 'No videos']);
-  assert.equal(ui.text('card-videos'), 'Videos at the gates' + group.textContent + 'On each gate screen of Moncton. Pictures and the other pages play in between.');
+  assert.equal(ui.text('card-videos'), 'Videos at the gatesHow often a video plays' + group.textContent + 'On each gate screen of Moncton. Pictures and the other pages play in between.');
   assert.equal(ui.$('videos-2').checked, true, 'nothing chosen yet: the usual');
   ui.choose('videos-5');
   await ui.settled();

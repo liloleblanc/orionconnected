@@ -1357,6 +1357,7 @@
   }
   function simpleCard(o) {
     return card(o.title, o.boards, [
+      o.ask ? el('p', { class: 'boards' }, o.ask) : null,
       choice({ id: o.key, label: o.ask || o.title, options: o.options, value: now(o.field), disabled: !canHere(), stack: o.stack, pick: function (v) { pickLook(o.field, v, o.key); } }),
       o.hint ? el('p', { class: 'hint' }, o.hint) : null,
       saveBar(o.key, [o.field], function () { saveLook(o.key, [o.field], o.where || TABLE_BOARDS); })
