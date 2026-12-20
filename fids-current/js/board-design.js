@@ -1040,69 +1040,95 @@
     root._fidsBoardIsDemo = true;         // (its clocks ask this: _fidsDemoClockWanted)
     try { var t = BoardStrings.clockNow(new realDate(now), zone).getTime(); if (isFinite(t)) ahead = Math.floor(t / 60000) * 60000 - now; } catch (e) {}
   }
+  var AP_ZONES = {};
   function tenTen(airports) {
     if (!STUDIO || zone) return;
+    AP_ZONES = airports || {};
     zone = String(((airports || {})[AP] || {}).tz || '');
     if (!zone) return;
     BoardStrings.setDemoClock(true);      // (fids-core.js asks again for itself later)
     root.Date = shifted();
     setTenTen();
   }
-  // THE EXAMPLE FLIGHTS OF A PREVIEW. The airport's example list, the same one
-  // at every load, laid again before it runs out while a design is being made:
-  // one flight just gone, one at its final call, one boarding, then the rest of
-  // the day. The gate of the preview always has a flight that is waiting (its
-  // boxes change, the boarding picture has none to change), and every bag has a
-  // belt. Never the live flights: see fetchLive.
-  var gateEmpty = false, GATE = '';
-  function atTenTen(list) {
-    var now = Date.now(), M = 60000, C = BoardStrings.DEMO_CLOCK, two = function (n) { return ('0' + n).slice(-2); };
-    var put = function (f, min) {
-      var at = C.h * 60 + C.m + min;
-      f._sortTs = now + min * M; f._revTs = null; f.upd = null;
-      f.time = two(Math.floor(at / 60)) + ':' + two(at % 60);   // the shape of the feed, HH:MM
-      f.status = buildDemoStatus(min, true, false, 0);
-      return f;
+  // THE EXAMPLE FLIGHTS OF A PREVIEW (js/studio-examples.js, a file only a
+  // preview loads): the airlines, places and gates of the airport, at times that
+  // fit ten past ten: one flight just gone, one at its final call, one boarding,
+  // one delayed, then the rest of the day on time. The same at every load, and
+  // laid again before they run out while a design is being made. The gate of the
+  // preview always has a flight that is waiting (its boxes change, the boarding
+  // picture has none to change). Never the live flights: see fetchLive.
+  var gateEmpty = false, GATE = '', EX = null;
+  // from js/studio-examples.js, as it loads: before the board starts
+  function examplesIn(api) {
+    if (!STUDIO) return;
+    EX = api;
+    // the Studio asks for gate 1 and means any: the gate of the example flight
+    if (FAMILY === 'gids' && GATE === '1') { GATE = EX.of(AP).gate; toGate(); }
+  }
+  function toGate() {
+    var u = new URL(root.location.href);
+    u.searchParams.set('gate', GATE);
+    root.history.replaceState(null, '', u.pathname + u.search);
+  }
+  function exampleList(iata) {
+    var now = Date.now(), M = 60000, all = EX.of(iata);
+    var row = function (f, dep) {
+      var city = (typeof CITY !== 'undefined' && CITY[f.far]) || f.far;
+      var e = {
+        time: f.time, upd: f.revised || null, flight: f.flight, airline: f.airline, gate: f.gate || '\u2014', terminal: '\u2014',
+        status: f.status,
+        _sortTs: now + f.min * M, _revTs: f.late ? now + (f.min + f.late) * M : null, _flightKey: f.flight, _locIata: f.far,
+        _airlineName: (typeof AIRLINE_NAME !== 'undefined' && AIRLINE_NAME[f.airline]) || f.airline, _aircraftCode: f.aircraft
+      };
+      if (dep) { e.dest = city; e._arrSchedLocal = lands(iata, f.far, e._sortTs); } else { e.origin = city; e._belt = f.belt; }
+      return e;
     };
-    var all = list.slice().sort(function (a, b) { return a._sortTs - b._sortTs; });
-    var gone = all.filter(function (f) { return f._sortTs < now; }), next = all.filter(function (f) { return f._sortTs >= now; });
-    if (!gone.length || next.length < 3) return list;
-    return [put(gone[gone.length - 1], -15), put(next[0], 10), put(next[1], 25)].concat(next.slice(2).filter(function (f) { return f._sortTs - now > 30 * M; }));
+    return { dep: all.dep.map(function (f) { return row(f, true); }), arr: all.arr.map(function (f) { return row(f, false); }) };
+  }
+  // when an example flight arrives, at the hour of the place, as a feed writes
+  // it ('2026-12-20 12:35-05:00'): the way at 850 km/h and 25 minutes more
+  function lands(from, to, at) {
+    try {
+      var a = _placeLatLon(from), b = _placeLatLon(to), z = (AP_ZONES[to] || {}).tz, r = Math.PI / 180;
+      if (!a || !b || !z) return '';
+      var x = Math.pow(Math.sin((b[0] - a[0]) * r / 2), 2) + Math.cos(a[0] * r) * Math.cos(b[0] * r) * Math.pow(Math.sin((b[1] - a[1]) * r / 2), 2);
+      var ts = at + (Math.round((12742 * Math.asin(Math.sqrt(x)) / 850 * 60 + 25) / 5) * 5) * 60000;
+      var local = fidsLocalDateKey(ts, z) + ' ' + BoardStrings.time(new Date(ts), '', z, { clock24: true }), off = Math.round((Date.parse(local.replace(' ', 'T') + ':00Z') - ts) / 60000), m = Math.abs(off);
+      return local + (off < 0 ? '-' : '+') + ('0' + Math.floor(m / 60)).slice(-2) + ':' + ('0' + m % 60).slice(-2);
+    } catch (e) { return ''; }
   }
   function examples() {
     try { LIVE_MODE = false; } catch (e) {}
     var load = root.loadDemo;
     if (typeof load !== 'function') return;
     var build = root.buildDemoFlights;
-    root.buildDemoFlights = function () {
+    root.buildDemoFlights = function (iata) {
       setTenTen();
-      var d = build.apply(this, arguments);
-      try { d.dep = atTenTen(d.dep); } catch (e) {}
-      return d;
+      return EX ? exampleList(iata) : build.apply(this, arguments);
     };
+    // every place at once: its weather is made here (quiet), nobody is asked
+    root._fetchBoardWeather = function (codes) { return Promise.all(codes.map(function (c) { return fetchTomorrowWeather(c); })).then(function () { render(); }); };
     root.loadDemo = function () {
-      var rnd = Math.random, n = 7;
-      String(shownAirport() || AP).split('').forEach(function (c) { n = (n * 31 + c.charCodeAt(0)) % 2147483647; });
-      Math.random = function () { n = n * 16807 % 2147483647; return (n - 1) / 2147483646; };
       var draw = root.render;
       root.render = function () {};          // drawn once, with the flights below
-      try { load.apply(this, arguments); } finally { Math.random = rnd; root.render = draw; }
-      try {
-        if (FAMILY === 'bids') data.arr.forEach(function (f) { if (!f._belt) f._belt = '2'; });
-        if (FAMILY === 'gids') gateFlights();
-      } catch (e) {}
+      try { load.apply(this, arguments); } finally { root.render = draw; }
+      try { if (FAMILY === 'gids') gateFlights(); } catch (e) {}
       render();
     };
     setInterval(function () { try { root.loadDemo(); } catch (e) {} }, 600000);
   }
   function gateFlights() {
     if (gateEmpty) { data.dep = []; data.arr = []; return; }
-    var now = Date.now(), soon = function (f) { return f._sortTs - now > 50 * 60000 && !/cancel/i.test(f.status || ''); };
-    var here = function (f) { return String(f.gate || '').toUpperCase() === GATE; };
-    var next = data.dep.filter(function (f) { return here(f) && soon(f); })[0] || data.dep.filter(soon)[0];
+    var all = EX && EX.of(AP), it = all && EX.gateFlight(all.dep, all.airline);
+    var next = it && data.dep.filter(function (f) { return f.flight === it.flight; })[0];
     if (!next) return;
     next.gate = GATE;
-    data.dep = data.dep.filter(function (f) { return f === next || !here(f) || f._sortTs > next._sortTs; });
+    data.dep = data.dep.filter(function (f) { return f === next || String(f.gate || '').toUpperCase() !== GATE || f._sortTs > next._sortTs; });
+    // the aircraft that came in for it: of the same airline, from the same place
+    // where one did
+    var came = data.arr.filter(function (f) { return f.airline === next.airline && f._sortTs < next._sortTs - 40 * 60000; });
+    var ours = came.filter(function (f) { return f._locIata === next._locIata; })[0] || came[0];
+    if (ours) { ours.gate = GATE; ours._aircraftCode = next._aircraftCode; }
   }
   function gateState(s) {
     if (gateEmpty === (s === 'empty')) return;
@@ -1117,7 +1143,8 @@
   // A PREVIEW LOOKS NOTHING UP: no flight, no aircraft, no position, no list of
   // an airport, and it writes nothing. Of the server of the boards it may read
   // what the settings of the airport are made of (/api/) and the hotels of the
-  // adverts; every other question is answered here, with none.
+  // adverts; every other question is answered here, with none. The weather is
+  // an example like the flights.
   function mayAsk(u, how) {
     var x;
     try { x = new URL(typeof u === 'string' ? u : (u && u.url) || String(u), root.location.href); } catch (e) { return false; }
@@ -1129,6 +1156,10 @@
     var ask = root.fetch;
     if (typeof ask !== 'function') return;
     root.fetch = function (u, how) {
+      var x = null;
+      try { x = new URL(typeof u === 'string' ? u : u.url, root.location.href); } catch (e) {}
+      var at = x && x.origin === root.location.origin && /^\/wx(current|daily)$/.test(x.pathname) && EX && String(x.searchParams.get('location')).split(',').map(Number);
+      if (at) return Promise.resolve(new root.Response(JSON.stringify(EX.weather(at[0], at[1], Date.now())), { status: 200, headers: { 'Content-Type': 'application/json' } }));
       if (mayAsk(u, how)) return ask.apply(root, arguments);
       return Promise.resolve(new root.Response('{"error":"preview"}', { status: 404, headers: { 'Content-Type': 'application/json' } }));
     };
@@ -1233,6 +1264,8 @@
 
   function studioStart() {
     quiet();
+    // the example flights, beside this file and of its stamp, before the board
+    try { doc.write('<script src="' + doc.currentScript.src.replace('/board-design.js', '/studio-examples.js') + '"><\/script>'); } catch (e) {}
     // the board reads its address as it starts: the example flights, one gate
     // that stays, no line to follow and no design of its own to fetch
     try {
@@ -1280,6 +1313,10 @@
       ['_fidsReloadNow', '_fidsReloadInView', '_fidsReloadWhenHidden', '_fidsReloadGo'].forEach(function (n) { root[n] = function () { return 'none'; }; });
       // the departures stay up until the Studio asks for the arrivals
       if (FAMILY === 'fids') { try { viewMode = 'dep'; mode = 'dep'; currentPage = 0; render(); } catch (e) {} }
+      // the light behind the logo is measured now, not at the next of its turns
+      // (it would be seen to move), and once more with the letters in
+      var light = function () { try { _fidsBannerBand(); } catch (e) {} };
+      light(); try { doc.fonts.ready.then(light); } catch (e) {}
       post('ready', { family: FAMILY, airport: AP, changes: KEYS[FAMILY].slice(1), colours: COLOURS[FAMILY] || [], places: FAMILY === 'gids' ? ['card'] : PLACES.slice(), modules: TYPES.slice() });
       sayApplied(); settleSoon();
     });
@@ -1360,7 +1397,7 @@
 
   root.boardDesign = {
     on: ON, studio: STUDIO, id: ID,
-    cfg: cfg, langs: langsOf, blocks: blocks, bg: bg, band: band, inks: inks, rowArt: rowArt, footEl: footEl, applied: applied, tenTen: tenTen,
+    cfg: cfg, langs: langsOf, blocks: blocks, examples: examplesIn, bg: bg, band: band, inks: inks, rowArt: rowArt, footEl: footEl, applied: applied, tenTen: tenTen,
     check: check, parts: partsNow, places: placesNow, notes: function () { return notes.slice(); }, changes: function (f) { return KEYS[f || FAMILY].slice(1); }
   };
 })(window);
