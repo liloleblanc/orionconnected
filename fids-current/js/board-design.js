@@ -301,7 +301,8 @@
       logoSeen[url] = r;
       if (r !== 'unread') { try { root.localStorage.setItem('oc_board_design_logo', JSON.stringify({ url: url, ok: r === 'ok' })); } catch (e) {} }
       else setTimeout(function () { if (logoSeen[url] === 'unread') delete logoSeen[url]; }, ASK_MS - 5000);
-      if (D && D.changes.logo && D.changes.logo.url === url) apply();
+      // (the Studio had its answer before the picture was in: it hears it now)
+      if (D && D.changes.logo && D.changes.logo.url === url) { apply(); if (STUDIO) sayApplied(); }
     };
     img.onerror = function () { done('unread'); };
     img.onload = function () {

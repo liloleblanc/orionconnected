@@ -202,7 +202,8 @@ async function open(t) {
     const u = new URL(q.url, 'http://x');
     const give = (type, body) => { r.writeHead(200, { 'content-type': type, 'cache-control': 'no-store' }); r.end(body); };
     if (u.pathname === '/frame.html') return give(TYPES['.html'], HOST);
-    if (u.pathname === '/logoimg') { const p = picture(u.searchParams.get('u') || ''); if (p) return give(p.type, p.body); r.writeHead(404); return r.end(); }
+    if (u.pathname === '/logoimg') { const p = picture(u.searchParams.get('u') || ''); // (the white one comes late, as over a slow line)
+      if (p) return setTimeout(() => give(p.type, p.body), /whitelogo/.test(u.search) ? 500 : 0); r.writeHead(404); return r.end(); }
     if (u.pathname === '/wxcurrent') return give(TYPES['.json'], JSON.stringify({ current: { temperature_2m: -10, weather_code: 71, is_day: 1, relative_humidity_2m: 70, wind_speed_10m: 12, ...WX } }));
     let file = path.join(ROOT, path.normalize(decodeURIComponent(u.pathname)));
     if (!fs.existsSync(file) && fs.existsSync(file + '.html')) file += '.html';
