@@ -651,6 +651,7 @@ test('words on a check-in screen are one more message, two things share a row, a
 test('a part that is shown again on a check-in screen is not put over what took its place', () => {
   const source = lift(STUDIO, 'bindEasyPanel');
   assert.match(source, /boxesMeet\(module\.layout, back\.layout\)[\s\S]{0,80}checkinRoom\(documentModel\.modules, back\.type\)/);
+  assert.match(source, /taken && !room && [^\n]*toast\(NO_ROOM\); return;/, 'on a full screen that is said');
   const d = desk(); d.box.easyAdd('clock'); const clock = d.last();
   // Hide gives the row back, as Delete does
   d.box.moveAll(d.box.checkinClose(d.doc.modules, clock)); clock.enabled = false;
@@ -659,6 +660,20 @@ test('a part that is shown again on a check-in screen is not put over what took 
   assert.equal(there, true, 'the counters have its place');
   const room = d.box.checkinRoom(d.doc.modules, 'clock'); d.box.moveAll(room.moves); clock.layout = room.layout; clock.enabled = true;
   assert.deepEqual(onEachOther(d.doc), []);
+});
+test('the counters or the flights deleted after something was added: the other one takes their height, on the TV too, and they find room again', () => {
+  for (const [gone, stays] of [['counter-status', 'flight-assignment'], ['flight-assignment', 'counter-status']]) {
+    const d = desk(); d.box.easyAdd('text'); d.box.removeModule(d.part(gone)[0]);
+    assert.deepEqual(onEachOther(d.doc), []);
+    assert.deepEqual([d.part(stays)[0].layout.y, d.part(stays)[0].layout.h], [20, 54], stays + ' fills it down to the new row');
+    Object.assign(d.part('counter-status')[0] ? d.part('counter-status')[0].props : {}, { counterFrom: 5, counterTo: 8 });
+    // what a TV draws: no hole between the parts
+    const html = Render.canvasHTML(d.doc, { airport: d.doc.airport, family: 'checkin', canvas: d.doc.canvas, language: 'en', scene: 'default', clock: { time: '1:20pm', time24: '13:20', date: 'Sunday' }, rows: { departures: [], arrivals: [] }, nowMs: 1797787205000 });
+    const rows = [...html.matchAll(/top:([\d.]+)%;width:[\d.]+%;height:([\d.]+)%/g)].map((m) => [Number(m[1]), Number(m[1]) + Number(m[2])]).sort((a, b) => a[0] - b[0]);
+    rows.reduce((end, row) => { assert.ok(row[0] - end <= 2.1, gone + ': a hole from ' + end + ' to ' + row[0]); return Math.max(end, row[1]); }, 0);
+    const room = d.box.checkinRoom(d.doc.modules, gone);
+    assert.ok(room && room.layout.h >= (gone === 'counter-status' ? 18 : 24), 'Show finds room again');
+  }
 });
 
 test('the picture list holds pictures: a film is no tile', () => {

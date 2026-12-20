@@ -4079,7 +4079,9 @@
       const part = hidden[Number(button.dataset.showPart)];
       const back = part.id ? moduleById(part.id) : Schema.normalizeModule({ type: part.type, order: topOrder(), layout: Schema.moduleLayoutDefaults(documentModel.family, part.type) }, documentModel.family, documentModel.modules.length);
       // its place was given away since: it gets a new one, not a place over another part
-      const room = makesRoom() && onPicture(documentModel.modules).some(function (module) { return module !== back && boxesMeet(module.layout, back.layout); }) ? checkinRoom(documentModel.modules, back.type) : null;
+      const taken = makesRoom() && onPicture(documentModel.modules).some(function (module) { return module !== back && boxesMeet(module.layout, back.layout); });
+      const room = taken ? checkinRoom(documentModel.modules, back.type) : null;
+      if (taken && !room && roomGivers(documentModel.modules).length) { toast(NO_ROOM); return; }
       if (room) { moveAll(room.moves); back.layout = room.layout; }
       if (part.id) back.enabled = true; else documentModel.modules.push(back);
       selectedModuleId = back.id;
@@ -4207,6 +4209,13 @@
     }
     const givers = roomGivers(there);
     if (beside.length || !givers.length || at.w < 85) return [];
+    // the flights or the counters themselves, after something was added: the
+    // other one takes their height (the TV knows only the place they were made in)
+    if (GIVES[gone.type] && givers.length === 1) {
+      const box = givers[0].layout, from = Math.min(box.y, at.y), to = Math.max(box.y + box.h, at.y + at.h);
+      const all = tidyBox({ x: box.x, y: from, w: box.w, h: to - from });
+      return there.some(function (module) { return module !== givers[0] && boxesMeet(module.layout, all); }) ? [] : [[givers[0], all]];
+    }
     const last = givers[givers.length - 1], end = last.layout.y + last.layout.h;
     if (at.y < end - 0.3) return [];
     const between = there.filter(function (module) { return givers.indexOf(module) === -1 && module.layout.y >= end - 0.3 && module.layout.y < at.y; });
