@@ -447,7 +447,10 @@ test('the server knows the modules of the Studio, kind by kind', () => {
   const blocks = (Schema.BUILDING_BLOCKS || []).map((b) => b.type);
   assert.deepEqual(blocks.slice().sort(), ['box', 'clock', 'image', 'text']);
   assert.match(WORKER, /const STUDIO_BLOCK_TYPES = \["text", "box", "image", "clock"\];/);
-  assert.deepEqual(workerConst('STUDIO_BOARD_FAMILY'), { fids: 'fids', gids: 'gids', bids: 'bids' });
+  // v24277: a check-in design has its TV; a baggage office one has none,
+  // since nothing measures the numbers it shows
+  assert.deepEqual(workerConst('STUDIO_BOARD_FAMILY'), { fids: 'fids', gids: 'gids', bids: 'bids', checkin: 'checkin' });
+  assert.match(WORKER, /const SCREEN_BOARDS = \["fids", "gids", "bids", "checkin"\];/);
 });
 
 // ═══ THE LINE IN THE SCREENS LIST ═════════════════════════════════════════
@@ -707,6 +710,162 @@ test('a design missing, broken, for another kind of screen or failing to draw: t
   assert.doesNotMatch(read('fids-current', 'studio', 'player.html'), /<(button|input|select|a)\b/i);
 });
 
+// ═══ A CHECK-IN TV (v24277) ═══════════════════════════════════════════════
+// Its line has the board `checkin`. It plays a check-in design; with none, or
+// one that cannot play, it shows the departures of its airport (fids.html).
+
+test('a check-in TV: the server takes the line and its design, with languages and a turned screen only; a baggage office design stays off every TV', async () => {
+  const w = await world();
+  const admin = await w.token('admin');
+  await saveAndPublish(w, 'admin', design('desk-look', 'checkin'));
+  await saveAndPublish(w, 'admin', design('hall-look', 'fids'));
+  await saveAndPublish(w, 'admin', design('ramp-look', 'baggage'));
+  const line = { name: 'Check-in hall', airport: 'YQM', board: 'checkin', gate: '' };
+  const put = (extra) => w.call('PUT', '/api/screens/CHKN22', { ...line, ...extra }, admin);
+  const made = await put({});
+  assert.equal(made.status, 200, JSON.stringify(made.json));
+  assert.equal(w.screen('CHKN22').board, 'checkin');
+  // its normal board is the departures: the TV is told so, its line is not changed
+  const read1 = (await w.call('GET', '/api/screens/CHKN22')).json;
+  assert.deepEqual([read1.claimed, read1.board, read1.choices], [true, 'checkin', { view: 'dep' }]);
+  assert.equal(w.screen('CHKN22').choices, undefined);
+  // what the TV can have of its own
+  assert.equal((await put({ choices: { langs: ['fr', 'en'], turned: '90' } })).status, 200);
+  assert.deepEqual(w.screen('CHKN22').choices, { langs: ['fr', 'en'], turned: '90' });
+  assert.deepEqual((await w.call('GET', '/api/screens/CHKN22')).json.choices, { langs: ['fr', 'en'], turned: '90', view: 'dep' });
+  for (const [extra, why] of [
+    [{ choices: { view: 'arr' } }, /only a departures and arrivals board has a view/],
+    [{ choices: { blocks: { map: false } } }, /./], [{ choices: { bg: { mode: 'photo' } } }, /./], [{ choices: { bagSize: 'large' } }, /./],
+    [{ gate: '4' }, /only a gate board has a gate/], [{ belt: '2' }, /only a baggage board has a belt/],
+    [{ design: 'hall-look' }, /made for another kind of screen/], [{ design: 'ramp-look' }, /made for another kind of screen/]
+  ]) {
+    const r = await put(extra);
+    assert.equal(r.status, 400, JSON.stringify(extra));
+    assert.match(r.json.error, why, JSON.stringify(extra));
+  }
+  assert.equal((await put({ design: 'desk-look' })).status, 200);
+  assert.equal((await w.call('GET', '/api/screens/CHKN22')).json.design, 'desk-look');
+  // a baggage office design is refused on every kind of TV, and is no kind of TV
+  for (const board of ['fids', 'gids', 'bids', 'checkin']) {
+    assert.match((await put({ board, design: 'ramp-look' })).json.error, /made for another kind of screen/, board);
+  }
+  assert.match((await put({ board: 'baggage' })).json.error, /board must be fids, gids, bids or checkin/);
+  // set to another board, it is an ordinary TV again: no design, no view of its own
+  assert.equal((await put({ board: 'fids' })).status, 200);
+  const hall = (await w.call('GET', '/api/screens/CHKN22')).json;
+  assert.deepEqual([hall.board, hall.design, hall.choices], ['fids', undefined, { langs: ['fr', 'en'], turned: '90' }]);
+});
+
+test('the counters of a check-in design: 1 to 99, twelve at most, and the closed ones', async () => {
+  const w = await world();
+  const admin = await w.token('admin');
+  const props = async (p) => {
+    const doc = design('desk-look', 'checkin');
+    doc.modules.find((m) => m.type === 'counter-status').props = p;
+    const r = await w.call('PUT', at('desk-look'), { document: doc }, admin);
+    return r.status === 200 ? r.json.document.modules.find((m) => m.type === 'counter-status').props : r.json.error;
+  };
+  assert.deepEqual(await props({ counterFrom: 5, counterTo: 8, closedCounters: [8, 6, 6] }), { counterFrom: 5, counterTo: 8, closedCounters: [6, 8] });
+  assert.deepEqual(await props({ counterFrom: 1, counterTo: 40 }), { counterFrom: 1, counterTo: 12 }, 'twelve at most');
+  assert.deepEqual(await props({ counterFrom: 9, counterTo: 3 }), { counterFrom: 3, counterTo: 9 }, 'either way round');
+  assert.deepEqual(await props({ counterFrom: 0, counterTo: 500 }), { counterFrom: 1, counterTo: 12 });
+  assert.deepEqual(await props({ counterFrom: '', counterTo: null, closedCounters: [] }), { closedCounters: [] });
+  assert.deepEqual(await props({ counters: 6 }), { counters: 6 }, 'a design made before keeps its count');
+  assert.match(await props({ counterFrom: 'x' }), /must be a number from 1 to 99/);
+  assert.match(await props({ closedCounters: 3 }), /must be a list of counter numbers/);
+  for (const bad of [[0], [100], [2.5], ['x'], [null], [{}]]) assert.match(await props({ closedCounters: bad }), /can only hold counter numbers from 1 to 99/, JSON.stringify(bad));
+  // the renderer reads them the same way
+  for (const [p, want] of [[{ counterFrom: 5, counterTo: 8 }, [5, 8]], [{ counterFrom: 1, counterTo: 40 }, [1, 12]], [{ counterFrom: 9, counterTo: 3 }, [3, 9]], [{ counterFrom: 7 }, [7, 7]], [{ counters: 6 }, [1, 6]], [{}, [1, 4]]]) {
+    const r = Render.counterRange(p);
+    assert.deepEqual([r.from, r.to], want, JSON.stringify(p));
+  }
+});
+
+test('a check-in TV with no design: every page that reads its line picks the departures board, so it never goes back and forth', () => {
+  const line = { claimed: true, airport: 'YQM', board: 'checkin', gate: '', belt: '' };
+  const box = { URLSearchParams, Date, JSON, Number, localStorage: mem(), window: { location: { pathname: '/fids.html', search: '?ap=YQM&screen=CHKN22' } } };
+  vm.createContext(box);
+  vm.runInContext(lift(CORE, '_fidsScreenBoardPage') + lift(CORE, '_fidsScreenDrift') + '\nvar FIDS_SCREEN_DESIGN_OFF_MS = 600000;\nthis.drift = _fidsScreenDrift; this.page = _fidsScreenBoardPage;', box);
+  const pair = { ID: 'CHKN22', localStorage: mem(), JSON, Date, Number };
+  vm.createContext(pair);
+  vm.runInContext(lift(SCREEN_PAGE, 'boardUrl') + '\nthis.url = boardUrl;', pair);
+  const home = { tvScreen: 'CHKN22' };
+  vm.createContext(home);
+  vm.runInContext(lift(PLAYER, 'boardAddress') + '\nthis.url = boardAddress;', home);
+  for (const board of ['fids', 'gids', 'bids', 'checkin']) {
+    const want = { fids: 'fids.html', gids: 'gids.html', bids: 'bids.html', checkin: 'fids.html' }[board];
+    const l = { ...line, board };
+    assert.equal(box.page(board), want, board);
+    assert.equal(pair.url(l), '/' + want + '?ap=YQM&screen=CHKN22', board + ': the pairing page');
+    assert.equal(home.url(l), '/' + want + '?ap=YQM&screen=CHKN22', board + ': the player');
+  }
+  assert.equal(box.drift(line, 'CHKN22'), '', 'on the departures board: it stays');
+  assert.equal(box.drift({ ...line, design: 'desk-look' }, 'CHKN22'), '/studio/player.html?ap=YQM&screen=CHKN22&design=desk-look&board=checkin');
+  // a page that does not know the board sends the TV to a gate board (an older
+  // page still open, and the tour, rotate.html): it comes over once, then stays
+  box.window.location.pathname = '/gids.html';
+  assert.equal(box.drift(line, 'CHKN22'), '/fids.html?ap=YQM&screen=CHKN22');
+});
+
+test('a check-in TV plays its design with the next departures of its airline, live rows only; a design that cannot play leaves it on the departures board', async () => {
+  const w = await world();
+  const doc = design('desk-look', 'checkin', nine('Check-in hall'));
+  doc.modules.find((m) => m.type === 'airline-brand').props.airline = 'AC';
+  Object.assign(doc.modules.find((m) => m.type === 'counter-status').props, { counterFrom: 5, counterTo: 8, closedCounters: [7] });
+  await saveAndPublish(w, 'admin', doc);
+  const lines = { CHKN22: { claimed: true, id: 'CHKN22', name: 'Check-in', airport: 'YQM', board: 'checkin', gate: '', belt: '', choices: { langs: ['fr'], view: 'dep' }, design: 'desk-look' } };
+  const answer = answerFrom(server(w, lines));
+  const urls = [API + '/api/screens/CHKN22', API + '/api/studio/live/YQM/desk-look', API + '/api/dry-dock'];
+  await answer.prime(urls);
+  const row = (number, iata, city, code, minutes, gate, status) => ({ number, status: status || 'Expected', airline: { iata },
+    departure: { gate, airline: { iata }, scheduledTime: { utc: inMinutes(minutes) } }, arrival: { airport: { name: city, iata: code } } });
+  const rows = { departures: [row('WS 3355', 'WS', 'Calgary', 'YYC', 20, '2'), row('AC 8821', 'AC', 'Toronto', 'YYZ', 40, '4'), row('AC 8800', 'AC', 'Ottawa', 'YOW', 5, '3', 'Departed'), row('AC 8655', 'AC', 'Halifax', 'YHZ', 300, '')], arrivals: [] };
+  const address = '?ap=YQM&screen=CHKN22&design=desk-look&board=checkin';
+  const tv = await playerTv(address, answer, { rows });
+  assert.deepEqual(tv.went, [], 'it stays and plays');
+  const html = tv.nodes.playerFrame.innerHTML;
+  assert.match(html, />AIR CANADA</, 'the name of the airline, as the boards write it');
+  assert.ok(html.indexOf('8821') !== -1 && html.indexOf('8821') < html.indexOf('8655'), 'its next flights, in order');
+  assert.doesNotMatch(html, /3355|8800/, 'no flight of another airline, none that has left');
+  assert.match(html, /<b>7<\/b><small>Fermé<\/small>/);
+  assert.match(html, /<b>5<\/b><small>Ouvert<\/small>/);
+  assert.doesNotMatch(html, /minutes|AC 1983/, 'no waiting time, no sample flight');
+  // before the rows are in, nothing is said of the flights
+  let shown = null;
+  await playerTv(address, answer, { rows, beforePlayer: (win) => { const draw = win.OrionStudioRender.canvasHTML; win.OrionStudioRender.canvasHTML = (d, c) => { const out = draw(d, c); if (shown === null) shown = { out, pending: c.rowsPending }; return out; }; } });
+  assert.equal(shown.pending, true, 'the first draw is before the rows');
+  assert.doesNotMatch(shown.out, /Aucun départ/);
+  // no departures left: a line says so, in the language of the TV
+  const quiet = await playerTv(address, answer, { rows: { departures: rows.departures.slice(0, 1), arrivals: [] } });
+  assert.match(quiet.nodes.playerFrame.innerHTML, /Aucun départ pour le moment/);
+  assert.doesNotMatch(quiet.nodes.playerFrame.innerHTML, /3355/);
+  // cleared: the departures board, and it stays there
+  delete lines.CHKN22.design;
+  await answer.prime(urls);
+  await tv.run(30000);
+  assert.deepEqual(tv.went, ['/fids.html?ap=YQM&screen=CHKN22']);
+  // a design for another kind of screen, or gone: the same board, with the note
+  for (const id of ['gone-look', 'hall-look']) {
+    if (id === 'hall-look') await saveAndPublish(w, 'admin', design('hall-look', 'fids'));
+    lines.CHKN22.design = id;
+    const again = answerFrom(server(w, lines));
+    await again.prime([urls[0], API + '/api/studio/live/YQM/' + id, urls[2]]);
+    const storage = mem();
+    const off = await playerTv('?ap=YQM&screen=CHKN22&design=' + id + '&board=checkin', again, { storage });
+    assert.deepEqual(off.went, ['/fids.html?ap=YQM&screen=CHKN22'], id);
+    const box = { URLSearchParams, Date, JSON, Number, localStorage: storage, window: { location: { pathname: '/fids.html', search: '?ap=YQM&screen=CHKN22' } } };
+    vm.createContext(box);
+    vm.runInContext(lift(CORE, '_fidsScreenBoardPage') + lift(CORE, '_fidsScreenDrift') + '\nvar FIDS_SCREEN_DESIGN_OFF_MS = 600000;\nthis.drift = _fidsScreenDrift;', box);
+    assert.equal(box.drift(lines.CHKN22, 'CHKN22'), '', id + ': no loop');
+  }
+  // moved to another design: the player carries the kind of TV along
+  lines.CHKN22.design = 'other-look';
+  const moved = answerFrom(server(w, lines));
+  await moved.prime(urls);
+  const other = await playerTv(address, moved, { rows });
+  assert.deepEqual(other.went, ['/studio/player.html?ap=YQM&screen=CHKN22&design=other-look&board=checkin']);
+});
+
 // ═══ THE SETTINGS PAGE ════════════════════════════════════════════════════
 // The page itself in a small stand-in for a browser (as in
 // screen-own-choices.test.js), against the real server over a store in memory.
@@ -756,7 +915,7 @@ function send(node, type, extra = {}) {
   return e;
 }
 
-async function settings(who) {
+async function settings(who, more) {
   const password = crypto.randomBytes(9).toString('hex');
   const { default: worker } = await import(WORKER_PATH);
   const module = { exports: {} };
@@ -785,6 +944,7 @@ async function settings(who) {
     'hall-look': { id: 'hall-look', name: 'Hall look', family: 'fids', updatedAt: 1, published: published(1) },
     'draft-look': { id: 'draft-look', name: 'Draft gate', family: 'gids', updatedAt: 1, published: null }
   } }));
+  if (more) more(kv);
   const env = { FIDS_USERS: kv, FIDS_LIVE_FLIGHTS: fakeKv(), CITY_BG_CACHE: fakeKv(), JWT_SECRET: crypto.randomBytes(24).toString('hex') };
   const sent = [];
   const fetch = async (url, o = {}) => {
@@ -890,6 +1050,39 @@ test('Screens list: the design a TV plays is picked in its list, and one the ser
   ui.click('save-choices-PLAY22');
   await ui.line('choices-PLAY22', /That design is not published for YQM/);
   assert.equal(ui.screen('PLAY22').design, 'gate-look', 'nothing changed');
+});
+
+test('a check-in TV on the settings page: added as Check-in, it is offered the check-in designs, languages and how it stands, and nothing of a gate, a belt or a view', async () => {
+  const ui = await settings('yqm.manager');
+  ui.click('add-screen');
+  const options = [...walk(ui.$('layers'))].filter((n) => n instanceof Element && n.getAttribute('name') === 'screen-board');
+  assert.equal(options.length, 4);
+  options[3].checked = true; send(options[3], 'change');
+  assert.ok(!ui.has('screen-gate'), 'no gate to give');
+  assert.match(ui.text('layers'), /Check-in.*It shows the departures until you give it a check-in design/);
+  ui.type('screen-code', 'CHKN22'); ui.type('screen-name', 'Check-in hall');
+  ui.click('save-screen');
+  await ui.until(() => ui.screen('CHKN22') && ui.has('choices-CHKN22'), 'the TV in the list');
+  assert.deepEqual([ui.screen('CHKN22').board, ui.screen('CHKN22').gate], ['checkin', '']);
+  // no check-in design published yet: it says so, and what the TV shows meanwhile
+  ui.click('choices-CHKN22');
+  await ui.until(() => ui.has('design-of-CHKN22'), 'the Design choice');
+  assert.deepEqual(ui.options('design-of-CHKN22'), [['', 'No design (the departures board)']]);
+  assert.match(ui.text('choices-area-CHKN22'), /No check-in design is published at Moncton \(YQM\) yet, so this TV shows the departures/);
+  for (const id of ['view-CHKN22-0', 'belt-CHKN22']) assert.ok(!ui.has(id), id);
+  assert.ok(ui.has('turned-CHKN22-0') && ui.has('langs-main-CHKN22'));
+  // once one is published, it is offered, alone, and kept by the server
+  const index = JSON.parse(ui.kv.m.get('studio:index:YQM'));
+  index.docs['desk-look'] = { id: 'desk-look', name: 'Desk', family: 'checkin', updatedAt: 1, published: { version: 3, publishedAt: 1 } };
+  ui.kv.m.set('studio:index:YQM', JSON.stringify(index));
+  const again = await settings('yqm.manager', (kv) => { kv.m.set('studio:index:YQM', JSON.stringify(index)); kv.m.set('screens', ui.kv.m.get('screens')); });
+  again.click('choices-CHKN22');
+  await again.until(() => again.has('design-of-CHKN22'), 'the Design choice');
+  assert.deepEqual(again.options('design-of-CHKN22'), [['', 'No design (the departures board)'], ['desk-look', 'Desk (version 3)']]);
+  again.pick('design-of-CHKN22', 'desk-look');
+  again.click('save-choices-CHKN22');
+  await again.line('choices-CHKN22', /^Saved/);
+  assert.equal(again.screen('CHKN22').design, 'desk-look');
 });
 
 // ═══ THE STUDIO ═══════════════════════════════════════════════════════════

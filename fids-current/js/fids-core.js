@@ -1127,8 +1127,14 @@ function _fidsScreenId() {
   } catch (e) { return ''; }
 }
 
+// v24277 - a check-in TV plays a check-in design of the Studio. With none, or
+// one that cannot play, its normal board is the departures of its airport.
+// screen.html and studio/player.html pick the same page: if one of them
+// differed, the TV would go back and forth between two pages. (The tour,
+// rotate.html, does not know check-in yet: it sends such a TV to a gate board,
+// whose own poll brings it here within half a minute.)
 function _fidsScreenBoardPage(board) {
-  return board === 'fids' ? 'fids.html' : board === 'bids' ? 'bids.html' : 'gids.html';
+  return board === 'fids' || board === 'checkin' ? 'fids.html' : board === 'bids' ? 'bids.html' : 'gids.html';
 }
 
 // v24237 - A STUDIO DESIGN ON THE TV. A line in the Screens list may name a

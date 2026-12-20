@@ -2404,6 +2404,11 @@ const SCREEN_ID_RE = /^[A-HJ-NP-Z2-9]{6}$/;   // no I/O/0/1 — they are read wr
 // stored. A request that leaves `belt` or `choices` out keeps what the
 // screen has (the old menu sends neither), minus what the board it is given
 // does not have. Who may change them is who may change the screen.
+// What a TV can show. v24277 — and a check-in screen: a design of the Display
+// Studio of the check-in kind. It has no page of its own, so with no design,
+// or one that cannot play, the TV shows the departures of its airport
+// (fids.html, departures only: handleGetScreen).
+const SCREEN_BOARDS = ["fids", "gids", "bids", "checkin"];
 const SCREEN_LANGS = ["en", "fr", "es", "de", "it", "pt", "ja", "zh", "ar"];   // BoardStrings.LANGS
 const SCREEN_VIEWS = ["dep", "arr"];
 const SCREEN_TURNS = ["up", "90", "270"];
@@ -2588,6 +2593,11 @@ async function handleGetScreen(env, origin, id) {
     gate: scr.gate || "", belt: scr.belt || "",
     choices: screenChoicesFor(scr.choices, scr.board) || {}
   };
+  // v24277 — the normal board of a check-in TV is the departures of its
+  // airport, and arrivals never take a turn there. Sent as a choice of the
+  // TV, which the board reads as it starts, and not kept on the line: the
+  // same TV set to Departures and arrivals shows both again.
+  if (scr.board === "checkin") out.choices = { ...out.choices, view: "dep" };
   // v24237 — a Studio design the TV plays instead of its normal board (the
   // TV reads it from /api/studio/live, studio/player.html). Only when set.
   if (typeof scr.design === "string" && scr.design) out.design = scr.design;
@@ -2624,8 +2634,8 @@ async function handlePutScreen(request, env, payload, origin, id) {
   const board = String(body.board || "").trim().toLowerCase();
   const name = String(body.name || "").trim().slice(0, 48);
   if (!/^[A-Z0-9]{3,4}$/.test(airport)) return jsonResponse({ error: "airport must be an IATA code" }, 400, origin);
-  if (["fids", "gids", "bids"].indexOf(board) === -1) {
-    return jsonResponse({ error: "board must be fids, gids or bids" }, 400, origin);
+  if (SCREEN_BOARDS.indexOf(board) === -1) {
+    return jsonResponse({ error: "board must be fids, gids, bids or checkin" }, 400, origin);
   }
   if (!name) return jsonResponse({ error: "name is required" }, 400, origin);
   // v23799 — WHICH gate. A gate board with no gate picks one itself, which is
@@ -2764,8 +2774,10 @@ const STUDIO_HISTORY_KEEP = 5;
 const STUDIO_ID_RE = /^(?!(?:__proto__|constructor|prototype|hasOwnProperty|toString|valueOf)$)[A-Za-z0-9_-]{3,64}$/;
 const STUDIO_LANGS = SCREEN_LANGS;
 const STUDIO_FAMILIES = ["fids", "gids", "bids", "checkin", "baggage"];
-// the board a family plays on: a check-in or ramp design has no TV board yet
-const STUDIO_BOARD_FAMILY = { fids: "fids", gids: "gids", bids: "bids" };
+// The board a family plays on. v24277 — a check-in design plays on a TV set to
+// Check-in. A baggage office design has no board and is refused: nothing
+// measures the numbers it shows (bags, milestones, belt health).
+const STUDIO_BOARD_FAMILY = { fids: "fids", gids: "gids", bids: "bids", checkin: "checkin" };
 // studio-schema.js MODULE_REGISTRY and BUILDING_BLOCKS (a test keeps them equal)
 const STUDIO_MODULE_TYPES = {
   fids: ["airport-header", "flight-table", "advertisement", "weather"],
@@ -2869,6 +2881,7 @@ const STUDIO_WORD_PROPS = {
   "airline-brand": ["counters"]
 };
 const STUDIO_WORD_MAX = 400;
+const STUDIO_COUNTERS_MAX = 12;   // on one check-in screen (studio-render.js COUNTERS_MAX)
 // The other properties, and what each may hold. A text or clock block's
 // size (cqw of the canvas) is 1 at least, as the renderer draws it and the
 // editor offers it (studio-render.js textBlockContent, clockBlockContent):
@@ -2977,7 +2990,25 @@ function studioProps(raw, type, where) {
     const v = raw[k];
     const at = where + " " + k;
     if (words.indexOf(k) !== -1) { const w = studioWords(v, at); if (w) out[k] = w; continue; }
-    if (k === "counters" && type === "counter-status") { out.counters = Math.round(studioNum(v, 2, 8, 4)); continue; }
+    if (type === "counter-status") {
+      // v24277 — which counters (counterFrom to counterTo, 12 at most), and
+      // the ones that are closed. `counters` is the count of an older design.
+      if (k === "counters") { out.counters = Math.round(studioNum(v, 2, 8, 4)); continue; }
+      if (k === "counterFrom" || k === "counterTo") {
+        if (v === undefined || v === null || v === "") continue;
+        if (!Number.isFinite(Number(v))) studioRefuse(at + " must be a number from 1 to 99");
+        out[k] = Math.round(studioNum(v, 1, 99, 1));
+        continue;
+      }
+      if (k === "closedCounters") {
+        if (v === undefined || v === null || v === "") continue;
+        if (!Array.isArray(v)) studioRefuse(at + " must be a list of counter numbers");
+        const shut = v.map((n) => (typeof n === "number" || typeof n === "string") && n !== "" ? Number(n) : NaN);
+        if (shut.some((n) => !Number.isInteger(n) || n < 1 || n > 99)) studioRefuse(at + " can only hold counter numbers from 1 to 99");
+        out[k] = [...new Set(shut)].sort((a, b) => a - b);
+        continue;
+      }
+    }
     const rule = STUDIO_PROP_RULES[k];
     if (!rule) continue;                      // an unknown setting is left out
     if (v === undefined || v === null || v === "") continue;
@@ -3002,6 +3033,10 @@ function studioProps(raw, type, where) {
       if (!/^[A-Z]?[0-9]{1,3}[A-Z]?$/.test(g)) studioRefuse(at + " should look like 4, A4, C77 or 12B");
       out[k] = g;
     } else if (rule.name) out[k] = studioText(v, rule.name, at);
+  }
+  if (out.counterFrom && out.counterTo) {
+    if (out.counterTo < out.counterFrom) [out.counterFrom, out.counterTo] = [out.counterTo, out.counterFrom];
+    out.counterTo = Math.min(out.counterTo, out.counterFrom + STUDIO_COUNTERS_MAX - 1);
   }
   return out;
 }

@@ -70,9 +70,9 @@ const TARGETS = {
   'passenger-message': { all: 28 },
   'queue-guidance': { all: 28 },
   'belt-hero': { all: 22 },
-  'airline-brand': { all: 20 },
+  'airline-brand': { all: 26, 'ck-name': 56, 'ck-clock': 56 },
   'flight-assignment': { all: 30 },
-  'counter-status': { all: 22 },
+  'counter-status': { all: 26 },
   'ramp-milestones': { all: 20 },
   'transfer-bags': { all: 20 },
   'belt-health': { all: 20 },
@@ -125,11 +125,23 @@ const SEED = `(function () {
   var e = S.newDocument({ family: 'fids', airport: ap, id: 'size-emergency', name: 'size emergency' });
   e.scenes.forEach(function (sc) { if (sc.id === 'emergency') sc.rule = { kind: 'data', condition: 'any-boarding' }; });
   put(e);
+  // v24277 — check-in: a queue line is drawn once it has words; then the desks
+  // of one airline (twelve counters, some closed) and an airline with no
+  // departure left today
+  var part = function (d, type) { return d.modules.filter(function (m) { return m.type === type; })[0]; };
+  part(pub['size-checkin'].document, 'queue-guidance').props.body = words;
+  [['size-desk', 'AC', 5, 16, [6, 7, 16]], ['size-desk-none', 'TS', 1, 2, []]].forEach(function (x) {
+    var k = S.newDocument({ family: 'checkin', airport: ap, id: x[0], name: x[0] });
+    k.modules.forEach(function (m) { m.enabled = true; });
+    part(k, 'airline-brand').props.airline = x[1];
+    Object.assign(part(k, 'counter-status').props, { counterFrom: x[2], counterTo: x[3], closedCounters: x[4] });
+    put(k);
+  });
   localStorage.setItem(S.airportStorageKey('orion_studio_published:v1', ap), JSON.stringify(pub));
   return Object.keys(pub).length;
 })()`;
 
-const DOCS = ['size-fids', 'size-gids', 'size-bids', 'size-checkin', 'size-baggage', 'size-blocks', 'size-emergency', 'size-clip', 'size-narrow'];
+const DOCS = ['size-fids', 'size-gids', 'size-bids', 'size-checkin', 'size-baggage', 'size-blocks', 'size-emergency', 'size-clip', 'size-narrow', 'size-desk', 'size-desk-none'];
 // a table too narrow for its words: they may be under their targets there
 const NARROW = { 'size-narrow': ['flight-table'] };
 
@@ -240,6 +252,12 @@ function judge(view, lang, doc, page) {
     if (m.type === 'belt-hero') {
       const belt = m.texts[m.texts.length - 1];
       if (!belt || belt.px < Math.max(...m.texts.map((t) => t.px))) problems.push(`${where(m)}: the belt number is not the biggest word`);
+    }
+    // a counter: its number is bigger than its word, and the counters are one size
+    if (m.type === 'counter-status') {
+      const size = (tag) => m.texts.filter((t) => t.tag === tag).map((t) => t.px);
+      if (!size('b').length || size('b').length !== size('small').length || Math.min(...size('b')) < 1.5 * Math.max(...size('small'))) problems.push(`${where(m)}: a counter number is not the biggest word of its counter`);
+      if (Math.max(...size('b')) - Math.min(...size('b')) > 0.1) problems.push(`${where(m)}: the counters are not one size`);
     }
     if ((m.type === 'destination-weather' || m.type === 'weather') && !m.icons.length) problems.push(`${where(m)}: no weather icon`);
     // a block that fits keeps the size staff gave it (the seed's: the clock

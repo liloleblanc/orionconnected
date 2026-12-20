@@ -344,3 +344,104 @@ test('time-window rules match daily windows, including overnight wrap', () => {
   assert.equal(Render.sceneRuleMatches(daytime, context({ clock: { minutes: 10 * 60 } })), true);
   assert.equal(Render.sceneRuleMatches(daytime, context({ clock: { minutes: 18 * 60 } })), false);
 });
+
+// ═══ CHECK-IN: ONLY WHAT IS KNOWN (v24277) ════════════════════════════════
+// The check-in screen named Air Canada when no airline was picked, put the
+// first departure of any airline under that name, called every counter open
+// and gave a waiting time nothing measures.
+const NINE = ['en', 'fr', 'es', 'de', 'it', 'pt', 'ja', 'zh', 'ar'];
+const Strings = require('../fids-current/js/board-strings.js');
+const HALL = [
+  ['WS 3355', 'Calgary (YYC)', '2', '5:10 AM', 'Boarding'], ['AC 1983', 'Toronto (YYZ)', '4', '5:30 AM', 'On time'],
+  ['PD 2294', 'Ottawa (YOW)', '—', '6:00 AM', 'Delayed'], ['AC 7995', 'Montréal (YUL)', '—', '11:05 AM', 'Scheduled'],
+  ['AC 8001', 'Halifax (YHZ)', '1', '12:05 PM', 'Cancelled'], ['AC 8002', 'Halifax (YHZ)', '1', '1:05 PM', 'On time'], ['AC 8003', 'Halifax (YHZ)', '1', '2:05 PM', 'On time']
+];
+function desk(props, overrides) {
+  const document = Schema.newDocument({ family: 'checkin' });
+  for (const [type, p] of Object.entries(props || {})) {
+    if (type === 'words') continue;
+    document.modules.find((m) => m.type === type).props = p;
+  }
+  const html = Render.canvasHTML(document, context(Object.assign({ family: 'checkin', strictWords: true, rows: { departures: HALL, arrivals: [] } }, overrides || {})));
+  const part = (type) => { const at = html.indexOf('data-module-type="' + type + '"'); const next = html.indexOf('class="canvas-module', at); return html.slice(at, next === -1 ? undefined : next); };
+  return { html, part };
+}
+const flightsOf = (part) => [...part.matchAll(/data-field="flight" data-fit data-fit-group="[^"]*:flight">([^<]*)</g)].map((m) => m[1]);
+
+test('check-in: the airline that was picked, by the logo and name of the boards; none picked is the airport, and never an airline nobody chose', () => {
+  const ac = desk({ 'airline-brand': { airline: 'ac' } });
+  assert.match(ac.part('airline-brand'), /<img src="\/logos\/airline-tiles\/ACA-black\.svg"/);
+  assert.match(ac.part('airline-brand'), />AIR CANADA</);
+  assert.deepEqual(flightsOf(ac.part('flight-assignment')), ['AC 1983', 'AC 7995', 'AC 8001', 'AC 8002'], 'its own flights, four at most');
+  const all = desk({});
+  assert.doesNotMatch(all.html, /AIR CANADA/i);
+  assert.match(all.part('airline-brand'), /Greater Moncton Roméo LeBlanc International Airport/);
+  assert.doesNotMatch(all.part('airline-brand'), /<img/);
+  assert.deepEqual(flightsOf(all.part('flight-assignment')), ['WS 3355', 'AC 1983', 'PD 2294', 'AC 7995']);
+  // an older design holds a name: it is shown as typed, with the flights of the airline it names
+  const named = desk({ 'airline-brand': { airline: 'WestJet' } });
+  assert.match(named.part('airline-brand'), />WestJet</);
+  assert.deepEqual(flightsOf(named.part('flight-assignment')), ['WS 3355']);
+  const typed = desk({ 'airline-brand': { airline: 'Counter A & B' } });
+  assert.match(typed.part('airline-brand'), />Counter A &amp; B</);
+  assert.equal(flightsOf(typed.part('flight-assignment')).length, 4, 'a name no airline has takes no flight off');
+  // a code the boards have no name for is never shown bare
+  const odd = desk({ 'airline-brand': { airline: 'Q9' } });
+  assert.doesNotMatch(odd.part('airline-brand'), /Q9/);
+  assert.match(odd.part('airline-brand'), /Greater Moncton/);
+  // the part itself may name another airline than the header
+  assert.deepEqual(flightsOf(desk({ 'airline-brand': { airline: 'AC' }, 'flight-assignment': { airline: 'PD' } }).part('flight-assignment')), ['PD 2294']);
+  // a word about the flight tells of the airline on the screen
+  const words = desk({ 'airline-brand': { airline: 'PD' }, 'passenger-message': { title: Object.fromEntries(NINE.map((l) => [l, '{flight.flight}'])) } });
+  assert.match(words.part('passenger-message'), />PD 2294</);
+});
+
+test('check-in: each flight has its time in the language, its gate once known and its status in the words of the boards; none left says so in all nine', () => {
+  const de = desk({ 'airline-brand': { airline: 'AC' } }, { language: 'de' }).part('flight-assignment');
+  assert.match(de, /05:30/); assert.match(de, /Pünktlich/); assert.match(de, /Annulliert/);
+  assert.match(de, />Toronto</, 'the city without its code');
+  const gates = [...de.matchAll(/<span class="fx-gate" data-field="gate"[^>]*>([^<]*)</g)].map((m) => m[1]);
+  assert.deepEqual(gates, ['Gate 4', '', 'Gate 1', 'Gate 1'], 'no dash where no gate is known');
+  for (const language of NINE) {
+    const none = desk({ 'airline-brand': { airline: 'TS' } }, { language }).part('flight-assignment');
+    assert.ok(none.includes(Strings.bs('appNoDep', language)), language);
+    assert.deepEqual(flightsOf(none), [], language + ': no flight of another airline');
+    const down = desk({}, { language, feedDown: true, rows: { departures: [], arrivals: [] } }).part('flight-assignment');
+    assert.ok(down.includes(Strings.bs('feedUnavailable', language)), language + ': a feed that cannot be read is said so');
+  }
+  const early = desk({}, { rowsPending: true, rows: { departures: [], arrivals: [] } }).part('flight-assignment');
+  assert.doesNotMatch(early, /fx-empty/, 'nothing is said before the rows are in');
+  // an airline without a logo is named beside its number, on a screen of all the airlines
+  const bare = Object.keys(SHARED.FIDS_SHARED_AIRLINE).find((c) => /^[A-Z]{2}$/.test(c) && !SHARED.FIDS_SHARED_TILE[c] && !SHARED.FIDS_SHARED_EMBLEM[c]);
+  const rows = { departures: [[bare + ' 12', 'Gander (YQX)', '1', '5:30 AM', 'On time']], arrivals: [] };
+  assert.ok(desk({}, { rows }).part('flight-assignment').includes('>' + SHARED.FIDS_SHARED_AIRLINE[bare] + '<'));
+});
+
+test('check-in: the counters that were given, open or closed as staff set them, in all nine languages', () => {
+  const cells = (part) => [...part.matchAll(/<div class="ck-counter is-(open|closed)"[^>]*><b>(\d+)<\/b><small>([^<]*)</g)].map((m) => m.slice(1));
+  for (const language of NINE) {
+    const open = Strings.bs('counterOpen', language), shut = Strings.bs('counterClosed', language);
+    assert.ok(shut && shut !== open && (language === 'en' || shut !== 'Closed'), language);
+    const part = desk({ 'counter-status': { counterFrom: 9, counterTo: 11, closedCounters: [10, 40] } }, { language }).part('counter-status');
+    assert.deepEqual(cells(part), [['open', '9', open], ['closed', '10', shut], ['open', '11', open]], language);
+  }
+  assert.equal(cells(desk({ 'counter-status': { counters: 3 } }).part('counter-status')).length, 3, 'the count of an older design');
+  const twelve = desk({ 'counter-status': { counterFrom: 1, counterTo: 12 } }).part('counter-status');
+  assert.match(twelve, /class="ck-counters is-low" style="grid-template-columns:repeat\(6,/, 'twelve stand in two lines');
+  // the header says the same counters, never 01 to 04 by itself
+  assert.match(desk({ 'counter-status': { counterFrom: 9, counterTo: 11 } }).part('airline-brand'), /9–11/);
+  assert.doesNotMatch(desk({ 'counter-status': { counterFrom: 9, counterTo: 9 } }).part('airline-brand'), /ck-range/);
+});
+
+test('check-in: no waiting time that nobody measured: a TV shows the words staff typed or nothing, and only the editor shows the place', () => {
+  const bare = desk({});
+  assert.equal(bare.part('queue-guidance').replace(/^[^>]*>/, '').replace(/<\/div>[\s\S]*$/, ''), '', 'nothing is drawn');
+  assert.doesNotMatch(bare.html, /minute|2 hours/i);
+  const typed = desk({ 'queue-guidance': { body: Object.fromEntries(NINE.map((l) => [l, 'Bags here ' + l])) } }, { language: 'fr' });
+  assert.match(typed.part('queue-guidance'), /Bags here fr/);
+  // a preview that is not the editor (the state thumbnails, the full screen) is as the TV
+  assert.doesNotMatch(desk({}, { strictWords: false }).part('queue-guidance'), /mod-band/);
+  const editor = desk({}, { strictWords: false, editing: true }).part('queue-guidance');
+  assert.match(editor, /ck-example/);
+  assert.doesNotMatch(/data-fit>([^<]*)</.exec(editor)[1], /\d/, 'and no number there either');
+});

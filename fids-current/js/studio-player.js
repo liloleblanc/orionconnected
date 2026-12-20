@@ -28,6 +28,8 @@
   const SCREEN_RE = /^[A-HJ-NP-Z2-9]{6}$/;
   const DESIGN_RE = /^[A-Za-z0-9_-]{3,64}$/;
   const OFF_KEY = 'oc_screen_design_off';
+  // v24277 — a TV can be a check-in screen too
+  const TV_BOARD_RE = /^(fids|gids|bids|checkin)$/;
   const FOLLOW_MS = 30000;
   const DESIGN_MS = 60000;
   const DOCK_MS = 300000;
@@ -70,7 +72,7 @@
   // the TV's line as its address carries it (the board, its gate or belt):
   // where it goes when nothing could be read at the start, offline, rather
   // than the pairing page; the line read from the server replaces it
-  let tvLine = tvMode && /^(fids|gids|bids)$/.test(params.get('board') || '') ? {
+  let tvLine = tvMode && TV_BOARD_RE.test(params.get('board') || '') ? {
     provisional: true, claimed: true, airport: liveAirport.toUpperCase(), board: params.get('board'),
     gate: /^[A-Z]?[0-9]{1,3}[A-Z]?$/i.test(params.get('gate') || '') ? params.get('gate') : '',
     belt: /^[A-Z0-9]{1,3}(-[A-Z0-9]{1,3})?$/i.test(params.get('belt') || '') ? params.get('belt') : ''
@@ -160,7 +162,8 @@
       if (belt && direction === 'arrivals') rows = rows.filter(function (flight) { return StudioData.samePlace(flight.belt, belt); });
       // and keeps them as the boards keep them: by time, the gone ones off
       const family = documentModel && documentModel.family;
-      const kind = family === 'gids' && direction !== 'arrivals' ? 'gate' : family === 'bids' && direction === 'arrivals' ? 'belt' : 'board';
+      // (v24277: a check-in screen too lists flights still to leave)
+      const kind = (family === 'gids' || family === 'checkin') && direction !== 'arrivals' ? 'gate' : family === 'bids' && direction === 'arrivals' ? 'belt' : 'board';
       rows = StudioData.tvRows(rows, kind, Date.now());
     }
     if (flightRowsLoaded) return rows.map(function (flight) {
@@ -252,6 +255,9 @@
       destinationWeather: liveDesign ? underSky(destinationWeather) : undefined,
       gate: liveDesign && tvLine && tvLine.board === 'gids' ? tvLine.gate || '' : '',
       feedDown: liveDesign && flightsDown,
+      // v24277 — the rows have not come in yet: a check-in screen then says
+      // nothing of its flights, rather than that there are none
+      rowsPending: liveDesign && !flightRowsLoaded,
       rows: rows,
       nextLanguage: nextLanguageLabel(),
       brandLogo: documentModel.brand && documentModel.brand.logo || '',
@@ -356,7 +362,9 @@
   }
 
   function boardAddress(line) {
-    const page = line.board === 'fids' ? 'fids.html' : line.board === 'bids' ? 'bids.html' : 'gids.html';
+    // the normal board of a check-in TV is the departures of its airport
+    // (the same page as fids-core.js _fidsScreenBoardPage)
+    const page = line.board === 'fids' || line.board === 'checkin' ? 'fids.html' : line.board === 'bids' ? 'bids.html' : 'gids.html';
     let address = '/' + page + '?ap=' + encodeURIComponent(line.airport) + '&screen=' + encodeURIComponent(tvScreen);
     if (line.gate) address += '&gate=' + encodeURIComponent(line.gate);
     if (line.belt && line.board === 'bids') address += '&belt=' + encodeURIComponent(line.belt);
@@ -405,7 +413,7 @@
         if (line.design && line.airport) {
           leaving = true;
           let next = '/studio/player.html?ap=' + encodeURIComponent(line.airport) + '&screen=' + encodeURIComponent(tvScreen) + '&design=' + encodeURIComponent(line.design);
-          if (/^(fids|gids|bids)$/.test(line.board || '')) next += '&board=' + encodeURIComponent(line.board);
+          if (TV_BOARD_RE.test(line.board || '')) next += '&board=' + encodeURIComponent(line.board);
           if (line.gate) next += '&gate=' + encodeURIComponent(line.gate);
           if (line.belt && line.board === 'bids') next += '&belt=' + encodeURIComponent(line.belt);
           location.replace(next);
