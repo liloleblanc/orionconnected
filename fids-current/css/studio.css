@@ -270,7 +270,7 @@ button,input,select,textarea{font:inherit}
 /* one window, one question */
 .easy-dialog{width:min(560px,calc(100vw - 24px));max-height:calc(100dvh - 32px);padding:0;overflow:hidden;border:1px solid var(--line);border-radius:14px;background:var(--panel);color:var(--text);box-shadow:0 30px 90px rgba(23,35,58,.35)}
 .easy-dialog::backdrop{background:rgba(23,35,58,.5)}
-#easyDialogBody{max-height:calc(100dvh - 34px);padding:24px 26px 0;overflow:auto}
+#easyDialogBody{max-height:calc(100dvh - 34px);padding:24px 26px 0;overflow:auto;scroll-padding:24px 0 96px}
 #easyDialogBody h2{margin:0 34px 12px 0;font-size:23px;line-height:1.2;overflow-wrap:anywhere;outline:none}
 #easyDialogBody p{font-size:15px;line-height:1.45}
 #easyDialogBody>p{margin:0 0 14px}

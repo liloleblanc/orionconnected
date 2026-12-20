@@ -390,6 +390,15 @@ const usual = { v: 1 };
 
 // For a person who reads little: a sentence is short, and the line under a
 // title does not say the title again.
+test('what the board did to a logo or a colour is said for that one, and truly', () => {
+  const source = /function noteWords[\s\S]*?\n  }/.exec(fs.readFileSync(path.join(ROOT, 'js/studio-board.js'), 'utf8'))[0];
+  const say = new Function('shade', source + '; return noteWords;')((hex) => parseInt(hex.slice(1), 16));
+  assert.match(say({ part: 'logo', why: 'missing' }), /could not be loaded/);
+  assert.match(say({ part: 'logo', why: 'white' }), /nearly white/);
+  const two = ['customColors.text', 'customColors.hdrText'].map((part) => say({ part, why: 'contrast', shown: '#ffffff' }, '#000000'));
+  assert.deepEqual(two, ['The words in the rows are lighter so they can be read.', 'The column titles are lighter so they can be read.']);
+});
+
 test('the sentences of the editor are short, and none says its title again', () => {
   const easy = read('fids-current', 'js', 'studio.js'), boards = read('fids-current', 'js', 'studio-board.js');
   const plain = (words) => words.replace(/'\s*\+[\s\S]*?\+\s*'/g, 'X').replace(/<[^>]*>/g, ' ');
@@ -493,8 +502,8 @@ test('the editor of the real boards, in a browser', { timeout: 600000 * PACE }, 
       ['rowSize', async () => { await s.part('Size of the rows'); await s.press('Large'); }, 'large'],
       ['band', async () => { await s.part('Top band'); await s.press('Green'); }, '#1f7a4d'],
       ['band', () => s.colour('[data-colour="band"]', ['#222222', '#333366']), '#333366'],
-      ['logo', async () => { await s.part('Airport logo'); await s.press('Large'); }, { size: 'large' }],
-      ['logo', async () => { await s.press('Choose another logo'); await s.window('Mark'); await s.press('Mark', 'dialog[open]'); }, { url: R2 + 'mark.svg', size: 'large' }],
+      ['logo', async () => { await s.part('Airport logo'); assert.equal(await s.js(`document.querySelector('#easyPanel [data-act="logoSize"][aria-pressed="true"]').textContent.trim()`), 'Large', 'the size the board has'); await s.press('Medium'); }, { size: 'medium' }],
+      ['logo', async () => { await s.press('Choose another logo'); await s.window('Mark'); await s.press('Mark', 'dialog[open]'); }, { url: R2 + 'mark.svg', size: 'medium' }],
       ['hideWeather', async () => { await s.part('Weather'); await s.press('Leave it out'); }, true],
       ['floor', async () => { await s.part('Under the flights'); await s.press('The city'); }, 'classic'],
       ['floorPics', async () => { await s.press('My pictures'); await choosePictures(['Sea', 'Hills']); }, (d) => assert.deepEqual([d.changes.floor, d.changes.floorPics], ['pictures', ['sea', 'hills']])],
@@ -593,7 +602,9 @@ test('the editor of the real boards, in a browser', { timeout: 600000 * PACE }, 
     const gate = () => s.js(`(out.filter(function(x){return x.action==='state';}).pop()||{}).state`);
     await s.part('Gate with no flight'); assert.equal(await gate(), 'empty');
     await s.press('← All parts'); assert.equal(await gate(), 'flight');
-    await s.part('The three boxes'); await s.press('Back to the usual');
+    await s.js(`document.querySelector('[data-look="gate"][data-value="empty"]').click()`); await s.till('the empty gate', async () => await gate() === 'empty');
+    await s.js(`document.querySelector('#easyPanel [data-go="boxes"]').click()`); assert.equal(await gate(), 'flight', 'the boxes are seen while they are changed');
+    await s.press('Back to the usual');
     assert.equal((await s.now()).changes.blocks, undefined);
     await s.home();
   });
@@ -602,7 +613,7 @@ test('the editor of the real boards, in a browser', { timeout: 600000 * PACE }, 
     await s.fresh(); await s.make('bids');
     const tried = new Set();
     const was = await walk([
-      ['customColors', async () => { await s.part('Colours'); await s.press('As the flight list'); }, (d) => assert.equal(d.changes.customColors.rowOdd, RECORD.customColors.rowOdd)],
+      ['customColors', async () => { await s.part('Colours'); assert.match((await s.state()).panel, /light by day and dark by night/); await s.press('As the flight list'); assert.doesNotMatch((await s.state()).panel, /dark by night/); }, (d) => assert.equal(d.changes.customColors.rowOdd, RECORD.customColors.rowOdd)],
       ['customColors', () => s.press('Night'), Board.BELT_LOOKS.find((x) => x.label === 'Night').paint],
       ['customColors', async () => { await s.press('My own colours'); await s.colour('[data-colour="part"][data-key="hdr"]', ['#222222']); }, (d) => { assert.equal(d.changes.customColors.hdr, '#222222'); assert.deepEqual(Object.keys(d.changes.customColors), Board.COLOUR_KEYS.bids); }],
       ['font', async () => { await s.part('Letters'); await s.press('Bricolage'); }, 'bricolage'],
@@ -613,6 +624,21 @@ test('the editor of the real boards, in a browser', { timeout: 600000 * PACE }, 
     await s.served();
     assert.ok(was.length >= 6);
     await s.home();
+  });
+
+  await t.test('the welcome of the belt is never under its clock, not for one frame after a change', async () => {
+    await s.fresh(); await s.size(1440, 900); await s.make('bids'); await s.part('Colours');
+    await s.till('the weather beside the clock', () => s.js(`!!document.querySelector('#boardStage iframe').contentDocument.querySelector('.b5-clockwx .b5-wx')`));
+    // read after each frame is painted: how far the words reach past the clock
+    await s.js(`(function(){var w=document.querySelector('#boardStage iframe').contentWindow,d=w.document;window.reach=[];(function frame(){w.requestAnimationFrame(function(){w.setTimeout(function(){
+var a=d.querySelector('.b5-welcome'),c=d.querySelector('.b5-clockwx');if(a&&c){var r=d.createRange();r.selectNodeContents(a);reach.push(Math.round(r.getBoundingClientRect().right-c.getBoundingClientRect().left));}frame();},0);});})();return 1;})()`);
+    for (const set of ['Blue', 'The usual', 'Night', 'Blue']) {
+      const seen = await s.js('reach.length');
+      await s.press(set); await s.answered(); await s.till('frames after ' + set, () => s.js(`reach.length>${seen + 40}`));
+    }
+    const reach = await s.js('reach'); assert.ok(reach.length > 150);
+    assert.equal(reach.filter((x) => x > 0).length, 0, 'frames with the welcome under the clock, of ' + reach.length);
+    await s.size(1200, 760); await s.home();
   });
 
   await t.test('in Quebec French stays, and stays first', async () => {
@@ -638,11 +664,14 @@ test('the editor of the real boards, in a browser', { timeout: 600000 * PACE }, 
     const ready = d.modules[0].props.text;
     assert.deepEqual(Object.keys(ready).sort(), NINE.slice().sort(), 'it begins in all nine languages');
     assert.deepEqual([ready.en, ready.fr], ['WELCOME TO MONCTON', 'BIENVENUE À MONCTON']);
-    // typed over a ready message: both languages a person sees stay, the unseen ones go
+    // typed over a ready message: no language goes on saying the old sentence
     const type = (lang, words) => s.js(`(function(){var n=document.querySelector('[data-word="${lang}"]');n.value=${JSON.stringify(words)};n.dispatchEvent(new Event('input',{bubbles:true}));n.dispatchEvent(new Event('change',{bubbles:true}));})()`);
     await type('en', 'Hello there');
+    assert.deepEqual((await s.now()).modules[0].props.text, { en: 'Hello there' });
+    assert.deepEqual(await s.js(`[].map.call(document.querySelectorAll('[data-word]'),function(n){return n.value;})`), ['Hello there', ''], 'and its field is empty');
+    await type('fr', 'Bonjour');
     d = await s.now();
-    assert.deepEqual(d.modules[0].props.text, { en: 'Hello there', fr: 'BIENVENUE À MONCTON' });
+    assert.deepEqual(d.modules[0].props.text, { en: 'Hello there', fr: 'Bonjour' });
     assert.match((await s.state()).panel, /In 2 of 9 languages\. A TV needs all 9\./);
     assert.equal(await s.js(`document.querySelector('[data-word="en"]').maxLength`), 60, 'as many letters as its place takes');
     await s.press('Two thirds'); assert.deepEqual([(await s.now()).modules[0].span, await s.js(`document.querySelector('[data-word="en"]').maxLength`)], [2, 120]);
@@ -673,6 +702,17 @@ test('the editor of the real boards, in a browser', { timeout: 600000 * PACE }, 
     d = await s.now();
     assert.deepEqual([d.changes, d.modules], [usual, []]);
     await s.home();
+  });
+
+  await t.test('a ready message reached with the keyboard is never behind the row of buttons', async () => {
+    await s.fresh(); await s.make('gids'); await s.size(1200, 520);
+    await s.js(`document.querySelector('#easyPanel [data-add="text"]').click()`);
+    await s.till('the words', () => s.js(`!!document.querySelector('#easyPanel [data-act="ready"]')`));
+    await s.js(`document.querySelector('#easyPanel [data-act="ready"]').click()`); await s.till('the window', () => s.js(`!!document.querySelector('dialog[open] .easy-foot')`));
+    const hidden = await s.js(`(function(){var b=document.querySelector('#easyDialogBody'),all=[].filter.call(b.querySelectorAll('button'),function(n){return !n.closest('.easy-foot');});b.scrollTop=0;
+return {scrolls:b.scrollHeight>b.clientHeight+40,count:all.length,under:all.filter(function(n){n.focus();return n.getBoundingClientRect().bottom>b.querySelector('.easy-foot').getBoundingClientRect().top+1;}).map(function(n){return n.textContent.trim();})};})()`);
+    assert.ok(hidden.scrolls && hidden.count > 5, JSON.stringify(hidden)); assert.deepEqual(hidden.under, []);
+    await s.key('Escape'); await s.size(1200, 760); await s.home();
   });
 
   await t.test('a place is given up with Esc or Cancel, and nothing was added', async () => {
@@ -752,7 +792,7 @@ test('the editor of the real boards, in a browser', { timeout: 600000 * PACE }, 
     await s.part('Colours'); await s.press('My own colours'); await s.answered();
     assert.doesNotMatch((await s.state()).panel, /so they can be read/, 'own colours begin without a word of blame');
     await s.colour('[data-colour="part"][data-key="text"]', ['#0c0c30']); await s.answered();
-    await s.till('the note', async () => /We made the letters lighter so they can be read\./.test((await s.state()).panel));
+    await s.till('the note', async () => /The words in the rows are lighter so they can be read\./.test((await s.state()).panel));
     assert.equal((await s.mine()).changes.customColors.text, '#0c0c30', 'the choice itself is kept');
     await s.press('Teal'); await s.answered();
     assert.doesNotMatch((await s.state()).panel, /so they can be read/);

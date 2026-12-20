@@ -326,10 +326,23 @@
   // and gone when the rows leave no room (as Earth goes).
   var floor = { el: null, key: '', timer: null, at: 0, seen: null, ids: '', miss: false, have: [] };
   function floorOn() { return here() && FAMILY === 'fids' && D.changes.floor === 'pictures' && !q.get('floor'); }
-  function libraryUrls(ids, then) {
+  // The library is read once and kept. A picture sent after that is not in
+  // what is kept: it is read again for it, once a minute at most for the same
+  // pictures, as one that was deleted is not there the second time either.
+  var freshAt = {};
+  function libraryFor(ids) {
     var lib;
-    try { lib = loadMediaLibrary(); } catch (e) { lib = Promise.resolve(null); }
-    lib.then(function (l) {
+    try { lib = loadMediaLibrary(); } catch (e) { return Promise.resolve(null); }
+    return lib.then(function (l) {
+      var have = (l && Array.isArray(l.items) ? l.items : []).map(function (it) { return it && it.id; });
+      var gone = ids.filter(function (id) { return have.indexOf(id) === -1; }).join(' ');
+      if (!gone || Date.now() - (freshAt[gone] || 0) < 60000) return l;
+      freshAt[gone] = Date.now();
+      return loadMediaLibrary(true);
+    });
+  }
+  function libraryUrls(ids, then) {
+    libraryFor(ids).then(function (l) {
       var items = l && Array.isArray(l.items) ? l.items : [], out = [];
       ids.forEach(function (id) {
         items.forEach(function (it) { if (it && it.id === id && it.type === 'image' && typeof it.url === 'string' && /^https?:\/\//.test(it.url) && out.indexOf(it.url) === -1) out.push(it.url); });
@@ -821,7 +834,9 @@
       // the rule of the load (GATE_BG_MODE in fids-core.js)
       var b = _fidsTvBg(), m = b ? b.mode : (STUDIO ? '' : fidsDeviceValue('fids_gate_bg_mode'));
       GATE_BG_MODE = ['photo', 'airline', 'custom'].indexOf(m) !== -1 ? m : 'photo';
-      ['gateBgEmpty', 'gateBgArr'].forEach(function (id) { var e = doc.getElementById(id); if (e) setGateBg(e, AP); });
+      var paint = function () { ['gateBgEmpty', 'gateBgArr'].forEach(function (id) { var e = doc.getElementById(id); if (e) setGateBg(e, AP); }); };
+      var own = bg();
+      if (own && own.mode === 'custom' && b) libraryFor(own.pics).then(paint, paint); else paint();
     } catch (e) {}
   }
   function apply() {

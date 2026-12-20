@@ -264,7 +264,7 @@
     const gate = plain(cfg.gateBg) ? cfg.gateBg.mode : plain(cfg.screenBg) && plain(cfg.screenBg.gids) ? cfg.screenBg.gids.mode : '';
     return {
       theme: cfg.theme === 'custom' ? 'custom' : look.value, paint: family === 'bids' ? BELT_USUAL : paint, listPaint: paint, langs: list, font: LETTERS.some(function (group) { return group.cuts.some(function (cut) { return cut[0] === cfg.font; }); }) ? cfg.font : 'bricolage',
-      rowSize: SIZES.indexOf(cfg.logoSize) !== -1 ? cfg.logoSize : 'small', logo: plain(cfg.logo) && typeof cfg.logo.url === 'string' ? cfg.logo.url : '', logoSize: plain(cfg.logo) && SIZES.indexOf(cfg.logo.size) !== -1 ? cfg.logo.size : 'medium',
+      rowSize: SIZES.indexOf(cfg.logoSize) !== -1 ? cfg.logoSize : 'small', logo: plain(cfg.logo) && typeof cfg.logo.url === 'string' ? cfg.logo.url : '', logoSize: plain(cfg.logo) && SIZES.indexOf(cfg.logo.size) !== -1 ? cfg.logo.size : 'large',
       hideWeather: cfg.hideWeather === true, floor: cfg.floor === 'classic' ? 'classic' : 'earth',
       messages: MESSAGES.map(function (item) { return item[0]; }).filter(function (id) { return Array.isArray(cfg.tickerMessages) && cfg.tickerMessages.indexOf(id) !== -1; }),
       gate: gate, sets: (Array.isArray(cfg.presets) ? cfg.presets : []).filter(function (set) { return plain(set) && plain(set.colors); })
@@ -337,8 +337,11 @@
   function noteWords(note, chosen) {
     if (note.why === 'contrast') {
       const way = note.shown && chosen ? shade(note.shown) > shade(chosen) ? 'lighter' : 'darker' : 'clearer';
+      if (note.part === 'customColors.text') return 'The words in the rows are ' + way + ' so they can be read.';
+      if (note.part === 'customColors.hdrText') return 'The column titles are ' + way + ' so they can be read.';
       return 'We made the letters ' + way + ' so they can be read.';
     }
+    if (note.part === 'logo' && note.why === 'missing') return 'That logo could not be loaded. The usual logo stays.';
     if (note.part === 'logo') return 'That logo is nearly white. Nobody would see it on the band. The usual logo stays.';
     if (note.part === 'floorPics') return 'A picture could not be loaded. The others still show.';
     if (note.why === 'missing') return 'This picture could not be loaded. Choose another one.';
@@ -658,6 +661,8 @@
       const wasNight = night;
       night = page === 'night' && !!doc().changes.dayNight;
       if (page !== 'colours') ownOpen = false;
+      // the boxes are those of a gate with a flight: an empty one shows nothing of them
+      if (page === 'boxes') noFlight = false;
       const gone = page === 'empty' || noFlight;
       if (doc().family === 'gids' && gone !== empty) { empty = gone; post({ action: 'state', state: empty ? 'empty' : 'flight' }); }
       if (night !== wasNight) show();
@@ -847,6 +852,8 @@
         (changed(now) ? '<div class="easy-part-foot"><button type="button" class="easy-button" data-all-usual>Put everything back to the usual</button></div>' : '');
     }
 
+    // the usual belt turns by the hour, and the picture shows ten past ten
+    function beltHours() { return doc().family === 'bids' && !doc().changes.customColors ? '<p class="easy-line">The usual is light by day and dark by night.</p>' : ''; }
     function coloursPart() {
       const c = doc().changes, u = facts(), belt = doc().family === 'bids';
       const tiles = belt ? [tile('belt', '', paintPicture(u.paint), 'The usual', !c.customColors)].concat([{ value: 'list', label: 'As the flight list', paint: beltOfList(u.listPaint) }].concat(BELT_LOOKS).map(function (item) {
@@ -863,7 +870,7 @@
 
     const pageHtml = {
       '': homePage,
-      colours: function () { return head('Colours') + coloursPart() + usualButton('colours'); },
+      colours: function () { return head('Colours') + coloursPart() + beltHours() + usualButton('colours'); },
       rows: function () {
         const now = doc().changes.rowSize || facts().rowSize;
         return head('Flights') + '<h3>Size of the rows</h3><div class="board-tiles is-three">' + SIZES.map(function (key) {
@@ -1244,11 +1251,12 @@
       const field = event.target, d = field.dataset;
       if (d.colour) { colourTo(field); show(); sayNotes(); return; }
       if (d.word) {
-        const now = moduleOf(module), value = plain(now.props.text) ? now.props.text : {}, ready = host.isReady(value), spoken = langs();
+        const now = moduleOf(module), value = plain(now.props.text) ? now.props.text : {}, ready = host.isReady(value);
         const map = {};
-        // typed over a ready message, the languages nobody sees here would
-        // still say the old sentence: they go
-        Strings.LANGS.forEach(function (lang) { if (value[lang] && (!ready || spoken.indexOf(lang) !== -1)) map[lang] = value[lang]; });
+        // typed over a ready message, the other languages would still say the
+        // old sentence, on the TV too: they go, and their fields are empty
+        if (!ready) Strings.LANGS.forEach(function (lang) { if (value[lang]) map[lang] = value[lang]; });
+        else $$('#easyPanel [data-word]').forEach(function (other) { if (other !== field) other.value = ''; });
         const typed = field.value.trim();
         if (typed) map[d.word] = typed; else delete map[d.word];
         now.props.text = map;

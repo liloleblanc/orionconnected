@@ -9421,6 +9421,29 @@ function _b5StripFit(root) {
     for (var j = 0; j < items.length; j++) if (items[j].getBoundingClientRect().right > right) items[j].style.setProperty('display', 'none');
   } catch (e) {}
 }
+// v24278 — the words of the band are fitted in the render that draws them, and
+// again whenever the clock and the weather beside them take more of the line:
+// a letter file or the picture of the sky that lands late changes no text, so
+// no pass of the fitter follows it, and the welcome lay under the clock until
+// the next one, seconds later. The observer runs after layout and before
+// paint, so that frame is never seen. The sides first: they set the room.
+function _b5GreetFit(view) {
+  if (view._b5GreetRO) { view._b5GreetRO.disconnect(); view._b5GreetRO = null; }
+  var greet = view.querySelector('.b5-greet');
+  if (!greet) return;
+  var rules = [];
+  ['.b5-cl', '.b5-wxw', '.b5-greet'].forEach(function (b) { FIDS_FIT_RULES.forEach(function (r) { if (r.box === b) rules.push(r); }); });
+  var fit = function () {
+    try {
+      if (window._ocIdle && window._ocIdle()) return;
+      rules.forEach(function (r) { var els = view.querySelectorAll(r.sel); for (var i = 0; i < els.length; i++) fidsFitText(els[i], r); });
+    } catch (e) {}
+  };
+  fit();
+  if (typeof ResizeObserver !== 'function') return;
+  view._b5GreetRO = new ResizeObserver(fit);
+  view._b5GreetRO.observe(greet);
+}
 // The weather the board already keeps (TOMORROW_WX, one cached reading per
 // airport per half hour from the site's /wxcurrent): asked for when there is
 // none, at most once every five minutes.
@@ -9478,6 +9501,7 @@ function _b5Render(view, iata, now) {
   view.innerHTML = _b5Html(c);
   if (!view._b5Tick) view._b5Tick = setInterval(function () { try { _b5Turn(view); } catch (e) {} }, BIDS5_PAGE_MS);
   _b5StripFit(view);
+  try { _b5GreetFit(view); } catch (eG) {}
   // v24188 — every line is fitted now, before any of its pictures has loaded:
   // the emblem (_b5EmbBox) and each cut of the lettering (_b5BoxAttr) have the
   // shape of their files, so the line already measures at its final width and

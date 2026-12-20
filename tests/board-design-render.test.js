@@ -422,6 +422,28 @@ test('the baggage belt: the colours of the sign and the strip under its list', {
   assert.deepEqual(w.errors, []);
 });
 
+test('a picture sent to the library after the board read it is there at once: under the flights, and at an empty gate', { timeout: 160000 * PACE }, async (t) => {
+  const w = await open(t); if (!w) return;
+  const sent = (id, of) => LIBRARY.items.push({ id, type: 'image', name: id, url: R2 + of + '.png' }), were = LIBRARY.items.length;
+  t.after(() => { LIBRARY.items.length = were; });
+  const reads = () => w.asked.filter((x) => /media-library/.test(x)).length;
+  let s = await studio(w, 'fids');
+  const under = (hex) => w.till(hex + ' under the flights', async () => { const r = (await s.parts()).box('bottom'); return r && near((await w.grab()).at(...middle(r)), hex, 8); }, 15000);
+  await s.show(design('fids', { floor: 'pictures', floorPics: ['orange'] })); await under(PICS.orange);
+  sent('new1', 'teal');
+  await s.show(design('fids', { floor: 'pictures', floorPics: ['new1'] })); await under(PICS.teal);
+  // one that is nowhere does not make the board read the library over and over
+  const n = reads();
+  for (let i = 0; i < 3; i++) { await s.show(design('fids', { floor: 'pictures', floorPics: ['nowhere'], rowSize: ['small', 'medium', 'large'][i] })); await w.still(true); }
+  assert.ok(reads() - n <= 1, (reads() - n) + ' more reads');
+  s = await studio(w, 'gids', '&gate=4'); await w.js("send({action:'state',state:'empty'})");
+  const behind = (name) => w.till(name + ' behind the empty gate', () => s.inside(`(function(){var e=document.getElementById('gateBgEmpty');return !!e&&getComputedStyle(e).backgroundImage.indexOf('${name}')!==-1;})()`), 15000);
+  await s.show(design('gids', { bg: { mode: 'custom', pics: ['teal'] } })); await behind('teal.png');
+  sent('new2', 'orange');
+  await s.show(design('gids', { bg: { mode: 'custom', pics: ['new2'] } })); await behind('orange.png');
+  assert.deepEqual(w.errors, []);
+});
+
 test('on a TV: a published design plays, follows a new version without a reload, outlives a silent server, and leaves the usual board', { timeout: 200000 * PACE }, async (t) => {
   const w = await open(t); if (!w) return;
   // the light behind the logo is measured at one of the board's own turns, up to
