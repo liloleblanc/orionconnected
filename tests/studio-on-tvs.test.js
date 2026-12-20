@@ -1025,6 +1025,117 @@ test('a check-in TV shows two languages at a time: those of its line, else of it
   }
 });
 
+// v24278 — a TV hung on its side, as its line says, or as its address does
+test('a check-in TV whose line says it is turned: drawn upright and painted on its side, right or left, as the boards do; a window that is upright already is left alone', async () => {
+  // the two directions of the boards: fids.html reads them, the styles paint them
+  const css = read('fids-current', 'css', 'display-overrides.css');
+  assert.match(css, /html\.fids-rot90 body\s*\{ transform: rotate\(90deg\) translateY\(-100%\) !important; \}/);
+  assert.match(css, /html\.fids-rot270 body\s*\{ transform: rotate\(-90deg\) translateX\(-100%\) !important; \}/);
+  const w = await world();
+  await saveAndPublish(w, 'admin', design('desk-look', 'checkin'));
+  await saveAndPublish(w, 'admin', design('hall-look', 'fids', nine('Hall')));
+  const play = async (o) => {
+    const id = o.design || 'desk-look', board = o.board || 'checkin';
+    const lines = { CHKN22: { claimed: true, id: 'CHKN22', name: 'x', airport: 'YQM', board, gate: '', belt: '', choices: o.turned ? { turned: o.turned } : {}, design: id } };
+    const answer = answerFrom(server(w, lines));
+    const urls = [API + '/api/screens/CHKN22', API + '/api/studio/live/YQM/' + id, API + '/api/dry-dock'];
+    await answer.prime(urls);
+    const drawn = [], fitted = [];
+    const tv = await playerTv('?ap=YQM&screen=CHKN22&design=' + id + '&board=' + board + (o.address || ''), (u) => (o.offline && u === urls[0] ? null : answer(u)), { storage: o.storage, beforePlayer: (win) => {
+      win.innerWidth = o.w || 1920; win.innerHeight = o.h || 1080;
+      const draw = win.OrionStudioRender.canvasHTML;
+      win.OrionStudioRender.canvasHTML = (d, c) => { drawn.push([c.canvas.width, c.canvas.height]); return draw(d, c); };
+      // what does not fit is measured with the picture upright, never on its side
+      win.OrionStudioRender.fitText = (frame) => { fitted.push(frame.style.transform || 'none'); };
+    } });
+    const style = () => { const s = tv.nodes.playerFrame.style; return { canvas: drawn[drawn.length - 1], width: s.width, position: s.position, left: s.left, top: s.top, transform: s.transform, ratio: s.aspectRatio }; };
+    return { tv, lines, answer, urls, style, drawn, fitted };
+  };
+  const side = (deg) => ({ canvas: [1080, 1920], width: 'min(100vh, calc(100vw * 0.5625))', position: 'absolute', left: '50%', top: '50%', transform: 'translate(-50%, -50%) rotate(' + deg + 'deg)', ratio: '1080 / 1920' });
+  const flat = { canvas: [1920, 1080], width: 'min(100vw, calc(100vh * 1.7778))', position: '', left: '', top: '', transform: '', ratio: '1920 / 1080' };
+  for (const [size, turned, want] of [
+    [{ w: 1920, h: 1080 }, '90', side(90)], [{ w: 1920, h: 1080 }, '270', side(-90)], [{ w: 3840, h: 2160 }, '90', side(90)], [{ w: 3840, h: 2160 }, '270', side(-90)],
+    [{ w: 1920, h: 1080 }, '', flat], [{ w: 1920, h: 1080 }, 'up', flat]
+  ]) {
+    const got = await play({ ...size, turned });
+    assert.deepEqual(got.tv.went, []);
+    assert.deepEqual(got.style(), want, JSON.stringify([size, turned]));
+    assert.ok(got.fitted.length && got.fitted.every((at) => at === 'none'), 'measured upright');
+  }
+  // 16:10: the same shape, the other way up
+  assert.deepEqual((await play({ w: 1680, h: 1050, turned: '90' })).style().canvas, [1080, 1728]);
+  // the TV turns its own picture: its window is upright, and it is not turned twice
+  for (const turned of ['90', '270', 'up', '']) {
+    const got = (await play({ w: 1080, h: 1920, turned })).style();
+    assert.deepEqual([got.canvas, got.transform, got.position], [[1080, 1920], '', ''], turned);
+  }
+  // the address decides before the line, as on the boards
+  assert.deepEqual((await play({ address: '&rot=270', turned: '90' })).style(), side(-90));
+  assert.deepEqual((await play({ address: '&rot=90' })).style(), side(90));
+  for (const address of ['&rot=0', '&orient=portrait', '&rot=45']) assert.deepEqual((await play({ address, turned: '90' })).style(), flat, address);
+  // turned in the Screens list while it plays, then put back
+  const live = await play({});
+  assert.deepEqual(live.style(), flat);
+  live.lines.CHKN22.choices = { turned: '270' };
+  await live.answer.prime(live.urls);
+  await live.tv.run(30000); await live.tv.run(20000);
+  assert.deepEqual(live.style(), side(-90));
+  live.lines.CHKN22.choices = {};
+  await live.answer.prime(live.urls);
+  await live.tv.run(30000); await live.tv.run(20000);
+  assert.deepEqual(live.style(), flat);
+  assert.deepEqual(live.tv.went, []);
+  // no line can be read: the choices this TV kept of its own stand, never another's
+  const kept = (id) => { const storage = mem(); storage.setItem('oc_screen_choices', JSON.stringify({ id, choices: { turned: '90' }, at: Date.now() })); return storage; };
+  assert.deepEqual((await play({ offline: true, storage: kept('CHKN22') })).style(), side(90));
+  assert.deepEqual((await play({ offline: true, storage: kept('OTHER2') })).style(), flat);
+  assert.deepEqual((await play({ storage: kept('CHKN22') })).style(), flat, 'its line, once read, is what stands');
+  // the other kinds of design are played as before
+  assert.deepEqual((await play({ design: 'hall-look', board: 'fids', turned: '90' })).style(), flat);
+});
+
+test('a check-in TV on 31 December: the countdown runs each second, the year turns at midnight, and no timer runs on other days', async () => {
+  const w = await world();
+  await saveAndPublish(w, 'admin', design('desk-look', 'checkin'));
+  const lines = { CHKN22: { claimed: true, id: 'CHKN22', name: 'x', airport: 'YQM', board: 'checkin', gate: '', belt: '', choices: {}, design: 'desk-look' } };
+  const answer = answerFrom(server(w, lines));
+  await answer.prime([API + '/api/screens/CHKN22', API + '/api/studio/live/YQM/desk-look', API + '/api/dry-dock']);
+  const play = async (iso) => {
+    const clock = { ms: Date.parse(iso) };
+    const ticks = [], waits = [];
+    const tv = await playerTv('?ap=YQM&screen=CHKN22&design=desk-look&board=checkin', answer, { beforePlayer: (win) => {
+      vm.runInContext('this.setClock = function (c) { var R = Date; Date = class extends R { constructor(...a) { if (a.length) super(...a); else super(c.ms); } static now() { return c.ms; } }; };', win);
+      win.setClock(clock);
+      const tick = win.OrionStudioRender.newYearTick;
+      win.OrionStudioRender.newYearTick = (root, c) => { ticks.push(c.nowMs); return tick({ querySelector: (sel) => {
+        const html = tv0().innerHTML;
+        return sel === '.ck-ny' && /data-ck-ny="/.test(html) ? { getAttribute: () => /data-ck-ny="([^"]*)"/.exec(html)[1], querySelector: () => null } : null;
+      } }, c); };
+      const wait = win.setTimeout;
+      win.setTimeout = (f, ms) => { if (ms <= 1020 && /newYearTick/.test(String(f))) { waits.push({ f, ms }); return 1; } return wait(f, ms); };
+      const tv0 = () => win.document.querySelector('#playerFrame');
+    } });
+    const pass = async (iso2) => { clock.ms = Date.parse(iso2); const next = waits.pop(); assert.ok(next, 'the next second is waited for'); next.f(); await settle(); };
+    const state = () => (/data-ck-ny="([^"]*)"/.exec(tv.nodes.playerFrame.innerHTML) || [])[1] || '';
+    return { tv, clock, ticks, waits, pass, state };
+  };
+  const eve = await play('2027-01-01T03:59:58.400Z');
+  assert.equal(eve.state(), 'eve:2026');
+  assert.equal(eve.waits.length, 1, 'one timer, however often the screen is drawn');
+  assert.equal(eve.waits[0].ms, 620, 'as the next second begins');
+  await eve.pass('2027-01-01T03:59:59.020Z');
+  assert.equal(eve.state(), 'eve:2026');
+  await eve.pass('2027-01-01T04:00:00.020Z');
+  assert.equal(eve.state(), 'first:2027', 'midnight at Moncton, drawn at once');
+  await eve.pass('2027-01-01T04:01:00.020Z');
+  assert.equal(eve.state(), 'new:2027');
+  assert.equal(eve.waits.length, 1);
+  await eve.pass('2027-01-02T04:00:00.020Z');
+  assert.equal(eve.state(), '', 'the day is over');
+  assert.equal(eve.waits.length, 0, 'and so is the timer');
+  for (const iso of ['2026-12-20T17:20:05Z', '2026-12-30T17:20:05Z', '2027-01-02T17:20:05Z']) assert.equal((await play(iso)).waits.length, 0, iso);
+});
+
 // ═══ THE SETTINGS PAGE ════════════════════════════════════════════════════
 // The page itself in a small stand-in for a browser (as in
 // screen-own-choices.test.js), against the real server over a store in memory.

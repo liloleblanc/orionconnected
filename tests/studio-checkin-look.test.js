@@ -190,26 +190,29 @@ test('a change is told on the tab as on the gate sign: amber, and the new time a
   assert.match(CORE + read('gids.html') + read('css/display-overrides.css') + read('css/gate-display.css'), /#F5A623/i);
 });
 
+// the check-in screen of an airport whose record (the settings page) is in
+const rowsOf = async (iata, record, at, props) => {
+  // the page of the renderer is globalThis here: nothing is asked of the network
+  const was = [globalThis.document, globalThis.fetch, globalThis.OrionStudioRender];
+  let asked = '';
+  globalThis.document = {};
+  globalThis.fetch = async (url) => { asked = String(url); return { ok: true, status: 200, json: async () => record }; };
+  try {
+    delete require.cache[require.resolve('../fids-current/js/studio-render.js')];
+    const own = require('../fids-current/js/studio-render.js');
+    const doc = Schema.newDocument({ family: 'checkin', airport: { id: iata.toLowerCase(), iata, name: iata, timezone: (at || {}).zone === undefined ? 'America/Halifax' : at.zone } });
+    doc.modules.forEach((m) => Object.assign(m.props, (props || {})[m.type] || {}));
+    const draw = (ms) => own.canvasHTML(doc, { airport: doc.airport, family: 'checkin', canvas: doc.canvas, language: 'en', direction: 'ltr', scene: 'default', clock: { time: '1:20pm', time24: '13:20', date: 'Sunday', minutes: 800 }, rows: { departures: ROWS, arrivals: [] }, nowMs: ms || DEC20, strictWords: true });
+    const before = draw();
+    for (let i = 0; i < 20; i++) await new Promise((done) => setImmediate(done));
+    return { before, html: draw(), asked, at: (at || {}).times ? at.times.map(draw) : [] };
+  } finally { [globalThis.document, globalThis.fetch, globalThis.OrionStudioRender] = was; if (!was[0]) delete globalThis.document; delete require.cache[require.resolve('../fids-current/js/studio-render.js')]; }
+};
+const value = (html, name) => new RegExp('--ck-' + name + ':([^;"]*)').exec(html)[1];
+
 test('the rows of a screen with no airline are those of the airport: its palette, its ink, the cut of a lettering and the colour of a code that are read there', async () => {
   const list = (read('css/flight-display.css') + read('css/display-overrides.css')).toUpperCase();
   for (const look of Object.values(T.looks)) for (const colour of look.split(' ')) assert.ok(list.includes(colour), colour + ' is a colour of the list');
-  const rowsOf = async (iata, record) => {
-    // the page of the renderer is globalThis here: nothing is asked of the network
-    const was = [globalThis.document, globalThis.fetch, globalThis.OrionStudioRender];
-    let asked = '';
-    globalThis.document = {};
-    globalThis.fetch = async (url) => { asked = String(url); return { ok: true, status: 200, json: async () => record }; };
-    try {
-      delete require.cache[require.resolve('../fids-current/js/studio-render.js')];
-      const own = require('../fids-current/js/studio-render.js');
-      const doc = Schema.newDocument({ family: 'checkin', airport: { id: iata.toLowerCase(), iata, name: iata, timezone: 'America/Halifax' } });
-      const draw = () => own.canvasHTML(doc, { airport: doc.airport, family: 'checkin', canvas: doc.canvas, language: 'en', direction: 'ltr', scene: 'default', clock: { time: '1:20pm', time24: '13:20', date: 'Sunday', minutes: 800 }, rows: { departures: ROWS, arrivals: [] }, nowMs: DEC20, strictWords: true });
-      const before = draw();
-      for (let i = 0; i < 20; i++) await new Promise((done) => setImmediate(done));
-      return { before, html: draw(), asked };
-    } finally { [globalThis.document, globalThis.fetch, globalThis.OrionStudioRender] = was; if (!was[0]) delete globalThis.document; delete require.cache[require.resolve('../fids-current/js/studio-render.js')]; }
-  };
-  const value = (html, name) => new RegExp('--ck-' + name + ':([^;"]*)').exec(html)[1];
   // Halifax: light rows, dark words
   const pale = { theme: 'custom', customColors: { rowOdd: '#C5D4F5', rowEven: '#BFD0A8', bg: '#FFFFFF', text: '#18181B' } };
   const yhz = await rowsOf('YHZ', pale);
@@ -226,6 +229,60 @@ test('the rows of a screen with no airline are those of the airport: its palette
   assert.deepEqual(['odd', 'even', 'odd-ink', 'odd-code', 'even-code'].map((n) => value(teal.html, n)), ['#1E7EB8', '#2DA4C4', '#FFFFFF', '#000814', '#000814'], 'both codes in one ink');
   assert.equal(value((await rowsOf('YQY', {})).html, 'odd'), '#1E7EB8', 'and with no look of its own it is the one of the list');
   for (const rule of [/\.ck-row\{[^}]*background:var\(--ck-odd\);color:var\(--ck-odd-ink\);--ck-code:var\(--ck-odd-code\)/, /\.ck-row\.is-even\{background:var\(--ck-even\);color:var\(--ck-even-ink\);--ck-code:var\(--ck-even-code\)\}/]) assert.match(CSS, rule);
+});
+
+test('the rows follow the airport\'s day and night schedule as the flight list does, with readable lettering in each look', async () => {
+  // the rule of the list, its own functions at the same moment
+  const zones = { YHZ: 'America/Halifax', YVR: 'America/Vancouver', NRT: 'Asia/Tokyo', YXX: '' };
+  const list = (plan, iata, ms) => {
+    const At = class extends Date { constructor(...a) { if (a.length) super(...a); else super(ms); } };
+    const box = { window: {}, Date: At, AP: Object.fromEntries(Object.entries(zones).map(([k, tz]) => [k, { tz }])) };
+    vm.createContext(box);
+    vm.runInContext(CORE.slice(CORE.indexOf('var FIDS_DN_LOOKS = '), CORE.indexOf('function fidsDayNight(')) + cut('\nfunction _fidsDayNightPeriod(').text + cut('\nfunction _fidsDayNightTheme(').text
+      + '\nthis.look = function (p, i) { var d = _fidsDayNightOf(p); return d ? _fidsDayNightTheme(d, i) : ""; };', box);
+    return box.look(plan, iata);
+  };
+  const palette = { rowOdd: '#0B0236', rowEven: '#00285C', bg: '#0054A3', text: '#F2F2F2' };
+  const looks = { ...Object.fromEntries(Object.entries(T.looks).map(([name, look]) => [name, look.split(' ')[0]])), custom: palette.rowOdd };
+  const own = 'mist';   // the look of the airport with no schedule
+  // across a day of winter and one of summer, to the minute of each change
+  const times = ['2026-11-20T', '2026-07-03T'].flatMap((day) => ['00:00', '02:59', '03:00', '06:29', '06:30', '09:59', '10:00', '10:30', '11:00', '13:29', '13:30', '16:20', '20:59', '21:00', '21:59', '22:00', '23:30'].map((t) => Date.parse(day + t + ':00Z')));
+  const plan = (more) => ({ enabled: true, day: 'tus-teal', night: 'custom', dayStart: '07:00', nightStart: '18:00', ...more });
+  const plans = [plan(), plan({ day: 'custom', night: 'tus-teal-deep', dayStart: '19:30', nightStart: '06:30' }), plan({ day: '' }), plan({ night: '' }), plan({ enabled: false }), plan({ enabled: 'true' }),
+    plan({ day: 'navy-board' }), plan({ dayStart: '7:00' }), plan({ dayStart: '18:00' }), plan({ nightStart: '24:00' }), plan({ nightStart: null }), null, 'on'];
+  const seen = new Set();
+  for (const p of plans) for (const iata of Object.keys(zones)) {
+    const drawn = await rowsOf(iata, { theme: own, customColors: palette, dayNight: p }, { zone: zones[iata], times });
+    times.forEach((ms, i) => {
+      const look = list(p, iata, ms);
+      seen.add(look);
+      assert.equal(value(drawn.at[i], 'odd'), looks[look || own], [iata, new Date(ms).toISOString(), JSON.stringify(p), look || 'its own look'].join(' '));
+    });
+  }
+  assert.deepEqual([...seen].sort(), ['', 'custom', 'tus-teal', 'tus-teal-deep'], 'every way was met');
+  // the words, the numbers and the codes are read in each look, on both rows
+  const light = (hex) => { const v = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)); return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; };
+  const between = (a, b) => { const x = light(a), y = light(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+  const noon = Date.parse('2026-11-20T16:00:00Z');
+  for (const look of Object.keys(looks)) {
+    const html = (await rowsOf('YHZ', { theme: own, customColors: palette, dayNight: plan({ day: look }) }, { times: [noon] })).at[0];
+    for (const row of ['odd', 'even']) {
+      const ground = value(html, row);
+      // the lighter blue of the list has white words there too: 2.9 to 1, in
+      // letters of forty pixels and more
+      const least = ground === '#2DA4C4' ? 2.9 : 3;
+      assert.ok(between(value(html, row + '-ink'), ground) >= least, look + ' ' + row + ' words ' + value(html, row + '-ink') + ' on ' + ground);
+      assert.ok(between(value(html, row + '-code'), ground) >= 4.5, look + ' ' + row + ' code');
+    }
+    // the dark cut of a lettering on the light look, the white one on the others
+    const second = html.split('<div class="ck-row')[2], cuts = SHARED.FIDS_SHARED_WORDMARK.PD;
+    assert.equal(second.includes(cuts[0]) && !second.includes(cuts[1]), look === 'mist', look);
+  }
+  assert.match(read('css/flight-display.css'), /body\[data-fids-theme="tus-teal"\] #fidsTable tbody tr td \{ color: #ffffff !important; \}/, 'the white words of the list on its blue');
+  // a screen of one airline has the rows of its airline, day and night
+  const times2 = [noon, Date.parse('2026-11-21T02:00:00Z')];
+  const ac = await rowsOf('YHZ', { theme: own, dayNight: plan() }, { times: times2 }, { 'airline-brand': { airline: 'AC' } });
+  assert.equal(value(ac.at[0], 'odd'), value(ac.at[1], 'odd'));
 });
 
 test('the band is the paper of the gate sign, the rows are the rows of the list', () => {
@@ -266,7 +323,8 @@ test('the art on the band is that of the gate sign, and every picture is a file 
   const styles = CSS.slice(CSS.indexOf('/* ── CHECK-IN (v24277)'), CSS.indexOf('/* the baggage office'));
   const files = [...styles.matchAll(/url\("([^"]+)"\)/g)].map((m) => m[1]);
   assert.ok(files.length >= 8);
-  for (const file of files) assert.ok(there(file), file);
+  // a small picture written out in the styles is one of the boards, as it is there
+  for (const file of files) assert.ok(file.startsWith('data:') ? read('css/display-overrides.css').includes(file) : there(file), file);
 });
 
 test('the typefaces are the approved ones of the boards, with the fonts of Japanese, Chinese and Arabic; their file is loaded', () => {
@@ -316,6 +374,27 @@ test('two languages at a time, French first in Quebec, a word that is the same i
   // words staff typed are read in both
   const typed = screen({ 'queue-guidance': { body: { en: 'Bags to {airport.iata}', fr: 'Bagages pour {airport.iata}' } } });
   assert.equal(words(typed.parts['queue-guidance'].html), 'Bags to YQM | Bagages pour YQM');
+});
+
+test('counters in the order of the hall, lowest at the left, in every language, Arabic too', () => {
+  const desks = { 'airline-brand': { airline: 'AC' }, 'counter-status': { counterFrom: 5, counterTo: 8, closedCounters: [7] } };
+  for (const language of Strings.LANGS || ['en', 'fr', 'es', 'de', 'it', 'pt', 'ja', 'zh', 'ar']) {
+    const rtl = language === 'ar';
+    const out = screen(desks, { language, context: { languages: [language], direction: rtl ? 'rtl' : 'ltr' } });
+    const signs = out.parts['counter-status'].html;
+    assert.deepEqual([...signs.matchAll(/class="ck-counter [^"]*"[\s\S]*?<b[^>]*>(\d+)<\/b>/g)].map((m) => m[1]), ['5', '6', '7', '8'], language);
+    // "Counters 5-8" of the band: the numbers stand as the signs do
+    const band = out.parts['airline-brand'].html;
+    assert.equal(/<bdi dir="ltr">5–8<\/bdi>/.test(band), rtl, language);
+    assert.match(words(band).replace(/\s+/g, ''), /5–8/, language);
+  }
+  // the signs are laid from the left whatever the direction of the page; the
+  // words of each are still read in their own
+  const laid = [...CSS.matchAll(/(?:^|\n)\.ck-counters\{([^}]*)\}/g)];
+  assert.equal(laid.length, 1);
+  assert.match(laid[0][1], /^direction:ltr;/);
+  assert.match(CSS, /\n\[data-direction="rtl"\] \.ck-counter\{direction:rtl\}/);
+  assert.match(read('js/studio-player.js') + read('js/studio-render.js'), /data-direction|dataset\.direction/);
 });
 
 test('no counters chosen: nothing of them on a TV, and the editor shows their place and asks', () => {
@@ -409,6 +488,132 @@ test('the winter snow falls from 1 to 30 December where the boards have it', () 
   assert.equal(at('MIA', 'America/New_York'), true);
   assert.equal(at('HND', 'Asia/Tokyo', 'JP'), false);
   assert.equal(at('HND', 'Asia/Tokyo'), false, 'no country known: none, as on the boards');
+});
+
+test('New Year, 31 December and 1 January: the boards\' own airports and days, their art and no words; the snow before it as it was', () => {
+  // the rule: the same countries, and for every airport of the boards the same answer
+  const off = Object.keys(vm.runInNewContext('(' + /var OFF = (\{[^}]*\})/.exec(cut('\nfunction _fidsNewYearOn(').text)[1] + ')'));
+  assert.deepEqual(T.noNewYear.split(' ').sort(), off.sort());
+  const AP = new Function(CORE.slice(CORE.indexOf('const AP = {'), CORE.indexOf('\n};\n', CORE.indexOf('const AP = {')) + 3) + 'return AP;')();
+  const countryOf = new Function(CORE.slice(CORE.indexOf('const _IATA_CC_GROUPS = {'), CORE.indexOf('\n}\n', CORE.indexOf('function airportCountry(')) + 2) + 'return airportCountry;')();
+  const board = new Function('AP', 'location', 'FidsRemembrance', 'airportCountry', ['fidsLocalDateKey', '_fidsAirportYmd', '_fidsChristmasOn', '_fidsNewYearOn', '_fidsNewYearEveLook', '_fidsHolidayFor'].map((name) => cut('\nfunction ' + name + '(').text).join('\n') + '\nreturn _fidsHolidayFor;')(
+    AP, { search: '' }, require('../fids-current/js/remembrance.js'), countryOf);
+  const codes = Object.keys(AP);
+  assert.ok(codes.length > 200);
+  let on = 0;
+  for (const iso of ['2026-12-31T12:00:00Z', '2027-01-01T12:00:00Z', '2026-12-31T04:10:00Z', '2027-01-02T04:10:00Z', '2026-12-30T12:00:00Z', '2027-01-02T12:00:00Z', '2026-07-01T12:00:00Z']) for (const iata of codes) {
+    const at = new Date(iso), want = board(iata, at) === 'new-year';
+    assert.equal(!!Render.newYear({ iata, timezone: AP[iata].tz }, at.getTime()), want, iata + ' ' + iso);
+    if (want) on += 1;
+  }
+  assert.ok(on > 400, 'and it is on at most of them');
+  // what the band shows: one season at a time
+  const band = (iso, props, more) => screen(props, { ...more, context: { nowMs: Date.parse(iso), ...((more || {}).context || {}) } }).parts['airline-brand'].html;
+  const AC = { 'airline-brand': { airline: 'AC' }, 'counter-status': { counterFrom: 5, counterTo: 8 } };
+  for (const props of [{}, AC]) {
+    const snow = band('2026-12-30T17:20:00Z', props), eve = band('2026-12-31T21:20:05Z', props), day = band('2027-01-01T15:20:05Z', props), after = band('2027-01-02T15:20:05Z', props);
+    assert.match(snow, /has-snow/); assert.doesNotMatch(snow, /has-year|ck-ny/);
+    for (const html of [eve, day]) { assert.match(html, /has-year/); assert.doesNotMatch(html, /has-snow|ck-flakes/); assert.match(html, /class="ck-ribbon"/); }
+    assert.doesNotMatch(after, /has-snow|has-year|ck-ny|ck-ribbon/);
+    const year = (html) => [...html.matchAll(/new-year\/digit-(\d)\.webp/g)].map((m) => m[1]).join('');
+    assert.deepEqual([year(eve), year(day)], ['2026', '2027']);
+    assert.match(eve, /data-ck-ny="eve:2026" aria-hidden="true"/);
+    assert.match(eve, /<b class="ck-ny-num">6:39:55<\/b>/);
+    assert.match(eve, /--ck-drop:0\.0000/);
+    assert.match(day, /data-ck-ny="new:2027"/);
+    assert.doesNotMatch(day, /ck-ny-num|ck-ny-ball|ck-ny-mast/);
+    // no words: nothing of it but the digits of the time left
+    const block = eve.slice(eve.indexOf('<div class="ck-ny '), eve.indexOf('<span class="ck-ny-year">'));
+    assert.equal(words(block), '6:39:55');
+    // the pictures are the licensed ones of the boards, with their own stamp
+    const files = [...new Set([...(eve + day).matchAll(/\/holidays\/new-year\/[a-z0-9-]+\.webp\?v=\d+/g)].map((m) => m[0]))];
+    assert.ok(files.length >= 5);
+    const stamp = /\/holidays\/new-year\/ball\.webp(\?v=\d+)/.exec(CORE + read('css/display-overrides.css'));
+    for (const file of files) { assert.ok(there(file), file); if (stamp) assert.ok(file.endsWith(stamp[1]), file); }
+  }
+  // the colours of the list: the band and its ivory middle
+  const colours = vm.runInNewContext('(' + cut('\nvar HOLIDAY_BAND = {').body + ')')['new-year'];
+  assert.equal(T.newYearBand, '--ck-dark:' + colours[0] + ';--ck-accent:' + colours[1] + ';--ck-white:#FFF8E8;');
+  assert.ok(read('css/display-overrides.css').toUpperCase().includes('#FFF8E8'));
+  assert.ok(band('2026-12-31T21:20:05Z').includes(T.newYearBand) && !band('2026-12-31T21:20:05Z', AC).includes('--ck-white'), 'the band of an airline keeps its own');
+  assert.match(CSS, /var\(--ck-white,#F5FAFF\) 47%,var\(--ck-white,#F5FAFF\) 53%/);
+});
+
+test('the countdown of 31 December and the turn of the year, by the clock of the airport, as on the boards', () => {
+  const timer = new Function(cut('\nfunction _nyTimer(').text + '\nreturn _nyTimer;')();
+  for (const left of [86400, 86399.4, 43200, 3600, 3599.2, 600, 61, 60, 59.5, 11, 10.2, 10, 9.1, 1, 0.4, 0]) assert.deepEqual(plain(T.left(left)), plain(timer(left)), String(left));
+  const part = (iso, airport) => screen({}, { airport, context: { nowMs: Date.parse(iso) } }).parts['airline-brand'].html;
+  const state = (html) => (/data-ck-ny="([^"]*)"/.exec(html) || [])[1] || '';
+  const number = (html) => (/ck-ny-num">([^<]*)</.exec(html) || [])[1];
+  const drop = (html) => Number(/--ck-drop:([\d.]+)/.exec(html)[1]);
+  // Moncton, four hours behind UTC
+  assert.deepEqual([state(part('2026-12-31T03:59:59Z')), state(part('2026-12-31T04:00:00Z')), number(part('2026-12-31T04:00:00Z'))], ['', 'eve:2026', '23:59:59']);
+  assert.deepEqual([number(part('2027-01-01T03:59:00Z')), drop(part('2027-01-01T03:59:00Z'))], ['0:01:00', 0]);
+  assert.deepEqual([number(part('2027-01-01T03:59:30Z')), drop(part('2027-01-01T03:59:30Z'))], ['0:00:30', 0.5]);
+  const last = part('2027-01-01T03:59:53Z');
+  assert.equal(number(last), '7');
+  assert.match(last, /ck-ny-cap is-big/);
+  const first = part('2027-01-01T04:00:00Z');
+  assert.equal(state(first), 'first:2027');
+  assert.equal(drop(first), 1, 'the ball at the foot of its mast');
+  assert.match(first, /class="ck-ny is-first is-turning"/);
+  assert.equal((first.match(/ck-ny-digit is-turned/g) || []).length, 1, 'the one digit that changed turns over');
+  assert.doesNotMatch(part('2027-01-01T04:00:20Z'), /is-turning/);
+  assert.match(part('2027-01-01T04:01:00Z'), /class="ck-ny is-new is-opening" data-ck-ny="new:2027"/);
+  assert.match(part('2027-01-01T04:02:00Z'), /class="ck-ny is-new" data-ck-ny="new:2027"/);
+  assert.equal(state(part('2027-01-02T04:00:00Z')), '');
+  // the numbers are the same whatever the language on screen
+  for (const language of Strings.LANGS) {
+    const html = screen({}, { language, context: { nowMs: Date.parse('2026-12-31T21:20:05Z') } }).parts['airline-brand'].html;
+    assert.deepEqual([state(html), number(html)], ['eve:2026', '6:39:55'], language);
+  }
+  // the same moment where it is still 31 December
+  assert.equal(number(part('2027-01-01T04:00:00Z', { id: 'yvr', iata: 'YVR', name: 'x', timezone: 'America/Vancouver' })), '4:00:00');
+  // nothing moves aside at midnight: the block has its place and its width
+  const place = (html) => /class="ck-ny [^"]*"[^>]*style="([^"]*)"/.exec(html)[1];
+  for (const size of [{ width: 1920, height: 1080 }, { width: 1920, height: 1200 }, { width: 1080, height: 1920 }]) {
+    const at = (iso) => screen({}, { change: (doc) => Object.assign(doc.canvas, size), context: { nowMs: Date.parse(iso) } }).parts['airline-brand'].html;
+    const eve = place(at('2027-01-01T03:59:59Z'));
+    assert.equal(eve, place(at('2027-01-01T04:00:01Z')));
+    assert.ok(Number(/width:([\d.]+)em/.exec(eve)[1]) >= 14, eve);
+  }
+  // a long date gives way to the year, in every pair of languages and shape:
+  // the block has room for its digits (nothing is drawn under 11em)
+  for (const size of [{ width: 1920, height: 1080 }, { width: 1920, height: 1200 }, { width: 1080, height: 1920 }]) for (const desks of [{}, { counterFrom: 5, counterTo: 8 }]) for (const a of Strings.LANGS) for (const b of Strings.LANGS) {
+    const html = screen({ 'counter-status': desks }, { language: a, change: (doc) => Object.assign(doc.canvas, size), context: { languages: a === b ? [a] : [a, b], nowMs: Date.parse('2026-12-31T21:20:05Z') } }).parts['airline-brand'].html;
+    assert.ok(Number(/width:([\d.]+)em/.exec(place(html))[1]) > 12, [size.width, size.height, a, b, place(html)].join(' '));
+    assert.ok(Number(/--ck-date:([\d.]+)em/.exec(html)[1]) >= 1.7);
+  }
+  assert.match(CSS, /@container \(max-width:11em\)\{\.ck-ny-in\{display:none\}\}/);
+  // both dates end at the edge of the clock, an Arabic one under an English one too
+  assert.match(CSS, /\n\.is-airport \.ck-now\{[^}]*text-align:right\}/);
+  assert.match(CSS, /\n\[data-direction="rtl"\] \.is-airport \.ck-now\{text-align:left\}/);
+  // once a second on a TV: the number and the ball are set where they stand,
+  // and the picture is drawn again when it is another one
+  const piece = (attrs) => ({ attrs: attrs || {}, textContent: '', style: { set: {}, setProperty(k, v) { this.set[k] = v; } }, classList: { on: {}, toggle(k, v) { this.on[k] = v; } }, getAttribute(k) { return this.attrs[k]; } });
+  const parts = { '.ck-ny-cap': piece(), '.ck-ny-num': piece(), '.ck-ny-ball': piece() };
+  const block = Object.assign(piece({ 'data-ck-ny': 'eve:2026' }), { querySelector: (sel) => parts[sel] });
+  const tick = (iso, root) => Render.newYearTick(root || { querySelector: () => block }, { airport: YQM, nowMs: Date.parse(iso) });
+  assert.equal(tick('2027-01-01T03:59:51Z'), false);
+  assert.deepEqual([parts['.ck-ny-num'].textContent, parts['.ck-ny-cap'].classList.on['is-big'], parts['.ck-ny-ball'].style.set['--ck-drop']], ['9', true, '0.8500']);
+  assert.equal(tick('2027-01-01T04:00:00Z'), true, 'midnight');
+  block.attrs['data-ck-ny'] = 'first:2027';
+  assert.equal(tick('2027-01-01T04:00:59Z'), false);
+  assert.equal(tick('2027-01-01T04:01:00Z'), true, 'the ball gives way');
+  block.attrs['data-ck-ny'] = 'new:2027';
+  assert.equal(tick('2027-01-01T12:00:00Z'), false);
+  assert.equal(tick('2027-01-02T04:00:00Z'), true, 'the day is over');
+  assert.equal(tick('2027-01-01T04:00:00Z', { querySelector: () => null }), false, 'a band without it');
+  // who asked for less motion has none of it
+  assert.match(CSS, /@media \(prefers-reduced-motion:reduce\)\{\.ck-ny\.is-eve \.ck-ny-ball\{--ck-drop:0!important;transition:none\}/);
+});
+
+test('Thanksgiving and Remembrance Day, looks of the list: the band of a check-in screen stays its everyday one', () => {
+  const look = (iso, props) => { const html = screen(props, { context: { nowMs: Date.parse(iso) } }).parts['airline-brand'].html; return html.replace(/<span class="ck-date"[\s\S]*?<\/span><\/div>/g, '').replace(/\d+(\.\d+)?(em|%)/g, ''); };
+  for (const props of [{}, { 'airline-brand': { airline: 'AC' } }]) for (const iso of ['2026-10-12T16:00:00Z', '2026-11-11T15:00:00Z']) {
+    assert.doesNotMatch(look(iso, props), /has-snow|has-year|ck-ribbon|\/holidays?\//, iso);
+    assert.equal(look(iso, props), look('2026-09-15T15:00:00Z', props), iso);
+  }
 });
 
 test('the other kinds of screen are drawn as they were before', () => {
