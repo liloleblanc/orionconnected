@@ -284,7 +284,7 @@ async function open(t) {
   const args = ['--headless=new', '--use-mock-keychain', '--password-store=basic', '--disable-gpu', '--mute-audio', '--hide-scrollbars', '--no-first-run', '--no-default-browser-check', '--disable-dev-shm-usage', '--window-size=1200,760', '--remote-debugging-port=' + (process.env.CHROME_PORT || 0), '--user-data-dir=' + prof, 'about:blank'];
   if (process.platform === 'linux') args.unshift('--no-sandbox');
   const child = process.platform === 'win32' ? spawn(chrome, args, { stdio: 'ignore' }) : spawn('nice', ['-n', '10', chrome, ...args], { stdio: 'ignore' });
-  const s = Object.assign(w, { origin, errors: [], sent: [] });
+  const s = Object.assign(w, { origin, errors: [], sent: [], asked: [], late: null });
   let cdp = null;
   t.after(async () => {
     const gone = new Promise((r) => { if (child.exitCode !== null || child.signalCode !== null) r(); else child.once('exit', r); });
@@ -303,6 +303,7 @@ async function open(t) {
     if (m.method === 'Runtime.exceptionThrown') s.errors.push(String((m.params.exceptionDetails.exception || {}).description || m.params.exceptionDetails.text).slice(0, 300));
     if (m.method !== 'Fetch.requestPaused') return;
     const { requestId, request } = m.params, u = new URL(request.url), p = u.pathname;
+    if (!/^(data|blob|about):$/.test(u.protocol) && request.method !== 'OPTIONS') s.asked.push(request.method + ' ' + (u.origin === origin ? '' : u.host) + p);
     if (u.origin === origin || /^(data|blob|about):$/.test(u.protocol)) { cdp.send('Fetch.continueRequest', { requestId }); return; }
     const answer = (status, type, body) => cdp.send('Fetch.fulfillRequest', { requestId, responseCode: status, responseHeaders: ['Origin', 'Headers', 'Methods'].map((n) => ({ name: 'Access-Control-Allow-' + n, value: '*' })).concat([{ name: 'Content-Type', value: type }]), body: Buffer.from(body).toString('base64') });
     const json = (status, v) => answer(status, TYPES['.json'], JSON.stringify(v));
@@ -314,7 +315,7 @@ async function open(t) {
       const a = await w.call(request.method, p + u.search, request.postData, request.headers.Authorization || request.headers.authorization);
       return json(a.status, a.json);
     }
-    if (p === '/api/airport-config/YQM') return json(200, RECORD);
+    if (p === '/api/airport-config/YQM') { if (s.late) await s.late; return json(200, Object.assign({}, RECORD, s.record)); }
     if (p.startsWith('/api/dry-dock')) return json(200, { v: 1, docked: [] });
     if (p === '/api/media-assignments') return json(200, { airlines: {}, updatedAt: 1 });
     json(404, { error: 'not here' });
@@ -381,6 +382,25 @@ if(!n)return 'nothing says it: '+all.map(say).join(' / ').slice(0,500);if(n.disa
   return s;
 }
 const usual = { v: 1 };
+
+// For a person who reads little: a sentence is short, and the line under a
+// title does not say the title again.
+test('the sentences of the editor are short, and none says its title again', () => {
+  const easy = read('fids-current', 'js', 'studio.js'), boards = read('fids-current', 'js', 'studio-board.js');
+  const plain = (words) => words.replace(/'\s*\+[\s\S]*?\+\s*'/g, 'X').replace(/<[^>]*>/g, ' ');
+  const long = (words) => plain(words).split(/(?<=[.?!])\s+/).filter((one) => one.trim().split(/\s+/).length > 12);
+  const said = [];      // of studio.js the simple view; More tools is for whoever opens it
+  for (const source of [boards, easy.slice(easy.indexOf('── THE EASY WAY'))]) for (const m of source.matchAll(/<p(?: class="[^"]*")?>([^<]*)<\/p>/g)) if (/[a-z]{3}/.test(plain(m[1]))) said.push(m[1]);
+  for (const m of boards.matchAll(/line: '([^']+)'/g)) said.push(m[1]);
+  for (const m of /function noteWords[\s\S]*?\n  }/.exec(boards)[0].matchAll(/return '([^']+)'/g)) said.push(m[1]);
+  assert.ok(said.length > 35, 'it reads them: ' + said.length);
+  assert.deepEqual(said.flatMap(long), [], 'too long');
+  for (const m of easy.matchAll(/easyWindow\('([^']+)'(?: \+ count)?, '<p>([^<]*)<\/p>/g)) {
+    const words = (x) => plain(x).toLowerCase().match(/[a-z]{4,}/g) || [];
+    const title = words(m[1]), again = title.filter((w) => words(m[2].split('. ')[0]).includes(w));
+    assert.ok(title.length < 2 || again.length < title.length, 'said twice: ' + m[1] + ' / ' + m[2]);
+  }
+});
 
 test('the editor of the real boards, in a browser', { timeout: 420000 }, async (t) => {
   const s = await open(t);
@@ -561,7 +581,7 @@ test('the editor of the real boards, in a browser', { timeout: 420000 }, async (
       ['langs', async () => { await s.press('← All parts'); await s.press('Picture'); await s.window('Sea'); await s.press('Sea', 'dialog[open]'); }, (d) => assert.deepEqual(d.modules.map((m) => [m.type, m.place, m.span, m.props]), [['image', 'card', 1, { src: R2 + 'sea.svg', fit: 'contain' }]])]
     ], tried);
     assert.deepEqual([...tried].sort(), Board.KEYS.gids.slice().sort());
-    assert.match((await s.state()).panel, /takes its turn among the pictures in the middle, 22 seconds/);
+    assert.match((await s.state()).panel, /It takes turns with the pictures in the middle\. It stays for 22 seconds\./);
     await s.served(); await backAndForth(was);
     // the picture goes to the empty gate while its background is chosen, and back
     const gate = () => s.js(`(out.filter(function(x){return x.action==='state';}).pop()||{}).state`);
@@ -818,6 +838,93 @@ test('the editor of the real boards, in a browser', { timeout: 420000 }, async (
     assert.deepEqual([went.pathname, went.search], ['/gids', '?ap=YQM&design=' + (await s.mine()).id + '&gate=3']);
     await s.press('Close', 'dialog[open]'); await s.home();
   });
+
+  await t.test('check-in: its card and its panel have the two languages and the look of the airport as soon as its record is in', async () => {
+    let come = null;
+    s.late = new Promise((r) => { come = r; }); s.record = { langs: ['en', 'es'] };
+    try {
+      await s.fresh();
+      const card = () => s.js(`(document.querySelector('[data-make="checkin"] .scene-thumb')||{}).textContent||''`);
+      await s.till('its picture', async () => /Enregistrement/.test(await card()));
+      assert.equal(await s.js(`!!document.querySelector('[data-make="checkin"] .ck-ask')`), false, 'as on a TV: nothing is asked in a small picture');
+      come();
+      await s.till('the languages of the airport on the card', async () => /Facturación/.test(await card()));
+      assert.doesNotMatch(await card(), /Enregistrement/);
+      await s.js(`document.querySelector('[data-make="checkin"]').click()`);
+      const pair = () => s.js(`[].map.call(document.querySelectorAll('#easyPanel [data-pair]'),function(n){return n.value;}).join()`);
+      await s.till('its panel', async () => (await pair()) === 'en,es');
+      assert.match(await s.js(`document.querySelector('#studioCanvas').textContent`), /Check-in[\s\S]*Facturación/);
+      const pick = (at, code) => s.js(`(function(n){n.value='${code}';n.dispatchEvent(new Event('change',{bubbles:true}));})(document.querySelector('[data-pair="${at}"]'))`);
+      await pick(1, 'de');
+      assert.match(await s.js(`document.querySelector('#studioCanvas').textContent`), /Abflug|Flug/, 'the second language is on the picture at once');
+      assert.deepEqual((await s.kept()).map((d) => d.languages.enabled.join()), ['en,de']);
+      await s.press('Undo', '.easy-bar'); await s.till('the pair of the airport again', async () => (await pair()) === 'en,es');
+      await pick(1, ''); assert.equal(await pair(), 'en,');
+      await s.press('Back to the usual'); assert.equal(await pair(), 'en,es');
+      await s.home();
+    } finally { s.late = null; s.record = null; come(); }
+  });
+
+  await t.test('check-in on a TV: the airline and the counters are asked first, once, and the counters take the hand from field to field', async () => {
+    await s.fresh(); await s.js(`localStorage.removeItem('orion_studio_all_airlines:v1')`);
+    await s.js(`document.querySelector('[data-make="checkin"]').click()`);
+    const list = () => s.js(`[].map.call(document.querySelectorAll('#easyPanel .easy-parts button'),function(n){return n.children[0].textContent+': '+n.children[1].textContent;})`);
+    await s.till('its panel', async () => (await list()).length === 2);
+    assert.deepEqual(await list(), ['Airline: All airlines', 'Counters: Which ones?']);
+    assert.match(await s.js(`document.querySelector('#studioCanvas .ck-ask').textContent`), /Which counters\?/);
+    const put = (sel, value) => s.js(`document.querySelector('${sel}').value='${value}';1`);
+    await s.press('Put it on a TV', '.easy-bar'); await s.window('Which airline checks in here?');
+    await s.press('Next', 'dialog[open]'); await s.window('Pick an airline, or All airlines.');
+    await put('#tvAirline', 'PD'); await s.press('Next', 'dialog[open]'); await s.window('Which counters?');
+    await put('#tvFrom', '5'); await put('#tvTo', '8'); await s.press('Next', 'dialog[open]'); await s.window('Which TV?');
+    assert.match(await s.js(`document.querySelector('#studioCanvas').textContent`), /PD2294[\s\S]*5[\s\S]*8/, 'it is on the picture behind the window');
+    await s.window('Just show it on this computer');
+    await s.js(`(function(b){if(b)b.click();})(document.querySelector('dialog[open] summary'))`); await s.press('Departures hall', 'dialog[open]'); await s.press('Put it on Departures hall', 'dialog[open]'); await s.window('Departures hall shows it within about a minute.');
+    const line = s.screen('HALL22'); assert.deepEqual([line.board, line.designBase || '', !!line.design], ['checkin', '', true]);
+    await s.press('Put the normal board back', 'dialog[open]'); await s.window('Your design is kept.'); assert.equal(s.screen('HALL22').board, 'fids');
+    await s.press('Close', 'dialog[open]');
+    assert.deepEqual(await list(), ['Airline: ' + await s.js('FIDS_SHARED_AIRLINE.PD'), 'Counters: 5 to 8']);
+    await s.press('Put it on a TV', '.easy-bar'); await s.window('Which TV?'); await s.key('Escape');
+    // a number is typed, and the hand goes to the other field
+    await s.press('Counters', '#easyPanel .easy-parts');
+    await s.js(`(function(a,b){a.focus();a.value='3';b.focus();})(document.querySelector('[data-counter-from]'),document.querySelector('[data-counter-to]'));document.querySelector('[data-counter-from]').dispatchEvent(new Event('change',{bubbles:true}));1`);
+    await s.till('counter 3', () => s.js(`!!document.querySelector('[data-counter="3"]')`));
+    assert.equal(await s.js(`document.activeElement.matches('[data-counter-to]')`), true, 'the hand stays in the field it went to');
+    await s.press('← All parts'); assert.deepEqual((await list())[1], 'Counters: 3 to 8');
+    await s.home();
+  });
+
+  // EVERY ADDRESS THE STUDIO ASKS FOR, the boards in its frames with it: the
+  // start page, each editor and its panels. A new one has to be put here, so
+  // somebody says what it is. Files of the site itself are not listed.
+  const MAY_ASK = ['/api/airport-config/YQM', '/api/airline-override/YQM', '/api/me', '/api/studio/designs/YQM', '/api/screens', '/api/media-library', '/api/media-assignments', '/api/dry-dock'].map((p) => 'fids-proxy.n-leblanc1984.workers.dev' + p)
+    .concat(['fonts.googleapis.com/css2', 'fonts.gstatic.com', 'cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js', '/fids', '/gids', '/bids', '/studio/index.html', '/menu.html', '/data/gates/YQM.json', '/data/taxi/YQM.json', '/assets/asset-manifest.json',
+      // the weather of the example cities and the pictures of a city on the gate board
+      '/wxcurrent', '/wxsun', '/wxdaily', 'api.openverse.org/v1/images/', 'images.unsplash.com']);
+  const HOTELS = /\/accor\//;
+  let addresses = [];
+  await t.test('nothing is looked up: every address the Studio asks for, on the start page, in each editor and with every panel open', async () => {
+    s.asked.length = 0; await s.fresh();
+    await s.till('three pictures', () => s.js(`document.querySelectorAll('#easyKinds .board-thumb iframe.is-there').length===3`), 40000);
+    for (const family of ['fids', 'gids', 'bids']) {
+      await s.make(family);
+      // the board has asked what it asks by itself when its settings and its pictures are in
+      await s.till('the board at rest', async () => { const n = s.asked.length; await new Promise((r) => setTimeout(r, 700)); return s.asked.length === n; });
+      // the adverts of a gate ask for the hotels of the city only after a while: asked for here at once
+      if (family === 'gids') await s.js(`document.querySelector('#boardStage iframe').contentWindow.fetch('https://fids-proxy.n-leblanc1984.workers.dev/accor/catalog/v1/hotels?latLng=1,1').then(function(){return 1;},function(){return 0;})`);
+      await s.home();
+    }
+    await s.js(`document.querySelector('[data-make="checkin"]').click()`);
+    await s.till('its panel', () => s.js(`document.querySelectorAll('#easyPanel .easy-parts button').length===2`));
+    for (const part of ['Airline', 'Counters']) { await s.press(part, '#easyPanel .easy-parts'); await s.press('← All parts'); }
+    await s.press('More tools', '#easyPanel'); await s.js(`[].forEach.call(document.querySelectorAll('#studioModules [data-module]'),function(n){n.click();})`);
+    await s.till('the Studio at rest', async () => { const n = s.asked.length; await new Promise((r) => setTimeout(r, 700)); return s.asked.length === n; });
+    await s.js(`document.querySelector('#studioSimple').click()`); await s.home();
+    addresses = [...new Set(s.asked)].filter((x) => !/^GET \/[^?]+\.(js|css|svg|png|jpe?g|webp|gif|ico|woff2?|mp4)$/.test(x) && !/^(GET|PUT) [a-z0-9.-]+\/api\/studio\/designs\/YQM\/[a-z0-9_-]+$/.test(x));
+    assert.ok(addresses.some((x) => /airport-config/.test(x)), 'it does hear what is asked');
+    assert.deepEqual(addresses.filter((x) => !HOTELS.test(x) && !MAY_ASK.some((ok) => x === 'GET ' + ok || (/^[a-z]/.test(ok) && !/workers\.dev/.test(ok) && x.startsWith('GET ' + ok)))), []);
+  });
+  await t.test('no hotel catalogue either', { todo: 'mayAsk in board-design.js still lets /accor/ through' }, () => { assert.deepEqual(addresses.filter((x) => HOTELS.test(x)), []); });
 
   await t.test('an older design says so in small letters, opens as before with all its tools, and is never turned into the new kind', async () => {
     await s.fresh();

@@ -221,13 +221,13 @@
     },
     gids: {
       aircraft: { name: BOX_NAMES.aircraft, page: 'boxes' }, media: { name: BOX_NAMES.media, page: 'boxes' }, map: { name: BOX_NAMES.map, page: 'boxes' }, background: { name: 'Empty gate', page: 'empty' },
-      logo: { name: 'Airline logo', line: 'The logo and the colours come from the airline of the flight.' }, band: { name: 'Top band', line: 'Its colours come from the airline of the flight.' },
-      gate: { name: 'Gate number', line: 'The TV knows its gate.' }, clock: { name: 'Clock and date', line: 'They follow the languages of the gate.', go: 'langs' },
-      later: { name: 'Later at this gate', line: 'The next flights show here by themselves.', go: 'langs' }, message: { name: 'Message', line: 'It says what happens with the flight, by itself.' }
+      logo: { name: 'Airline logo', line: 'It is the logo of the airline.' }, band: { name: 'Top band', line: 'It has the colours of the airline.' },
+      gate: { name: 'Gate number', line: 'Each TV shows its own gate.' }, clock: { name: 'Clock and date', line: 'They use the languages of the gate.', go: 'langs' },
+      later: { name: 'Later at this gate', line: 'The next flights at this gate.', go: 'langs' }, message: { name: 'Message', line: 'It changes by itself with the flight.' }
     },
     bids: {
       rows: { name: 'Flights', page: 'colours' }, columns: { name: 'Column titles', page: 'colours' }, empty: { name: 'Flights', page: 'colours' }, pager: { name: 'Later flights', page: 'colours' },
-      band: { name: 'Top band', line: 'It shows the city, the time and the weather.' }, belt: { name: 'Belt number', line: 'It comes with the flight.' }, map: { name: 'Map of the hall', line: 'This one stays as it is.' }
+      band: { name: 'Top band', line: 'It shows the city, the time and the weather.' }, belt: { name: 'Belt number', line: 'It comes with the flight.' }, map: { name: 'Map of the hall', line: 'This part cannot change.' }
     }
   };
   // the pages of the panel, in the order of its list
@@ -339,7 +339,7 @@
       const way = note.shown && chosen ? shade(note.shown) > shade(chosen) ? 'lighter' : 'darker' : 'clearer';
       return 'We made the letters ' + way + ' so they can be read.';
     }
-    if (note.part === 'logo') return 'That logo is nearly white and would not be seen on the band. The usual logo stays.';
+    if (note.part === 'logo') return 'That logo is nearly white. Nobody would see it on the band. The usual logo stays.';
     if (note.part === 'floorPics') return 'A picture could not be loaded. The others still show.';
     if (note.why === 'missing') return 'This picture could not be loaded. Choose another one.';
     if (note.why === 'long') return 'These words are long, so they are small. Give them more room, or use fewer words.';
@@ -559,7 +559,7 @@
       // a design kept by a newer Studio: it stays as it is, and the usual
       // board is shown beside the reason
       post({ action: 'show', rev: rev, document: null });
-      host.toast('This design holds something this page does not know. The usual board is shown.');
+      host.toast('This design could not be shown. You see the usual board.');
     }
 
     /* Lines on the picture --------------------------------------------------- */
@@ -907,7 +907,7 @@
         const c = doc().changes, now = c.floor || facts().floor;
         return head('Under the flights') + '<div class="board-tiles">' + tile('floor', 'earth', '<span class="board-floor is-earth"></span>', 'The Earth', now === 'earth') + tile('floor', 'classic', '<span class="board-floor ' + oldFloor(iata).art + '"></span>', oldFloor(iata).name, now === 'classic') +
           tile('floor', 'pictures', '<span class="board-floor is-pictures">' + (c.floorPics ? libraryPicture(c.floorPics[0]) : '') + '</span>', 'My pictures', now === 'pictures') + '</div>' +
-          (c.floor === 'pictures' ? pictureList(c.floorPics) : '') + noteSpot('floorPics') + '<p class="board-note is-calm" data-room hidden>The flights fill the board now. It shows when there are fewer.</p>' + usualButton('bottom');
+          (c.floor === 'pictures' ? pictureList(c.floorPics) : '') + noteSpot('floorPics') + '<p class="board-note is-calm" data-room hidden>The flights fill the board now. This shows when there are fewer.</p>' + usualButton('bottom');
       },
       messages: function () {
         const on = doc().changes.tickerMessages || facts().messages;
@@ -930,12 +930,12 @@
       },
       empty: function () {
         const bg = doc().changes.bg || null;
-        return head('Gate with no flight') + '<p class="easy-line">What passengers see when the gate waits.</p><br><div class="board-tiles">' + tile('bg', '', '<span class="board-floor is-usual"></span>', 'The usual', !bg) + tile('bg', 'photo', '<span class="board-floor is-city"></span>', 'City photos', !!bg && bg.mode === 'photo') +
+        return head('Gate with no flight') + '<p class="easy-line">Passengers see this when the gate has no flight.</p><br><div class="board-tiles">' + tile('bg', '', '<span class="board-floor is-usual"></span>', 'The usual', !bg) + tile('bg', 'photo', '<span class="board-floor is-city"></span>', 'City photos', !!bg && bg.mode === 'photo') +
           tile('bg', 'airline', '<span class="board-floor is-airline"></span>', 'Airline scenes', !!bg && bg.mode === 'airline') + tile('bg', 'custom', '<span class="board-floor is-pictures">' + (bg && bg.pics ? libraryPicture(bg.pics[0]) : '') + '</span>', 'My pictures', !!bg && bg.mode === 'custom') + '</div>' +
           (bg && bg.mode === 'custom' ? pictureList(bg.pics) : '') + usualButton('empty');
       },
       fixed: function () {
-        const item = meaning(picked) || { name: 'This part', line: 'This one stays as it is.' };
+        const item = meaning(picked) || { name: 'This part', line: 'This part cannot change.' };
         return head(item.name) + '<p class="easy-line">' + esc(item.line) + '</p>' + (item.go ? '<br><div class="board-list"><button type="button" data-go="' + item.go + '"><strong>' + PAGES[doc().family].filter(function (entry) { return entry[0] === item.go; })[0][1] + '</strong><span>' + esc(state(item.go)) + '</span></button></div>' : '');
       },
       placing: function () {
@@ -951,7 +951,7 @@
       const now = moduleOf(module);
       if (!now) { page = ''; module = ''; return homePage(); }
       const p = now.props, gate = now.place === 'card', most = mostLetters(now);
-      let html = head(typeName(now.type)) + (gate ? '<p class="easy-line board-turn">It takes its turn among the pictures in the middle, 22 seconds each time.</p>' : '');
+      let html = head(typeName(now.type)) + (gate ? '<p class="easy-line board-turn">It takes turns with the pictures in the middle. It stays for 22 seconds.</p>' : '');
       if (now.type === 'text') {
         const spoken = langs(), left = host.languagesLeft(p.text);
         html += spoken.map(function (lang) {

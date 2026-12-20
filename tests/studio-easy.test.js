@@ -127,12 +127,15 @@ function page() {
 // what the TV step, its windows and its way back are made of, with a server
 // that answers as told and a store that counts what is kept
 const TV_STEP = ['easyWindow', 'easyClose', 'easyBusy', 'errorLine', 'plainRefusal', 'tvNext', 'tvWords', 'tvWhich', 'tvAdd', 'newTvProblem', 'putItOn', 'publishOnce', 'publishedNow', 'notPublished', 'tvDone', 'offDone', 'askOff', 'offWhich', 'tvsWith', 'screensHere',
-  'putNormalBack', 'normalLine', 'normalWords', 'tvLine', 'showsNow', 'loadScreensList', 'wordHome', 'nineFields', 'languagesLeft', 'wordIn', 'mainLanguage', 'languageOf', 'missingWords', 'keepSoon', 'keepNow', 'playAddress', 'lookAddress', 'wireEasyWay', 'signInWindow', 'showHere'];
+  'putNormalBack', 'normalLine', 'normalWords', 'tvLine', 'showsNow', 'loadScreensList', 'wordHome', 'nineFields', 'languagesLeft', 'wordIn', 'mainLanguage', 'languageOf', 'missingWords', 'keepSoon', 'keepNow', 'playAddress', 'lookAddress', 'wireEasyWay', 'signInWindow', 'showHere',
+  'neverChosen', 'tvAsk', 'tvBack', 'inDesign', 'airlineNow', 'setAirline', 'sayAllAirlines', 'allAirlinesSaid', 'airlineOptions', 'airlineChoices', 'countersOf', 'counterRange', 'commitProp', 'overrideTargetScene', 'overrideEntry'];
+const store = (kept) => ({ getItem: (k) => (k in kept ? kept[k] : null), setItem(k, v) { kept[k] = String(v); }, removeItem(k) { delete kept[k]; } });
 function tvStep(doc, screens, given) {
   const p = page(), sent = [], saves = [];
-  const box = studio(TV_STEP, ['publishedAs', 'BOARD_WORDS', 'SHOWS'], Object.assign({
+  const box = studio(TV_STEP, ['publishedAs', 'BOARD_WORDS', 'SHOWS', 'COUNTERS_MOST', 'ALL_AIRLINES_KEY'], Object.assign({
+    selectedScene: 'default', localStorage: store({}),
     $: p.$, $$: p.$$, escapeHTML: Render.escapeHTML, documentModel: doc, airportContext: AIR, Sign: { token: 't' }, view: 'simple', selectedModuleId: null, keepTimer: null, hushed: false, window: { addEventListener() {} }, document: { addEventListener() {} },
-    tv: { words: null, at: 0, code: '', change: null, added: '', error: '' }, cloud: { loaded: true, signedIn: true, canChange: true, docs: {}, refused: {}, error: '', screens: null },
+    tv: { asks: null, asked: 0, words: null, at: 0, code: '', change: null, added: '', error: '' }, cloud: { loaded: true, signedIn: true, canChange: true, docs: {}, refused: {}, error: '', screens: null },
     moduleById: (id) => doc.modules.find((m) => m.id === id), documentSnapshot: () => JSON.stringify(doc), readPublished: () => ({}), refreshCloud: () => Promise.resolve(),
     saveDraft() { clearTimeout(box.keepTimer); box.keepTimer = null; saves.push(JSON.stringify(doc)); },
     renderCanvas() { box.drew = true; }, renderEasyPanel() {}, renderStart() { box.restarted = true; }, closeMenu() {}, goStart() {}, undo() {}, redo() {}, openLivePreview() {}, putOnTv() {}, accountClick() {}, leaveStudio() {}, signInDialog() { box.asked = true; },
@@ -328,7 +331,7 @@ test('Esc in a field only leaves the field; an open window closes itself', () =>
 const panelBox = (doc) => studio(
   ['partControls', 'wordControl', 'languageLine', 'languagesLeft', 'wordIn', 'logoControl', 'swatches', 'choiceRow', 'sizeNow', 'nearestSize', 'countersOf', 'counterRange', 'counterControls', 'airlineOptions', 'airlineChoices', 'airlineNow', 'mainLanguage', 'languageOf', 'hiddenParts'],
   ['PLAIN_NAMES', 'WORD_LABELS', 'PART_LABELS', 'COLOURS', 'SIZES', 'WORD_SIZES', 'BOX_SIZES', 'COUNTERS_MOST'],
-  { documentModel: doc, escapeHTML: Render.escapeHTML, airlinesToday: null, askAirlinesToday() {}, previewLanguage: 'en', window: SHARED }
+  { documentModel: doc, escapeHTML: Render.escapeHTML, previewLanguage: 'en', window: SHARED }
 );
 
 test('the simple panel speaks plainly: no pixels, percentages, tokens or Studio words', () => {
@@ -387,15 +390,17 @@ test('counters: from, to, the ones that are closed, in the names the TVs read; 1
   assert.match(html, /data-counter="6" aria-pressed="false"><b>6<\/b><small>Open</);
 });
 
-test('airlines: the ones flying today first, then every passenger airline of the boards, and All airlines', () => {
+test('airlines: every passenger airline of the boards by name, and All airlines; the Studio asks no flight list for them', () => {
   const { airlineChoices } = studio(['airlineChoices'], [], {});
-  const choices = plain(airlineChoices(['WS', 'AC', 'AC', '5X', 'ZZZ'], SHARED.FIDS_SHARED_AIRLINE, SHARED.FIDS_SHARED_OFF_BOARD));
-  assert.deepEqual(choices.today.map((a) => a.code).sort(), ['AC', 'WS'], 'cargo and codes nobody knows stay out');
-  assert.ok(choices.all.length > 150);
-  assert.ok(!choices.all.some((a) => a.code === 'AC' || SHARED.FIDS_SHARED_OFF_BOARD.includes(a.code)));
-  assert.ok(choices.all.every((a) => a.name && /^[A-Z0-9]{2}$/.test(a.code)));
+  const choices = plain(airlineChoices(SHARED.FIDS_SHARED_AIRLINE, SHARED.FIDS_SHARED_OFF_BOARD)), codes = choices.map((a) => a.code);
+  assert.ok(codes.length > 150 && ['AC', 'PD', 'WS'].every((code) => codes.includes(code)));
+  assert.ok(!codes.includes('5X') && !codes.some((code) => SHARED.FIDS_SHARED_OFF_BOARD.includes(code)), 'cargo stays out');
+  assert.ok(choices.every((a) => a.name && /^[A-Z0-9]{2}$/.test(a.code)));
+  assert.deepEqual(choices.map((a) => a.name), choices.map((a) => a.name).sort((a, b) => a.localeCompare(b, 'en')));
+  // one way to the live flights is left: the data badge of More tools, when somebody asks for it
+  assert.equal((STUDIO.match(/ensurePilotRouter\(\)/g) || []).length, 2, 'its definition, and the data somebody switched on');
   const doc = design('checkin', 'A', 'a');
-  const box = studio(['setAirline', 'airlineNow', 'commitProp', 'overrideTargetScene', 'overrideEntry'], [], { documentModel: doc, selectedScene: 'default' });
+  const box = studio(['setAirline', 'airlineNow', 'sayAllAirlines', 'allAirlinesSaid', 'commitProp', 'overrideTargetScene', 'overrideEntry'], ['ALL_AIRLINES_KEY'], { documentModel: doc, selectedScene: 'default', localStorage: store({}) });
   box.setAirline('PD');
   assert.deepEqual(doc.modules.filter((m) => m.props.airline).map((m) => m.type).sort(), ['airline-brand', 'flight-assignment'], 'the name and the flights are of one airline');
   assert.equal(box.airlineNow(), 'PD');
@@ -525,6 +530,109 @@ test('typing over a ready message drops the other eight languages; emptied, the 
   assert.match(line.wordControl(part, 'text'), /data-easy-nine="text">9 languages</);
 });
 
+// ═══ A CHECK-IN SCREEN ════════════════════════════════════════════════════
+
+const pairBox = (doc, langs) => studio(['checkinPair', 'airportLangs', 'setCheckinPair', 'pairControls', 'pickPair', 'languageOf'], [], {
+  documentModel: doc, previewLanguage: 'en', escapeHTML: Render.escapeHTML, window: { BoardStrings: Strings }, Render: { airportRecord: () => ({ langs }) } });
+const picked = (html) => [...html.matchAll(/<option value="([a-z]*)" selected>/g)].map((m) => m[1]);
+
+test('the two languages of a check-in screen: those of the airport until somebody picks, as its TV shows them', () => {
+  const at = (iata) => Object.assign(design('checkin', 'Desk', 'a'), { airport: { id: iata.toLowerCase(), iata, name: iata } });
+  const doc = at('YQM'), box = pairBox(doc, ['en', 'es']);
+  assert.deepEqual(plain(box.checkinPair(doc)), ['en', 'es'], 'the languages of the airport');
+  assert.deepEqual(picked(box.pairControls()), ['en', 'es']);
+  assert.doesNotMatch(box.pairControls(), /usual-pair/, 'nothing to go back from');
+  box.pickPair(1, 'de');
+  assert.deepEqual([plain(doc.languages.enabled), doc.languages.primary, box.previewLanguage], [['en', 'de'], 'en', 'en']);
+  assert.match(box.pairControls(), /data-easy="usual-pair">Back to the usual</);
+  // the one that is there already: the two change places
+  box.pickPair(0, 'de');
+  assert.deepEqual([plain(doc.languages.enabled), doc.languages.primary], [['de', 'en'], 'de']);
+  box.pickPair(1, '');
+  assert.deepEqual(plain(doc.languages.enabled), ['de'], 'one language alone');
+  // the pair of the airport again is no choice of the design: it follows the airport
+  box.pickPair(0, 'en'); box.pickPair(1, 'es');
+  assert.deepEqual([doc.languages.enabled.length, doc.languages.primary], [9, 'en']);
+  box.pickPair(1, 'ja'); box.setCheckinPair('', '');
+  assert.equal(doc.languages.enabled.length, 9, 'Back to the usual');
+  // a design narrowed to more than two in More tools says so
+  doc.languages.enabled = ['en', 'fr', 'es', 'ja'];
+  assert.match(box.pairControls(), /Takes turns with Español, 日本語\./);
+  // Quebec: French is first and stays, whatever is picked second
+  const home = at('YUL'), yul = pairBox(home, ['en', 'fr']);
+  assert.deepEqual(plain(yul.checkinPair(home)), ['fr', 'en']);
+  assert.match(yul.pairControls(), /<select data-pair="0" disabled>[\s\S]*In Quebec, French comes first\./);
+  yul.pickPair(1, 'es');
+  assert.deepEqual(plain(yul.checkinPair(home)), ['fr', 'es']);
+  yul.pickPair(1, 'fr');
+  assert.deepEqual(plain(yul.checkinPair(home)), ['fr']);
+});
+
+test('counters nobody chose: empty fields, no counter to tap, and no word of 1 to 4', () => {
+  const doc = design('checkin', 'A', 'a');
+  const desk = doc.modules.find((m) => m.type === 'counter-status');
+  delete desk.props.counters; delete desk.props.counterFrom; delete desk.props.counterTo;
+  const html = panelBox(doc).partControls(desk);
+  assert.match(html, /data-counter-from value=""[\s\S]*data-counter-to value=""/);
+  assert.doesNotMatch(html, /data-counter="/);
+  const { countersSaid } = studio(['countersSaid', 'countersOf', 'counterRange'], ['COUNTERS_MOST'], {});
+  assert.deepEqual([{}, { counterFrom: 5, counterTo: 8 }, { counterFrom: 5, counterTo: 8, closedCounters: [6, 7, 40] }, { counterFrom: 3, counterTo: 3 }].map((p) => countersSaid(p)), ['', '5 to 8', '5 to 8, 6 and 7 closed', '3']);
+});
+
+test('a check-in screen on a TV: whose counters and which ones, asked first when nobody ever said', async () => {
+  const doc = whole('checkin', 'Desk', 'a');
+  const flights = doc.modules.find((m) => m.type === 'flight-assignment'), desk = doc.modules.find((m) => m.type === 'counter-status');
+  delete flights.props.airline; desk.props = {};
+  const kept = {}, step = tvStep(doc, TVS(), { localStorage: store(kept), window: Object.assign({ addEventListener() {} }, SHARED) });
+  step.box.tvNext();
+  assert.equal(step.title(), 'Which airline checks in here?');
+  assert.match(step.says(), /Pick one All airlines /);
+  step.$('#tvAirline').value = '?'; step.button('Next').click();
+  assert.match(step.says(), /Pick an airline, or All airlines\./, 'a question is not an answer');
+  step.$('#tvAirline').value = ''; step.button('Next').click();
+  assert.equal('airline' in flights.props, false, 'All airlines writes nothing in the design');
+  assert.equal(step.title(), 'Which counters?');
+  step.button('Next').click();
+  assert.match(step.says(), /Type the number of a counter, or show none\./);
+  step.$('#tvFrom').value = '5'; step.$('#tvTo').value = '40'; step.button('Next').click();
+  assert.match(step.says(), /One screen shows 12 counters at most\./);
+  assert.deepEqual([step.$('#tvFrom').value, step.$('#tvTo').value], ['5', '16'], 'the twelve it can show are filled in');
+  step.$('#tvTo').value = '8'; step.button('Next').click(); await soon();
+  assert.deepEqual([desk.props.counterFrom, desk.props.counterTo], [5, 8]);
+  assert.equal(step.title(), 'Which TV?');
+  // back, one window at a time, with what was said in it
+  step.button('Back').click();
+  assert.deepEqual([step.title(), step.$('#tvFrom').value, step.$('#tvTo').value], ['Which counters?', '5', '8']);
+  step.button('Back').click();
+  assert.equal(step.title(), 'Which airline checks in here?');
+  assert.doesNotMatch(step.says(), /Pick one /, 'All airlines was said');
+  step.$('#tvAirline').value = 'PD'; step.button('Next').click();
+  assert.equal(flights.props.airline, 'PD');
+  // no counters on this screen: the part goes off, and comes back with a number
+  step.button('Show no counters').click(); await soon();
+  assert.deepEqual([desk.enabled, step.title()], [false, 'Which TV?']);
+  step.button('Back').click(); step.$('#tvFrom').value = '3'; step.$('#tvTo').value = ''; step.button('Next').click(); await soon();
+  assert.deepEqual([desk.enabled, desk.props.counterFrom, desk.props.counterTo], [true, 3, 3]);
+  step.button('Back').click(); step.button('Back').click(); step.button('Back').click();
+  assert.equal(step.dialog.open, false, 'and out');
+});
+
+test('a check-in screen is asked once: not what was said, not a part that is not there, not what a TV shows already', () => {
+  const ask = (change, given) => {
+    const doc = design('checkin', 'Desk', 'a'), part = (type) => doc.modules.find((m) => m.type === type);
+    change(doc, part);
+    return plain(studio(['neverChosen', 'allAirlinesSaid'], ['ALL_AIRLINES_KEY'], Object.assign({ cloud: { docs: {} }, localStorage: store({}) }, given)).neverChosen(doc));
+  };
+  assert.deepEqual(ask(() => {}), ['airline', 'counters']);
+  assert.deepEqual(ask((doc, part) => { part('airline-brand').props.airline = 'PD'; part('counter-status').props.counterFrom = 5; }), []);
+  assert.deepEqual(ask((doc, part) => { part('counter-status').enabled = false; }), ['airline']);
+  assert.deepEqual(ask((doc) => { doc.modules = doc.modules.filter((m) => m.type !== 'airline-brand' && m.type !== 'flight-assignment'); }), ['counters']);
+  assert.deepEqual(ask(() => {}, { localStorage: store({ 'orion_studio_all_airlines:v1': '["a"]' }) }), ['counters'], 'All airlines was an answer');
+  assert.deepEqual(ask(() => {}, { cloud: { docs: { a: { published: { version: 2 } } } } }), ['counters'], 'a screen of before: its airline stands, its counters left the TV');
+  const box = studio(['neverChosen', 'allAirlinesSaid'], ['ALL_AIRLINES_KEY'], { cloud: { docs: {} }, localStorage: store({}) });
+  for (const family of ['fids', 'gids', 'bids', 'baggage']) assert.deepEqual(plain(box.neverChosen(design(family, 'A', 'a'))), [], family);
+});
+
 // ═══ PUT IT ON A TV ═══════════════════════════════════════════════════════
 
 test('the sign-in is a real form the browser can fill in, and there is one', () => {
@@ -545,7 +653,7 @@ test('one question at a time: the sign-in, then the words that lack a language, 
   const run = async (given) => {
     const calls = [];
     const box = studio(['tvNext'], [], Object.assign({
-      Sign: null, airportContext: AIR, escapeHTML: String, documentModel: { family: 'checkin' }, tv: { words: null, at: 0 }, cloud: { signedIn: true, canChange: true, screens: [], docs: {} }, missingWords: () => [],
+      Sign: null, airportContext: AIR, escapeHTML: String, documentModel: { family: 'checkin' }, neverChosen: () => [], tvAsk: () => calls.push('ask'), tv: { asks: null, asked: 0, words: null, at: 0 }, cloud: { signedIn: true, canChange: true, screens: [], docs: {} }, missingWords: () => [],
       signInWindow: (t) => calls.push(t), tvWords: () => calls.push('words'), tvWhich: (e) => calls.push('which' + (e ? ': ' + e : '')), tvOnlyHere: () => calls.push('here'), easyWindow: (t) => calls.push(t), easyClose() {},
       $: () => ({ open: true }), loadScreensList: () => Promise.resolve()
     }, given));
@@ -558,6 +666,7 @@ test('one question at a time: the sign-in, then the words that lack a language, 
   assert.deepEqual(await run({ Sign: { token: 't' }, cloud: { signedIn: false, loaded: false }, refreshCloud: () => new Promise(() => {}) }), ['Put it on a TV'], 'signed in, not answered yet: no second sign-in');
   assert.deepEqual(await run({ cloud: { signedIn: true, failed: 'no' } }), ['The server did not answer']);
   assert.deepEqual(await run({ cloud: { signedIn: true, canChange: false, docs: {} } }), ['You can look, not change']);
+  assert.deepEqual(await run({ neverChosen: () => ['counters'], missingWords: () => [{ module: 'a', prop: 'text', missing: ['fr'] }] }), ['ask'], 'what a check-in screen is for, before its words');
   assert.deepEqual(await run({ missingWords: () => [{ module: 'a', prop: 'text', missing: ['fr'] }] }), ['words']);
   assert.deepEqual(await run({}), ['Which TV?', 'which']);
   assert.match((await run({ cloud: { signedIn: true, canChange: true, screens: null, docs: {} } }))[1], /^which: The list of TVs could not be read\./);
@@ -649,7 +758,13 @@ const TVS = () => ({
   BAGS23: { name: 'Baggage hall', airport: 'YQM', board: 'bids', gate: '', belt: '2', choices: { langs: ['fr', 'en'] } },
   DESK24: { name: 'Porter desk', airport: 'YQM', board: 'checkin', gate: '' }
 });
-const whole = (family, name, id) => { const doc = design(family, name, id); return Object.assign(doc, { modules: doc.modules.filter((m) => !(Render.WORD_PROPS[m.type] || []).length) }); };
+// a design with nothing left to ask: no words, and a check-in screen that knows its airline and its counters
+const whole = (family, name, id) => {
+  const doc = design(family, name, id);
+  doc.modules = doc.modules.filter((m) => !(Render.WORD_PROPS[m.type] || []).length);
+  for (const m of doc.modules) { if (m.type === 'flight-assignment') m.props.airline = 'PD'; if (m.type === 'counter-status') Object.assign(m.props, { counterFrom: 5, counterTo: 8 }); }
+  return doc;
+};
 
 test('on a TV of each kind and back: the board, the gate, and the name it had; three presses publish and send once', async () => {
   const shows = { GATE44: 'its gate', HALL22: 'the flight list', BAGS23: 'the baggage list', DESK24: 'the departures' };
@@ -1021,7 +1136,7 @@ test('More tools has the airline and the counters of a check-in screen, as the s
   const brand = doc.modules.find((m) => m.type === 'airline-brand'), desk = doc.modules.find((m) => m.type === 'counter-status');
   brand.props.airline = 'PD'; desk.props = { counterFrom: 5, counterTo: 7, closedCounters: [6] };
   const box = studio(['propsFields', 'counterControls', 'countersOf', 'counterRange', 'airlineOptions', 'airlineChoices'], ['COUNTERS_MOST'],
-    { documentModel: doc, escapeHTML: Render.escapeHTML, airlinesToday: null, askAirlinesToday() {}, window: SHARED, wordField: (m, k) => '[' + k + ']' });
+    { documentModel: doc, escapeHTML: Render.escapeHTML, window: SHARED, wordField: (m, k) => '[' + k + ']' });
   assert.match(box.propsFields(brand), /<select data-airline>[\s\S]*<option value="PD" selected>/);
   assert.doesNotMatch(box.propsFields(brand), /\[counters\]/, 'the words of an older design only where it has them');
   brand.props.counters = 'Counters 5-7';
