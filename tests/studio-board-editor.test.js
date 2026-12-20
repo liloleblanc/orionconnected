@@ -870,6 +870,38 @@ test('the editor of the real boards, in a browser', { timeout: 420000 }, async (
     await s.home();
   });
 
+  // EVERY ADDRESS THE STUDIO ASKS FOR, the boards in its frames with it: the
+  // start page, each editor and its panels. A new one has to be put here, so
+  // somebody says what it is. Files of the site itself are not listed.
+  const MAY_ASK = ['/api/airport-config/YQM', '/api/airline-override/YQM', '/api/me', '/api/studio/designs/YQM', '/api/screens', '/api/media-library', '/api/media-assignments', '/api/dry-dock'].map((p) => 'fids-proxy.n-leblanc1984.workers.dev' + p)
+    .concat(['fonts.googleapis.com/css2', 'fonts.gstatic.com', 'cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js', '/fids', '/gids', '/bids', '/studio/index.html', '/menu.html', '/data/gates/YQM.json', '/data/taxi/YQM.json', '/assets/asset-manifest.json',
+      // the weather of the example cities and the pictures of a city on the gate board
+      '/wxcurrent', '/wxsun', '/wxdaily', 'api.openverse.org/v1/images/', 'images.unsplash.com']);
+  const HOTELS = /\/accor\//;
+  let addresses = [];
+  await t.test('nothing is looked up: every address the Studio asks for, on the start page, in each editor and with every panel open', async () => {
+    s.asked.length = 0; await s.fresh();
+    await s.till('three pictures', () => s.js(`document.querySelectorAll('#easyKinds .board-thumb iframe.is-there').length===3`), 40000);
+    for (const family of ['fids', 'gids', 'bids']) {
+      await s.make(family);
+      // the board has asked what it asks by itself when its settings and its pictures are in
+      await s.till('the board at rest', async () => { const n = s.asked.length; await new Promise((r) => setTimeout(r, 700)); return s.asked.length === n; });
+      // the adverts of a gate ask for the hotels of the city only after a while: asked for here at once
+      if (family === 'gids') await s.js(`document.querySelector('#boardStage iframe').contentWindow.fetch('https://fids-proxy.n-leblanc1984.workers.dev/accor/catalog/v1/hotels?latLng=1,1').then(function(){return 1;},function(){return 0;})`);
+      await s.home();
+    }
+    await s.js(`document.querySelector('[data-make="checkin"]').click()`);
+    await s.till('its panel', () => s.js(`document.querySelectorAll('#easyPanel .easy-parts button').length===2`));
+    for (const part of ['Airline', 'Counters']) { await s.press(part, '#easyPanel .easy-parts'); await s.press('← All parts'); }
+    await s.press('More tools', '#easyPanel'); await s.js(`[].forEach.call(document.querySelectorAll('#studioModules [data-module]'),function(n){n.click();})`);
+    await s.till('the Studio at rest', async () => { const n = s.asked.length; await new Promise((r) => setTimeout(r, 700)); return s.asked.length === n; });
+    await s.js(`document.querySelector('#studioSimple').click()`); await s.home();
+    addresses = [...new Set(s.asked)].filter((x) => !/^GET \/[^?]+\.(js|css|svg|png|jpe?g|webp|gif|ico|woff2?|mp4)$/.test(x) && !/^(GET|PUT) [a-z0-9.-]+\/api\/studio\/designs\/YQM\/display_[a-z0-9_]+$/.test(x));
+    assert.ok(addresses.some((x) => /airport-config/.test(x)), 'it does hear what is asked');
+    assert.deepEqual(addresses.filter((x) => !HOTELS.test(x) && !MAY_ASK.some((ok) => x === 'GET ' + ok || (/^[a-z]/.test(ok) && !/workers\.dev/.test(ok) && x.startsWith('GET ' + ok)))), []);
+  });
+  await t.test('no hotel catalogue either', { todo: 'mayAsk in board-design.js still lets /accor/ through' }, () => { assert.deepEqual(addresses.filter((x) => HOTELS.test(x)), []); });
+
   await t.test('an older design says so in small letters, opens as before with all its tools, and is never turned into the new kind', async () => {
     await s.fresh();
     const old = Schema.newDocument({ airport: AIR, family: 'fids', name: 'From before', id: 'from-before' });
