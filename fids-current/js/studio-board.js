@@ -475,6 +475,19 @@
       node.hidden = !words;
       node.innerHTML = words ? '<p>' + esc(words) + '</p>' + (button ? '<button type="button" class="easy-button easy-go">' + esc(button) + '</button>' : '') : '';
     }
+    // The board begins behind a loading screen of its own, which fades for a
+    // second after the board is ready, and a click on it was lost. The waiting
+    // line stays until that screen has gone; one that stays is taken away.
+    function uncover(until) {
+      let screen = null;
+      try { screen = frame.contentDocument.getElementById('fidsLoader'); } catch (error) {}
+      const now = screen && frame.contentWindow.getComputedStyle(screen);
+      if (now && now.display !== 'none' && Number(now.opacity) > 0.004) {
+        if (Date.now() < until) { waitTimer = setTimeout(function () { uncover(until); }, 60); return; }
+        screen.style.setProperty('display', 'none', 'important');
+      }
+      waiting('');
+    }
     // a page in a frame may take the keys by itself: they go back to the Studio
     function keepFocus() {
       try {
@@ -526,9 +539,13 @@
       const m = event.data;
       if (!frame || event.source !== frame.contentWindow || event.origin !== location.origin || !plain(m) || m.type !== MSG || m.v !== 1) return;
       if (m.event === 'ready') {
-        clearTimeout(waitTimer);
+        // (a board says so once more when its own start has taken long)
+        if (!ready) {
+          clearTimeout(waitTimer);
+          if (late) waiting('Opening your board…');
+          uncover(Date.now() + 4000);
+        }
         ready = true; late = false;
-        waiting('');
         sent = '';
         show();
         if (empty) post({ action: 'state', state: 'empty' });

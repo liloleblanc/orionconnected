@@ -675,6 +675,24 @@ test('the editor of the real boards, in a browser', { timeout: 600000 * PACE }, 
     await s.home();
   });
 
+  await t.test('the waiting line stays until the loading screen of the board has gone, so the first click counts; one that never goes is taken away', async () => {
+    // what is seen of the loading screen at the moment the waiting line goes
+    const watch = () => s.js(`(function(){window.gone=null;window.readyAt=0;addEventListener('message',function(e){if(e.data&&e.data.event==='ready'&&!readyAt)readyAt=performance.now();});var box=document.querySelector('#boardStage');var eye=new MutationObserver(function(){var w=box.querySelector('.board-wait'),f=box.querySelector('.board-frame iframe');if(!w||!w.hidden||!f||!readyAt||gone)return;var n=f.contentDocument.getElementById('fidsLoader'),c=n&&f.contentWindow.getComputedStyle(n);gone={seen:c&&c.display!=='none'?Number(c.opacity):0,after:performance.now()-readyAt};eye.disconnect();});eye.observe(box,{subtree:true,childList:true,attributes:true});})()`);
+    for (const family of ['fids', 'gids', 'bids']) {
+      await s.fresh(); await watch(); await s.make(family);
+      const now = await s.till('the waiting line goes', () => s.js('window.gone'), 30000);
+      assert.ok(now.seen <= 0.01, family + ': ' + JSON.stringify(now));
+      await s.home();
+    }
+    // one that stays: it is waited for a while, then it is not on the picture either
+    await s.fresh(); await watch();
+    await s.js(`(function(){var iv=setInterval(function(){var f=document.querySelector('.board-frame iframe'),n=null;try{n=f.contentDocument.getElementById('fidsLoader');}catch(e){}if(!n)return;clearInterval(iv);n.style.setProperty('display','flex','important');n.style.setProperty('opacity','1','important');},5);})()`);
+    await s.make('gids');
+    const now = await s.till('the waiting line goes all the same', () => s.js('window.gone'), 30000);
+    assert.equal(now.seen, 0); assert.ok(now.after > 3000 && now.after < 4000 + 2500 * PACE, JSON.stringify(now));
+    await s.home();
+  });
+
   await t.test('the small picture of a gate has its map, on the first card and on the card of a design', async () => {
     const map = (card) => s.js(`(function(){var f=document.querySelector('${card} .board-thumb iframe.is-there');if(!f)return null;var d=f.contentDocument,b=d.getElementById('gateMapBox'),m=d.querySelector('img#ocDesignMap');if(!m)return {map:false};return m.decode().then(function(){var c=document.createElement('canvas');c.width=m.naturalWidth;c.height=m.naturalHeight;var g=c.getContext('2d');g.drawImage(m,0,0);var x=g.getImageData(0,0,c.width,c.height).data,n={},black=0,i;for(i=0;i<x.length;i+=4){n[(x[i]>>3)+','+(x[i+1]>>3)+','+(x[i+2]>>3)]=1;if(x[i]+x[i+1]+x[i+2]<12)black++;}return {map:true,wide:Math.abs(m.offsetWidth-b.offsetWidth)<2&&Math.abs(m.offsetHeight-b.offsetHeight)<2,colours:Object.keys(n).length,black:black/(x.length/4)};});})()`);
     const good = async (card) => { const now = await s.till('the picture of ' + card, () => map(card), 40000); assert.ok(now.map && now.wide && now.colours > 100 && now.black < 0.2, card + ' ' + JSON.stringify(now)); };
