@@ -78,6 +78,9 @@ test('a refusal is said in words for every key, never as a code', () => {
     assert.match(line, /^The board cannot show that [a-z ]+, so nothing was changed\.$/);
     assert.doesNotMatch(line, /[A-Z][a-z]*[A-Z]|unknown|module/);
   }
+  // each change has a word of its own; what nobody can name is a change
+  for (const key of new Set(Object.values(listOf(CONTRACT, 'KEYS')).flat().filter((k) => k !== 'v'))) assert.doesNotMatch(Board.refusedLine(key), /that change,/, key);
+  for (const other of ['design', 'version', 'unknown thing', '']) assert.match(Board.refusedLine(other), /that change,/, other);
 });
 
 test('the ready sets of the belt read without a correction, and own colours begin that way too', () => {
@@ -318,7 +321,7 @@ else if(frameElement&&frameElement.className!=='board-worker')addEventListener('
   };
   s.mouse = (type, x, y) => cdp.send('Input.dispatchMouseEvent', { type, x, y, button: type === 'mouseMoved' ? 'none' : 'left', clickCount: type === 'mouseMoved' ? 0 : 1 });
   s.size = (width, height) => cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
-  s.go = async (search) => { await cdp.send('Page.navigate', { url: origin + '/studio/index.html?ap=YQM' + (search || '') }); await s.till('the Studio', () => s.js(`location.pathname==='/studio/index.html'&&document.readyState==='complete'&&!!document.querySelector('#easyKinds button,#boardStage iframe')`)); };
+  s.go = async (ap) => { await cdp.send('Page.navigate', { url: origin + '/studio/index.html?ap=' + (ap || 'YQM') }); await s.till('the Studio', () => s.js(`location.pathname==='/studio/index.html'&&document.readyState==='complete'&&!!document.querySelector('#easyKinds button,#boardStage iframe')`)); };
   s.fresh = async () => { await s.go(); await s.js(`localStorage.removeItem('orion_studio_documents:v1:yqm')`); };
   s.key = async (key, modifiers) => { const code = { Escape: 27, Delete: 46, z: 90 }[key]; for (const type of ['keyDown', 'keyUp']) await cdp.send('Input.dispatchKeyEvent', { type, key, code: key === 'z' ? 'KeyZ' : key, windowsVirtualKeyCode: code, modifiers: modifiers || 0 }); };
   // a press on what a person reads: the words of a button, or its spoken name
@@ -487,14 +490,16 @@ test('the editor of the real boards, in a browser', { timeout: 420000 }, async (
     await earth();
     assert.deepEqual((await s.now()).changes, usual);
     await s.home();
-    // two designs whose small pictures are made by the same board, one after the other
-    const two = [{ floor: 'classic' }, { rowSize: 'small', hideWeather: true }].map((changes, i) => ({ ...board('fids', changes), id: 'two-' + i, name: 'Two ' + i }));
-    await s.js(`localStorage.setItem('orion_studio_documents:v1:yqm',${JSON.stringify(JSON.stringify(two))})`);
+    // three designs whose small pictures are made one after the other: the Earth,
+    // the city, the Earth again (the newest is the first of the list)
+    const three = [{ band: '#1f7a4d' }, { band: '#1f7a4d', floor: 'classic' }, { band: '#a52a2a' }].map((changes, i) => ({ ...board('fids', changes), id: 'one-' + i, name: 'One ' + i, updatedAt: '2099-01-0' + (9 - i) + 'T00:00:00.000Z' }));
+    await s.js(`localStorage.setItem('orion_studio_documents:v1:yqm',${JSON.stringify(JSON.stringify(three))})`);
     await s.go();
-    const small = (id) => `document.querySelector('[data-picture="${id}"] .board-thumb iframe.is-there')`;
-    await s.till('their pictures', () => s.js(`!!${small('two-0')}&&!!${small('two-1')}`), 60000);
-    const floors = await s.js(`[${small('two-0')},${small('two-1')}].map(function(f){return !!f.contentDocument.querySelector('#ocFloor.ready');})`);
-    assert.deepEqual(floors, [false, true], 'the map in the first, the Earth in the second');
+    const small = (i) => `document.querySelector('[data-picture="one-${i}"] .board-thumb iframe.is-there')`;
+    await s.till('their pictures', () => s.js(`!!${small(0)}&&!!${small(1)}&&!!${small(2)}`), 60000);
+    assert.deepEqual(await s.js(`[].map.call(document.querySelectorAll('#easyDesigns [data-picture]'),function(n){return n.dataset.picture;}).slice(0,3)`), ['one-0', 'one-1', 'one-2']);
+    const floors = await s.js(`[${small(0)},${small(1)},${small(2)}].map(function(f){return !!f.contentDocument.querySelector('#ocFloor.ready');})`);
+    assert.deepEqual(floors, [true, false, true], 'the Earth, the city, the Earth');
   });
 
   await t.test('the night look is seen while it is chosen, and the schedule is what is kept', async () => {
@@ -550,6 +555,18 @@ test('the editor of the real boards, in a browser', { timeout: 420000 }, async (
     assert.deepEqual([...tried].sort(), Board.KEYS.bids.slice().sort());
     await s.served();
     assert.ok(was.length >= 6);
+    await s.home();
+  });
+
+  await t.test('in Quebec French stays, and stays first', async () => {
+    await s.go('YUL'); await s.make('fids');
+    const sent = async () => { await s.answered(); return s.js(`out.filter(function(x){return x.action==='show';}).pop().document.changes.langs`); };
+    await s.part('Languages');
+    assert.match((await s.state()).panel, /In Quebec, French comes first\./);
+    assert.deepEqual(await s.js(`(function(n){return [n.value,n.disabled];})(document.querySelector('[data-pick="lang1"]'))`), ['fr', true], 'it cannot be taken away');
+    await s.pick('lang2', 'es'); assert.deepEqual(await sent(), ['fr', 'es']);
+    await s.pick('lang2', 'fr'); assert.deepEqual(await sent(), ['fr']);
+    await s.press('Back to the usual'); assert.equal(await sent(), undefined);
     await s.home();
   });
 
@@ -682,9 +699,13 @@ test('the editor of the real boards, in a browser', { timeout: 420000 }, async (
 
   await t.test('an upright TV is the board opened upright, and the design is the same', async () => {
     await s.fresh(); await s.make('gids');
-    await s.press('Upright TV', '.board-look'); await s.opened();
+    // the board chooses its layout when it opens: each shape is a board opened anew
+    const mark = () => s.js(`document.querySelector('.board-frame iframe').contentWindow.before=true`), old = () => s.js(`!!document.querySelector('.board-frame iframe').contentWindow.before`);
+    await mark(); await s.press('Upright TV', '.board-look'); await s.opened();
+    assert.equal(await old(), false);
     assert.deepEqual(await s.js(`(function(w){return [w.innerWidth,w.innerHeight];})(document.querySelector('.board-frame iframe').contentWindow)`), [1080, 1920]);
-    await s.press('Wide TV', '.board-look'); await s.opened();
+    await mark(); await s.press('Wide TV', '.board-look'); await s.opened();
+    assert.equal(await old(), false);
     assert.deepEqual(await s.js(`(function(w){return [w.innerWidth,w.innerHeight];})(document.querySelector('.board-frame iframe').contentWindow)`), [1920, 1080]);
     assert.equal(await s.mine(), undefined, 'a way of looking is no change');
     await s.home();
