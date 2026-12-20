@@ -82,7 +82,7 @@
   const BUILDING_BLOCKS = Object.freeze([
     { type: 'text', label: 'Text', description: 'Words on screen, with live tokens', legacyType: 'message', layout: { x: 6, y: 42, w: 34, h: 12 } },
     { type: 'box', label: 'Box', description: 'Colour block, band or angled shape', layout: { x: 6, y: 28, w: 22, h: 22 } },
-    { type: 'image', label: 'Image', description: 'Artwork from the asset library', layout: { x: 62, y: 28, w: 26, h: 30 } },
+    { type: 'image', label: 'Image', description: 'A picture or a logo', layout: { x: 62, y: 28, w: 26, h: 30 } },
     { type: 'clock', label: 'Clock', description: 'Airport local time', layout: { x: 68, y: 6, w: 26, h: 14 } }
   ]);
 

@@ -539,6 +539,25 @@ test('the picture list holds pictures: a film is no tile', () => {
   assert.ok(items.filter((i) => only.test(i.path)).length > 2000);
 });
 
+test('the picture window: two plain headings, a whole name a person can read under each picture, a tile it can be seen on', () => {
+  const { pictureName, tileFor } = studio(['pictureName', 'light', 'tileFor'], ['PICTURE_NAMES', 'FILE_WORDS', 'LOGO_WORDS', 'TILES'], { window: { FIDS_SHARED_AIRLINE: SHARED.FIDS_SHARED_AIRLINE } });
+  for (const [name, category, words] of [['flying blue940X360px', 'airline', 'Flying Blue'], ['my-photo_2026.JPG', '', 'My Photo 2026'], ['air canada@logotyp.us monochrome black', 'airline', 'Air Canada, black'], ['skyteam monochrome black', 'airline', 'Skyteam, black'], ['QR mono', 'airline', 'QATAR, one colour'],
+    ['vivaaerobus wordmark light', 'airline', 'Vivaaerobus name, light'], ['AC', 'livery', 'AIR CANADA, tail'], ['031 The Fairmont Orchid', 'hotel', 'The Fairmont Orchid'], ['courtyard by marriott', 'hotel', 'Courtyard by Marriott'], ['adverttfs', 'ad', 'Air Canada map'], ['', '', 'Picture']]) assert.equal(pictureName({ name, category }), words, name);
+  const all = JSON.parse(read('fids-current', 'assets', 'asset-manifest.json')).items.filter((i) => i.category !== 'weather' && /\.(svg|png|jpe?g|webp|gif)$/i.test(i.path)).map(pictureName);
+  assert.deepEqual(all.filter((name) => !name.trim() || /_|\.(svg|png|jpe?g|webp|gif)$|\d{2,}\s*[x×]\s*\d{2,}|\d{6,}|\bwordmark\b|monochrome$/i.test(name)), []);
+  // a tile: the grey of before where it does, another where the logo is lost on it
+  const dots = (...colours) => colours.flatMap((c) => Array(50).fill([...c, c.length > 3 ? [] : 255].flat()).flat());
+  const clear = [0, 0, 0, 0], grey = 'rgb(102,118,140)', dark = 'rgb(27,39,56)', white = 'rgb(255,255,255)';
+  assert.deepEqual([tileFor(dots([255, 255, 255], clear)).tile, tileFor(dots([0, 0, 0], clear)).tile], [grey, grey], 'white and black letters');
+  assert.equal(tileFor(dots([239, 20, 40], clear)).tile, dark, 'a red one is lost on the grey');
+  assert.equal(tileFor(dots([239, 20, 40], [35, 31, 32], clear)).tile, white, 'red and black');
+  assert.deepEqual([[[0, 0, 0]], [[255, 255, 255]], [[0, 0, 0], clear], [[18, 60, 110]], [[255, 255, 255], [239, 20, 40]]].map((c) => tileFor(dots(...c)).blank), [true, true, false, false, false], 'a black or a white square, and nothing else');
+  const source = lift(STUDIO, 'openAssetPicker');
+  for (const heading of ["group('Your pictures'", "group('Pictures and logos that come with it'"]) assert.ok(source.includes(heading), heading);
+  const said = STUDIO.replace(/^\s*\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '');
+  assert.deepEqual(said.match(/(asset|media) (library|catalog)/gi), null, 'no word of the trade anywhere on the page');
+});
+
 // ═══ THE WORDS ════════════════════════════════════════════════════════════
 
 const words = (extra) => studio(['readyWords', 'readyList', 'isReady', 'languagesLeft', 'typedWords'], ['READY_MESSAGES', 'CITY_IN_FRENCH'],

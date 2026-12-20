@@ -175,7 +175,7 @@ test('building blocks render styled content with sanitized values', () => {
   assert.ok(box.includes('skewX(-20deg)'));
   // an empty picture block: a hint in the editor, nothing on a TV
   const image = Render.moduleContent(Schema.normalizeModule({ type: 'image', props: {} }, 'fids', 0), context({ editing: true }));
-  assert.ok(image.includes('asset library'));
+  assert.ok(image.includes('Pick a picture'));
   assert.equal(Render.moduleContent(Schema.normalizeModule({ type: 'image', props: {} }, 'fids', 0), context()), '');
   const clock = Render.moduleContent(Schema.normalizeModule({ type: 'clock', props: {} }, 'fids', 0), context());
   assert.ok(clock.includes('9:21 PM'));

@@ -802,8 +802,8 @@
         wordField(module, 'brandName', 'Brand name', false, escapeHTML(documentModel.airport.name || ''), true) +
         '<div class="field" style="margin-top:9px"><label>Logo panel</label><select data-prop="panel"><option value=""' + (module.props.panel !== 'dark' ? ' selected' : '') + '>Light — for colour and dark logos</option><option value="dark"' + (module.props.panel === 'dark' ? ' selected' : '') + '>Dark — for white logos</option></select></div>' +
         '<div class="field" style="margin-top:9px"><label>Airport logo</label><div class="inspector-actions">' +
-        '<button data-action="brand-pick" type="button">🖼 Choose from asset library</button>' +
-        '<button data-action="brand-upload" type="button">⬆ Upload a logo to the media library…</button>' +
+        '<button data-action="brand-pick" type="button">🖼 Pick a picture</button>' +
+        '<button data-action="brand-upload" type="button">⬆ Use a logo from this computer…</button>' +
         (hasLogo ? '<button data-action="brand-clear" type="button">Remove logo (use the Orion mark)</button>' : '') +
         '</div><input type="file" id="brandLogoFile" accept="image/png,image/jpeg,image/svg+xml,image/webp" hidden></div>';
     }
@@ -825,7 +825,7 @@
     }
     if (type === 'image') {
       return '<div class="field"><label>Asset</label><input data-prop="src" value="' + escapeHTML(module.props.src || '') + '" placeholder="Pick from the library →"></div>' +
-        '<div class="inspector-actions" style="margin-top:9px"><button data-action="pick-image" type="button">🖼 Choose from asset library</button></div>' +
+        '<div class="inspector-actions" style="margin-top:9px"><button data-action="pick-image" type="button">🖼 Pick a picture</button></div>' +
         '<div class="field" style="margin-top:9px"><label>Fit</label><select data-prop="fit"><option value=""' + (!module.props.fit ? ' selected' : '') + '>Contain</option><option value="cover"' + (module.props.fit === 'cover' ? ' selected' : '') + '>Cover</option></select></div>' +
         // v24238 — as the box block has them
         '<div class="field-grid" style="margin-top:9px"><div class="field"><label>Corner radius</label><input data-prop="radius" type="number" min="0" max="20" step="0.5" value="' + (Number(module.props.radius) || 0) + '"></div>' +
@@ -1102,42 +1102,90 @@
       uploadPicture(file, documentModel.airport.iata + ' logo').then(function (address) {
         if (!address) return;
         documentModel.brand.logo = address;
-        renderCanvas(); renderInspector(); saveDraft('Logo added to the media library and placed.');
+        renderCanvas(); renderInspector(); saveDraft('The logo is on the screen.');
       });
     });
+  }
+
+  // THE NAME UNDER A PICTURE, as a person reads it: the files are named for the
+  // boards (a code, a size, a running number, the words of the trade).
+  const PICTURE_NAMES = { 'adverttfs': 'Air Canada map', 'airnova spread': 'Air Nova pages', 'CDNDC10': 'Canadian DC-10', 'met hero on va vous mr p': 'Mr. Porter on a cloud', 'met mr porter drink': 'Mr. Porter with a drink' };
+  const FILE_WORDS = [[/[_\s-]+/g, ' '], [/\.(svg|png|jpe?g|webp|gif)$/i, ''], [/\s*\d{2,5} ?[x×] ?\d{2,5}( ?px)?\b/gi, ''], [/^\d{3} (?=[A-Z])/, ''], [/ \d{5,}$/, ''], [/ (rgb|cmyk)\b.*$|@\S+/i, '']];
+  const LOGO_WORDS = [[/ wordmark\b/gi, ' name'], [/ colou?r$/i, ', in colour'], [/ mono(chrome)?$/i, ', one colour'], [/(?: monochrome)? (light|dark|black|white)$/i, function (all, word) { return ', ' + word.toLowerCase(); }]];
+  function pictureName(item) {
+    const raw = String(item.name || ''), tidy = function (text, word) { return text.replace(word[0], word[1]); };
+    if (Object.prototype.hasOwnProperty.call(PICTURE_NAMES, raw)) return PICTURE_NAMES[raw];
+    const airline = /^(airline|livery)$/.test(item.category || '') && /^[A-Z0-9]{2}( |$)/.test(raw) && (window.FIDS_SHARED_AIRLINE || {})[raw.slice(0, 2)];
+    const name = FILE_WORDS.reduce(tidy, airline ? airline + raw.slice(2) : raw).trim().replace(/(^| )([a-z]+)(?![a-z])/g, function (all, space, word, at) {
+      return at && /^(of|the|and|on|by|with|de|la|le|in|a)$/.test(word) ? all : space + word.charAt(0).toUpperCase() + word.slice(1);
+    });
+    return (LOGO_WORDS.reduce(tidy, name) || 'Picture') + (airline && item.category === 'livery' ? ', tail' : '');
+  }
+
+  // A TILE ON WHICH THE PICTURE CAN BE SEEN. Logos are white, black or red, and
+  // one grey tile hides some of them: of three tiles the first on which nearly
+  // all of the picture stands out, else the one that shows most of it. A file
+  // that is a black or a white square and nothing else shows nothing on a TV
+  // either: one of those that come with the site is left out.
+  const TILES = [[102, 118, 140], [27, 39, 56], [255, 255, 255]];
+  function light(colour) {
+    return [0.2126, 0.7152, 0.0722].reduce(function (sum, part, index) { const value = colour[index] / 255; return sum + part * (value <= 0.03928 ? value / 12.92 : Math.pow((value + 0.055) / 1.055, 2.4)); }, 0);
+  }
+  function tileFor(dots) {
+    const seen = TILES.map(function () { return 0; });
+    let solid = 0, blank = true;
+    for (let at = 0; at < dots.length; at += 4) {
+      if (dots[at + 3] < 128) { blank = false; continue; }
+      const colour = [dots[at], dots[at + 1], dots[at + 2]], own = light(colour), sum = colour[0] + colour[1] + colour[2];
+      if (sum > 12 && sum < 753) blank = false;
+      solid += 1;
+      TILES.forEach(function (tile, index) { const other = light(tile); if ((Math.max(own, other) + 0.05) / (Math.min(own, other) + 0.05) >= 2) seen[index] += 1; });
+    }
+    const good = seen.findIndex(function (count) { return count >= solid * 0.9; });
+    return { blank: !!solid && blank, tile: 'rgb(' + TILES[good !== -1 ? good : seen.indexOf(Math.max.apply(null, seen))].join(',') + ')' };
+  }
+  function showOnTile(picture, ours) {
+    const width = picture.naturalWidth || 48, height = picture.naturalHeight || 48, fit = Math.min(48 / width, 48 / height);
+    const canvas = document.createElement('canvas'), w = canvas.width = Math.max(1, Math.round(width * fit)), h = canvas.height = Math.max(1, Math.round(height * fit));
+    let found;
+    // a picture of another site cannot be looked at: it keeps the grey tile
+    try { const pen = canvas.getContext('2d'); pen.drawImage(picture, 0, 0, w, h); found = tileFor(pen.getImageData(0, 0, w, h).data); } catch (error) { return; }
+    picture.style.background = found.tile;
+    if (found.blank && !ours) picture.closest('button').hidden = true;
   }
 
   // (allowed: which addresses fit, for a part of a real board)
   function openAssetPicker(onPick, requestedQuery, allowed) {
     const query = String(requestedQuery || '').trim().toLowerCase();
     function body() {
-      if (!assetManifest || !Array.isArray(assetManifest.items)) return '<div class="section-empty">' + (view === 'full' ? 'Loading the asset catalog…' : 'Loading the pictures…') + '</div>';
+      if (!assetManifest || !Array.isArray(assetManifest.items)) return '<div class="section-empty">' + 'Loading the pictures…' + '</div>';
       const items = assetManifest.items.filter(function (item) {
         if (item.category === 'weather') return false;
         // a film in the library is not a picture: it showed as an empty tile
         if (!/\.(svg|png|jpe?g|webp|gif)$/i.test(item.path)) return false;
         if (allowed && !allowed(item.path)) return false;
         if (!query) return true;
-        return [item.name, item.file, item.iata, item.group, item.category].some(function (value) { return String(value || '').toLowerCase().includes(query); });
+        return [pictureName(item), item.name, item.file, item.iata, item.group, item.category].some(function (value) { return String(value || '').toLowerCase().includes(query); });
       }).slice(0, 60);
       const library = (mediaLibrary || []).filter(function (item) {
         if (allowed && !allowed(item.url)) return false;
         if (!query) return true;
         return [item.label, item.category].some(function (value) { return String(value || '').toLowerCase().includes(query); });
       }).slice(0, 30);
-      if (!items.length && !library.length) return '<div class="section-empty">' + (view === 'full' ? 'No assets match.' : 'No picture has that word. Try another one.') + '</div>';
-      const tile = function (src, name) {
-        return '<button class="picker-item" data-pick-src="' + escapeHTML(src) + '" title="' + escapeHTML(name) + '"><img src="' + escapeHTML(src) + '" loading="lazy" alt=""><small>' + escapeHTML(name) + '</small></button>';
+      if (!items.length && !library.length) return '<div class="section-empty">' + 'No picture has that word. Try another one.' + '</div>';
+      // the whole name, on as many lines as it needs
+      const tile = function (src, name, ours) {
+        return '<button class="picker-item" data-pick-src="' + escapeHTML(src) + '"' + (ours ? ' data-ours' : '') + ' title="' + escapeHTML(name) + '"><img src="' + escapeHTML(src) + '" loading="lazy" alt=""><small style="white-space:normal;overflow-wrap:anywhere">' + escapeHTML(name) + '</small></button>';
       };
-      return (library.length ? '<h3 class="picker-heading">Media library</h3><div class="picker-grid">' + library.map(function (item) { return tile(item.url, item.label || item.category || 'Picture'); }).join('') + '</div><h3 class="picker-heading">Asset library</h3>' : '') +
-        '<div class="picker-grid">' + items.map(function (item) { return tile(item.path, item.name); }).join('') + '</div>';
+      const group = function (title, tiles) { return tiles.length ? '<h3 class="picker-heading">' + title + '</h3><div class="picker-grid">' + tiles.join('') + '</div>' : ''; };
+      return group('Your pictures', library.map(function (item) { return tile(item.url, pictureName({ name: item.label || item.category }), true); })) +
+        group('Pictures and logos that come with it', items.map(function (item) { return tile(item.path, pictureName(item)); }));
     }
-    $('#studioDialogContent').innerHTML = (view === 'full' ? '<h2 class="dialog-title">Asset library</h2><p class="dialog-copy">' +
-      'The pictures of this site, and the ones in the media library. Click one to use it.</p>'
-      : '<h2 class="dialog-title">Pick a picture</h2><p class="dialog-copy">Type a word to search, then click the picture you want.</p>') +
+    $('#studioDialogContent').innerHTML = '<h2 class="dialog-title">Pick a picture</h2><p class="dialog-copy">Type a word to search, then click the picture you want.</p>' +
       '<label class="asset-search" style="display:block;margin-bottom:12px"><input id="pickerSearch" type="search" value="' + escapeHTML(requestedQuery || '') + '" placeholder="Search logos, backgrounds, advertising…" style="width:100%"></label>' +
       (cloud.role === 'admin' ? '<button type="button" class="easy-button" id="pickerUpload" style="margin-bottom:12px">＋ Use a picture from this computer</button>' : '') +
       '<div id="pickerBody">' + body() + '</div>';
+    $('#pickerBody').addEventListener('load', function (event) { showOnTile(event.target, event.target.closest('[data-ours]')); }, true);
     if (!$('#studioDialog').open) $('#studioDialog').showModal();
     const search = $('#pickerSearch');
     search.addEventListener('input', function () {
@@ -2081,9 +2129,9 @@
 
   /** A picture to the media library (an Admin): its address, or '' with the reason said. */
   function uploadPicture(file, label, kind) {
-    if (!cloud.signedIn) { toast('Sign in first: pictures go to the media library, and a design keeps only their address.'); return Promise.resolve(''); }
+    if (!cloud.signedIn) { toast('Sign in first. Then you can add your own pictures.'); return Promise.resolve(''); }
     if (cloud.role !== 'admin') {
-      toast('Only an Admin can add a picture to the media library. Ask an Admin to upload it, then choose it from the asset library.');
+      toast('Only an Admin can add a picture. Ask an Admin, then pick it here.');
       return Promise.resolve('');
     }
     const type = file.type || 'image/png';
@@ -2100,23 +2148,23 @@
   function movePastedLogo(doc) {
     if (!/^data:/i.test(doc.brand && doc.brand.logo || '')) return Promise.resolve(true);
     if (cloud.role !== 'admin') {
-      cloud.error = 'The logo of this design is pasted into it, and the airport keeps pictures in the media library. Choose a logo from the asset library, or remove it, then it saves.';
+      cloud.error = 'The logo of this design cannot be saved. Pick another logo, or remove it.';
       return Promise.resolve(false);
     }
     const match = /^data:([^;,]+)(;base64)?,(.*)$/i.exec(doc.brand.logo);
-    if (!match) { cloud.error = 'The pasted logo cannot be read. Choose a logo from the asset library.'; return Promise.resolve(false); }
+    if (!match) { cloud.error = 'The logo cannot be read. Pick another one.'; return Promise.resolve(false); }
     let bytes;
     try {
       const text = match[2] ? atob(match[3]) : decodeURIComponent(match[3]);
       bytes = new Uint8Array(text.length);
       for (let index = 0; index < text.length; index += 1) bytes[index] = text.charCodeAt(index);
-    } catch (error) { cloud.error = 'The pasted logo cannot be read. Choose a logo from the asset library.'; return Promise.resolve(false); }
+    } catch (error) { cloud.error = 'The logo cannot be read. Pick another one.'; return Promise.resolve(false); }
     const file = new Blob([bytes], { type: match[1] });
     return uploadPicture(file, doc.airport.iata + ' logo').then(function (address) {
-      if (!address) { cloud.error = 'The pasted logo could not go to the media library. Choose a logo from the asset library.'; return false; }
+      if (!address) { cloud.error = 'The logo could not be added. Pick another one.'; return false; }
       doc.brand.logo = address;
       if (doc === documentModel) { persistDraft(); renderCanvas(); }
-      toast('The pasted logo is in the media library now; the design keeps its address.');
+      toast('The logo is with your pictures now.');
       return true;
     });
   }
@@ -2125,7 +2173,7 @@
   // first, and no picture pasted anywhere else.
   function readyForCloud(model) {
     return movePastedLogo(model).then(function (moved) {
-      const why = !moved ? cloud.error : pastedPicture(model) ? 'An image block has a picture pasted into it. Choose it from the asset library instead.' : '';
+      const why = !moved ? cloud.error : pastedPicture(model) ? 'One picture cannot be saved. Pick it again.' : '';
       if (!why) return true;
       notKept(model, why);
       updateSaveState(); renderCloudChip();
@@ -2397,7 +2445,7 @@
       : !cloud.canChange ? 'Only an Admin, or a Manager of ' + iata + ', can publish. You can look.'
       : !validation.valid ? validation.errors[0]
       : missing.length ? 'Not yet: every word a passenger reads needs all nine languages (and every image block a picture). What is missing is listed below.'
-      : pasted ? 'Not yet: ' + pasted + ' is a picture pasted into the design. Choose it from the asset library or the media library.'
+      : pasted ? 'Not yet: ' + pasted + ' cannot go on a TV. Pick the picture again.'
       : '';
     const missingList = missing.length ? '<div class="words-missing in-dialog">' + missing.map(function (item) {
       return '<div><b>' + escapeHTML(moduleName(item.module)) + '</b><span>' + (item.prop === 'src' ? 'no picture chosen' : escapeHTML(item.prop) + ' · missing ' + item.missing.map(function (code) { return code.toUpperCase(); }).join(' ')) + '</span></div>';

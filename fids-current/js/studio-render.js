@@ -1687,7 +1687,7 @@
   function imageBlockContent(module, context) {
     const props = module.props;
     // the hint is the editor's; a screen shows nothing where no picture is
-    if (!props.src) return context && context.editing ? '<div class="mod-placeholder">Image — choose from the asset library</div>' : '';
+    if (!props.src) return context && context.editing ? '<div class="mod-placeholder">Pick a picture</div>' : '';
     const fit = props.fit === 'cover' ? 'cover' : 'contain';
     // v24238 — corner radius and opacity, as the box block has (the retired
     // Template Designer's picture had both)

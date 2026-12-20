@@ -1612,7 +1612,7 @@ test('nine languages, every state: a module a state switches on is asked for its
   }
   // an empty picture block draws its hint in the editor only
   assert.equal(Render.moduleContent({ id: 'p', type: 'image', props: {} }, { editing: false, language: 'fr' }), '');
-  assert.match(Render.moduleContent({ id: 'p', type: 'image', props: {} }, { editing: true }), /choose from the asset library/);
+  assert.match(Render.moduleContent({ id: 'p', type: 'image', props: {} }, { editing: true }), /Pick a picture/);
 });
 
 test('flight statuses on a TV are in the language on screen: Expected, Landed and Early have their words, and a status with none is not drawn', () => {

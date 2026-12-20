@@ -667,7 +667,15 @@ test('the editor of the real boards, in a browser', { timeout: 600000 * PACE }, 
     d = await s.now();
     assert.deepEqual(d.modules.map((m) => [m.type, m.place, m.span]), [['text', 'right', 1], ['box', 'left', 3]], 'the colour lies under the words');
     await s.press('Red'); assert.equal((await s.now()).modules[1].props.fill, '#a52a2a');
-    await s.press('← All parts'); await s.press('Picture'); await s.window('Hills'); await s.press('Hills', 'dialog[open]'); await s.press('Left', '#easyPanel .easy-choices'); await s.press('Fill the place');
+    await s.press('← All parts'); await s.press('Picture'); await s.window('Hills');
+    // the window: whole names, and no tile that is a black or a white square
+    const find = (word) => s.js(`(function(n){n.value=${JSON.stringify(word)};n.dispatchEvent(new Event('input',{bubbles:true}));})(document.querySelector('#pickerSearch'))`);
+    await find('skyteam'); await s.till('the square is left out', () => s.js(`[].some.call(document.querySelectorAll('.picker-item'),function(n){return n.hidden;})`));
+    const tiles = await s.js(`[].filter.call(document.querySelectorAll('.picker-item'),function(n){return !n.hidden;}).map(function(n){var w=n.querySelector('small');return [w.textContent,w.scrollWidth<=w.clientWidth];})`);
+    assert.ok(tiles.length > 3 && tiles.every((one) => one[1]), JSON.stringify(tiles));
+    await find(''); await s.window('Hills');
+    assert.deepEqual(await s.js(`[].map.call(document.querySelectorAll('.picker-heading'),function(n){return n.textContent;})`), ['Your pictures', 'Pictures and logos that come with it']);
+    await s.press('Hills', 'dialog[open]'); await s.press('Left', '#easyPanel .easy-choices'); await s.press('Fill the place');
     d = await s.now();
     assert.deepEqual([d.modules[2].place, d.modules[2].props], ['left', { src: R2 + 'hills.svg', fit: 'cover' }]);
     await s.press('Take it out');
