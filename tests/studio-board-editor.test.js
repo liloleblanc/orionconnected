@@ -833,7 +833,30 @@ test('the editor of the real boards, in a browser', { timeout: 600000 * PACE }, 
     const doc = await s.mine(), line = s.screen('GATE44');
     assert.deepEqual([line.boardDesign, 'design' in line, line.board, line.gate], [doc.id, false, 'gids', '4']);
     assert.equal(await s.js(`[].filter.call(document.querySelectorAll('dialog[open] a'),function(a){return /Look at it/.test(a.textContent);})[0].getAttribute('href')`), '../gids?ap=YQM&design=' + doc.id + '&gate=4');
-    await s.press('Close', 'dialog[open]'); await s.home();
+    await s.press('Close', 'dialog[open]');
+
+    // changed since: the bar and the card say what the TV shows, and one
+    // button sends the change; after it the words are gone
+    const bar = () => s.js(`(function(n){return n.hidden?'':n.innerText.replace(/\\s+/g,' ').trim();})(document.querySelector('#easyBehind'))`);
+    const card = () => s.js(`[].map.call(document.querySelectorAll('#easyDesigns .easy-about'),function(n){return n.innerText.replace(/\\s+/g,' ');}).filter(function(x){return /Gate/.test(x);}).join()`);
+    const version = async () => (await s.call('GET', '/api/studio/live/YQM/' + doc.id)).json, earlier = 'The TV still shows the earlier version. Send the change to Gate 4';
+    assert.equal(await bar(), '');
+    const before = await version();
+    const change = async (words) => { await s.part('The three boxes'); await s.press(words); await s.served(); };
+    await change('Move Pictures and boarding to the left');
+    await s.till('the bar says it', async () => (await bar()) === earlier);
+    assert.equal((await version()).version, before.version, 'the TV has the earlier one');
+    await s.home(); await s.till('the card says it', async () => (await card()).includes('On TV: Gate 4') && (await card()).includes(earlier));
+    await s.js(`document.querySelector('[data-send="${doc.id}"]').click()`); await s.window('Gate 4 shows the change within about a minute.');
+    const now = await version();
+    assert.deepEqual([now.version, now.document.changes], [before.version + 1, (await s.mine()).changes], 'the change is on the TV');
+    await s.press('Close', 'dialog[open]');
+    await s.till('the card says it no more', async () => (await card()).includes('On TV: Gate 4') && !/earlier version/.test(await card()));
+    // taken back: the TV is right again, without sending
+    await s.js(`document.querySelector('[data-open="${doc.id}"]').click()`); await s.opened(); assert.equal(await bar(), '');
+    await change('Move Pictures and boarding to the right'); await s.till('the bar says it again', async () => (await bar()) === earlier);
+    await s.press('Undo', '.easy-bar'); await s.till('nothing to send', async () => (await bar()) === '');
+    await s.home();
     await s.till('its card says so', () => s.js(`/On TV/.test(document.querySelector('#easyDesigns').innerText)`));
   });
 
@@ -945,7 +968,8 @@ test('the editor of the real boards, in a browser', { timeout: 600000 * PACE }, 
     await s.js(`document.querySelector('#studioSimple').click()`); await s.home();
     addresses = [...new Set(s.asked)].filter((x) => !/^GET \/[^?]+\.(js|css|svg|png|jpe?g|webp|gif|ico|woff2?|mp4)$/.test(x) && !/^GET \/data\/(gates|taxi)\/[A-Za-z]{3}\.json$/.test(x) && !/^(GET|PUT) [a-z0-9.-]+\/api\/studio\/designs\/YQM\/[a-z0-9_-]+$/.test(x));
     assert.ok(addresses.some((x) => /airport-config/.test(x)), 'it does hear what is asked');
-    assert.deepEqual(addresses.filter((x) => !HOTELS.test(x) && !MAY_ASK.some((ok) => x === 'GET ' + ok || (/^[a-z]/.test(ok) && !/workers\.dev/.test(ok) && x.startsWith('GET ' + ok)))), []);
+    // of a design on a TV, the version the TV shows (our own store)
+    assert.deepEqual(addresses.filter((x) => !HOTELS.test(x) && !/workers\.dev\/api\/studio\/live\/YQM\/[\w-]+$/.test(x) && !MAY_ASK.some((ok) => x === 'GET ' + ok || (/^[a-z]/.test(ok) && !/workers\.dev/.test(ok) && x.startsWith('GET ' + ok)))), []);
   });
   await t.test('no hotel catalogue either', () => { assert.deepEqual(addresses.filter((x) => HOTELS.test(x)), []); });
 

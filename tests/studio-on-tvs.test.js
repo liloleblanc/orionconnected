@@ -351,6 +351,8 @@ test('version history: the last five published versions, and a roll back that pu
   }
   const got = await w.call('GET', at('gate-look'), undefined, admin);
   assert.deepEqual(got.json.versions.map((v) => v.version), [7, 6, 5, 4, 3], 'the last five');
+  // one time for the design and its version: a later one says it was saved since
+  assert.equal(got.json.updatedAt, got.json.published.publishedAt);
   assert.equal(got.json.published.version, 7);
   assert.equal((await w.call('GET', '/api/studio/live/YQM/gate-look')).json.document.modules.find((m) => m.id === 'words-block').props.text.en, 'Edition 7');
   // an older one is gone; a Manager of another airport may not roll back

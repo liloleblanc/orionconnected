@@ -71,7 +71,7 @@ function constant(name) {
 function studio(names, constants, given) {
   const box = Object.assign({ NINE, Schema, Render, Boards, JSON, Promise, URLSearchParams, setTimeout, clearTimeout, console,
     // a design on a real board has an editor of its own (studio-board-editor.test.js); nothing here is one
-    typedHere: '', boardEditor: null, freshOne: null, onHistory() {}, onBoard: () => Boards.isBoard(box.documentModel), untouched: () => false, keepFresh() {}, nothingIn: () => false, dropUnchanged() {} }, given);
+    typedHere: '', boardEditor: null, freshOne: null, onHistory() {}, onBoard: () => Boards.isBoard(box.documentModel), untouched: () => false, keepFresh() {}, nothingIn: () => false, dropUnchanged() {}, tvsBehind: () => [], keepCopy() {} }, given);
   vm.createContext(box);
   vm.runInContext((constants || []).map(constant).join('').replace(/\n  const /g, '\n  var ') + names.map((n) => lift(STUDIO, n)).join('\n'), box);
   return box;
@@ -231,6 +231,34 @@ test('a screen put back as it was made leaves the list and the airport; one with
     assert.deepEqual(await run(() => {}, {}, { Sign: { token: 't' }, cloud: { loaded: false, docs: {} } }), [1, '', 1], 'before the airport has answered nothing goes');
   }
   assert.match(lift(STUDIO, 'keepFresh'), /rememberMade\(documentModel\.id, freshOne\.was\)/);
+});
+
+test('a design changed since it was put on a TV: the TV shows the earlier version, and one button sends the change', async () => {
+  const then = design('checkin', 'Check-in', 'hall'), calls = [];
+  const changed = plain(then); changed.canvas.background = '#123456';
+  const renamed = plain(then); renamed.name = 'Hall, left'; renamed.updatedAt = 'later';
+  const run = async (now, saved, screens, given) => {
+    const box = studio(['tvsBehind', 'copyOf', 'keepCopy', 'asDrawn', 'tvsWith', 'screensHere', 'behindLine', 'sendWords', 'wordsToMaps', 'wordsToMap', 'wordProps'].filter((n) => new RegExp('function ' + n + '\\(').test(STUDIO)), ['copiesKept'], Object.assign({ airportContext: AIR, view: 'start', drawn: 0, renderStart() { box.drawn += 1; },
+      cloud: { canChange: true, docs: { hall: Object.assign({ id: 'hall', published: { version: 3, publishedAt: 100 }, updatedAt: 200 }, saved) }, screens },
+      api: (method, address) => { calls.push(address); return Promise.resolve({ status: 200, data: /live/.test(address) ? { version: 3, document: Object.assign(plain(then), { status: 'published' }) } : { document: plain(now) } }); } }, given));
+    calls.length = 0;
+    const first = box.tvsBehind('hall').length; await soon();
+    return [first, [...box.tvsBehind('hall')].map((s) => s.name), calls.length, box];
+  };
+  const one = [{ code: 'A', name: 'Gate 4', airport: 'YQM', design: 'hall' }], two = one.concat({ code: 'B', name: 'Hall', airport: 'YQM', design: 'hall' });
+  const [first, behind, asked, box] = await run(changed, {}, one);
+  assert.deepEqual([first, behind, asked, box.drawn], [0, ['Gate 4'], 2, 2], 'nothing is said before the two copies are read, each once');
+  assert.deepEqual([box.behindLine(one), box.sendWords(one)], ['The TV still shows the earlier version.', 'Send the change to Gate 4']);
+  assert.deepEqual([box.behindLine(two), box.sendWords(two)], ['The TVs still show the earlier version.', 'Send the change to the TVs']);
+  // a save without a change, a change taken back, a new name: the TV is right
+  assert.deepEqual((await run(renamed, {}, one)).slice(1, 3), [[], 2]);
+  assert.deepEqual((await run(changed, { updatedAt: 100 }, one)).slice(1, 3), [[], 0], 'as it was put there: nothing is asked');
+  assert.deepEqual((await run(changed, {}, [])).slice(1, 3), [[], 0], 'on no TV');
+  assert.deepEqual((await run(changed, { published: null }, one)).slice(1, 3), [[], 0]);
+  assert.deepEqual((await run(changed, {}, one, { cloud: { canChange: false, docs: {}, screens: null } }))[1], []);
+  // a save and a publish tell this browser what the server keeps, so it does not ask
+  box.keepCopy('designs', 'hall', 300, plain(then)); box.cloud.docs.hall.updatedAt = 300; calls.length = 0;
+  assert.deepEqual([box.tvsBehind('hall').length, calls.length], [0, 0]);
 });
 
 test('a design says where it is in one plain line', () => {
@@ -1195,9 +1223,9 @@ test('a deleted part leaves nothing picked, so a second press deletes nothing el
 test('one step back gives the panel the design it went back to, also with the cursor in a field', () => {
   const doc = design('fids', 'A', 'a');
   const calls = [];
-  const box = studio(['restoreSnapshot'], [], { documentModel: doc, documentSnapshot: () => JSON.stringify(doc), historySnapshot: null, selectedModuleId: 'gone', selectedScene: 'default', persistDraft() {}, render() { calls.push('render'); }, renderEasyPanel: (always) => calls.push(always), updateHistoryButtons() {} });
+  const box = studio(['restoreSnapshot'], [], { documentModel: doc, documentSnapshot: () => JSON.stringify(doc), historySnapshot: null, selectedModuleId: 'gone', selectedScene: 'default', persistDraft() { calls.push('kept here'); }, lookOnly: () => false, noteChange: (id, changed) => calls.push(id + ' ' + changed), scheduleCloudSave() { calls.push('for the airport'); }, render() { calls.push('render'); }, renderEasyPanel: (always) => calls.push(always), updateHistoryButtons() {} });
   box.restoreSnapshot(JSON.stringify(doc));
-  assert.deepEqual(calls, ['render', true]);
+  assert.deepEqual(calls, ['kept here', 'a true', 'for the airport', 'render', true], 'a step back is a change, kept for the airport too');
   assert.equal(box.selectedModuleId, null, 'what is gone is not picked, and nothing is picked in its place');
 });
 
