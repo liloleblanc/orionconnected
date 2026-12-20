@@ -16,7 +16,8 @@
    4. Every choice offered is a value the server accepts and a board reads.
    5. A control that cannot reach every screen is not here. No "coming soon".
    6. The page speaks English and French. Our own words go through say(); a
-      name, a file or a reason that came from the server never does.
+      name, a file or a reason that came from the server never does, but for
+      the few fixed reasons our own server writes (SERVER_SAYS).
    ========================================================================== */
 (function (root, make) {
   'use strict';
@@ -65,6 +66,9 @@
   //                                page: said each time it is drawn
   //   el('b', {}, s.name)          a plain text given to el() is written as it
   //                                is: a name, a code, a reason of the server
+  // A value of later() that has words of ours in it, or the name of an airport,
+  // is a function too (later(), placed(), named()): said once, it would stay in
+  // the language it was said in.
   // button(), card(), choice(), finder(), note(), save() and the panels say
   // what they are given themselves. They take our words only: a sentence, or
   // later() when there is a value in it. A name alone is never given to them.
@@ -111,22 +115,25 @@
   }
 
   // ── WHAT CAN BE CHOSEN ────────────────────────────────────────────────────
-  // Every airport whose boards run: FIDS_LIVE_AIRPORTS in fids-core.js.
+  // Every airport whose boards run: FIDS_LIVE_AIRPORTS in fids-core.js. The
+  // third word is its French name, where French has one of its own: the names
+  // the homepage has (home.js). A province or a country goes after a comma in
+  // both languages, because the code comes next in brackets.
   var AIRPORTS = [
     ['YXX', 'Abbotsford'], ['AUS', 'Austin'], ['BOS', 'Boston'], ['YYC', 'Calgary'],
     ['CLT', 'Charlotte'], ['YYG', 'Charlottetown'], ['ORD', 'Chicago O\'Hare'], ['YDF', 'Deer Lake'],
-    ['DEN', 'Denver'], ['DTW', 'Detroit'], ['DUB', 'Dublin'], ['EDI', 'Edinburgh'],
+    ['DEN', 'Denver'], ['DTW', 'Detroit', 'Détroit'], ['DUB', 'Dublin'], ['EDI', 'Edinburgh', 'Édimbourg'],
     ['YEG', 'Edmonton'], ['YMM', 'Fort McMurray'], ['YFC', 'Fredericton'], ['YQX', 'Gander'],
     ['YHZ', 'Halifax'], ['YHM', 'Hamilton'], ['HBA', 'Hobart'], ['IAH', 'Houston Intercontinental'],
     ['YKA', 'Kamloops'], ['MCI', 'Kansas City'], ['YLW', 'Kelowna'], ['LAS', 'Las Vegas'],
-    ['LHR', 'London Heathrow'], ['MIA', 'Miami'], ['MSP', 'Minneapolis'], ['YQM', 'Moncton'],
-    ['YHU', 'Montréal Métropolitain'], ['YUL', 'Montréal-Trudeau'], ['MSY', 'New Orleans'], ['JFK', 'New York Kennedy'],
+    ['LHR', 'London Heathrow', 'Londres Heathrow'], ['MIA', 'Miami'], ['MSP', 'Minneapolis'], ['YQM', 'Moncton'],
+    ['YHU', 'Montréal Métropolitain'], ['YUL', 'Montréal-Trudeau'], ['MSY', 'New Orleans', 'La Nouvelle-Orléans'], ['JFK', 'New York Kennedy'],
     ['LGA', 'New York LaGuardia'], ['EWR', 'Newark'], ['MCO', 'Orlando'], ['YOW', 'Ottawa'],
-    ['PHL', 'Philadelphia'], ['PHX', 'Phoenix'], ['PDX', 'Portland, Oregon'], ['YXS', 'Prince George'],
-    ['YQB', 'Québec City'], ['RDU', 'Raleigh-Durham'], ['YQR', 'Regina'], ['KEF', 'Reykjavik Keflavik'],
+    ['PHL', 'Philadelphia', 'Philadelphie'], ['PHX', 'Phoenix'], ['PDX', 'Portland, Oregon'], ['YXS', 'Prince George'],
+    ['YQB', 'Québec City', 'Québec'], ['RDU', 'Raleigh-Durham'], ['YQR', 'Regina'], ['KEF', 'Reykjavik Keflavik'],
     ['YSJ', 'Saint John'], ['SLC', 'Salt Lake City'], ['SAN', 'San Diego'], ['SFO', 'San Francisco'],
-    ['YXE', 'Saskatoon'], ['SEA', 'Seattle'], ['YYT', 'St. John\'s'], ['SYD', 'Sydney, Australia'],
-    ['YQY', 'Sydney, Nova Scotia'], ['TPA', 'Tampa'], ['YQT', 'Thunder Bay'], ['YTZ', 'Toronto Billy Bishop'],
+    ['YXE', 'Saskatoon'], ['SEA', 'Seattle'], ['YYT', 'St. John\'s'], ['SYD', 'Sydney, Australia', 'Sydney, Australie'],
+    ['YQY', 'Sydney, Nova Scotia', 'Sydney, Nouvelle-Écosse'], ['TPA', 'Tampa'], ['YQT', 'Thunder Bay'], ['YTZ', 'Toronto Billy Bishop'],
     ['YYZ', 'Toronto Pearson'], ['YYJ', 'Victoria'], ['DCA', 'Washington Reagan'], ['IAD', 'Washington Dulles'],
     ['YZF', 'Yellowknife'], ['ZRH', 'Zurich']
   ];
@@ -434,13 +441,63 @@
   var TABLE_BOARDS = 'the departures and arrivals boards';
   var BAGGAGE_TOO = 'departures, arrivals and baggage';
 
+  // WHAT OUR OWN SERVER WRITES, WORD FOR WORD. The reason of a refusal is shown
+  // as the server gave it, but these are fixed sentences of our own
+  // (workers/fids-proxy.js), so they have French too. {what} is one of
+  // SERVER_WHATS. One that is not here is shown as it came.
+  var SERVER_SAYS = [
+    'second source; stream 1 is pinned here',          // an airport that never goes into dry dock by itself (FEED_NO_AUTODOCK)
+    'Config unreadable — left alone',                  // the font of one airport among many (_bfReadAirport)
+    // a file it does not take (uploadRefused, uploadCheck)
+    'An ad must be a PNG, JPEG, WebP or GIF picture, or an MP4 or WebM video, and this file is {what}',
+    'A background must be a PNG, JPEG, WebP or GIF picture, and this file is {what}',
+    'A logo must be a PNG, JPEG, WebP, GIF or SVG picture, and this file is {what}',
+    'An ad must be a PNG, JPEG, WebP or GIF picture, or an MP4 or WebM video, and an SVG picture can only be a logo',
+    'A background must be a PNG, JPEG, WebP or GIF picture, and an SVG picture can only be a logo',
+    'An SVG logo must be plain text (UTF-8), and this one is not',
+    'An SVG logo must be a plain drawing, and this one holds {what}'
+  ];
+  var SERVER_WHATS = [
+    // what a file is instead (uploadKindOf)
+    'not one', 'a video', 'a QuickTime (MOV) video', 'a Matroska (MKV) video', 'an AVI video', 'a 3GP phone video', 'a sound file',
+    'a HEIC or AVIF picture', 'a TIFF picture', 'a PDF or Illustrator (AI) file', 'a Photoshop (PSD) file', 'an EPS (PostScript) file',
+    'a ZIP package', 'a compressed (gzip) file', 'a web page',
+    // what an SVG holds that a plain drawing does not (svgTrouble)
+    'a script', 'a link to another file', 'an event handler (onload, onclick and the like)', 'an embedded page or object',
+    'a foreignObject (Illustrator editing data or a piece of a web page)', 'a piece of a web page (XHTML)', 'an entity declaration (<!ENTITY>)'
+  ];
+  /** A reason of the server, said now: ours when it is one of those above, else in the words it gave. */
+  function serverReason(reason) {
+    for (var i = 0; i < SERVER_SAYS.length; i++) {
+      var known = SERVER_SAYS[i], at = known.indexOf('{what}');
+      if (at === -1 && known === reason) return say(known);
+      if (at !== -1 && reason.slice(0, at) === known.slice(0, at) && SERVER_WHATS.indexOf(reason.slice(at)) !== -1) return say(known, { what: say(reason.slice(at)) });
+    }
+    return reason;
+  }
+
+  /** The name of an airport in the language of the page. */
   function airportName(code) {
-    for (var i = 0; i < AIRPORTS.length; i++) if (AIRPORTS[i][0] === code) return AIRPORTS[i][1];
+    for (var i = 0; i < AIRPORTS.length; i++) if (AIRPORTS[i][0] === code) return (pageLang === 'fr' && AIRPORTS[i][2]) || AIRPORTS[i][1];
     return '';
   }
   function place(code) {
     var n = airportName(code);
     return n ? n + ' (' + code + ')' : String(code || '');
+  }
+  /** The same two for later(): the name follows the language of the page. */
+  function named(code) { return function () { return airportName(code); }; }
+  function placed(code) { return function () { return place(code); }; }
+  /** Several airports, for later() too. */
+  function allPlaced(codes) { return function () { return codes.map(place).join(', '); }; }
+  /** The airports (those `may` says yes to) to pick from: the code, the name in
+   *  the language of the page, and the other name, which finds it too. */
+  function airportChoices(may) {
+    var list = AIRPORTS.filter(function (a) { return !may || may(a[0]); }).map(function (a) {
+      var name = airportName(a[0]);
+      return [a[0], name, name === a[1] ? a[2] || '' : a[1]];
+    });
+    return pageLang === 'fr' ? list.sort(function (a, b) { return a[1].localeCompare(b[1], 'fr'); }) : list;
   }
   function airlineName(code) {
     for (var i = 0; i < AIRLINES.length; i++) if (AIRLINES[i][0] === code) return AIRLINES[i][1] + ' (' + code + ')';
@@ -463,7 +520,7 @@
   function tidy(text) { return String(text == null ? '' : text).replace(/\s+/g, ' ').trim(); }
 
   /** Some boards at an airport, in our words: boardsAt(TABLE_BOARDS, 'YQM'). */
-  function boardsAt(boards, code) { return later('{boards} at {airport}', { boards: later(boards), airport: place(code) }); }
+  function boardsAt(boards, code) { return later('{boards} at {airport}', { boards: later(boards), airport: placed(code) }); }
   /** The line of a change that was kept; where and when are said already. */
   function savedLine(where, when) { return say('Saved for {where}. {when}', { where: where, when: when || say(SOON) }); }
 
@@ -479,18 +536,18 @@
   /** The line under a control when a change was not kept, in our words (a
    *  sentence, or later()). `airport`: the change was to the look or the
    *  screens of this airport, which a Manager of it may make too. `reason` is
-   *  the server's own, and stays in the words it gave. */
+   *  the server's own, and stays in the words it gave (but SERVER_SAYS). */
   function notSavedLine(status, reason, airport) {
     switch (outcome(status)) {
       case 'signed-out': return 'Not saved: you were signed out. Sign in again; your change is kept and sent again.';
-      case 'not-admin': return airport ? later('Not saved: only an Admin, or a Manager of {airport}, can change this.', { airport: place(airport) }) : 'Not saved: only an Admin can change this.';
+      case 'not-admin': return airport ? later('Not saved: only an Admin, or a Manager of {airport}, can change this.', { airport: placed(airport) }) : 'Not saved: only an Admin can change this.';
       case 'network': return 'Not saved: cannot reach the server. Check the connection, then press Save again.';
       case 'server': return 'Not saved: something went wrong on the server. Try again in a minute.';
       case 'ok': return 'Not saved: the server answered, but it did not keep this change. Try again.';
       default:
         if (status === 413) { reason = tidy(reason).replace(/[.]+$/, ''); return function () { return say('Not saved: the file is too big.') + (reason ? ' ' + reason + '.' : ''); }; }
         // v24251 — a file the server would not take says why, in a sentence
-        if (status === 415 && tidy(reason)) { reason = tidy(reason).replace(/[.]+$/, ''); return later('Not saved: {reason}', { reason: smallFirst(reason) + '.' }); }
+        if (status === 415 && tidy(reason)) { reason = tidy(reason).replace(/[.]+$/, ''); return later('Not saved: {reason}', { reason: function () { return smallFirst(serverReason(reason)) + '.'; } }); }
         if (status === 404) return 'Not saved: it is not there any more. Reload the page.';
         reason = tidy(reason).replace(/[.]+$/, '');
         return reason ? later('Not saved: the server refused it ({reason}).', { reason: reason }) : 'Not saved: the server refused it.';
@@ -1163,7 +1220,8 @@
   }
 
   /** Type a name or a code, pick from the list. Used for airports and airlines.
-   *  label, hint and none are our words; the names in options are written as they are. */
+   *  label, hint and none are our words; the names in options are written as they are,
+   *  and a third word in one is another name that finds it. */
   function finder(o) {
     var typed = '', at = 0, layer = null;
     var list = el('ul', { class: 'found', id: o.id + '-list', role: 'listbox', 'aria-label': ours(o.label), hidden: true });
@@ -1194,10 +1252,10 @@
       if (!words) return o.options;
       var exact = [], starts = [], within = [];
       o.options.forEach(function (op) {
-        var name = fold(op[1]), code = fold(op[0]);
+        var name = fold(op[1]), also = fold(op[2]), code = fold(op[0]);
         if (code === words) exact.push(op);
-        else if (name.indexOf(words) === 0 || code.indexOf(words) === 0) starts.push(op);
-        else if (name.indexOf(words) !== -1 || (name + ' (' + code + ')').indexOf(words) !== -1) within.push(op);
+        else if (name.indexOf(words) === 0 || also.indexOf(words) === 0 || code.indexOf(words) === 0) starts.push(op);
+        else if (name.indexOf(words) !== -1 || also.indexOf(words) !== -1 || (name + ' (' + code + ')').indexOf(words) !== -1) within.push(op);
       });
       var out = exact.concat(starts, within);
       if (o.free && !exact.length && o.free.test(typed.trim().toUpperCase())) out.push([typed.trim().toUpperCase(), '']);
@@ -1256,7 +1314,7 @@
         el('div', { class: 'brand' }, el('span', { class: 'brand-mark' }, icon('brand')), el('span', { class: 'brand-word' }, say('Settings'))),
         finder({
           id: 'airport', class: 'airport', label: 'Airport', hint: 'Type a name or code', shown: place(state.airport),
-          options: AIRPORTS, none: 'No airport of ours by that name or code.', pick: changeAirport
+          options: airportChoices(), none: 'No airport of ours by that name or code.', pick: changeAirport
         }),
         el('div', { class: 'top-right' },
           el('a', { id: 'old-menu-top', class: 'old-menu', href: oldMenuAddress(state.airport), target: '_blank', rel: 'noopener noreferrer', title: say('Opens a departures board of {airport} in a new tab, where you sign in again', { airport: place(state.airport) }) }, say('Old staff menu')),
@@ -1308,6 +1366,9 @@
     pageLang = to;
     try { root.localStorage.setItem(LANGUAGE_KEY, to); } catch (e) {}
     markLanguage();
+    // what was read out stays in the language it was said in: it goes (the
+    // line on the page has it in the new one)
+    fill(byId('announcer'), []);
     if (state.session) {
       var typed = typedIn(byId('main'), {});
       buildApp();
@@ -1441,7 +1502,7 @@
     if (!airportUnsaved()) { go(); return; }
     question({
       title: 'Leave without saving?', plain: true,
-      body: later('You picked or typed something for {airport} and did not save it. It is lost if you change airport now.', { airport: place(state.airport) }),
+      body: later('You picked or typed something for {airport} and did not save it. It is lost if you change airport now.', { airport: placed(state.airport) }),
       no: 'Stay here', yes: 'Leave without saving', run: go
     });
   }
@@ -1474,7 +1535,7 @@
       (!manager ? say('You are signed in as {role}.', as) : mine.length ? say('You are signed in as {role} of {airports}.', as) : say('You are signed in as {role}, with no airport yet.', as)) +
       (manager ? ' ' + say('On a screen you are signed in on, you can still change its gate and the status of a flight.') : ''));
   }
-  function managerOf(code) { return later('an Admin, or a Manager of {airport},', { airport: place(code) }); }
+  function managerOf(code) { return later('an Admin, or a Manager of {airport},', { airport: placed(code) }); }
   /** Loading, or why it could not be read, with a way to try again. `what`: our words. */
   function waiting(box, what, again) {
     if (box && box.failed) {
@@ -1576,10 +1637,10 @@
 
   function lookView() {
     var here = airportName(state.airport), box = state.config[state.airport];
-    var top = heading(later('Look: every board at {airport}', { airport: here }), canHere()
+    var top = heading(later('Look: every board at {airport}', { airport: named(state.airport) }), canHere()
       ? 'Pick something, see it in the sample, then press Save. Nothing changes on a TV before that.'
-      : later('How the boards at {airport} are set.', { airport: place(state.airport) }), canHere(), managerOf(state.airport));
-    if (!ready(box)) return [top, waiting(box, later('the look of {airport}', { airport: place(state.airport) }), loadConfig)];
+      : later('How the boards at {airport} are set.', { airport: placed(state.airport) }), canHere(), managerOf(state.airport));
+    if (!ready(box)) return [top, waiting(box, later('the look of {airport}', { airport: placed(state.airport) }), loadConfig)];
     return [top, el('div', { class: 'look' },
       el('div', { class: 'sample-side' }, sampleCard()),
       el('div', { class: 'cards' },
@@ -1858,7 +1919,7 @@
   }
   function keepSet(name, colours) {
     var made = Date.now(), set = { id: 'p_' + made + '_' + Math.random().toString(36).slice(2, 6), name: name, colors: colours, savedAt: made };
-    setsChange('sets', later('Kept as "{name}" for {airport}. The boards do not change until you press Save.', { name: name, airport: place(state.airport) }),
+    setsChange('sets', later('Kept as "{name}" for {airport}. The boards do not change until you press Save.', { name: name, airport: placed(state.airport) }),
       function (list) { return list.concat(set); },
       function (list) { return list.some(function (p) { return p.id === set.id; }); },
       function () { state.setName = ''; state.allSets = true; });
@@ -1888,7 +1949,7 @@
       title: function () { return count(n, 'Remove {n} repeated set?', 'Remove {n} repeated sets?'); }, keepOthers: true, yes: 'Remove them',
       body: ['Each has the same name and the same colours as a set above it in the list. The first of each stays.', 'They cannot be brought back. The boards do not change.'],
       run: function () {
-        setsChange('drop-set', later('Removed the repeated sets from {airport}. The first of each stays.', { airport: place(state.airport) }),
+        setsChange('drop-set', later('Removed the repeated sets from {airport}. The first of each stays.', { airport: placed(state.airport) }),
           withoutRepeats, function (list) { return repeatsIn(list) === 0; }, null, 'Removing the repeated sets');
       }
     });
@@ -1898,7 +1959,7 @@
     question({
       title: later('Remove "{name}"?', { name: name }), body: 'It cannot be brought back. The boards do not change.', yes: 'Remove it', keepOthers: true,
       run: function () {
-        setsChange('drop-set', later('Removed "{name}" from {airport}.', { name: name, airport: place(state.airport) }),
+        setsChange('drop-set', later('Removed "{name}" from {airport}.', { name: name, airport: placed(state.airport) }),
           function (list) { return list.filter(function (x) { return !x || x.id !== p.id; }); },
           function (list) { return !list.some(function (x) { return x.id === p.id; }); }, null, later('Removing the set "{name}"', { name: name }));
       }
@@ -1952,7 +2013,7 @@
           fontMenu('many-font', font, false, function (v) { font = v; panel.draw(); }),
           el('div', { class: 'between' }, el('b', {}, count(codes.length, '{n} airport ticked', '{n} airports ticked')),
             el('span', { class: 'actions' }, button('Tick all', { id: 'tick-all', on: { click: function () { all(true); } } }), button('Clear', { id: 'tick-none', on: { click: function () { all(false); } } }))),
-          el('ul', { class: 'ticks' }, AIRPORTS.map(function (a) {
+          el('ul', { class: 'ticks' }, airportChoices().map(function (a) {
             var c = a[0], now = plainObject(have[c]);
             return el('li', {}, el('label', {}, el('input', { type: 'checkbox', id: 'tick-' + c, checked: !!chosen[c], on: { change: function (e) { if (e.target.checked) chosen[c] = true; else delete chosen[c]; panel.draw(); } } }),
               el('span', {}, el('b', {}, place(c)), el('span', {}, now.error ? say('Cannot be read') : fontLabel(now.font)))));
@@ -1975,14 +2036,14 @@
     codes.forEach(function (c) {
       var r = by[c];
       if (r && r.ok && r.to === font) changed.push(c);
-      else failed.push({ code: c, why: r ? tidy(r.error).slice(0, 60) : say('no answer') });
+      else failed.push({ code: c, why: function () { return r ? serverReason(tidy(r.error).slice(0, 60)) : say('no answer'); } });
     });
     return { changed: changed, failed: failed };
   }
   function putFonts(font, codes, retry, sent) {
     question({
       title: function () { return retry ? count(codes.length, 'Try again at {n} airport?', 'Try again at {n} airports?') : count(codes.length, 'Change the font at {n} airport?', 'Change the font at {n} airports?'); }, plain: true, keepOthers: true,
-      body: [later('Font: {font}.', { font: function () { return fontLabel(font); } }), later('At: {airports}.', { airports: codes.map(airportName).join(', ') }),
+      body: [later('Font: {font}.', { font: function () { return fontLabel(font); } }), later('At: {airports}.', { airports: function () { return codes.map(airportName).join(', '); } }),
         retry ? function () { return count(codes.length, 'Undo will then cover this airport only, not the ones changed before.', 'Undo will then cover these {n} airports only, not the ones changed before.'); } : 'You can undo it here afterwards.'],
       yes: retry ? 'Try again' : 'Change the font',
       run: function () {
@@ -2001,8 +2062,8 @@
           told: function (a) {
             var r = fontResults(a, font, codes);
             if (!r.failed.length) return null;
-            var not = r.failed.map(function (f) { return f.code + (f.why ? ' (' + f.why + ')' : ''); }).join(', ');
             return ['bad', function () {
+              var not = r.failed.map(function (f) { var why = f.why(); return f.code + (why ? ' (' + why + ')' : ''); }).join(', ');
               return (r.changed.length ? say('Changed at {n} of {all}: {airports}.', { n: r.changed.length, all: codes.length, airports: r.changed.join(', ') }) + ' ' + say(SOON) : say('Changed at none of the {all}.', { all: codes.length })) +
                 ' ' + say('Not changed: {airports}.', { airports: not });
             }];
@@ -2125,9 +2186,9 @@
   // ── AIRPORT ───────────────────────────────────────────────────────────────
   function airportView() {
     var code = state.airport, box = state.config[code];
-    var top = heading(later('Airport: {airport}', { airport: place(code) }), 'Its name and logo on the boards, and whether it is in dry dock.', canChange(code), managerOf(code));
+    var top = heading(later('Airport: {airport}', { airport: placed(code) }), 'Its name and logo on the boards, and whether it is in dry dock.', canChange(code), managerOf(code));
     return [top, el('div', { class: 'cards single' },
-      ready(box) ? [nameCard(), logoCard()] : waiting(box, later('the settings of {airport}', { airport: place(code) }), loadConfig),
+      ready(box) ? [nameCard(), logoCard()] : waiting(box, later('the settings of {airport}', { airport: placed(code) }), loadConfig),
       dockCard())];
   }
   function nameCard() {
@@ -2136,7 +2197,7 @@
       var name = tidy(field.value).slice(0, 60);
       if (name === kept) { note('name', '', ''); return; }
       save(airportChange('name', code, { displayName: name }, boardsAt(TABLE_BOARDS, code), {
-        words: hasLogo ? later('Saved for {airport}. The boards show the logo instead of the name for as long as there is a logo.', { airport: place(code) }) : '',
+        words: hasLogo ? later('Saved for {airport}. The boards show the logo instead of the name for as long as there is a logo.', { airport: placed(code) }) : '',
         after: function () { state.nameDraft = null; }
       }));
     };
@@ -2223,8 +2284,8 @@
   }
   function removeLogo(code) {
     question({
-      title: later('Remove the logo of {airport}?', { airport: airportName(code) }), body: ['The boards go back to the airport code and its name.', 'The band at the top goes back to the airport\'s usual layout.'], yes: 'Remove the logo',
-      run: function () { save(airportChange('logo', code, { logo: null }, boardsAt(TABLE_BOARDS, code), { words: later('Removed from the departures and arrivals boards at {airport}. {when}', { airport: place(code), when: later(SOON) }) })); }
+      title: later('Remove the logo of {airport}?', { airport: named(code) }), body: ['The boards go back to the airport code and its name.', 'The band at the top goes back to the airport\'s usual layout.'], yes: 'Remove the logo',
+      run: function () { save(airportChange('logo', code, { logo: null }, boardsAt(TABLE_BOARDS, code), { words: later('Removed from the departures and arrivals boards at {airport}. {when}', { airport: placed(code), when: later(SOON) }) })); }
     });
   }
   /** The logo kept as it is (its place and size in the band), with this picture. */
@@ -2246,7 +2307,7 @@
   function pickLogo(code) {
     var words = '', shown = 24;
     var panel = openPanel({
-      title: later('Pick the logo of {airport}', { airport: airportName(code) }), wide: true, focus: 'logo-words',
+      title: later('Pick the logo of {airport}', { airport: named(code) }), wide: true, focus: 'logo-words',
       draw: function () {
         if (!ready(state.library)) return waiting(state.library, 'the library', function () { loadMedia(true); });
         var items = state.library.data.filter(function (i) { return i.type === 'image' && i.category === 'airport-logo' && pictureUrl(i.url) && fold(i.label).indexOf(fold(words)) !== -1; });
@@ -2277,8 +2338,8 @@
       }),
       trouble: codes(d.watch).map(function (c) {
         var i = plainObject(plainObject(d.watch)[c]);
-        // why it stays on the boards is the server's own words
-        return { code: c, words: say(i.state === 'blocked' ? 'Its flight list is refusing us{since}.' : 'Its flight list is failing{since}.', since(i.since)) + ' ' + (i.noAuto ? say('It stays on the boards: {reason}.', { reason: tidy(i.noAuto) }) : say('If that goes on, it goes into dry dock by itself.')) };
+        // why it stays on the boards is the server's (SERVER_SAYS has the one there is)
+        return { code: c, words: say(i.state === 'blocked' ? 'Its flight list is refusing us{since}.' : 'Its flight list is failing{since}.', since(i.since)) + ' ' + (i.noAuto ? say('It stays on the boards: {reason}.', { reason: serverReason(tidy(i.noAuto)) }) : say('If that goes on, it goes into dry dock by itself.')) };
       }),
       today: codes(d.partial).map(function (c) {
         var i = plainObject(plainObject(d.partial)[c]), side = Object.keys(plainObject(i.dirs)).filter(function (k) { return k === 'dep' || k === 'arr'; });
@@ -2305,11 +2366,11 @@
       // a Manager of this airport changes its name and logo above, not this
       !isAdmin() && canChange(code) ? el('p', { class: 'hint' }, say('Only an Admin can put an airport in dry dock or take it out.')) : null,
       isAdmin() ? el('div', { class: 'actions left' }, mine
-        ? button(later('Take {airport} out of dry dock', { airport: airportName(code) }), { id: 'undock', on: { click: function () { dock(code, false); } } }, 'primary')
-        : button(later('Put {airport} in dry dock', { airport: airportName(code) }), { id: 'dock', on: { click: function () {
+        ? button(later('Take {airport} out of dry dock', { airport: named(code) }), { id: 'undock', on: { click: function () { dock(code, false); } } }, 'primary')
+        : button(later('Put {airport} in dry dock', { airport: named(code) }), { id: 'dock', on: { click: function () {
           question({
-            title: later('Put {airport} in dry dock?', { airport: airportName(code) }), yes: 'Put it in dry dock',
-            body: [later('It leaves the airport lists and the tours. The TVs in the Screens list at {airport} show other airports instead.', { airport: place(code) }), 'You can take it out again here.'],
+            title: later('Put {airport} in dry dock?', { airport: named(code) }), yes: 'Put it in dry dock',
+            body: [later('It leaves the airport lists and the tours. The TVs in the Screens list at {airport} show other airports instead.', { airport: placed(code) }), 'You can take it out again here.'],
             run: function () { dock(code, true); }
           });
         } } }, 'quiet-danger')) : null,
@@ -2324,7 +2385,7 @@
   function dock(code, into) {
     save({
       line: 'dock', record: 'dry-dock',
-      words: later(into ? '{airport} is in dry dock. {when}' : '{airport} is out of dry dock. {when}', { airport: place(code), when: later(SOON) }),
+      words: later(into ? '{airport} is in dry dock. {when}' : '{airport} is out of dry dock. {when}', { airport: placed(code), when: later(SOON) }),
       // One list, replaced whole: read it now, change one airport, send it.
       send: function () {
         return read('/api/dry-dock').then(function (d) {
@@ -2353,7 +2414,7 @@
     var all = Object.keys(state.screens.data).filter(function (c) { return SCREEN_CODE.test(c); }).map(function (c) {
       var s = plainObject(state.screens.data[c]);
       // name is what a save sends again; called is what is written on the page
-      return { code: c, name: tidy(s.name) || 'No name', called: tidy(s.name) || say('No name'), airport: String(s.airport || ''), board: String(s.board || ''), gate: String(s.gate || ''), at: s.updatedAt,
+      return { code: c, name: tidy(s.name) || 'No name', called: tidy(s.name) || later('No name'), airport: String(s.airport || ''), board: String(s.board || ''), gate: String(s.gate || ''), at: s.updatedAt,
         belt: String(s.belt || ''), choices: screenChoices(s.choices, String(s.board || '')), design: String(s.design || ''), stored: s };
     }).sort(function (a, b) { return a.airport.localeCompare(b.airport) || a.name.localeCompare(b.name, 'en', { numeric: true }); });
     var here = all.filter(function (s) { return s.airport === state.airport; }), away = all.filter(function (s) { return s.airport !== state.airport; });
@@ -2382,7 +2443,7 @@
       // a TV that plays a design: its name, from the designs of its airport
       if (s.design && !state.designs[s.airport]) loadDesigns(s.airport);
       return el('li', {}, el('span', { class: 'tile' }, icon('screens')),
-        el('span', { class: 'row-words' }, el('b', {}, s.called),
+        el('span', { class: 'row-words' }, el('b', {}, spoken(s.called)),
           el('span', {}, say(s.airport === state.airport ? '{shows}. Code {code}.' : '{shows}, {airport}. Code {code}.', { shows: showsWords(s), airport: place(s.airport), code: s.code })),
           own ? el('span', { id: 'own-' + s.code }, own) : null,
           s.design ? el('span', { id: 'design-' + s.code }, say('Plays the Studio design {design} instead of the normal board.', { design: designName(s.airport, s.design) })) : null,
@@ -2683,13 +2744,14 @@
     if (taken) return later('That TV is in the list already, as "{name}". Use Change beside it.', { name: taken });
     if (!f.name) return 'Give the screen a name, like Gate 4 or Arrivals hall.';
     if (!airportName(f.airport)) return 'Pick an airport.';
-    if (!canChange(f.airport)) return later('You are not a Manager of {airport}. Pick one of your airports.', { airport: place(f.airport) });
+    if (!canChange(f.airport)) return later('You are not a Manager of {airport}. Pick one of your airports.', { airport: placed(f.airport) });
     if (!labelOf(SCREEN_BOARDS, f.board)) return 'Pick what it shows.';
     if (f.board === 'gids' && f.gate && !GATE.test(f.gate)) return 'A gate looks like 4, A4, C77 or 12B.';
     return '';
   }
   function screenPanel(s) {
-    var f = { code: s ? s.code : '', name: s ? s.name : '', airport: s ? s.airport : state.airport, board: s ? s.board : 'fids', gate: s ? s.gate : '' };
+    // (a TV kept with no name has an empty field: s.name is then words for the server)
+    var f = { code: s ? s.code : '', name: s ? tidy(s.stored.name) : '', airport: s ? s.airport : state.airport, board: s ? s.board : 'fids', gate: s ? s.gate : '' };
     var first = JSON.stringify(f);
     state.lines.screen = null;
     var text = function (id, label, key, hint, props) {
@@ -2728,7 +2790,7 @@
           f.board === 'checkin' ? el('p', { class: 'hint' }, say('It shows the departures until you give it a check-in design: press Choices beside it after you save.')) : null,
           f.board === 'gids' ? text('screen-gate', say('Gate'), 'gate', say('Like 4, A4, C77 or 12B. Left empty, the TV picks a gate by itself.'), { maxlength: '5' }) : null,
           el('div', { class: 'ask' }, el('label', { for: 'screen-airport' }, say('Airport')),
-            finder({ id: 'screen-airport', label: 'Airport of this screen', hint: 'Type a name or code', shown: place(f.airport), options: AIRPORTS.filter(function (a) { return canChange(a[0]); }), none: 'None of your airports by that name or code.', pick: function (c) { f.airport = c; panel.draw(); } })),
+            finder({ id: 'screen-airport', label: 'Airport of this screen', hint: 'Type a name or code', shown: place(f.airport), options: airportChoices(canChange), none: 'None of your airports by that name or code.', pick: function (c) { f.airport = c; panel.draw(); } })),
           line('screen'),
           el('div', { class: 'actions' }, button('Cancel', { on: { click: function () { panel.close(); } } }), button('Save', { id: 'save-screen', on: { click: press } }, 'primary'))
         ];
@@ -2765,14 +2827,16 @@
   // v24277 — the one choice of this section that belongs to the airport at the top
   function videosCard() {
     var box = state.config[state.airport];
-    if (!ready(box)) return waiting(box, later('how often a video plays at {airport}', { airport: place(state.airport) }), loadConfig);
+    if (!ready(box)) return waiting(box, later('how often a video plays at {airport}', { airport: placed(state.airport) }), loadConfig);
     return simpleCard({
       key: 'videos', title: 'Videos at the gates', ask: 'How often a video plays', field: 'videoEvery', options: VIDEO_EVERY, where: 'the gate screens',
-      hint: later('On each gate screen of {airport}. Pictures and the other pages play in between.', { airport: airportName(state.airport) })
+      hint: later('On each gate screen of {airport}. Pictures and the other pages play in between.', { airport: named(state.airport) })
     });
   }
   function itemById(id) { return (ready(state.library) ? state.library.data : []).filter(function (i) { return i.id === id; })[0] || null; }
-  function itemName(i) { return tidy(i.label) || say('No name'); }
+  /** Its name, or our words for none: as a value of say() or later(), and said now. */
+  function itemCalled(i) { return tidy(i.label) || later('No name'); }
+  function itemName(i) { return spoken(itemCalled(i)); }
   function isPlaylist(i) { return i.source === 'youtube' && i.ytType === 'playlist'; }
   function itemWords(i) {
     if (i.source === 'youtube') return say(isPlaylist(i) ? 'YouTube playlist' : 'YouTube video');
@@ -2868,7 +2932,7 @@
       if (video) body.loop = loops;
       var told = !video ? 'Saved. On screen {time}. {when}' : loops ? 'Saved. On screen {time}, looping. {when}' : 'Saved. On screen {time}, played once. {when}';
       save({
-        line: 'playback', record: 'library', what: later('The time on screen of "{name}"', { name: itemName(i) }), words: later(told, { time: function () { return secondsWords(secs); }, when: later(GATE_LATER) }),
+        line: 'playback', record: 'library', what: later('The time on screen of "{name}"', { name: itemCalled(i) }), words: later(told, { time: function () { return secondsWords(secs); }, when: later(GATE_LATER) }),
         send: function () { return { method: 'PATCH', path: '/api/media-library/' + encodeURIComponent(id), body: { playback: body } }; },
         kept: function (a) { var p = plainObject(plainObject(a.item).playback); return adSeconds(a.item) === (secs || 0) && (!video || (p.loop !== false) === loops); },
         done: takeLibrary
@@ -2881,8 +2945,8 @@
       if (only && !sent.length) { note('flights', 'bad', 'Not saved: no city is picked. Add one, or choose "Every flight of the airline".'); return; }
       if (sent.length > AD_CITIES_MOST) { note('flights', 'bad', later('Not saved: that is {n} cities. Pick {most} at most.', { n: sent.length, most: AD_CITIES_MOST })); return; }
       save({
-        line: 'flights', record: 'library', what: later('The flights of "{name}"', { name: itemName(i) }),
-        words: later(sent.length ? 'Saved. It plays only on flights to {cities}. {when}' : 'Saved. It plays on every flight of its airline. {when}', { cities: sent.map(place).join(', '), when: later(GATE_LATER) }),
+        line: 'flights', record: 'library', what: later('The flights of "{name}"', { name: itemCalled(i) }),
+        words: later(sent.length ? 'Saved. It plays only on flights to {cities}. {when}' : 'Saved. It plays on every flight of its airline. {when}', { cities: allPlaced(sent), when: later(GATE_LATER) }),
         send: function () { return { method: 'PATCH', path: '/api/media-library/' + encodeURIComponent(id), body: { playback: { to: sent.length ? sent : null } } }; },
         kept: function (a) { return !!plainObject(a.item).id && sameCities(adCities(a.item), sent); },
         done: takeLibrary
@@ -2948,7 +3012,7 @@
           })) : null,
           admin ? el('div', { class: 'ask' }, el('label', { for: 'flights-find' }, say(add)),
             finder({ id: 'flights-find', label: add, hint: 'Type a name or code', free: /^[A-Z]{3}$/, none: 'No airport of ours by that name. Its own three-letter code works too: JFK, not NYC.',
-              options: AIRPORTS.filter(function (a) { return cities.indexOf(a[0]) === -1; }),
+              options: airportChoices(function (c) { return cities.indexOf(c) === -1; }),
               pick: function (c) { if (cities.indexOf(c) === -1) cities.push(c); changed(); } })) : null
         ] : null,
         admin ? el('div', { class: 'actions left' }, button('Save', { id: 'save-flights', 'aria-label': say('Save which flights'), on: { click: pressFlights } }, 'primary')) : null,
@@ -2966,17 +3030,17 @@
   function deleteItem(i, used) {
     var logos = logoOf(i);
     if (logos.length) {
-      question({ title: later('"{name}" cannot be deleted', { name: itemName(i) }), body: [function () { return logoWords(logos); }, logoInstead(logos)] });
+      question({ title: later('"{name}" cannot be deleted', { name: itemCalled(i) }), body: [function () { return logoWords(logos); }, logoInstead(logos)] });
       return;
     }
     question({
-      title: later('Delete "{name}"?', { name: itemName(i) }), yes: 'Delete it',
+      title: later('Delete "{name}"?', { name: itemCalled(i) }), yes: 'Delete it',
       body: ['It is taken out of the library and its file is deleted. It cannot be brought back.',
         used.length ? later('It stops playing on the gate screens of {airlines}.', { airlines: used.map(airlineName).join(', ') }) : '',
         i.category === 'airport-logo' ? (ready(state.logos) ? 'No airport has it as its logo.' : 'If an airport has it as its logo, it is not deleted.') : ''].filter(Boolean),
       run: function () {
         save({
-          line: 'library', record: 'library', words: later('Deleted "{name}" from the library.', { name: itemName(i) }), busy: 'Deleting...',
+          line: 'library', record: 'library', words: later('Deleted "{name}" from the library.', { name: itemCalled(i) }), busy: 'Deleting...',
           send: function () { return { method: 'DELETE', path: '/api/media-library/' + encodeURIComponent(i.id) }; },
           why: function (a) {
             var codes = a.status === 409 && a.data ? codesOf(a.data.airports) : [];
@@ -3102,7 +3166,7 @@
       choice({ id: 'ads-mode-' + slot, label: films ? 'How the videos play' : 'How the pictures play', options: AD_MODES, value: mode, disabled: !admin, pick: function (v) { adsMode(code, slot, v); } }),
       el('p', { class: 'hint' }, mode === 'single' ? say(films ? 'Only the main ad plays, every time the videos come round.' : 'Only the main ad plays, every time the pictures come round.') + (adCities(itemById(main)).length ? ' ' + say('On a flight it is not for, the first ad for that flight plays instead.') : '') : say('Each takes its turn, in this order, starting from the main ad.')),
       el('ul', { class: 'rows' }, list.map(function (id, k) {
-        var i = itemById(id), n = from + k, name = i ? itemName(i) : say('it'), isMain = id === main;
+        var i = itemById(id), n = from + k, name = i ? itemCalled(i) : later('it'), isMain = id === main;
         return el('li', {}, i ? thumb(i) : null,
           el('span', { class: 'row-words' },
             el('b', {}, i ? itemName(i) : say('Not in the library any more'), isMain ? el('span', { class: 'main-mark' }, ' ★ ' + say('Main ad')) : null),
@@ -3166,7 +3230,7 @@
   }
   function takeOff(code, id, item) {
     question({
-      title: item ? later('Take "{name}" off {airline}?', { name: itemName(item), airline: airlineName(code) }) : later('Take it off {airline}?', { airline: airlineName(code) }), body: 'It stays in the library.', yes: 'Take it off',
+      title: item ? later('Take "{name}" off {airline}?', { name: itemCalled(item), airline: airlineName(code) }) : later('Take it off {airline}?', { airline: airlineName(code) }), body: 'It stays in the library.', yes: 'Take it off',
       run: function () {
         adsChange(code, later('Taken off the gate screens of {airline}. They drop it within about 5 minutes.', { airline: airlineName(code) }),
           function (mine) { ['videos', 'images'].forEach(function (n) { mine[n].itemIds = mine[n].itemIds.filter(function (x) { return x !== id; }); }); },
@@ -3236,7 +3300,7 @@
             draft && !mine ? button('Save', { id: 'save-role-' + name, on: { click: function () { saveRole(name, shown, draft); } } }, 'primary') : null,
             role === 'operator' && !mine ? button('Airports', { id: 'airports-' + name, 'aria-label': say('The airports of {name}', { name: shown }), on: { click: function () { airportsPanel(name, shown, u.airports); } } }) : null,
             button('New password', { id: 'password-' + name, 'aria-label': mine ? say('A new password for you') : say('A new password for {name}', { name: shown }), on: { click: function () { passwordPanel(name, shown); } } }),
-            mine ? null : button('Remove', { id: 'remove-person-' + name, 'aria-label': say('Remove {name}', { name: shown }), on: { click: function () { removePerson(name, shown); } } }, 'quiet-danger')));
+            mine ? null : button('Remove', { id: 'remove-person-' + name, 'aria-label': say('Remove the account of {name}', { name: shown }), on: { click: function () { removePerson(name, shown); } } }, 'quiet-danger')));
       }))))];
   }
   // The server answers these with "done" and nothing else, so the list is
@@ -3264,7 +3328,7 @@
       var sent = picked.slice();
       save({
         line: 'airports', record: 'person:' + name, what: later('The airports of {name}', { name: shown }),
-        words: later(sent.length ? 'Saved: {name} is a Manager of {airports}. It applies from the next thing they do.' : 'Saved: {name} has no airport, so they can change nothing.', { name: shown, airports: sent.map(place).join(', ') }),
+        words: later(sent.length ? 'Saved: {name} is a Manager of {airports}. It applies from the next thing they do.' : 'Saved: {name} has no airport, so they can change nothing.', { name: shown, airports: allPlaced(sent) }),
         send: function () { return { method: 'PUT', path: '/auth/users/' + encodeURIComponent(name), body: { airports: sent } }; },
         kept: function (a) { return a.success === true && peopleNow(function (l) { return l.some(function (u) { return u.username === name && sameThing(codesOf(u.airports), sent); }); }); },
         after: function () { state.lines.people = state.lines.airports; state.lines.airports = null; panel.close(); }
@@ -3282,7 +3346,7 @@
           })) : el('p', { class: 'quiet' }, say('No airport yet, so {name} can change nothing.', { name: shown })),
           el('div', { class: 'ask' }, el('label', { for: 'airports-find' }, say('Add an airport')),
             finder({ id: 'airports-find', label: 'Add an airport', hint: 'Type a name or code', shown: '', none: 'No airport of ours by that name or code.',
-              options: AIRPORTS.filter(function (a) { return picked.indexOf(a[0]) === -1; }),
+              options: airportChoices(function (c) { return picked.indexOf(c) === -1; }),
               pick: function (c) { if (picked.indexOf(c) === -1) picked.push(c); panel.draw(); } })),
           line('airports'),
           el('div', { class: 'actions foot' }, button('Cancel', { on: { click: function () { panel.close(); } } }), button('Save', { id: 'save-airports', on: { click: press } }, 'primary'))
@@ -3306,7 +3370,7 @@
   }
   function removePerson(name, shown) {
     question({
-      title: later('Remove {name}?', { name: shown }), body: ['They cannot sign in again, and a sign-in they have open stops at once.', 'It cannot be undone here.'], yes: 'Remove them',
+      title: later('Remove the account of {name}?', { name: shown }), body: ['They cannot sign in again, and a sign-in they have open stops at once.', 'It cannot be undone here.'], yes: 'Remove them',
       run: function () {
         save({
           line: 'people', record: 'person:' + name, words: later('Removed {name}. If they were signed in, that has stopped.', { name: shown }), busy: 'Removing...', why: lastAdmin('Not saved: this is the last Admin, so it cannot be removed.'),
@@ -3444,13 +3508,13 @@
     var press = function (e) {
       if (e && e.preventDefault) e.preventDefault();
       var who = name.value.trim(), secret = pass.value;
-      if (!who || !secret) { tell('Type your name and your password.'); return; }
+      if (!who || !secret) { tell('Type your user name and your password.'); return; }
       go.disabled = true; tell('');
       ask('POST', '/auth/login', { username: who, password: secret }).then(function (a) {
         go.disabled = false;
         var user = a.data && a.data.user;
         if (outcome(a.status) !== 'ok' || !a.data || !a.data.token || !user) {
-          tell(a.status === 401 ? 'Wrong name or password.' : a.status === 429 ? 'Too many tries. Wait a minute, then try again.' : a.status === 0 ? 'Cannot reach the server. Check the connection and try again.' : 'Signing in does not work right now. Try again in a minute.');
+          tell(a.status === 401 ? 'Wrong user name or password.' : a.status === 429 ? 'Too many tries. Wait a minute, then try again.' : a.status === 0 ? 'Cannot reach the server. Check the connection and try again.' : 'Signing in does not work right now. Try again in a minute.');
           pass.value = ''; pass.focus();
           return;
         }
@@ -3469,7 +3533,7 @@
       tell(words); fill(go, say('Sign in'));
       fill(byId('signin'), el('form', { class: 'signin', 'aria-label': say('Sign in'), on: { submit: press } },
         el('div', { class: 'brand' }, el('span', { class: 'brand-mark' }, icon('brand')), el('span', { class: 'brand-word' }, say('Settings'))),
-        el('div', { class: 'ask' }, el('label', { for: 'signin-name' }, say('Name')), name),
+        el('div', { class: 'ask' }, el('label', { for: 'signin-name' }, say('User name')), name),
         el('div', { class: 'ask' }, el('label', { for: 'signin-pass' }, say('Password')), pass),
         el('div', { id: 'signin-again-box' }),
         said, go, backButton('signin-back'), languageSwitch()));
@@ -3491,6 +3555,7 @@
         button('Stay here', { id: 'signin-stay', on: { click: function () { showSignIn(''); } } }, 'primary'),
         button('Leave without saving', { id: 'signin-leave', on: { click: goToBoard } }),
         languageSwitch()));
+      doc.title = say('Sign in - Settings');
     };
     paintSignIn();
     byId('signin-stay').focus();
@@ -3676,7 +3741,7 @@
       AIRPORTS: AIRPORTS, THEMES: THEMES, FONTS: FONTS, ROW_SIZES: ROW_SIZES, VIDEO_EVERY: VIDEO_EVERY, LOGO_SIZES: LOGO_SIZES, WEATHER_ICONS: WEATHER_ICONS, FLOORS: FLOORS, ROW_COLOURS: ROW_COLOURS, AIRLINE_COLUMN: AIRLINE_COLUMN,
       SCREEN_BOARDS: SCREEN_BOARDS, SCREEN_LANGS: SCREEN_LANGS, SCREEN_VIEWS: SCREEN_VIEWS, SCREEN_TURNS: SCREEN_TURNS, SCREEN_BLOCKS: SCREEN_BLOCKS, BELT: BELT, ROLES: ROLES, MEDIA_KINDS: MEDIA_KINDS, UPLOAD_KINDS: UPLOAD_KINDS, LIMITS: LIMITS, SCREEN_CODE: SCREEN_CODE, GATE: GATE,
       COLOUR_KEYS: COLOUR_KEYS, COLOUR_PARTS: COLOUR_PARTS, AIRLINES: AIRLINES, AD_MODES: AD_MODES, AD_SECONDS: AD_SECONDS, AD_CITIES_MOST: AD_CITIES_MOST, TICKER_MESSAGES: TICKER_MESSAGES, DAY_NIGHT_LOOKS: DAY_NIGHT_LOOKS,
-      BOARD_LANGS: BOARD_LANGS, QUEBEC: QUEBEC, ENGLISH_SPANISH: ENGLISH_SPANISH,
+      BOARD_LANGS: BOARD_LANGS, QUEBEC: QUEBEC, ENGLISH_SPANISH: ENGLISH_SPANISH, SERVER_SAYS: SERVER_SAYS, SERVER_WHATS: SERVER_WHATS,
       SCREEN_BGS: SCREEN_BGS, SCREEN_BG_PICS_MAX: SCREEN_BG_PICS_MAX
     },
     words: { say: say, languages: LANGUAGES, savedLine: savedLine, notSavedLine: inWords(notSavedLine), outcome: outcome, place: place, dockLists: dockLists, screenProblem: inWords(screenProblem), choicesProblem: inWords(choicesProblem), choicesWords: choicesWords, fileProblem: inWords(fileProblem), fileTypes: fileTypes, fileWords: fileWords, youtubeId: youtubeId, youtubeRef: youtubeRef, adSeconds: adSeconds, adCities: adCities, playWords: playWords, PASSWORD_REFUSED: PASSWORD_REFUSED, USER_NAME: USER_NAME, madePassword: madePassword, NOT_SENT: NOT_SENT, usualLangs: usualLangs, langsOf: langsOf, langsProblem: inWords(langsProblem) },

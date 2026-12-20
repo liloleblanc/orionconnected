@@ -10,6 +10,8 @@
    - the page is walked through in English, in French, and in a French where
      every one of our words is marked: no English is left, nothing that came
      from the server or a person is looked up, and what is sent is the same;
+   - and a fourth time with the language changed after each step: nothing on
+     the page stays in the language it was said in;
    - the language is the one picked in this browser, else the browser's, and
      changing it loses nothing.
    The stand-in browser and the real server are those of settings-page.test.js.
@@ -26,6 +28,8 @@ const read = (...p) => fs.readFileSync(path.join(ROOT, ...p), 'utf8');
 const PAGE = read('settings-site', 'public', 'settings.js');
 const CSS = read('settings-site', 'public', 'settings.css');
 const HTML = read('settings-site', 'public', 'index.html');
+const WORKER = read('workers', 'fids-proxy.js');
+const HOME = read('fids-current', 'js', 'home.js');
 const FR = require('../settings-site/public/words-fr.js');
 const BOARD = require('../fids-current/js/board-strings.js');
 
@@ -72,14 +76,16 @@ const NOT_SAID = new Set([
   'Display Studio', 'Bricolage Grotesque', 'Possibility', 'AC Nord Display', 'AC Nord Text', 'Cabinet Grotesk',
   'Toronto', 'Montréal', 'Esc',                                                      // the sample's cities; a key of the keyboard
   'Content-Type', 'Bearer ', 'ArrowDown', 'ArrowUp', 'Enter', 'Tab', 'Escape', 'INPUT', 'TEXTAREA', 'SELECT', 'DELETE', 'PATCH',
-  'use strict', 'not here: ', 'noopener noreferrer'
+  'use strict', 'not here: ', 'noopener noreferrer',
+  '{what}'                                                                           // looked for in a sentence of the server (SERVER_SAYS)
 ]);
 /** Is this literal words for a person (and not a class, a path, a code, the name of a font file)? */
 const ASKS = (t) => /[A-Za-zÀ-ÿ]/.test(t) && !/^'/.test(t) && !/^[A-Z0-9]{2,4}$/.test(t) && !/^M-?[\d.]+[ ,]/.test(t) && (/^["{A-ZÀ-Þ]/.test(t) || /[a-z}] [a-z{]/i.test(t));
 
 test('every word the page writes has French, and every French entry is used', () => {
   const { lists } = make({});
-  const names = new Set([...lists.AIRPORTS, ...lists.AIRLINES].flatMap((a) => [a[0], a[1]]));
+  // (a third word of an airport is its French name)
+  const names = new Set([...lists.AIRPORTS, ...lists.AIRLINES].flat());
   // a class of two words is used in a class: '...' and has a rule in the stylesheet
   const isClass = (t) => /^[a-z-]+( [a-z-]+)+$/.test(t.trim()) && !Object.hasOwn(FR, t) && t.trim().split(' ').some((c) => CSS.includes('.' + c));
   const without = WRITTEN.filter((t) => ASKS(t) && !Object.hasOwn(FR, t) && !NOT_SAID.has(t) && !names.has(t) && !isClass(t));
@@ -89,6 +95,7 @@ test('every word the page writes has French, and every French entry is used', ()
   assert.deepEqual([...NOT_SAID].filter((t) => !used.has(t) || Object.hasOwn(FR, t) && t !== 'English'), [], 'NOT_SAID names only what is there');
   // the labels of the lists, whatever way they are written
   for (const [name, list] of Object.entries(lists)) {
+    if (/^SERVER_/.test(name)) { list.forEach(fr); continue; }
     if (!Array.isArray(list) || /^(AIRPORTS|AIRLINES|BOARD_LANGS|COLOUR_KEYS|QUEBEC|ENGLISH_SPANISH)$/.test(name)) continue;
     for (const row of list.flatMap((x) => (x.items ? [{ label: x.group }, ...x.items] : [x]))) {
       for (const k of ['label', 'more', 'one', 'note']) if (typeof row[k] === 'string' && !NOT_SAID.has(row[k])) fr(row[k]);
@@ -124,6 +131,26 @@ test('the French is written as Canadian French is', () => {
   }
 });
 
+// Words that were on the page and say something else than the English, or
+// that nobody says here. Each is a rule, so that a new sentence keeps it too.
+test('the French says what the English says, in words that are said here', () => {
+  for (const [en, words] of Object.entries(FR)) {
+    const at = en + ' -> ' + words;
+    assert.doesNotMatch(words, /derrière (la porte|\{name\})/, 'a picture is in the background of a screen, not behind a gate: ' + at);
+    assert.doesNotMatch(words, /tou(t|te|s) seul/, 'what happens by itself is automatic: ' + at);
+    assert.doesNotMatch(words, /Lecture (en cours|de|des)\b|Illisible/, 'the page loads, it does not read: ' + at);
+    assert.doesNotMatch(words, /(?<!\p{L})à (\{n\}|d’autres|plusieurs|aucun|vos autres|tous les|n’importe quel) aéroports?/u, 'in some airports is dans: ' + at);
+    assert.doesNotMatch(words, /(?<!\p{L})en session(?!\p{L})/u, 'a session is open: ' + at);
+    assert.doesNotMatch(words, /design d’enregistrement/, 'a design of the check-in desk, and not of a recording: ' + at);
+    assert.doesNotMatch(words, /Rien de vous| ni \{|un enregistrement\. Ce|d’ordre à lui/, at);
+    // a picture is shown, and an ad runs: only a video, a list or a loop plays
+    if (!/vidéo|liste|YouTube|jusqu’à la fin|en boucle/i.test(words)) assert.doesNotMatch(words, /(?<!\p{L})joue(nt)?(?!\p{L})/iu, at);
+  }
+  assert.equal(fr('Off: one look all day'), 'Non\u00A0: la même apparence jour et nuit', 'a board with no day and night, and not a day with one look');
+  assert.match(fr('On a screen you are signed in on, you can still change its gate and the status of a flight.'), /la porte de cet écran/);
+  assert.match(fr('You were signed out before something was saved. It is lost if you go back to the board now.'), /avant que tout soit enregistré/);
+});
+
 test('a button, a card or a choice named in a sentence has the name it has on the page', () => {
   const named = [
     ['Save', /\b(press|presses) Save\b|until you press Save/], ['Choices', /\b(press|its) Choices\b/], ['Change', /\bUse Change\b/], ['Add a screen', /press Add a screen/],
@@ -148,7 +175,7 @@ test('the words the boards have are the words of the boards', () => {
   const picks = { 'winter-delays': 'tickerPickWinter', 'de-icing': 'tickerPickDeicing', 'flight-delays': 'tickerPickDelays', 'security-time': 'tickerPickSecurity', 'belongings-check': 'tickerPickBelongings', 'thanks-patience': 'tickerPickPatience', 'pleasant-journey': 'tickerPickJourney' };
   const { lists } = make({});
   for (const m of lists.TICKER_MESSAGES) {
-    if (m.value === 'welcome-city') { assert.match(BOARD.STR.tickerPickWelcome.fr, /^BIENVENUE À /); assert.match(fr(m.label), /^Bienvenue à /); continue; }
+    if (m.value === 'welcome-city') { assert.match(BOARD.STR.tickerPickWelcome.fr, /^BIENVENUE À /); assert.equal(fr(m.label), 'Bienvenue à (nom de la ville)', 'the city comes after "à": its name has no article'); continue; }
     const board = BOARD.STR[picks[m.value]];
     assert.ok(board, m.value);
     assert.equal(same(m.label), same(board.en), m.value);
@@ -177,22 +204,32 @@ const cut = (n) => typeof n.data === 'string' && n.data.split(ON).length !== n.d
 const SECRET = crypto.randomBytes(12).toString('hex');
 const DRAWN = ['aria-label', 'title', 'placeholder', 'alt', 'label'];
 
-/** The page open in one language, with every word it draws kept on the way. */
-async function walked(how, language, french) {
+/** The page open in one language, with every word it draws kept on the way.
+ *  `turning`: the language is changed, and changed back, after each wait. */
+async function walked(how, language, french, turning) {
   const ui = await open({ ...how, language, french, signIn: false });
-  const seen = new Set(), typed = new Set();
-  const look = () => {
-    seen.add(ui.doc.title);
-    for (const n of walk(ui.doc)) {
+  const seen = new Set(), typed = new Set(), stale = new Set();
+  const look = (into = seen, parts = [ui.doc]) => {
+    into.add(ui.doc.title);
+    for (const n of parts.flatMap((p) => [...walk(p)])) {
       // (a sentence with a link in it is several texts: it is read whole)
-      if (!(n instanceof Element)) { if (typeof n.data === 'string') seen.add(n.parentNode.childNodes.some(cut) ? n.parentNode.textContent : n.data); continue; }
-      for (const k of DRAWN) { const v = n.getAttribute(k); if (v) seen.add(v); }
+      if (!(n instanceof Element)) { if (typeof n.data === 'string') into.add(n.parentNode.childNodes.some(cut) ? n.parentNode.textContent : n.data); continue; }
+      for (const k of DRAWN) { const v = n.getAttribute(k); if (v) into.add(v); }
       if (n.tagName === 'input' && n.value) typed.add(n.value);
     }
   };
+  // in English, nothing said before is still in the marked French
+  const turn = () => {
+    if (!turning || !ui.has('speak-en')) return;
+    // (signed out, the page waits hidden behind the sign-in box, and is drawn anew after it)
+    const there = new Set(), open_ = ui.panels();
+    ui.click('speak-en'); look(there, ui.$('app').hidden ? [ui.$('signin'), ui.$('layers'), ui.$('announcer')] : [ui.doc]); ui.click('speak-fr');
+    for (const t of there) if (marks.test(t)) stale.add(t);
+    assert.equal(ui.panels(), open_, 'a change of language closes no panel');
+  };
   const then = (name) => (...a) => { const r = ui[name](...a); look(); return r; };
-  const rest = async (ms) => { await ui.settled(ms); look(); };
-  const at = { ...ui, look, seen, typed, rest, click: then('click'), choose: then('choose'), type: then('type'), key: then('key'),
+  const rest = async (ms) => { await ui.settled(ms); turn(); look(); };
+  const at = { ...ui, look, seen, typed, stale, rest, click: then('click'), choose: then('choose'), type: then('type'), key: then('key'),
     pick: (id, value) => { const n = ui.$(id); assert.ok(!n.disabled, '#' + id + ' is switched off'); n.value = value; send(n, 'change'); look(); },
     tick: (id, on) => { const n = ui.$(id); assert.ok(!n.disabled, '#' + id + ' is switched off'); n.checked = on; send(n, 'change'); look(); },
     // a save, or any press that asks the server
@@ -218,13 +255,13 @@ const NAMES = [...LISTS.AIRPORTS, ...LISTS.AIRLINES].flat().concat(LISTS.BOARD_L
 const KEYS = Object.keys(FR).filter((k) => FR[k] !== k).sort((a, b) => b.length - a.length);
 
 /**
- * One walk, three times. `names`: what the walk types, or the server holds,
+ * One walk, four times. `names`: what the walk types, or the server holds,
  * that stands on the page as it is.
  */
 function both(title, how, names, steps) {
   test('in English and in French: ' + title, async () => {
-    const [en, french, marked] = await Promise.all([[undefined, undefined], ['fr-CA', undefined], ['fr-CA', MARKED]].map(async ([language, words]) => {
-      const ui = await walked(how, language, words);
+    const [en, french, marked, turned] = await Promise.all([[undefined, undefined], ['fr-CA', undefined], ['fr-CA', MARKED], ['fr-CA', MARKED, true]].map(async ([language, words, turning]) => {
+      const ui = await walked(how, language, words, turning);
       await steps(ui);
       ui.look();
       return ui;
@@ -232,6 +269,8 @@ function both(title, how, names, steps) {
     assert.deepEqual(asked(french), asked(en), 'what is sent does not change with the language');
     assert.deepEqual(asked(marked), asked(en), 'and no word said on the page is ever sent');
     for (const v of marked.typed) assert.doesNotMatch(v, marks, 'nor put in a field, to be sent later: ' + v);
+    assert.deepEqual([...turned.stale], [], 'said once, and still in that language after a change to the other');
+    assert.deepEqual(asked(turned), asked(en), 'and a change of language on the way changes nothing that is sent');
 
     const theirs = names.concat('Admin ' + NASTY, NASTY, 'Night', 'Desk').sort((a, b) => b.length - a.length);
     const without = (t) => theirs.reduce((s, n) => s.split(n).join(' '), t);
@@ -528,6 +567,114 @@ both('a change that waits, or fails out of sight', {
   await ui.enter('admin', ui.password); await ui.rest();
 });
 
+// The refusals our own server writes, word for word (the next test takes them
+// from its code), and one it does not write, which stays as it came.
+both('a file or an airport refused in the fixed words of our own server', { section: 'airport' }, ['the name is not one we take'], async (ui) => {
+  ui.breaks('GET', '/api/dry-dock', { status: 200, body: { docked: [], auto: [], autoInfo: {}, watch: { YQM: { state: 'error', since: '2026-10-05T02:37:00Z', noAuto: LISTS.SERVER_SAYS[0] } }, partial: {} } });
+  await ui.enter('admin', ui.password); ui.breaks(null);
+  const whole = LISTS.SERVER_SAYS.filter((t) => !t.includes('{what}')), open_ = LISTS.SERVER_SAYS.filter((t) => t.includes('{what}'));
+  for (const error of [...whole, ...open_.map((t, i) => t.replace('{what}', LISTS.SERVER_WHATS[i])), ...LISTS.SERVER_WHATS.map((w) => open_[2].replace('{what}', w)), open_[2].replace('{what}', 'the name is not one we take')]) {
+    ui.breaks('POST', '/api/airport-logo/', { status: 415, error }); ui.breaks('PUT', '/api/airport-config/', { status: 415, error });
+    ui.type('name', 'Desk'); await ui.press('save-name');
+  }
+  ui.breaks(null); ui.type('name', 'Night'); await ui.press('save-name');
+  ui.click('nav-look'); await ui.rest(); ui.click('many-fonts'); await ui.rest(); ui.tick('tick-YHZ', true);
+  ui.breaks('POST', '/api/bulk-font', { status: 200, body: { results: [{ code: 'YHZ', ok: false, error: 'Config unreadable — left alone' }], undo: {} } }); ui.pick('many-font', 'bricolage'); ui.click('put-fonts'); await ui.press('answer-yes');
+});
+
+// ═══ THE FIXED WORDS OF THE SERVER, AND THE NAMES OF AIRPORTS ══════════════
+
+/** The page's words in one language, with no page drawn. */
+const speaking = async (language) => (await open({ language, signIn: false })).page.words;
+
+test('each refusal our server can give for a file has French, word for word, and none is kept that it no longer gives', async () => {
+  const from = (a, b) => { const i = WORKER.indexOf(a); assert.ok(i > 0, a); const j = WORKER.indexOf(b, i); assert.ok(j > 0, b); return WORKER.slice(i, j); };
+  const { UPLOAD_USES, uploadRefused } = new Function(from('const UPLOAD_USES = {', '// Enough of the start of a file') + from('function uploadRefused(', '__name(uploadRefused') + 'return { UPLOAD_USES, uploadRefused };')();
+  const all = (src, re) => [...new Set([...src.matchAll(re)].map((m) => m[1]))];
+  const kinds = all(from('function isoMediaKind(', '/** The most a file of this kind may be') + from('function uploadCheck(', '__name(uploadCheck'), /(?:found: |\? )"([^"]+)"/g).filter((k) => k !== 'svg');
+  const troubles = all(from('function svgTrouble(', '__name(svgTrouble'), /return "([^"]+)"/g);
+  assert.ok(kinds.length > 12 && troubles.length > 5, 'the kinds and the troubles are found in the code: ' + kinds.length + ', ' + troubles.length);
+  const check = from('function uploadCheck(', '__name(uploadCheck');
+  const given = Object.keys(UPLOAD_USES).flatMap((use) => ['', ...kinds, ...(UPLOAD_USES[use].kinds.includes('svg') ? [] : ['svg'])].map((k) => uploadRefused(use, k).error))
+    .concat(all(check, /error: "([^"]+)"/g), troubles.map((t) => /error: `([^`]+)\$\{trouble\}`/.exec(check)[1] + t));
+  const pin = new Function('return ' + /const FEED_NO_AUTODOCK = (\{[^}]+\})/.exec(WORKER)[1])();
+  const reasons = given.concat(Object.values(pin), /return \{ code, error: "(Config unreadable[^"]+)" \}/.exec(WORKER)[1]);
+
+  const en = await speaking('en-CA'), french = await speaking('fr-CA');
+  const used = new Set();
+  for (const reason of reasons) {
+    const small = reason.charAt(0).toLowerCase() + reason.slice(1);
+    assert.equal(en.notSavedLine(415, reason), 'Not saved: ' + small + '.', 'in English, as the server gave it');
+    const said = french.notSavedLine(415, reason);
+    assert.ok(said.startsWith('Non enregistré\u00A0: ') && said.endsWith('.') && !said.includes(small) && !/\b(must|this|picture|file is|the|and)\b/.test(said), reason + ' -> ' + said);
+    const known = LISTS.SERVER_SAYS.filter((t) => t === reason || t.includes('{what}') && reason.startsWith(t.replace('{what}', '')));
+    assert.equal(known.length, 1, reason); used.add(known[0]);
+    if (known[0] !== reason) used.add(reason.slice(known[0].indexOf('{what}')));
+  }
+  assert.deepEqual([...LISTS.SERVER_SAYS, ...LISTS.SERVER_WHATS].filter((t) => !used.has(t)), [], 'words the server does not write any more');
+  assert.equal(french.notSavedLine(415, 'A logo must be a PNG, JPEG, WebP, GIF or SVG picture, and this file is a video'), 'Non enregistré\u00A0: un logo doit être une image PNG, JPEG, WebP, GIF ou SVG, et ce fichier est une vidéo.');
+  // half known is not known: it is shown as it came, and never in two languages
+  for (const odd of ['A logo must be blue', LISTS.SERVER_SAYS[4].replace('{what}', 'a hologram')]) assert.ok(french.notSavedLine(415, odd).includes(odd.slice(1)), odd);
+  // why Moncton stays on the boards
+  const why = (w) => w.dockLists({ watch: { YQM: { state: 'error', since: '2026-12-01T10:00:00Z', noAuto: pin.YQM } } }).trouble[0].words;
+  assert.match(why(en), /It stays on the boards: second source; stream 1 is pinned here\.$/);
+  assert.match(why(french), /Il reste sur les tableaux\u00A0: il a une deuxième source de vols, et la diffusion YouTube 1 y reste\.$/);
+});
+
+test('a real refusal of a real file, in French', async () => {
+  const ui = await open({ language: 'fr-CA', section: 'airport' });
+  const logo = (body) => { const n = ui.$('logo-file'); n.files = [new File([body], 'logo.svg', { type: 'image/svg+xml' })]; send(n, 'change'); };
+  logo('<svg xmlns="http://www.w3.org/2000/svg" onload="x"/>');
+  assert.equal(await ui.line('logo', /^Non enregistré/), 'Non enregistré\u00A0: un logo SVG doit être un simple dessin, et celui-ci contient un gestionnaire d’événements (onload, onclick et autres).');
+  ui.click('speak-en');
+  assert.equal(ui.text('line-logo'), 'Not saved: an SVG logo must be a plain drawing, and this one holds an event handler (onload, onclick and the like).');
+});
+
+test('an airport has its French name in French: the one the homepage has, in every place that names it', async () => {
+  const en = await speaking('en-CA'), french = await speaking('fr-CA');
+  const home = new Function('return ' + /var AIRPORTS = (\[[\s\S]*?\n  \]);/.exec(HOME)[1])();
+  const own = home.filter((a) => a[3]);
+  assert.ok(own.length > 4);
+  for (const [, code, , name] of own) assert.equal(french.place(code), name + ' (' + code + ')');
+  for (const [code, name, other] of LISTS.AIRPORTS) {
+    assert.equal(en.place(code), name + ' (' + code + ')');
+    assert.equal(french.place(code), (other || name) + ' (' + code + ')');
+    assert.ok(other === undefined || other !== name && typeof other === 'string', code);
+    // the two airports called Sydney say where they are, in French too; any other has the homepage's
+    if (other && !own.some((a) => a[1] === code)) assert.match(code + other, /^(SYD|YQY)Sydney, (Australie|Nouvelle-Écosse)$/);
+    assert.doesNotMatch(french.place(code), /Australia|Nova Scotia|Québec City/);
+  }
+  assert.equal(new Set(LISTS.AIRPORTS.map((a) => french.place(a[0]))).size, LISTS.AIRPORTS.length);
+
+  const ui = await open({ language: 'fr-CA', section: 'look' });
+  const options = () => [...walk(ui.$('app'))].filter((n) => n instanceof Element && n.getAttribute('role') === 'option').map((n) => n.textContent);
+  send(ui.$('airport'), 'click');
+  const list = options(), by = list.map((t) => t.slice(0, -3));
+  assert.equal(list.length, LISTS.AIRPORTS.length);
+  assert.deepEqual(by, [...by].sort((a, b) => a.localeCompare(b, 'fr')), 'in the order of the French names');
+  // it is found by either name, in either language
+  for (const [typed, first] of [['philadelphie', 'PhiladelphiePHL'], ['philadelphia', 'PhiladelphiePHL'], ['quebec', 'QuébecYQB'], ['new orl', 'La Nouvelle-OrléansMSY'], ['nouvelle-orl', 'La Nouvelle-OrléansMSY'], ['edim', 'ÉdimbourgEDI'], ['londres', 'Londres HeathrowLHR']]) {
+    ui.type('airport', typed); assert.equal(options()[0], first, typed);
+  }
+  ui.type('airport', 'quebec city'); ui.key('Enter', ui.$('airport')); await ui.settled();
+  assert.equal(ui.$('airport').value, 'Québec (YQB)');
+  assert.equal(ui.doc.title, 'Apparence, Québec (YQB) - Paramètres');
+  ui.choose('size-2'); ui.click('save-size');
+  await ui.line('size', /à Québec \(YQB\)/);
+  ui.click('speak-en');
+  assert.equal(ui.text('line-size'), 'Saved for the departures and arrivals boards at Québec City (YQB). Screens change within 2 minutes.', 'the name follows the language too');
+  send(ui.$('airport'), 'click'); ui.type('airport', 'philadelphie'); assert.equal(options()[0], 'PhiladelphiaPHL'); ui.key('Escape');
+  // what is sent for every airport is in one order, whatever the list looks like
+  const sent = [];
+  for (const language of ['en-CA', 'fr-CA']) {
+    const x = await open({ language });
+    x.click('many-fonts'); await x.settled(); x.click('tick-all'); x.api.breaks((m, p) => (m === 'POST' && p === '/api/bulk-font' ? { status: 200, body: { results: [], undo: {} } } : null));
+    x.click('put-fonts'); x.click('answer-yes'); await x.settled();
+    sent.push(x.api.writes()[0].body.airports);
+  }
+  assert.equal(sent[0].length, LISTS.AIRPORTS.length); assert.deepEqual(sent[1], sent[0]);
+});
+
 // ═══ WHICH LANGUAGE ════════════════════════════════════════════════════════
 
 const lang = (ui) => ui.doc.documentElement.getAttribute('lang');
@@ -580,10 +727,11 @@ test('the switch: each language by its own name, a button each, in the bar and o
 test('on the sign-in box, the name, the password, the message and the tick stay', async () => {
   const ui = await open({ signIn: false });
   await ui.signIn('admin', SECRET);
-  assert.equal(ui.text('signin-line'), 'Wrong name or password.');
+  assert.equal(ui.text('signin-line'), 'Wrong user name or password.');
   ui.type('signin-pass', SECRET);
   ui.click('speak-fr');
-  assert.equal(ui.text('signin-line'), 'Nom ou mot de passe incorrect.');
+  assert.equal(ui.text('signin-line'), 'Nom d’utilisateur ou mot de passe incorrect.');
+  assert.equal([...walk(ui.$('signin'))].find((n) => n.tagName === 'label' && n.getAttribute('for') === 'signin-name').textContent, 'Nom d’utilisateur', 'the box asks for what its message names');
   assert.deepEqual([ui.$('signin-name').value, ui.$('signin-pass').value], ['admin', SECRET]);
   // a change that waits for the sign-in
   await ui.signIn('admin'); await ui.until(() => ui.has('size-2'), 'the look');
@@ -595,7 +743,9 @@ test('on the sign-in box, the name, the password, the message and the tick stay'
   ui.$('signin-again').checked = true;
   // the answers of the box itself
   ui.click('signin-back'); assert.equal(ui.text('signin-ask'), 'Leave without saving?');
+  assert.equal(ui.doc.title, 'Sign in - Settings');
   ui.click('speak-fr'); assert.equal(ui.text('signin-ask'), 'Quitter sans enregistrer?');
+  assert.equal(ui.doc.title, 'Connexion - Paramètres', 'the name of the tab follows on that question too');
   ui.click('signin-stay');
   await ui.signIn('admin'); await ui.line('size', /^Enregistré pour les tableaux des départs et des arrivées à Moncton \(YQM\)\. Les écrans changent en moins de 2 minutes\.$/);
   assert.equal(ui.api.kept('airport:YQM').logoSize, 'large', 'sent again, and kept');
@@ -617,7 +767,9 @@ test('a change of language loses nothing: the section, the airport, the picks, w
   assert.equal(ui.api.sent.length, before, 'and the server is not asked again');
   await ui.settled(); ui.click('save-size');
   await ui.line('size', /^Enregistré/);
+  assert.match(ui.text('announcer'), /^Enregistré/, 'read out when it is saved');
   ui.click('speak-en');
+  assert.equal(ui.text('announcer'), '', 'and not left in French for a page that is in English');
   assert.equal(ui.text('line-size'), 'Saved for the departures and arrivals boards at Halifax (YHZ). Screens change within 2 minutes.', 'a line on the page follows');
   // a name typed, a role picked, the choices of a TV open
   ui.click('nav-airport'); await ui.until(() => ui.has('name'), 'the name'); ui.type('name', 'Stanfield'); ui.click('speak-fr');
@@ -629,6 +781,50 @@ test('a change of language loses nothing: the section, the airport, the picks, w
   // a search in the library
   ui.click('nav-media'); await ui.until(() => ui.has('library-words'), 'the library'); ui.type('library-words', 'film'); ui.click('speak-en');
   assert.equal(ui.$('library-words').value, 'film'); assert.ok(ui.has('item-film') && !ui.has('item-pic'));
+});
+
+test('a line of several parts follows the language whole: an airport that gave no answer, an ad or a TV with no name', async () => {
+  const ui = await open({ language: 'fr-CA', section: 'look', more: (put) => {
+    put('media-library', { items: [{ id: 'none', type: 'image', category: 'ads', source: 'upload', url: PICTURES + 'none.png', label: '', uploadedAt: 5 }] });
+    put('media-assignments', { airlines: { AC: { videos: { mode: 'rotate', itemIds: [], primaryId: null }, images: { mode: 'rotate', itemIds: ['none', 'gone', 'gone2'], primaryId: 'none' } } } });
+    put('screens', { v: 1, screens: { GATE44: { name: '', airport: 'YQM', board: 'gids', gate: '4' } } });
+  } });
+  ui.click('many-fonts'); await ui.settled(); ui.choose('tick-YHZ');
+  ui.api.breaks((m, p) => (m === 'POST' && p === '/api/bulk-font' ? { status: 200, body: { results: [{ code: 'YQM', ok: true, to: 'bricolage' }], undo: {} } } : null));
+  const font = ui.$('many-font'); font.value = 'bricolage'; send(font, 'change');
+  ui.click('put-fonts'); ui.click('answer-yes');
+  assert.equal(await ui.line('many', /YHZ \(/), 'Police changée dans 1 des 2 aéroports\u00A0: YQM. Les écrans changent en moins de 2 minutes. Non changé\u00A0: YHZ (aucune réponse).'); ui.api.breaks(null);
+  ui.click('speak-en');
+  assert.match(ui.text('line-many'), /^Changed at 1 of 2: YQM\. .* Not changed: YHZ \(no answer\)\.$/);
+  ui.click('speak-fr'); assert.match(ui.text('line-many'), /YHZ \(aucune réponse\)\.$/); ui.key('Escape');
+
+  // an ad no longer in the library is "it", and one with no name has none, in both
+  ui.click('nav-media'); await ui.until(() => ui.has('ads-AC'), 'the ads'); ui.click('ads-AC');
+  for (const [press, french, english] of [['ad-down-1', /«\u00A0cet élément\u00A0»/, /"it"/], ['ad-down-0', /«\u00A0Sans nom\u00A0»/, /"No name"/]]) {
+    if (ui.text('speak-fr') && lang(ui) !== 'fr') ui.click('speak-fr');
+    ui.click(press); await ui.line('ads', french); ui.click('speak-en');
+    assert.match(ui.text('line-ads'), english); assert.doesNotMatch(ui.text('line-ads'), french);
+  }
+  ui.click('speak-fr');
+  ui.click('nav-screens'); await ui.until(() => ui.has('remove-GATE44'), 'the TV'); ui.click('remove-GATE44'); ui.click('answer-yes');
+  await ui.line('screens', /Sans nom \(GATE44\)/); ui.click('speak-en');
+  assert.match(ui.text('line-screens'), /No name \(GATE44\)/);
+});
+
+test('the account of a person is removed, and not the person; a screen is removed by its name', async () => {
+  const ui = await open({ language: 'fr-CA', section: 'people' });
+  assert.equal(ui.$('remove-person-desk').getAttribute('aria-label'), 'Supprimer le compte\u00A0: Desk');
+  ui.click('remove-person-desk'); assert.match(ui.text('layers'), /^Supprimer ce compte\u00A0: Desk\?/); ui.key('Escape');
+  ui.click('speak-en'); ui.click('remove-person-desk'); assert.match(ui.text('layers'), /^Remove the account of Desk\?/); ui.key('Escape');
+  assert.match(fr('Not saved: this is the last Admin, so it cannot be removed.'), /son compte ne peut pas être supprimé\.$/);
+});
+
+test('the choices of a TV in one line read as a list, in French', async () => {
+  const w = await speaking('fr-CA');
+  const c = (more) => ({ langs: [], view: '', turned: '', order: LISTS.SCREEN_BLOCKS.map((b) => b.value), ordered: false, bg: '', pics: [], ...more, blocks: { ...Object.fromEntries(LISTS.SCREEN_BLOCKS.map((b) => [b.value, true])), ...(more || {}).blocks } });
+  const names = LISTS.SCREEN_BLOCKS.slice(0, 3).map((b) => fr(b.label)).map((t) => t.charAt(0).toLowerCase() + t.slice(1));
+  const off = (n) => w.choicesWords(c({ blocks: Object.fromEntries(LISTS.SCREEN_BLOCKS.slice(0, n).map((b) => [b.value, false])) }), 'gids');
+  for (const n of [1, 2, 3]) assert.ok(off(n).includes('Blocs masqués (' + names.slice(0, n).join(', ') + ')'), off(n));
 });
 
 test('a name that is also a word of the page is never translated', async () => {
@@ -654,6 +850,34 @@ test('a TV with no name is sent with the name it always was', async () => {
     ui.click('choices-GATE44'); ui.choose('turned-GATE44-2'); ui.click('save-choices-GATE44'); await ui.settled();
     assert.equal(ui.api.writes()[0].body.name, 'No name', language);
   }
+});
+
+test('a TV with no name has an empty field for it, not our words for no name', async () => {
+  for (const language of ['en-CA', 'fr-CA']) {
+    const ui = await open({ language, section: 'screens', more: (put) => put('screens', { v: 1, screens: { GATE44: { name: '', airport: 'YQM', board: 'gids', gate: '4' }, GATE55: { name: 'Pier', airport: 'YQM', board: 'gids', gate: '5' } } }) });
+    ui.click('change-GATE44'); assert.equal(ui.$('screen-name').value, '', language);
+    ui.type('screen-name', 'Hall'); ui.click('save-screen'); await ui.settled();
+    assert.equal(ui.api.writes()[0].body.name, 'Hall', language);
+    while (ui.panels()) ui.key('Escape');
+    ui.click('change-GATE55'); assert.equal(ui.$('screen-name').value, 'Pier', 'a name there is stays in it');
+  }
+});
+
+// v24278 measured the bar in English alone. In French, with a role as long as
+// Gestionnaire, an ellipsis hid the end of it, and the language switch beside
+// it left it less room still. Measured in Chrome at 25 widths from 320 to 1680.
+test('who is signed in, the name and the role, is never cut short in the bar', () => {
+  const rule = (css, name) => [...css.matchAll(/^ *([^{}\n]+) \{ ([^}]*) \}/gm)].filter((m) => m[1].split(', ').includes(name)).map((m) => m[2]);
+  const who = rule(CSS, '.who');
+  assert.equal(who.length, 2, 'the one of every width, and the one of a phone');
+  for (const r of who) assert.doesNotMatch(r, /nowrap|ellipsis|overflow: hidden|max-height/);
+  assert.match(who[0], /white-space: normal/, 'the bar has one line for all the rest');
+  assert.match(who[0], /min-width: 0/); assert.match(who[0], /overflow-wrap: break-word/);
+  // on a line beside the switch before the buttons leave it less than the longest role
+  const phone = CSS.slice(CSS.lastIndexOf('@media', CSS.indexOf('order: 4;')), CSS.indexOf('order: 4;'));
+  assert.ok(Number(/max-width: (\d+)px/.exec(phone)[1]) >= 700, phone.slice(0, 40));
+  // the airport picker gives way first, down to its least
+  assert.ok(Number(/\.finder\.airport \{ flex: 0 (\d+) /.exec(CSS)[1]) >= 10000);
 });
 
 test('a sentence with no French yet is shown in English, never blank and never half of it', async () => {

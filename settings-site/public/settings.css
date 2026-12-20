@@ -85,8 +85,9 @@ img, video, svg { display: block; max-width: 100%; }
 .brand-mark { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 9px; background: var(--navy-2); color: var(--amber); }
 .brand-word { font: 700 21px/1 var(--display); letter-spacing: -.01em; }
 .top-right { margin-left: auto; min-width: 0; display: flex; align-items: center; gap: 18px; font-size: 15px; color: #c9d6e4; white-space: nowrap; }
-.who { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-/* in a tight bar only the name of the person gets shorter */
+/* in a tight bar only who is signed in gets narrower: it goes on two or three
+   lines, the name and the role both whole (an ellipsis hid the role) */
+.who { min-width: 0; white-space: normal; overflow-wrap: break-word; line-height: 1.25; }
 .top .old-menu, #sign-out { flex: none; }
 .who b { color: #fff; font-weight: 600; }
 /* v24278 — back to the board: at every width, with its words */
@@ -103,7 +104,9 @@ kbd { display: inline-block; padding: 2px 8px; border: 1px solid #486787; border
 .finder { position: relative; flex: 1 1 auto; min-width: 0; }
 .finder > .icon { position: absolute; left: 12px; top: 50%; margin-top: -10px; color: var(--ink-2); pointer-events: none; z-index: 1; }
 .finder > input { width: 100%; padding-left: 40px; text-overflow: ellipsis; }
-.finder.airport { flex: 0 99 372px; min-width: 220px; }
+/* all the way down to its least before the name of the person gives a pixel: one
+   pixel would put the name on two lines */
+.finder.airport { flex: 0 99999 372px; min-width: 220px; }
 .finder.airport > input { height: 40px; min-height: 40px; background: var(--navy-2); border-color: #54708f; color: #fff; font-weight: 600; }
 .finder.airport > input::placeholder { color: #c9d6e4; font-weight: 400; }
 .finder.airport > .icon { color: #c9d6e4; }
@@ -456,12 +459,13 @@ img.broken { visibility: hidden; }
   .rows.order .actions { flex: 1 1 100%; }
   .choices { margin-left: 0; }
 }
-@media (max-width: 620px) {
+@media (max-width: 700px) {
   /* Back and Sign out on one line, the airport under them, then who is signed
-     in on a line of its own (beside the two, a long name broke letter by letter) */
+     in beside the two languages (beside the buttons, a long name broke letter by
+     letter) */
   .top-right { display: contents; }
   #sign-out { margin-left: auto; }
-  .who { order: 4; flex: 1 1 0; min-width: 0; font-size: 14px; color: #c9d6e4; white-space: nowrap; }
+  .who { order: 4; flex: 1 1 0; font-size: 14px; color: #c9d6e4; }
   .tongues { order: 5; }
 }
 @media (max-width: 480px) {

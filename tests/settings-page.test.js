@@ -245,7 +245,7 @@ async function open({ who = 'admin', section = 'look', signIn = true, more = nul
       await ui.settled(60);
     }
   };
-  if (signIn) { await ui.signIn(); await ui.until(() => !/Reading |Lecture /.test(ui.words()), 'the section to load'); }
+  if (signIn) { await ui.signIn(); await ui.until(() => !/Reading |Chargement /.test(ui.words()), 'the section to load'); }
   return ui;
 }
 
@@ -1390,7 +1390,8 @@ test('signed out, there is the sign-in box and nothing else; a wrong password sa
   assert.deepEqual(ui.api.sent, [], 'nothing is asked of the server before signing in');
   await ui.signIn('admin', 'wrong');
   await ui.until(() => ui.text('signin-line'), 'the answer');
-  assert.equal(ui.text('signin-line'), 'Wrong name or password.');
+  assert.equal(ui.text('signin-line'), 'Wrong user name or password.');
+  assert.match(ui.text('signin'), /User name/, 'it is the name they sign in with, and the box says so');
   assert.equal(ui.store.has('settings_session'), false);
 });
 
