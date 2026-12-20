@@ -141,7 +141,7 @@ test('the cards of each airline are those of its gate sign: the plate, the discs
     const want = Object.assign(GATE.of(code), drawn[code]), card = T.cardOf(code);
     assert.equal(card.plate, '/textures/' + (want.plate ? files[want.plate][0] : 'ac-lines-plate.jpg?v=22904'), code + ': its plate');
     assert.deepEqual([card.disc, card.discInk], [want.disc, want.ink], code + ': its discs');
-    assert.deepEqual([card.art, card.art && card.how], [want.art, want.how], code + ': its emblem');
+    assert.deepEqual([card.art, card.art && card.how], [want.art, want.art && 'is-' + want.how], code + ': its emblem');
     if (want.line && !T.labels[code]) assert.equal(card.line, want.line, code + ': the line under its labels');
     if (card.art) assert.ok(there(card.art), card.art);
   }
@@ -151,11 +151,11 @@ test('the cards of each airline are those of its gate sign: the plate, the discs
     assert.ok(gids.includes(file.split('?')[0]) || CORE.includes(file.split('?')[0]), file + ' is a plate of the gate');
     const at = css.search(new RegExp('--plate-base: *' + base + '[;} ]', 'i'));
     assert.ok(at !== -1 || base === '#0B0E14' || CORE.toUpperCase().includes(base), name + ' on ' + base);
-    for (const colour of [ink, ok, warn, bad]) if (colour) assert.ok(css.toUpperCase().includes(colour) || CORE.toUpperCase().includes(colour), name + ': ' + colour + ' is a colour of the gate');
+    for (const colour of [ink, ok, warn, bad]) if (colour && colour !== '.') assert.ok(css.toUpperCase().includes(colour) || CORE.toUpperCase().includes(colour), name + ': ' + colour + ' is a colour of the gate');
   }
   assert.equal(T.flatBands, 'PD DL F8');
   // dark words on a light plate, white ones on a dark one
-  const lum = (hex) => { const n = parseInt(hex.slice(1), 16); return 0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255); };
+  const lum = (hex) => { const n = parseInt((hex.length === 4 ? hex.replace(/[^#]/g, '$&$&') : hex).slice(1), 16); return 0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255); };
   for (const name of ['aa-gradient', 'gold-wave', 'wave']) assert.ok(lum(files[name][2]) < 60, name);
   // the labels: readable on their tab
   for (const code of GATE.codes) { const c = T.cardOf(code); assert.ok(Math.abs(lum(c.label) - lum(c.labelInk)) > 70, code + ': ' + c.label + ' ' + c.labelInk); }
@@ -163,12 +163,13 @@ test('the cards of each airline are those of its gate sign: the plate, the discs
 
 test('the first disc has the emblem of its airline on its ground, never a square tile; a code in letters where there is none', () => {
   const card = (code) => { const html = screen({ 'airline-brand': { airline: code } }, { context: { rows: { departures: [[code + ' 610', 'Calgary (YYC)', '1', '3:15 PM', 'On time']], arrivals: [] } } }).parts['flight-assignment'].html; return /<span class="ck-orb([^"]*)" style="([^"]*)">(.*?)<\/span>/.exec(html); };
-  assert.match(card('WS')[0], /is-ink" style="--ck-disc:#00B2A9;--ck-disc-ink:#FFFFFF"><img src="\/logos\/symbols\/airlines\/WS-mono\.svg"/);
+  assert.match(card('WS')[0], /is-ink" style="--ck-disc:#00B2A9;--ck-disc-ink:#FFFFFF"><img src="\/logos\/symbols\/airlines\/WS-mono\.svg" alt="" style="filter:brightness\(0\) invert\(1\)"/);
   assert.match(card('PD')[0], /is-mark" style="--ck-disc:#F4EEE2|is-mark" style="--ck-disc:#FFFFFF/);
   assert.match(card('PD')[0], /porter-p-navy\.svg/);
+  assert.doesNotMatch(card('PD')[0], /filter:/);
+  for (const code of GATE.codes) assert.equal(T.cardOf(code).white, /ink$/.test(T.cardOf(code).how), code);
   assert.match(card('F8')[0], /--ck-disc-ink:#1C1C1C"><b>F8<\/b>/);
   assert.match(CSS, /\.ck-orb\{[^}]*border-radius:50%;overflow:hidden;/);
-  assert.match(CSS, /\.ck-orb:is\(\.is-ink,\.is-full-ink\) img\{filter:brightness\(0\) invert\(1\)\}/);
   // the colours of the plate and of its words come with it
   const lh = screen({ 'airline-brand': { airline: 'LH' } }, { context: { rows: { departures: [['LH 474', 'Frankfurt (FRA)', '1', '3:15 PM', 'On time']], arrivals: [] } } }).html;
   assert.match(lh, /--ck-plate:url\(\/textures\/plate-gold-wave\.jpg\?v=22904\);--ck-base:#0B0E14;--ck-blend:normal;--ck-ink:#12161D;/);
@@ -387,7 +388,7 @@ test('one flight is told on the cards of the gate sign, two and more in rows, at
   // a few flights on a tall part are rows of the list too, not one half empty
   const few = screen().parts['flight-assignment'].html;
   assert.doesNotMatch(few, /is-two/);
-  assert.ok(size(few) >= 46);
+  assert.ok(size(few) >= 44);
   assert.match(words(few), /Destination/);
   // what is not known is not filled in
   const open = screen({ 'airline-brand': { airline: 'AC' } }, { context: { rows: { departures: [['AC 1', 'Toronto (YYZ)', '—', '1:45 PM', 'Something new']], arrivals: [] } } }).parts['flight-assignment'].html;

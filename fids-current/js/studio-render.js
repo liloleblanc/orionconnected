@@ -606,76 +606,72 @@
   // data/airline-colors.js). A point, or nothing more, is the rule: the plate of
   // fine lines in a shade of its colour, discs in its colour, white ink, its
   // tile of shared-names.js filling the disc, a line in its colour. An emblem:
-  // fill the whole disc, mark inside it in its own colours, ink inside it in
-  // white, full and full-ink from edge to edge, over for one whose own ring is
-  // the edge; then the file, or its emblem of shared-names.js. A dash: none.
+  // F fills the disc, M stands inside it in its own colours, I inside it in
+  // white, E and W the same two from edge to edge, O has a ring of its own for
+  // the edge; then its file (.svg, and ~ is the folder of the tiles), or with no
+  // file its emblem of shared-names.js. A dash: none, its code in letters.
   const CK_GATE = Object.freeze({
-    '0N': '. #FFFFFF #B01117', '2L': '. #FFFFFF #CF0018 mark/logos/symbols/airlines/2L.svg',
-    '3H': '. #FFFFFF #F1471D fill/logos/airlines/canadian-regional/airinuit-emblem.svg #4A4A4D', '3U': 'black-faint-waves',
-    '4C': '. #FFFFFF #1B0088 mark/logos/symbols/airlines/LA.svg', '4N': '. . #0F2A55 fill', '4T': '. #FFFFFF #222832 . #3FB3E2', '4Y': '. #FFFFFF #003E7B mark',
-    '5J': 'grey-wave . #1B2430', '5T': '. . . fill', '6E': '. #FFFFFF #001B94 mark/logos/symbols/airlines/6E.svg', '8P': 'grey-wave . . fill',
-    '9E': 'dl-waves #E01933 . fill/logos/airlines/us-major/delta-glossy-orb.png?v=23225', '9K': 'grey-wave #A6D5EC #1F4FA2 . #A6D5EC',
-    '9L': 'ac-front-black . . ink/logos/airlines/canadian/AC.TO.svg', '9M': 'black-faint-waves . . . #927635', '9X': 'grey-wave . . ink', A3: 'grey-wave',
-    AA: 'aa-gradient #FFFFFF #0078D2 mark', AC: 'ac-front-black . . ink/logos/airlines/canadian/AC.TO.svg', AD: 'grey-wave',
-    AF: 'af-navy-lines #FFFFFF #051039 mark/logos/airlines/european/air-france-emblem.svg?v=2', AH: 'grey-wave', AI: 'black-faint-waves', AK: 'grey-wave',
-    AM: '. #FFFFFF #0B2343 mark/logos/symbols/airlines/AM.svg', AN: '. #FFFFFF #313E64 mark/logos/airlines/us-regional/advanced-air-symbol-blue.png #97BEE5',
-    AR: 'grey-wave . . ink/logos/symbols/airlines/AR.svg', AS: 'teal-gold . . fill/logos/airline-tiles/ASA-orb-glossy.svg', AT: 'black-faint-waves . . . #B49360',
-    AV: 'grey-wave', AY: 'grey-wave', AZ: 'black-faint-waves', B6: 'grey-wave',
-    BA: '. #FFFFFF #2E5C99 mark/logos/airlines/european/british-airways-speedmarque.svg', BF: 'grey-wave . #1B2430', BG: 'black-faint-waves',
-    BI: 'black-faint-waves . . . #FFE600', BQ: 'black-faint-waves', BR: 'brown-layers', BT: '. #CDDA32 #152649', BW: '. #FFFFFF #813F98 mark',
-    BY: 'grey-wave . #1B2430', CA: '. #C6C6D1 #002569', CI: 'black-faint-waves',
-    CJ: '. #FFFFFF #2E5C99 mark/logos/airlines/european/british-airways-speedmarque.svg', CM: 'grey-wave', CS: '. . . mark', CX: 'brown-layers', CZ: 'grey-wave',
-    D7: 'grey-wave', D8: 'grey-wave . . -', DE: 'black-faint-waves . #111111', DI: 'grey-wave',
-    DL: 'dl-waves #E01933 . fill/logos/airlines/us-major/delta-glossy-orb.png?v=23225', DM: '. #FFFFFF #520E77 mark #FEC404', DY: 'grey-wave',
-    EC: 'grey-wave . #1B2430', EI: 'brown-layers', EK: 'black-fine-lines', ET: '. #FFFFFF #2E7D32 mark/logos/symbols/airlines/ET.svg', EW: 'black-faint-waves',
-    EY: 'grey-wave #BD8B13', F8: 'ac-lines-plate . #1C1C1C -', F9: 'black-faint-waves . . ink', FB: '. . #1B2430', FC: 'grey-wave', FD: 'grey-wave',
-    FI: '. #FFFFFF #001B71 mark/logos/airlines/european/icelandair-fin.svg', FJ: '. #FFFFFF #473729 mark/logos/symbols/airlines/FJ.svg',
-    FR: '. . #F1C933 mark/logos/symbols/airlines/FR.svg', G3: 'grey-wave . #1B2430', G4: 'black-faint-waves', G6: '. #FFFFFF #0096DB . #0096DB', GA: 'grey-wave',
-    GF: 'grey-wave', GM: '. . . mark', GS: 'grey-wave', H2: 'grey-wave', H8: 'grey-wave', HA: '. #FFFFFF #4B2D89 mark', HF: 'black-faint-waves . . . #BF5613',
+    '0N': '. #FFFFFF #B01117', '2L': '. #FFFFFF #CF0018 M/logos/symbols/airlines/2L',
+    '3H': '. #FFFFFF #F1471D F/logos/airlines/canadian-regional/airinuit-emblem #4A4A4D', '3U': 'black-faint-waves',
+    '4C': '. #FFFFFF #1B0088 M/logos/symbols/airlines/LA', '4N': '. . #0F2A55 F', '4T': '. #FFFFFF #222832 . #3FB3E2', '4Y': '. #FFFFFF #003E7B M',
+    '5J': 'grey-wave . #1B2430', '5T': '. . . F', '6E': '. #FFFFFF #001B94 M/logos/symbols/airlines/6E', '8P': 'grey-wave . . F',
+    '9E': 'dl-waves #E01933 . F/logos/airlines/us-major/delta-glossy-orb.png?v=23225', '9K': 'grey-wave #A6D5EC #1F4FA2 . #A6D5EC',
+    '9L': 'ac-front-black . . I/logos/airlines/canadian/AC.TO', '9M': 'black-faint-waves . . . #927635', '9X': 'grey-wave . . I', A3: 'grey-wave',
+    AA: 'aa-gradient #FFFFFF #0078D2 M', AC: 'ac-front-black . . I/logos/airlines/canadian/AC.TO', AD: 'grey-wave',
+    AF: 'af-navy-lines #FFFFFF #051039 M/logos/airlines/european/air-france-emblem.svg?v=2', AH: 'grey-wave', AI: 'black-faint-waves', AK: 'grey-wave',
+    AM: '. #FFFFFF #0B2343 M/logos/symbols/airlines/AM', AN: '. #FFFFFF #313E64 M/logos/airlines/us-regional/advanced-air-symbol-blue.png #97BEE5',
+    AR: 'grey-wave . . I/logos/symbols/airlines/AR', AS: 'teal-gold . . F~ASA-orb-glossy', AT: 'black-faint-waves . . . #B49360', AV: 'grey-wave', AY: 'grey-wave',
+    AZ: 'black-faint-waves', B6: 'grey-wave', BA: '. #FFFFFF #2E5C99 M/logos/airlines/european/british-airways-speedmarque', BF: 'grey-wave . #1B2430',
+    BG: 'black-faint-waves', BI: 'black-faint-waves . . . #FFE600', BQ: 'black-faint-waves', BR: 'brown-layers', BT: '. #CDDA32 #152649', BW: '. #FFFFFF #813F98 M',
+    BY: 'grey-wave . #1B2430', CA: '. #C6C6D1 #002569', CI: 'black-faint-waves', CJ: '. #FFFFFF #2E5C99 M/logos/airlines/european/british-airways-speedmarque',
+    CM: 'grey-wave', CS: '. . . M', CX: 'brown-layers', CZ: 'grey-wave', D7: 'grey-wave', D8: 'grey-wave . . -', DE: 'black-faint-waves . #111111', DI: 'grey-wave',
+    DL: 'dl-waves #E01933 . F/logos/airlines/us-major/delta-glossy-orb.png?v=23225', DM: '. #FFFFFF #520E77 M #FEC404', DY: 'grey-wave', EC: 'grey-wave . #1B2430',
+    EI: 'brown-layers', EK: 'black-fine-lines', ET: '. #FFFFFF #2E7D32 M/logos/symbols/airlines/ET', EW: 'black-faint-waves', EY: 'grey-wave #BD8B13',
+    F8: 'ac-lines-plate . #1C1C1C -', F9: 'black-faint-waves . . I', FB: '. . #1B2430', FC: 'grey-wave', FD: 'grey-wave',
+    FI: '. #FFFFFF #001B71 M/logos/airlines/european/icelandair-fin', FJ: '. #FFFFFF #473729 M/logos/symbols/airlines/FJ',
+    FR: '. . #F1C933 M/logos/symbols/airlines/FR', G3: 'grey-wave . #1B2430', G4: 'black-faint-waves', G6: '. #FFFFFF #0096DB . #0096DB', GA: 'grey-wave',
+    GF: 'grey-wave', GM: '. . . M', GS: 'grey-wave', H2: 'grey-wave', H8: 'grey-wave', HA: '. #FFFFFF #4B2D89 M', HF: 'black-faint-waves . . . #BF5613',
     HO: '. #FFFFFF #7C0044', HU: 'black-faint-waves', HV: 'grey-wave . #1B2430', HX: 'black-faint-waves #E60012', HY: '. #F8DA55 #254A88',
-    I2: 'black-faint-waves #DC1C2E', IB: 'black-faint-waves', JD: 'grey-wave #ED1C24', JJ: '. #FFFFFF #1B0088 mark/logos/symbols/airlines/LA.svg',
-    JL: 'black-faint-waves #E50012', JQ: 'grey-wave #FF5111', JU: '. #FFFFFF #0C2752 mark/logos/symbols/airlines/JU.svg', JV: '. #FFFFFF #910028',
-    JX: '. #FFFFFF #996A4E mark/logos/symbols/airlines/JX.svg', KC: '. #FFFFFF #1C2B4F mark/logos/symbols/airlines/KC.svg',
-    KE: 'grey-wave #FFFFFF #051766 over/logos/symbols/airlines/KE.svg', KG: 'black-faint-waves . . . #52A221', KL: 'brown-waves #009FD9 #072B45',
-    KM: 'black-faint-waves', KP: '. #FFFFFF #6C321A . #F2A41E', KQ: 'black-faint-waves', KU: '. #FFFFFF #1C2A5B mark/logos/symbols/airlines/KU.svg',
-    KX: 'grey-wave', LA: '. #FFFFFF #1B0088 mark/logos/symbols/airlines/LA.svg', LF: 'grey-wave . . . #0097D9',
-    LH: 'gold-wave . . full-ink/logos/symbols/airlines/LH.svg', LL: 'grey-wave . #1B2430 fill', LM: 'grey-wave',
-    LO: 'grey-wave #FFFFFF #252668 full/logos/symbols/airlines/LO.svg', LS: 'grey-wave', LY: '. #FFFFFF #1B358F mark', ME: 'black-faint-waves',
-    MF: 'grey-wave . . ink/logos/symbols/airlines/MF.svg', MH: '. #FFFFFF #174887 mark/logos/symbols/airlines/MH.svg', MO: 'grey-wave',
-    MQ: 'aa-gradient #FFFFFF #0078D2 mark/logos/airlines/us-major/american-flight-symbol.svg', MS: 'grey-wave', MX: 'grey-wave', N0: 'grey-wave #C0DBF9 #20417C',
-    NH: 'grey-wave', NO: 'grey-wave', NZ: '. . . fill/logos/airline-tiles/NZ-Emblem.svg', OB: 'grey-wave',
-    OH: 'aa-gradient #FFFFFF #0078D2 mark/logos/airlines/us-major/american-flight-symbol.svg', OM: 'grey-wave', OO: 'black-faint-waves', OS: 'black-faint-waves',
-    OU: 'grey-wave', OZ: '. #FFFFFF #E60013 mark/logos/symbols/airlines/OZ.svg', P6: 'black-faint-waves',
-    PB: '. #FCA404 #183677 ink/logos/airline-tiles/PB-arrow.svg?v=3', PC: 'grey-shapes . #323A47',
-    PD: 'pd-lines-gray #FFFFFF #152C53 mark/logos/airlines/canadian/porter/porter-p-navy.svg', PK: 'grey-wave', PR: '. #FFFFFF #001F60 mark/logos/symbols/airlines/PR.svg',
-    PT: 'aa-gradient #FFFFFF #0078D2 mark/logos/airlines/us-major/american-flight-symbol.svg', PX: 'grey-wave',
-    Q6: 'grey-wave . . fill/logos/airline-tiles/VOI.svg', QF: 'black-faint-waves . . ink/logos/symbols/airlines/QF-mono.svg',
-    QK: 'ac-front-black . . ink/logos/airlines/canadian/AC.TO.svg', QN: '. #FFFFFF #62142E', QR: 'wave #FFFFFF #5C0931', QS: 'grey-wave',
-    QX: 'teal-gold . . fill/logos/airline-tiles/ASA-orb-glossy.svg', QZ: 'grey-wave', RJ: 'black-faint-waves', RK: '. . #F1C933 mark/logos/symbols/airlines/FR.svg',
-    RO: 'grey-wave #FFFFFF #1E3A5F full/logos/symbols/airlines/RO.svg', RV: 'ac-front-black . . ink/logos/airlines/canadian/AC.TO.svg',
-    S4: 'grey-wave #6ECEF0 #002857', SA: 'grey-wave', SB: 'black-faint-waves #1D498A', SG: 'grey-wave', SK: 'grey-wave #2B3087', SN: 'black-faint-waves',
-    SP: '. #FCA404 #183677 ink/logos/airline-tiles/PB-arrow.svg?v=3', SQ: '. #1D4886', SV: 'black-faint-waves', SY: 'grey-wave', TB: 'grey-wave . #1B2430',
-    TG: '. #FFFFFF #330066 mark/logos/symbols/airlines/TG.svg', TK: '. . . fill/logos/symbols/airlines/TK.svg', TN: 'grey-wave . #1B2430',
-    TO: 'grey-wave . #1B2430', TP: 'grey-wave', TR: 'black-faint-waves . #000000', TS: 'ts-wing . . mark/logos/airline-tiles/TSC-star-white.svg',
-    U2: 'grey-wave . #1B2430', UA: 'blue-modern . . fill #69B3E7', UL: 'grey-wave . #1B2430', UP: 'black-faint-waves',
-    UX: 'black-faint-waves . . ink/logos/symbols/airlines/UX.svg', VA: 'black-faint-waves', VJ: 'black-faint-waves . . . #FBB612',
-    VL: '. #FFAD00 #05164D . #6E8BB7', VN: 'black-faint-waves', VS: 'black-faint-waves . . mark/logos/symbols/airlines/VS.svg', VY: 'grey-shapes . #4D4D4D',
-    W4: 'black-faint-waves', W6: 'black-faint-waves', WB: '. #F9E20E #1C4E9D', WG: 'grey-wave . #1B2430', WK: 'black-faint-waves', WL: 'grey-wave . . . #65A050',
-    WN: '. #FFFFFF #304CB2 mark/logos/symbols/airlines/WN.svg', WP: '. #FFFFFF #CD342B', WS: 'ws-arcs . . ink/logos/symbols/airlines/WS-mono.svg',
-    WT: '. #FFFFFF #CD342B', WY: 'black-faint-waves', X3: 'grey-wave . #1B2430', XC: 'grey-wave', XP: '. . . mark', XQ: 'grey-wave', XR: 'grey-wave',
-    XY: 'grey-wave . #1B2430', Y4: 'grey-wave', YN: '. #FDD49A #272626 . #FDD49A', YP: 'grey-wave', YV: 'grey-wave', Z0: 'grey-wave #C0DBF9 #20417C',
-    ZH: 'black-faint-waves', ZL: 'grey-wave', ZP: '. #FFFFFF #0033A1 full/logos/symbols/airlines/ZP.svg',
-    ZX: 'ac-front-black . . ink/logos/airlines/canadian/AC.TO.svg'
+    I2: 'black-faint-waves #DC1C2E', IB: 'black-faint-waves', JD: 'grey-wave #ED1C24', JJ: '. #FFFFFF #1B0088 M/logos/symbols/airlines/LA',
+    JL: 'black-faint-waves #E50012', JQ: 'grey-wave #FF5111', JU: '. #FFFFFF #0C2752 M/logos/symbols/airlines/JU', JV: '. #FFFFFF #910028',
+    JX: '. #FFFFFF #996A4E M/logos/symbols/airlines/JX', KC: '. #FFFFFF #1C2B4F M/logos/symbols/airlines/KC',
+    KE: 'grey-wave #FFFFFF #051766 O/logos/symbols/airlines/KE', KG: 'black-faint-waves . . . #52A221', KL: 'brown-waves #009FD9 #072B45', KM: 'black-faint-waves',
+    KP: '. #FFFFFF #6C321A . #F2A41E', KQ: 'black-faint-waves', KU: '. #FFFFFF #1C2A5B M/logos/symbols/airlines/KU', KX: 'grey-wave',
+    LA: '. #FFFFFF #1B0088 M/logos/symbols/airlines/LA', LF: 'grey-wave . . . #0097D9', LH: 'gold-wave . . W/logos/symbols/airlines/LH', LL: 'grey-wave . #1B2430 F',
+    LM: 'grey-wave', LO: 'grey-wave #FFFFFF #252668 E/logos/symbols/airlines/LO', LS: 'grey-wave', LY: '. #FFFFFF #1B358F M', ME: 'black-faint-waves',
+    MF: 'grey-wave . . I/logos/symbols/airlines/MF', MH: '. #FFFFFF #174887 M/logos/symbols/airlines/MH', MO: 'grey-wave',
+    MQ: 'aa-gradient #FFFFFF #0078D2 M/logos/airlines/us-major/american-flight-symbol', MS: 'grey-wave', MX: 'grey-wave', N0: 'grey-wave #C0DBF9 #20417C',
+    NH: 'grey-wave', NO: 'grey-wave', NZ: '. . . F~NZ-Emblem', OB: 'grey-wave', OH: 'aa-gradient #FFFFFF #0078D2 M/logos/airlines/us-major/american-flight-symbol',
+    OM: 'grey-wave', OO: 'black-faint-waves', OS: 'black-faint-waves', OU: 'grey-wave', OZ: '. #FFFFFF #E60013 M/logos/symbols/airlines/OZ', P6: 'black-faint-waves',
+    PB: '. #FCA404 #183677 I~PB-arrow.svg?v=3', PC: 'grey-shapes . #323A47', PD: 'pd-lines-gray #FFFFFF #152C53 M/logos/airlines/canadian/porter/porter-p-navy',
+    PK: 'grey-wave', PR: '. #FFFFFF #001F60 M/logos/symbols/airlines/PR', PT: 'aa-gradient #FFFFFF #0078D2 M/logos/airlines/us-major/american-flight-symbol',
+    PX: 'grey-wave', Q6: 'grey-wave . . F~VOI', QF: 'black-faint-waves . . I/logos/symbols/airlines/QF-mono', QK: 'ac-front-black . . I/logos/airlines/canadian/AC.TO',
+    QN: '. #FFFFFF #62142E', QR: 'wave #FFFFFF #5C0931', QS: 'grey-wave', QX: 'teal-gold . . F~ASA-orb-glossy', QZ: 'grey-wave', RJ: 'black-faint-waves',
+    RK: '. . #F1C933 M/logos/symbols/airlines/FR', RO: 'grey-wave #FFFFFF #1E3A5F E/logos/symbols/airlines/RO',
+    RV: 'ac-front-black . . I/logos/airlines/canadian/AC.TO', S4: 'grey-wave #6ECEF0 #002857', SA: 'grey-wave', SB: 'black-faint-waves #1D498A', SG: 'grey-wave',
+    SK: 'grey-wave #2B3087', SN: 'black-faint-waves', SP: '. #FCA404 #183677 I~PB-arrow.svg?v=3', SQ: '. #1D4886', SV: 'black-faint-waves', SY: 'grey-wave',
+    TB: 'grey-wave . #1B2430', TG: '. #FFFFFF #330066 M/logos/symbols/airlines/TG', TK: '. . . F/logos/symbols/airlines/TK', TN: 'grey-wave . #1B2430',
+    TO: 'grey-wave . #1B2430', TP: 'grey-wave', TR: 'black-faint-waves . #000000', TS: 'ts-wing . . M~TSC-star-white', U2: 'grey-wave . #1B2430',
+    UA: 'blue-modern . . F #69B3E7', UL: 'grey-wave . #1B2430', UP: 'black-faint-waves', UX: 'black-faint-waves . . I/logos/symbols/airlines/UX',
+    VA: 'black-faint-waves', VJ: 'black-faint-waves . . . #FBB612', VL: '. #FFAD00 #05164D . #6E8BB7', VN: 'black-faint-waves',
+    VS: 'black-faint-waves . . M/logos/symbols/airlines/VS', VY: 'grey-shapes . #4D4D4D', W4: 'black-faint-waves', W6: 'black-faint-waves', WB: '. #F9E20E #1C4E9D',
+    WG: 'grey-wave . #1B2430', WK: 'black-faint-waves', WL: 'grey-wave . . . #65A050', WN: '. #FFFFFF #304CB2 M/logos/symbols/airlines/WN', WP: '. #FFFFFF #CD342B',
+    WS: 'ws-arcs . . I/logos/symbols/airlines/WS-mono', WT: '. #FFFFFF #CD342B', WY: 'black-faint-waves', X3: 'grey-wave . #1B2430', XC: 'grey-wave', XP: '. . . M',
+    XQ: 'grey-wave', XR: 'grey-wave', XY: 'grey-wave . #1B2430', Y4: 'grey-wave', YN: '. #FDD49A #272626 . #FDD49A', YP: 'grey-wave', YV: 'grey-wave',
+    Z0: 'grey-wave #C0DBF9 #20417C', ZH: 'black-faint-waves', ZL: 'grey-wave', ZP: '. #FFFFFF #0033A1 E/logos/symbols/airlines/ZP',
+    ZX: 'ac-front-black . . I/logos/airlines/canadian/AC.TO'
   });
+  const CK_HOW = Object.freeze({ F: 'is-fill', M: 'is-mark', I: 'is-ink', E: 'is-full', W: 'is-full-ink', O: 'is-over' });
   // The plates (textures/): the file, the colour under it, the ink of the
-  // words, then of On time, Delayed and Cancelled (css/display-overrides.css).
+  // words (a point: white), then of On time, Delayed and Cancelled
+  // (css/display-overrides.css).
   const CK_PLATES = Object.freeze({
     'ac-front-black': 'ac-front-black.jpg?v=22905 #0B0E14', 'ac-lines-plate': 'ac-lines-plate.jpg?v=23130 #101214',
     'aa-gradient': 'plate-aa-gradient.jpg?v=23098 #7BA5BE #002745 #056F4A #B45309 #A51D1D', 'af-navy-lines': 'plate-af-navy-lines.jpg?v=24215 #051039',
     'black-faint-waves': 'plate-black-faint-waves.jpg?v=24155 #0E0F11', 'black-fine-lines': 'plate-black-fine-lines.jpg?v=24155 #161616',
     'blue-modern': 'plate-blue-modern.jpg?v=22904 #0B0E14', 'brown-layers': 'plate-brown-layers.jpg?v=24155 #291A0D', 'brown-waves': 'plate-brown-waves.jpg?v=24155 #2E1D0A',
     'dl-waves': 'plate-dl-waves.jpg?v=23112 #061152', 'gold-wave': 'plate-gold-wave.jpg?v=22904 #0B0E14 #12161D #056F4A #E8A400 #A51D1D',
-    'grey-shapes': 'plate-grey-shapes.jpg?v=24155 #37343A #FFFFFF #5CDCAD #FBBF24 #FBB6B6', 'grey-wave': 'plate-grey-wave.jpg?v=24155 #3E403F #FFFFFF #34D399 #FBBF24 #FA9E9E',
+    'grey-shapes': 'plate-grey-shapes.jpg?v=24155 #37343A . #5CDCAD #FBBF24 #FBB6B6', 'grey-wave': 'plate-grey-wave.jpg?v=24155 #3E403F . #34D399 #FBBF24 #FA9E9E',
     'pd-lines-gray': 'plate-pd-lines-gray.jpg?v=23128 #313C50', 'teal-gold': 'plate-teal-gold.jpg?v=22904 #0B0E14', 'ts-wing': 'plate-ts-wing.jpg?v=23003 #12192A',
     wave: 'plate-wave.jpg?v=22904 #0B0E14 #12161D #056F4A #E8A400 #A51D1D', 'ws-arcs': 'plate-ws-arcs.jpg?v=23021 #0E2438'
   });
@@ -683,7 +679,7 @@
   // words: top, foot, words, and the line where it is another one.
   const CK_LABELS = Object.freeze({
     AC: '#CFCBC2 #B6B1A7 #14171B', QK: '#CFCBC2 #B6B1A7 #14171B', RV: '#CFCBC2 #B6B1A7 #14171B', WS: '#003366 #003366 #FFFFFF #FFFFFF', PD: '#F4EEE2 #E7DECB #152C53',
-    F8: '#8CFF9E #6FE886 #0E1512', AF: '#FFFFFF #EEF2F7 #051039', DL: '#003366 #003366 #FFFFFF #C8102E'
+    F8: '#8CFF9E #6FE886 #0E1512', AF: '#FFF #EEF2F7 #051039', DL: '#003366 #003366 #FFFFFF #C8102E'
   });
   // The gates whose band has no folds in its paper.
   const CK_FLAT_BANDS = 'PD DL F8';
@@ -890,15 +886,14 @@
     const label = (ownValue(CK_LABELS, code) || '').split(' ');
     // a label in a light colour is drawn darker, so its white words are read
     const lane = ckLum(accent) > 170 ? ckMix(accent, '#141A14', 0.45) : accent;
-    const art = at(3, 'fill');
-    const slash = art.indexOf('/');
-    const how = slash === -1 ? art : art.slice(0, slash);
+    const art = at(3, 'F'), how = ownValue(CK_HOW, art.charAt(0)) || '', file = art.slice(1);
     const named = own[3] && own[3] !== '.';   // an emblem, else its tile
-    const shared = page && ownValue(named ? page.FIDS_SHARED_EMBLEM : page.FIDS_SHARED_TILE, code);
+    const tiles = page && page.FIDS_SHARED_TILE || {};
+    const shared = file ? (file.charAt(0) === '~' ? String(tiles.AC || '').replace(/[^/]*$/, '') + file.slice(1) : file) + (/\.[a-z]{3}(\?|$)/.test(file) ? '' : '.svg') : page && ownValue(named ? page.FIDS_SHARED_EMBLEM : tiles, code);
     return {
       plate: '/textures/' + (plate[0] || 'ac-lines-plate.jpg?v=22904'), base: plate[1] || ckMix(accent, '#0B0E14', 0.66), blend: plate[0] ? 'normal' : 'screen',
-      ink: plate[2] || '#FFFFFF', good: plate[3] || '#34D399', warn: plate[4] || '#FBBF24', bad: plate[5] || '#F87171',
-      disc: at(1, accent), discInk: at(2, '#FFFFFF'), how: how === '-' ? '' : how, art: how === '-' ? '' : slash !== -1 ? art.slice(slash) : typeof shared === 'string' ? shared : '',
+      ink: plate[2] && plate[2] !== '.' ? plate[2] : '#FFFFFF', good: plate[3] || '#34D399', warn: plate[4] || '#FBBF24', bad: plate[5] || '#F87171',
+      disc: at(1, accent), discInk: at(2, '#FFFFFF'), how: how, white: how === 'is-ink' || how === 'is-full-ink', art: how && typeof shared === 'string' ? shared : '',
       label: label[0] || lane, labelEnd: label[1] || lane, labelInk: label[2] || '#FFFFFF', line: label[3] || at(4, lane)
     };
   }
@@ -1340,13 +1335,14 @@
       }
       if (next && (!best || (next.fits && (!best.fits || next.px > best.px)))) best = next;
     }
-    // a few flights on a tall part: the airport under its city, then one line
-    // more, where it makes them larger
-    const under = best && best.lines === 1 && !best.under && best.fits && best.rowH >= ROOM[1] ? plan(1, best.count, true) : null;
-    if (under && under.fits && under.px >= best.px * 1.08) best = under;
+    // a few flights on a tall part: one line more where it makes them larger. In
+    // place of two lines the airport goes under its city, where that is as large
+    // within a little: the rows of the list, not one that is empty in its middle.
     for (let lines = best ? best.lines + 1 : 4; lines <= 3 && best.fits && best.rowH >= ROOM[lines - 1]; lines += 1) {
       const next = plan(lines, best.count);
-      if (next && next.fits && next.px >= best.px * 1.15) best = next;
+      if (!next || !next.fits || next.px < best.px * 1.15) continue;
+      const under = lines === 2 ? plan(1, best.count, true) : null;
+      best = under && under.fits && under.px * 1.15 >= next.px ? under : next;
     }
     if (!best) best = { lines: 1, two: false, count: 1, px: 30, rowH: box.h - HEADROW, small: 30, first: 220, time: 150, gate: 120, status: 200, flights: [ckFlight(list[0], context, many)] };
     const px = function (n) { return 'calc(' + n.toFixed(1) + ' * var(--dp))'; };
@@ -1384,8 +1380,8 @@
     // the first disc: the emblem of its airline as its gate sign has it there,
     // or its code in letters
     const own = ckGate(flight.code);
-    const emblem = { style: '--ck-disc:' + own.disc + ';--ck-disc-ink:' + own.discInk, cls: own.art ? ' is-' + own.how : '',
-      html: own.art ? '<img src="' + escapeHTML(own.art) + '" alt="" onerror="this.style.visibility=\'hidden\'">' : '<b>' + escapeHTML(flight.code) + '</b>' };
+    const emblem = { style: '--ck-disc:' + own.disc + ';--ck-disc-ink:' + own.discInk, cls: own.art ? ' ' + own.how : '',
+      html: own.art ? '<img src="' + escapeHTML(own.art) + '" alt=""' + (own.white ? ' style="filter:brightness(0) invert(1)"' : '') + ' onerror="this.style.visibility=\'hidden\'">' : '<b>' + escapeHTML(flight.code) + '</b>' };
     // a change is told on the tab too, as on the gate sign
     const late = flight.state === 'late', moved = late || flight.state === 'off' || flight.state === 'away';
     const good = statusClass(flight.raw);

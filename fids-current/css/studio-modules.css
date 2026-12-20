@@ -328,12 +328,12 @@
 .ck-orb::after{content:"";position:absolute;inset:0;border-radius:50%;background:radial-gradient(ellipse 72% 40% at 50% 14%,rgba(255,255,255,.34),transparent);box-shadow:inset 0 -.08em .16em rgba(0,0,0,.26)}
 .ck-orb .ck-ico{font-size:.62em}
 .ck-orb b{font-size:.36em;font-weight:800;line-height:1}
-/* an emblem: filling the disc, or inside it in its own colours or in white */
+/* an emblem: filling the disc, or inside it (in white only where the gate sign
+   of that airline has it so: studio-render.js, CK_GATE) */
 .ck-orb img{display:block;width:75%;height:75%;object-fit:contain}
 .ck-orb.is-fill img{width:100%;height:100%;object-fit:cover}
 .ck-orb:is(.is-full,.is-full-ink) img{width:100%;height:100%}
 .ck-orb.is-over img{width:105.5%;height:105.5%}
-.ck-orb:is(.is-ink,.is-full-ink) img{filter:brightness(0) invert(1)}
 .ck-label{position:absolute;inset-inline-start:calc((var(--ck-orb) + 30) * var(--dp));inset-inline-end:0;top:0;height:calc(var(--ck-tab) * var(--dp));display:flex;align-items:center;padding:0 .5em;font-size:3em;font-weight:800;line-height:1.1;white-space:nowrap;background:linear-gradient(180deg,var(--ck-label),var(--ck-label-end));border-bottom:calc(3 * var(--dp)) solid var(--ck-label-line);border-start-start-radius:calc(8 * var(--dp));color:var(--ck-label-ink)}
 /* a delay, a cancellation, a diversion: the tab of the gate sign turns amber */
 .ck-label.is-note{background:#F5A623;border-bottom-color:#F5A623;color:#14213A}
