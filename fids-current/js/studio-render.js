@@ -1120,35 +1120,38 @@
     const HEAD = 30, HEADROW = 50, PAD = 24, GAP = 28;
     // The largest type at which the widest of the rows fits. In a narrow part
     // (an upright TV) a flight is two lines: what it is, when and where, then
-    // the city and the status.
-    const plan = function (two, count) {
+    // the city and the status; three where a long city leaves the status no
+    // room beside it.
+    const plan = function (lines, count) {
+      const two = lines > 1;
       const flights = list.slice(0, count).map(function (row) { return ckFlight(row, context, many); });
       const rowH = (box.h - HEADROW) / count;
       const widest = function (read) { return Math.max.apply(null, flights.map(read)); };
-      const head = function (key) { return ckTogether(heads[key]) * HEAD + 4; };
+      const roomy = function (wide) { return wide * 1.03 + 4; };   // what a letter may be wider than its measure
+      const head = function (key) { return ckTogether(heads[key]) * HEAD; };
       const small = function (px) { return Math.max(30, two ? px * 0.8 : Math.min(px * 0.8, rowH * 0.37)); };
-      for (let px = Math.floor(Math.min(rowH * (two ? 0.3 : 0.54), 84)); px >= 30; px -= 1) {
+      for (let px = Math.floor(Math.min(rowH * [0.54, 0.3, 0.235][lines - 1], 84)); px >= 30; px -= 1) {
         const name = widest(function (f) { return f.lettering ? 6.6 : f.name ? Math.min(9, ckEms(f.name)) : 0; });
         const who = px * (1.8 + (name ? name + 0.45 : 0) + widest(function (f) { return ckEms(f.number); }));
         const city = function (f) { return ckEms(f.city) * px + (f.sub ? (ckEms(f.sub) + 0.75) * Math.max(30, px * 0.8) : 0) + (f.iata ? (ckEms(f.iata) + 0.95) * px : 0); };
-        const time = Math.max(head('time'), widest(function (f) { return ckEms(f.time) * px + (f.half ? (ckEms(f.half) + 0.16) * Math.max(30, px * 0.6) : 0); }));
-        const gate = Math.max(head('gate'), widest(function (f) { return ckEms(f.gate || '—') * px; }));
+        const time = roomy(Math.max(head('time'), widest(function (f) { return ckEms(f.time) * px + (f.half ? (ckEms(f.half) + 0.16) * Math.max(30, px * 0.6) : 0); })));
+        const gate = roomy(Math.max(head('gate'), widest(function (f) { return ckEms(f.gate || '—') * px; })));
         const said = function (f) { return two ? ckTogether(f.status) * small(px) : ckLongest(f.status) * (f.status.length > 1 ? small(px) : px * 0.92); };
-        const status = Math.max(head('status'), widest(said));
-        const first = Math.max(who, head('who'));
-        const total = PAD * 2 + (two ? Math.max(first + time + gate + GAP * 2, widest(function (f) { return city(f) + GAP * 1.4 + said(f); }))
-          : first + Math.max(widest(city), head('city')) + time + gate + status + GAP * 4);
-        if (total <= box.w || px === 30) return { two: two, count: count, px: px, rowH: rowH, small: small(px), first: first, time: time, gate: gate, status: status, flights: flights, fits: total <= box.w };
+        const status = roomy(Math.max(head('status'), widest(said)));
+        const first = roomy(Math.max(who, head('who')));
+        const total = PAD * 2 + (two ? Math.max(first + time + gate + GAP * 2, widest(function (f) { return lines > 2 ? roomy(Math.max(city(f), said(f))) : roomy(city(f)) + GAP * 1.4 + roomy(said(f)); }))
+          : first + roomy(Math.max(widest(city), head('city'))) + time + gate + status + GAP * 4);
+        if (total <= box.w || px === 30) return { lines: lines, two: two, count: count, px: px, rowH: rowH, small: small(px), first: first, time: time, gate: gate, status: status, flights: flights, fits: total <= box.w };
       }
       return null;
     };
     const slotsOf = function (room) { return Math.min(CHECKIN_FLIGHTS_MAX, list.length, Math.max(1, Math.floor((box.h - HEADROW + 1) / room))); };
-    let best = plan(false, slotsOf(88));
-    if (!best || !best.fits || best.px < 36) {
-      const two = plan(true, slotsOf(132));
-      if (two && (!best || !best.fits || (two.fits && two.px > best.px))) best = two;
+    let best = null;
+    for (let lines = 1; lines <= 3 && !(best && best.fits && best.px >= 36); lines += 1) {
+      const next = plan(lines, slotsOf([88, 132, 156][lines - 1]));
+      if (next && (!best || (next.fits && (!best.fits || next.px > best.px)))) best = next;
     }
-    if (!best) best = { two: false, count: 1, px: 30, rowH: box.h - HEADROW, small: 30, first: 220, time: 150, gate: 120, status: 200, flights: [ckFlight(list[0], context, many)] };
+    if (!best) best = { lines: 1, two: false, count: 1, px: 30, rowH: box.h - HEADROW, small: 30, first: 220, time: 150, gate: 120, status: 200, flights: [ckFlight(list[0], context, many)] };
     const px = function (n) { return 'calc(' + n.toFixed(1) + ' * var(--dp))'; };
     const tracks = (best.two ? ['minmax(0,1fr)', px(best.time), px(best.gate)] : [px(best.first), 'minmax(0,1fr)', px(best.time), px(best.gate), px(best.status)]).join(' ');
     const headHTML = function (key, end) { return '<span class="ck-h' + (end ? ' ck-h-end' : '') + '" data-fit' + group('heads') + '>' + ckSide(heads[key]) + '</span>'; };
@@ -1159,9 +1162,9 @@
         '<span class="ck-gate' + (flight.gate ? '' : ' is-none') + '" data-field="gate" data-fit' + group('gate') + '>' + escapeHTML(flight.gate || '—') + '</span>';
       const status = '<span class="ck-status' + (flight.status.length > 1 ? ' is-pair' : '') + '" data-field="status" data-fit' + group('status') + '>' + (best.two ? ckSide(flight.status) : ckStack(flight.status)) + '</span>';
       return '<div class="ck-row' + (flight.state ? ' is-' + flight.state : '') + (index % 2 ? ' is-even' : '') + rowSceneClass(context, flight.raw) + '">' +
-        (best.two ? '<div class="ck-line-one">' + who + when + '</div><div class="ck-line-two">' + city + status + '</div>' : who + city + when + status) + '</div>';
+        (best.two ? '<div class="ck-line-one">' + who + when + '</div><div class="ck-line-two">' + city + (best.lines > 2 ? '</div><div class="ck-line-two">' : '') + status + '</div>' : who + city + when + status) + '</div>';
     }).join('');
-    return open((best.two ? ' is-two' : '') + (many ? ' is-all' : ''), '--ck-px:' + best.px + ';--ck-small:' + best.small.toFixed(1) + ';--ck-tracks:' + tracks + ';--ck-lines:' + Math.max(best.px * 0.3, best.rowH * 0.1).toFixed(1) + ';') +
+    return open((best.two ? ' is-two' : '') + (many ? ' is-all' : ''), '--ck-px:' + best.px + ';--ck-small:' + best.small.toFixed(1) + ';--ck-tracks:' + tracks + ';--ck-lines:' + (best.lines > 2 ? Math.max(best.px * 0.16, best.rowH * 0.05) : Math.max(best.px * 0.3, best.rowH * 0.1)).toFixed(1) + ';') +
       '<div class="ck-cols">' + headHTML('who') + (best.two ? '' : headHTML('city')) + headHTML('time') + headHTML('gate', best.two) + (best.two ? '' : headHTML('status', true)) + '</div>' + rows + '</div>';
   }
 
