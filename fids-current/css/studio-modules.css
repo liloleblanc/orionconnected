@@ -147,6 +147,40 @@
 .bh-panel .bh-label{font-size:2.8em;font-weight:800;letter-spacing:.06em;line-height:1.2}
 .bh-panel .bh-flight{margin:.25em 0;font-size:4.4em;line-height:1.12;font-weight:700}
 
+/* ── CHECK-IN (v24277) ─────────────────────────────────────────────────────
+   White lettering on the dark ground of the boards. The header: the logo
+   140, the airline 80 (an airport 60), the clock 64, the counters 32. A row
+   of flights: 34 to 44 by the height it has (studio-render.js), its logo one
+   and a half of that. A counter: its number 80, Open or Closed 30 (56 and 28
+   when the counters stand in two lines), a closed one greyed. The place of a queue line nobody typed is a dashed box, in the
+   editor only. The two sides of the header have 10 above and below: glyphs
+   stand past a tight line, and without it fitText took the clock for one
+   that does not fit and drew it at 38. */
+.ck-head{height:100%;display:flex;align-items:center;justify-content:space-between;gap:4em;padding:0 calc(38 * var(--dp));background:#0b1d31;color:#fff;border-bottom:calc(3 * var(--dp)) solid #24476d;overflow:hidden}
+.ck-who{flex:1 1 auto;min-width:0;max-height:100%;padding:1em 0;display:flex;align-items:center;gap:3em}
+.ck-logo{flex:none;width:14em;height:14em;display:grid;place-items:center;border-radius:2em;overflow:hidden}
+.ck-logo img{width:100%;height:100%;object-fit:contain}
+.ck-names{min-width:0}
+.ck-name{display:block;font-size:8em;font-weight:800;line-height:1.05}
+.ck-name.is-airport{font-size:6em}
+.ck-place{display:block;margin-top:.3em;color:#cfe3f5;font-size:2.8em;font-weight:600;line-height:1.15}
+.ck-now{flex:none;max-width:45%;max-height:100%;padding:1em 0;text-align:end}
+.ck-clock{display:block;font-size:6.4em;font-weight:800;line-height:1.05;white-space:nowrap}
+.ck-range{display:block;margin-top:.25em;color:#6cc7ff;font-size:3.2em;font-weight:700;line-height:1.15}
+.ck-flights{height:100%;display:flex;flex-direction:column;background:#0a1a2c;border-radius:.6em;overflow:hidden}
+.ck-flights .fx-logo{width:1.5em;height:1.5em}
+.ck-counters{height:100%;display:grid;gap:calc(12 * var(--dp))}
+.ck-counter{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.3em;min-width:0;min-height:0;padding:0 .8em;border:1px solid #24476d;border-radius:.6em;background:#0e2236;color:#fff;overflow:hidden}
+.ck-counters.is-low .ck-counter{flex-direction:row;gap:2em}
+.ck-counter b{font-size:8em;font-weight:800;line-height:1.05}
+.ck-counters.is-low b{font-size:5.6em}
+.ck-counter small{font-size:3em;font-weight:800;line-height:1.15;white-space:nowrap}
+.ck-counters.is-low small{font-size:2.8em}
+.ck-counter.is-open small{color:#39d98f}
+.ck-counter.is-closed{background:#0a1524;border-color:#1b3350}
+.ck-counter.is-closed b,.ck-counter.is-closed small{color:#9db4cf}
+.mod-band.ck-example{border-style:dashed;background:transparent;color:#9db4cf}
+
 /* the baggage office (ramp, transfers, belt health, the passenger
    preview): headings 40 and 52, lines 28, labels 24 (its canvas is 2560
    wide: on a 1920 screen 30, 39, 21 and 18) */

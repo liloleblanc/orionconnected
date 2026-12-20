@@ -124,7 +124,7 @@ test('a screen that cannot reach the registry keeps showing its code', () => {
 test('the handover goes to the board that was assigned', () => {
   const at = PAGE.indexOf('function boardUrl');
   const body = PAGE.slice(at, PAGE.indexOf('\n  }', at));
-  assert.match(body, /a\.board === 'fids' \? 'fids\.html'/);
+  assert.match(body, /a\.board === 'fids' \|\| a\.board === 'checkin' \? 'fids\.html'/);
   assert.match(body, /a\.board === 'bids' \? 'bids\.html'/);
   assert.match(body, /'gids\.html'/, 'gate board is the default');
   assert.match(body, /ap=' \+ encodeURIComponent\(a\.airport\)/);

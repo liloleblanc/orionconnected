@@ -62,11 +62,11 @@
       { type: 'oversize-message', label: 'Oversize message', description: 'Passenger direction', legacyType: 'message', keepSafe: false, layout: { x: 0, y: 90, w: 100, h: 10 } }
     ],
     checkin: [
-      { type: 'airline-brand', label: 'Airline brand', description: 'Logo, colours and typography', keepSafe: false, layout: { x: 0, y: 0, w: 100, h: 20 } },
-      { type: 'flight-assignment', label: 'Flight assignment', description: 'DCS / AODB binding', layout: { x: 2, y: 24, w: 96, h: 22 } },
-      { type: 'counter-status', label: 'Counter status', description: 'Open, closed, priority and bag drop', layout: { x: 2, y: 50, w: 96, h: 26 } },
-      { type: 'queue-guidance', label: 'Queue guidance', description: 'Wait time and lane direction', layout: { x: 2, y: 80, w: 58, h: 16 } },
-      { type: 'passenger-message', label: 'Passenger message', description: 'Nine languages and RTL', legacyType: 'message', layout: { x: 62, y: 80, w: 36, h: 16 } }
+      { type: 'airline-brand', label: 'Airline', description: 'The logo and name of the airline, and the clock', keepSafe: false, layout: { x: 0, y: 0, w: 100, h: 20 } },
+      { type: 'flight-assignment', label: 'Next flights', description: 'The next departures of the airline', layout: { x: 2, y: 22, w: 96, h: 35 } },
+      { type: 'counter-status', label: 'Counters', description: 'Which counters are open or closed', layout: { x: 2, y: 59.5, w: 96, h: 18 } },
+      { type: 'queue-guidance', label: 'Queue message', description: 'Your own words for the queue; with none, the TV shows nothing here', layout: { x: 2, y: 90.5, w: 96, h: 8 } },
+      { type: 'passenger-message', label: 'Passenger message', description: 'A line for the passengers, in all nine languages', legacyType: 'message', layout: { x: 2, y: 80, w: 96, h: 8.5 } }
     ],
     baggage: [
       { type: 'airport-header', label: 'Airport header', description: 'Logo, title and clock', keepSafe: false, layout: { x: 0, y: 0, w: 100, h: 18 } },

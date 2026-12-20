@@ -484,30 +484,153 @@
     return '<div class="mod-band" data-fit><b>' + title + '</b><span>' + body + '</span></div>';
   }
 
-  function airlineBrandContent(module, context) {
-    const airline = escapeHTML(module.props.airline || 'AIR CANADA');
-    const counters = escapeHTML(module.props.counters || TF('countersRange', context, { RANGE: '01–04' }).toLocaleUpperCase());
-    return '<div class="mod-header mod-checkin" data-fit><div><h2>' + airline + '</h2><small>' + escapeHTML(context.airport.name || '') + '</small></div><div></div><div><h2>' + counters + '</h2><small>' + escapeHTML(context.clock.time) + '</small></div></div>';
-  }
+  // ── CHECK-IN: ONLY WHAT IS KNOWN (v24277) ───────────────────────────────
+  // A check-in screen named Air Canada when nobody had picked an airline,
+  // put the first departure of any airline under that name, called every
+  // counter open, and gave a waiting time that nothing measures. Now:
+  //   - the airline is the one staff picked (props.airline, its two-letter
+  //     code; an older design may hold a name, shown as it was typed). None
+  //     picked is all the airlines, under the name of the airport;
+  //   - the flights are the next departures of that airline, from the rows of
+  //     the screen, and a line of the store says when there are none;
+  //   - the counters are the ones staff gave (counterFrom to counterTo; the
+  //     count of an older design is 1 to n), closed where staff closed them
+  //     (closedCounters);
+  //   - a line about the queue is what staff typed. With nothing typed it is
+  //     not drawn: the editor alone shows where it goes, with no number.
+  const COUNTERS_MAX = 12;       // on one screen (the server keeps the same)
+  const CHECKIN_FLIGHTS_MAX = 4;
 
-  function flightAssignmentContent(module, context) {
-    const departure = firstRow(context, 'departures');
-    return '<div class="mod-dark-panel" data-fit><h2>' + escapeHTML(departure[0]) + ' · ' + escapeHTML(departure[1]) + ' · ' + escapeHTML(displayTime(departure[3], context)) + '</h2><span class="' + statusClass(departure[4]) + '">' + escapeHTML(statusText(departure[4], context).toLocaleUpperCase()) + '</span></div>';
-  }
-
-  function counterStatusContent(module, context) {
-    const count = Math.min(8, Math.max(2, Number(module.props.counters) || 4));
-    const cells = [];
-    const open = escapeHTML(TU('counterOpen', context));
-    for (let index = 1; index <= count; index += 1) {
-      cells.push('<div><b>' + String(index).padStart(2, '0') + '</b><small>' + open + '</small></div>');
+  /** null for all the airlines, else { code, name } (code '' for a typed name). */
+  function airlineOf(value) {
+    const text = String(value == null ? '' : value).trim();
+    if (!text) return null;
+    const code = text.toUpperCase();
+    if (/^([A-Z]{2}|[A-Z][0-9]|[0-9][A-Z])$/.test(code)) {
+      const name = page ? ownValue(page.FIDS_SHARED_AIRLINE, code) : undefined;
+      return { code: code, name: typeof name === 'string' ? name.trim() : '' };
     }
-    return '<div class="mod-counters" data-fit style="grid-template-columns:repeat(' + count + ',1fr)">' + cells.join('') + '</div>';
+    return { code: '', name: text };
+  }
+
+  /** The rows of an airline. A typed name that no airline has filters nothing. */
+  function rowsOfAirline(rows, airline) {
+    if (!airline) return rows;
+    if (airline.code) return rows.filter(function (row) { return airlineCode(row[0]) === airline.code; });
+    const wanted = airline.name.toLowerCase();
+    const names = page && page.FIDS_SHARED_AIRLINE || {};
+    if (!Object.keys(names).some(function (code) { return String(names[code]).trim().toLowerCase() === wanted; })) return rows;
+    return rows.filter(function (row) { return airlineFromFlight(row[0]).name.toLowerCase() === wanted; });
+  }
+
+  function counterNumber(value) {
+    const number = Math.round(Number(value));
+    return value !== undefined && value !== null && value !== '' && number >= 1 && number <= 99 ? number : null;
+  }
+
+  /** The counters of the screen, { from, to }: 12 at most. */
+  function counterRange(props) {
+    let from = counterNumber(props.counterFrom);
+    let to = counterNumber(props.counterTo);
+    if (from === null && to === null) return { from: 1, to: Math.min(8, Math.max(2, Math.round(Number(props.counters)) || 4)) };
+    if (from === null) from = Math.max(1, to - COUNTERS_MAX + 1);
+    if (to === null) to = from;
+    if (to < from) { const first = to; to = from; from = first; }
+    return { from: from, to: Math.min(to, from + COUNTERS_MAX - 1) };
+  }
+
+  // What the parts of a check-in screen share: the airline picked on its
+  // header, the counters under it, and the departures of that airline, which
+  // are also the ones its {flight...} words tell of.
+  function checkinContext(modules, context) {
+    const brand = modules.find(function (module) { return module.type === 'airline-brand' && module.props && module.props.airline; });
+    const desks = modules.find(function (module) { return module.type === 'counter-status'; });
+    const airline = airlineOf(brand && brand.props.airline);
+    const rows = context.rows || {};
+    const departures = rows.departures || [];
+    return Object.assign({}, context, {
+      checkin: { airline: airline, counters: desks ? counterRange(desks.props || {}) : null, departures: departures },
+      rows: Object.assign({}, rows, { departures: rowsOfAirline(departures, airline) })
+    });
+  }
+
+  function airlineBrandContent(module, context) {
+    const airline = airlineOf(module.props.airline);
+    const airport = context.airport.name || TF('airportNamed', context, { IATA: context.airport.iata });
+    // a code the boards have no name for is never shown bare
+    const name = airline ? airline.name : '';
+    const art = name ? airlineArt(airline.code) : '';
+    const range = context.checkin && context.checkin.counters;
+    const counters = module.props.counters ? resolveTokens(module.props.counters, context)
+      : range && range.to > range.from ? escapeHTML(TF('countersRange', context, { RANGE: range.from + '–' + range.to })) : '';
+    return '<div class="ck-head"><div class="ck-who" data-fit>' +
+      (art ? '<span class="ck-logo"><img src="' + escapeHTML(art) + '" alt="" onerror="this.parentNode.style.display=\'none\'"></span>' : '') +
+      '<div class="ck-names"><b class="ck-name' + (name ? '' : ' is-airport') + '">' + escapeHTML(name || airport) + '</b>' +
+      (name ? '<small class="ck-place">' + escapeHTML(airport) + '</small>' : '') + '</div></div>' +
+      '<div class="ck-now" data-fit><b class="ck-clock">' + escapeHTML(context.clock.time) + '</b>' + (counters ? '<small class="ck-range">' + counters + '</small>' : '') + '</div></div>';
+  }
+
+  // The next departures, as many rows as stand in the module at a size read
+  // from across a hall: the logo and the number, the city, the time, the gate
+  // once it is known, and the status in the words of the boards.
+  function flightAssignmentContent(module, context) {
+    const own = airlineOf(module.props.airline);
+    const airline = own || (context.checkin ? context.checkin.airline : null);
+    const all = context.checkin ? context.checkin.departures : context.rows && context.rows.departures || [];
+    const canvas = context.canvas || {};
+    const tall = (module.layout && module.layout.h || 35) / 100 * (Number(canvas.height) || 1080);
+    const slots = Math.min(CHECKIN_FLIGHTS_MAX, Math.max(1, Math.floor(tall / 78)));
+    const rows = rowsOfAirline(all, airline).slice(0, slots);
+    if (!rows.length) {
+      if (context.rowsPending) return '<div class="ck-flights"></div>';
+      return '<div class="ck-flights"><div class="fx-empty" data-fit>' + escapeHTML(T(context.feedDown ? 'feedUnavailable' : 'appNoDep', context)) + '</div></div>';
+    }
+    // a flight of an airline that has no logo says its name, unless the
+    // header above does
+    const named = !airline && rows.some(function (row) { return !airlineArt(airlineCode(row[0])); });
+    const grid = 'grid-template-columns:1.6em 1.25fr ' + (named ? '1.5fr ' : '') + '2.3fr 1fr 1.15fr 2.1fr;font-size:' + (Math.min(44, Math.max(34, tall / slots * 0.44)) / 10).toFixed(2) + 'em';
+    const cell = function (key, row) { return tableCell(key, row, context, module.id); };
+    let body = rows.map(function (row) {
+      const gate = row[2] && row[2] !== '—' ? T('gateWord', context) + ' ' + row[2] : '';
+      return '<div class="fx-row' + rowSceneClass(context, row[4]) + '" style="' + grid + '">' + cell('logo', row) + cell('flight', row) + (named ? cell('airline', row) : '') +
+        cell('destination', row) + cell('time', row) +
+        '<span class="fx-gate" data-field="gate" data-fit data-fit-group="' + escapeHTML(module.id + ':gate') + '">' + escapeHTML(gate) + '</span>' + cell('status', row) + '</div>';
+    }).join('');
+    for (let filler = rows.length; filler < slots; filler += 1) body += '<div class="fx-row fx-row-blank"></div>';
+    return '<div class="ck-flights">' + body + '</div>';
+  }
+
+  // Each counter with its number and Open or Closed. They stand in one line
+  // while each has room for the longest word, then in more lines.
+  function counterStatusContent(module, context) {
+    const range = counterRange(module.props);
+    const closed = (Array.isArray(module.props.closedCounters) ? module.props.closedCounters : []).map(Number);
+    const count = range.to - range.from + 1;
+    const canvas = context.canvas || {};
+    const layout = module.layout || {};
+    const wide = (layout.w || 96) / 100 * (Number(canvas.width) || 1920);
+    const tall = (layout.h || 18) / 100 * (Number(canvas.height) || 1080);
+    const lines = Math.min(Math.ceil(count / Math.max(1, Math.floor(wide / 200))), Math.max(1, Math.floor(tall / 84)));
+    const cells = [];
+    for (let number = range.from; number <= range.to; number += 1) {
+      const shut = closed.indexOf(number) !== -1;
+      cells.push('<div class="ck-counter ' + (shut ? 'is-closed' : 'is-open') + '" data-fit data-fit-group="' + escapeHTML(module.id + ':counters') + '"><b>' + number + '</b><small>' +
+        escapeHTML(T(shut ? 'counterClosed' : 'counterOpen', context)) + '</small></div>');
+    }
+    return '<div class="ck-counters' + (lines > 1 ? ' is-low' : '') + '" style="grid-template-columns:repeat(' + Math.ceil(count / lines) + ',minmax(0,1fr))">' + cells.join('') + '</div>';
   }
 
   function queueGuidanceContent(module, context) {
-    const body = module.props.body ? resolveTokens(module.props.body, context) : escapeHTML(TF('queueSample', context, { N: '8' }));
-    return '<div class="mod-band" data-fit>' + body + '</div>';
+    if (module.props.body) return '<div class="mod-band" data-fit>' + resolveTokens(module.props.body, context) + '</div>';
+    return context.editing ? '<div class="mod-band ck-example" data-fit>' + escapeHTML(TF('queueSample', context, { N: '…' })) + '</div>' : '';
+  }
+
+  // A line for the passengers. With nothing typed it greets and gives the day:
+  // when check-in opens is the rule of each airline, so staff type it.
+  function passengerMessageContent(module, context) {
+    const title = module.props.title || T('greetBoard', context);
+    const body = module.props.body || (module.props.title ? '' : context.clock && context.clock.date || '');
+    return '<div class="mod-band" data-fit><b>' + resolveTokens(title, context) + '</b>' + (body ? '<span>' + resolveTokens(body, context) + '</span>' : '') + '</div>';
   }
 
   function rampMilestonesContent(module, context) {
@@ -659,7 +782,7 @@
       case 'boarding-state': return boardingStateContent(module, context);
       case 'belt-hero': return claimHeroContent(module, context);
       case 'oversize-message': return messageContent(module, context, 'oversizeTitle', 'oversizeBody');
-      case 'passenger-message': return messageContent(module, context, 'greetBoard', 'checkinOpens');
+      case 'passenger-message': return passengerMessageContent(module, context);
       case 'airline-brand': return airlineBrandContent(module, context);
       case 'flight-assignment': return flightAssignmentContent(module, context);
       case 'counter-status': return counterStatusContent(module, context);
@@ -775,6 +898,7 @@
   function canvasHTML(documentModel, context) {
     const modules = effectiveModules(documentModel, context.scene).sort(function (a, b) { return (a.order || 0) - (b.order || 0); });
     const visible = modules.filter(function (module) { return module.enabled !== false; });
+    if (documentModel.family === 'checkin') context = checkinContext(visible, context);
     let html = backdropHTML(documentModel.canvas) + visible.map(function (module) { return moduleHTML(module, context); }).join('');
     if (!visible.length && context.editing) {
       html += '<div class="cm-blank"><b>Blank display</b><span>Add modules and building blocks from the Build pane, or press ＋.</span></div>';
@@ -884,6 +1008,7 @@
     effectiveModules,
     sceneRuleMatches,
     evaluateStateRules,
+    counterRange,
     canvasHTML,
     wxIconName,
     fitText,
