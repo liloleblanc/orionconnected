@@ -3052,10 +3052,10 @@
     } finally { documentModel = open; }
   }
   // The small pictures of check-in screens, drawn again in their places when
-  // the record of the airport (its colours, its logo, its languages) comes in,
+  // the record of the airport (its colours, its languages) or its logo comes in,
   // a moment after the page does.
   let recordDrawn = '';
-  function recordNow() { return JSON.stringify(Render.airportRecord(airportContext.iata)); }
+  function recordNow() { return Render.airportLook(airportContext.iata); }
   function drawCheckinPictures() {
     if (recordDrawn === recordNow()) return;
     recordDrawn = recordNow();

@@ -6,10 +6,13 @@
   // The page itself (window; globalThis under node): the tables of the
   // boards that js/shared-names.js puts on it are read off it as a row is
   // drawn (AIRLINES, below).
-  const api = factory(schema, strings, root);
+  // The colours and the light of an airport's logo, as the flight list has
+  // them (js/airport-colours.js), loaded before this file too.
+  const colours = root && root.OrionAirportColours || (typeof require === 'function' ? require('./airport-colours.js') : null);
+  const api = factory(schema, strings, root, colours);
   if (typeof module === 'object' && module.exports) module.exports = api;
   if (root) root.OrionStudioRender = api;
-})(typeof globalThis !== 'undefined' ? globalThis : this, function (Schema, Strings, page) {
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (Schema, Strings, page, Colours) {
   'use strict';
 
   // ── PASSENGER WORDS ─────────────────────────────────────────────────────
@@ -777,7 +780,7 @@
           if (!record || typeof record !== 'object' || Array.isArray(record)) return;
           const was = JSON.stringify(kept.record || {});
           kept.record = record;
-          if (JSON.stringify(record) !== was && typeof page.dispatchEvent === 'function' && typeof page.Event === 'function') page.dispatchEvent(new page.Event('resize'));
+          if (JSON.stringify(record) !== was) ckDrawAgain();
         }).catch(function () { kept.next = Date.now() + 60000; });
       } catch (error) { kept.next = Date.now() + 60000; }
     }
@@ -803,6 +806,56 @@
   }
   // whether the record of an airport is in, with something in it or not
   function ckKnown(iata) { const kept = ckRecords[String(iata || '').toUpperCase()]; return !!(kept && kept.record); }
+  // Both pages draw again on resize: something the screen is drawn from came in.
+  function ckDrawAgain() {
+    if (page && typeof page.dispatchEvent === 'function' && typeof page.Event === 'function') page.dispatchEvent(new page.Event('resize'));
+  }
+
+  // ── THE COLOURS OF ITS LOGO, read as the flight list reads them
+  // (js/airport-colours.js): null while the logo is read, and for a logo with
+  // no colours of its own.
+  const ckPalettes = Object.create(null);
+  function ckPalette(iata) {
+    const code = String(iata || '').toUpperCase();
+    const logo = airportRecord(code).logo;
+    const url = logo && typeof logo.url === 'string' ? logo.url : '';
+    if (!Colours || !url || !page || !page.document || typeof page.Image !== 'function') return null;
+    const key = code + '|' + url;
+    if (!ckPalettes[key]) {
+      const kept = Colours.kept(code, url);
+      ckPalettes[key] = { four: kept };
+      if (!kept) Colours.read(code, url, function (four, from) {
+        // the read of another logo of this airport was under way: asked again
+        if (from !== url) { delete ckPalettes[key]; ckDrawAgain(); return; }
+        ckPalettes[key].four = four || null;
+        if (four) ckDrawAgain();
+      });
+    }
+    return ckPalettes[key].four;
+  }
+
+  // ── THE SHAPE OF ITS LOGO: how wide it is for its height, known once the
+  // picture is in. The light of the band is as wide as the logo.
+  const ckShapes = Object.create(null);
+  function ckShape(src) { return ckShapes[src] || 1; }
+  if (page && page.document && typeof page.document.addEventListener === 'function') page.document.addEventListener('load', function (event) {
+    const picture = event.target;
+    if (!picture || picture.tagName !== 'IMG' || !picture.closest || !picture.closest('.ck-head.is-airport .ck-apmark')) return;
+    const src = picture.getAttribute('src'), shape = picture.naturalWidth / picture.naturalHeight;
+    if (!(shape > 0) || !Number.isFinite(shape) || Math.abs(shape - ckShape(src)) < 0.01) return;
+    ckShapes[src] = shape;
+    ckDrawAgain();
+  }, true);
+  // All a picture of a check-in screen is drawn from that comes in after it:
+  // the small pictures are drawn again when this is another one.
+  function airportLook(iata) {
+    const record = airportRecord(iata);
+    return JSON.stringify([record, ckPalette(iata), ckShape(ckLogo(iata))]);
+  }
+  function ckLogo(iata) {
+    const logo = airportRecord(iata).logo;
+    return logo && safePicture(logo.url) ? logo.url : ownValue(CK_AIRPORT_MARKS, String(iata || '').toUpperCase()) || '';
+  }
 
   // ── TWO LANGUAGES AT A TIME, as the boards: the pair the player gives (the
   // TV's own, the design's or the airport's); in the editor and the small
@@ -960,13 +1013,22 @@
   }
   // The rows of an airport as its departures list has them: the look of its
   // schedule for this time of day, else its own look: its palette, the board's
-  // blue, or the light one. A record still on its way says nothing: the quiet
+  // blue, or the light one; over it the colours of its logo, where the airport
+  // chose them for its rows. A record still on its way says nothing: the quiet
   // dark rows stand until it is in.
   function ckRows(iata, context) {
     const record = airportRecord(iata);
     const own = record.customColors || {};
     if (!Object.keys(record).length && !ckKnown(iata)) return { odd: '#0B0236', even: '#00285C', back: '#0054A3', text: '#FFFFFF' };
     const theme = ckScheduledLook(record, context) || record.theme;
+    const look = ckLook(theme, own);
+    const palette = record.rowPalette === 'airport' ? ckPalette(iata) : null;
+    const plan = palette && Colours.rows(palette);
+    if (!plan) return look;
+    // a logo whose colours read as a status gives the column titles alone
+    return Object.assign(look, { head: plan.head }, plan.rows ? { odd: plan.odd, even: plan.even, text: '#FFFFFF', own: true } : {});
+  }
+  function ckLook(theme, own) {
     if (theme === 'custom') return { odd: own.rowOdd || own.bg || '#0C1E3A', even: own.rowEven || own.bg || '#122943', back: own.bg || '#0A1628', text: own.text || '#FFFFFF' };
     const look = ownValue(CK_LOOKS, theme) || CK_LOOKS['tus-teal'];
     const at = look.split(' ');
@@ -1006,8 +1068,9 @@
     }
     const rows = ckRows(iata, context);
     const codes = ckCodeInks(rows.odd, rows.even);
-    const accent = '#1D4C86', dark = '#071B3C';   // the blues of the band of the list
-    return { accent: accent, accentInk: '#FFFFFF', dark: dark, bandTop: '#FFFFFF', band: '#FFFFFF',
+    // the cards beside them: in the colours of the logo too, where the rows are
+    const accent = rows.own ? rows.head : '#1D4C86', dark = rows.own ? rows.odd : '#071B3C';
+    return { cols: rows.head || '', accent: accent, accentInk: '#FFFFFF', dark: dark, bandTop: '#FFFFFF', band: '#FFFFFF',
       odd: rows.odd, even: rows.even, back: rows.back, oddInk: ckInk(rows.text, rows.odd), evenInk: ckInk(rows.text, rows.even), oddCode: codes[0], evenCode: codes[1],
       ground: ckMix(dark, '#000000', 0.45),
       plate: '/textures/ac-lines-plate.jpg?v=22904', base: ckMix(accent, '#0B0E14', 0.66), blend: 'screen', ink: '#FFFFFF', good: '#34D399', warn: '#FBBF24', bad: '#F87171',
@@ -1023,6 +1086,8 @@
     const p = ckPaint(context);
     return 'font-family:' + escapeHTML(ckFont(context)) + ';--ck-accent:' + p.accent + ';--ck-accent-ink:' + p.accentInk + ';--ck-dark:' + p.dark + ';--ck-band-top:' + p.bandTop + ';--ck-band:' + p.band +
       ';--ck-odd:' + p.odd + ';--ck-even:' + p.even + ';--ck-odd-ink:' + p.oddInk + ';--ck-even-ink:' + p.evenInk + ';--ck-odd-code:' + p.oddCode + ';--ck-even-code:' + p.evenCode + ';--ck-back:' + p.back +
+      // the column titles in the colour of the logo, under the gloss of the bar
+      (p.cols ? ';--ck-cols:linear-gradient(180deg,rgba(255,255,255,.14) 0%,rgba(255,255,255,0) 45%,rgba(0,0,0,.16) 100%),' + p.cols : '') +
       ';--ck-plate:url(' + p.plate + ');--ck-base:' + p.base + ';--ck-blend:' + p.blend + ';--ck-ink:' + p.ink + ';--ck-ink-shade:' + (ckLum(p.ink) < 120 ? '0 .02em 0 rgba(255,255,255,.55)' : '0 .03em .05em rgba(0,0,0,.6)') +
       ';--ck-good:' + p.good + ';--ck-warn:' + p.warn + ';--ck-bad:' + p.bad + ';--ck-disc:' + p.disc + ';--ck-disc-ink:' + p.discInk + ';--ck-label:' + p.label + ';--ck-label-end:' + p.labelEnd + ';--ck-label-ink:' + p.labelInk + ';--ck-label-line:' + p.line + ';';
   }
@@ -1302,9 +1367,49 @@
     return typeof city === 'string' ? city.toLowerCase().replace(/(^|[\s\-'’(])(\p{L})/gu, function (all, before, letter) { return before + letter.toUpperCase(); }) : '';
   }
 
-  // New Year on the band of the list: midnight navy and an ivory middle
-  // (fids-core.js HOLIDAY_BAND, css/display-overrides.css)
-  const CK_NEW_YEAR_BAND = '--ck-dark:#07101F;--ck-accent:#22385C;--ck-white:#FFF8E8;';
+  // THE BAND OF THE LIST: its four colours and its light, in the winter snow,
+  // at New Year, and with no logo to take them from (fids-core.js HOLIDAY_BAND,
+  // css/display-overrides.css). Else it wears the colours of the logo.
+  const CK_BANDS = Object.freeze({ snow: '#071B3C #1D4C86 #1D4C86 #071B3C #F5FAFF', year: '#07101F #22385C #22385C #07101F #FFF8E8', plain: '#0b1220 #10233f #10233f #0b1220 #ffffff' });
+  function ckBandColours(iata, season) {
+    const palette = season ? null : ckPalette(iata);
+    const at = palette ? Colours.band(palette).concat('#ffffff') : CK_BANDS[season || 'plain'].split(' ');
+    return '--ck-b1:' + at[0] + ';--ck-b2:' + at[1] + ';--ck-b3:' + at[2] + ';--ck-b4:' + at[3] + ';--ck-white:' + at[4] + ';';
+  }
+  // THE LIGHT OF THE BAND, as the list lays it out (fids-core.js
+  // _fidsBandStops): solid colour under the words on both sides, light as wide
+  // as the airport's mark, the fades between. Upright the mark stands at the
+  // head of the band and the light with it. In the em of the band.
+  const CK_LIGHT = Object.freeze({ s1: 32, m1: 39.5, w1: 47, w2: 53, m2: 60.5, s2: 68 });
+  function ckLight(g) {
+    const turn = 100 * Math.PI / 180, sx = Math.sin(turn), sy = -Math.cos(turn), along = g.wide * sx + g.high * sy;
+    // the words have their own place on each side of the mark, and are held to it
+    const half = g.high / 2, beside = (g.wide - g.middle) / 2 - 1.2;
+    const from = function (width) { return Math.max(g.wide - 5.2 - width, g.tall ? 0 : g.wide - beside); };
+    let at;
+    if (g.tall) {
+      const of = function (x, y) { return (((x - g.wide / 2) * sx + (y - half) * sy) / along + 0.5) * 100; };
+      const w2 = of(3.4 + g.middle + 1.2, 12.4), s2 = Math.max(w2 + 1, Math.min(w2 + 21, of(from(g.end) - 1.2, 2.5)));
+      at = { s1: 0, m1: 0, w1: 0, w2: w2, m2: (w2 + s2) / 2, s2: s2 };
+    } else {
+      at = Colours && Colours.stops({
+        W: g.wide, H: g.high, pad: 1.2, fade: 0.8,
+        left: [{ l: 5.2, r: Math.min(g.title, beside), t: half - Math.max(3.6, g.lines * 0.52), b: half + Math.max(3.6, g.lines * 0.52) }],
+        right: [{ l: from(g.clock), r: g.wide - 5.2, t: half - 5, b: half + 5 }, { l: from(g.end), r: g.wide - 5.2, t: half + (g.low || 0), b: half + 5 }],
+        mark: [{ l: (g.wide - g.middle) / 2, r: (g.wide + g.middle) / 2, t: half - 5.1, b: half + 5.1 }]
+      }) || CK_LIGHT;
+      // the whole mark stands in the light, however near the words come
+      const least = ((g.middle / 2 + 0.4) * sx + 5.1 * sy) / along * 100;
+      if (at.w2 - 50 < least) at = { s1: 49.2 - least, m1: 49.6 - least, w1: 50 - least, w2: 50 + least, m2: 50.4 + least, s2: 50.8 + least };
+    }
+    return {
+      // beside a wide logo the first snow would be a sliver: it is left out
+      thin: at.w1 - at.s1 < 4,
+      css: Object.keys(CK_LIGHT).map(function (stop) { return '--ck-' + stop + ':' + at[stop].toFixed(1) + '%;'; }).join(''),
+      // where the colour is deep enough again beside the mark: the place of the year
+      from: g.wide / 2 + ((Math.min(at.m2, at.w2 + 4) / 100 - 0.5) * along - (g.tall ? 7 - half : 0) * sy) / sx + 0.8
+    };
+  }
   function airlineBrandContent(module, context) {
     const props = module.props || {};
     const chosen = context.checkin && context.checkin.airline || airlineOf(props.airline);
@@ -1337,7 +1442,8 @@
     let date = '<span class="ck-date" data-fit>' + ckSide(dates) + '</span>';
     let desks = counters.length ? '<span class="ck-range" data-fit>' + ckSide(counters) + '</span>' : '';
     let dateAt = '';   // the size of the date beside the year
-    const open = function (kind, em, ends) { return '<div class="ck-head ' + kind + (tall ? ' is-tall' : '') + season + '" style="font-size:' + em.toFixed(4) + 'em;' + ckVars(Object.assign({}, context, { checkin: Object.assign({}, context.checkin, { airline: airline }) })) + (year && !airline ? CK_NEW_YEAR_BAND + dateAt : '') + (ends ? '--ck-s1:' + ends.toFixed(1) + '%;--ck-s2:' + (100 - ends).toFixed(1) + '%;' : '') + '">'; };
+    const iata = String(context.airport && context.airport.iata || '').toUpperCase();
+    const open = function (kind, em, light) { return '<div class="ck-head ' + kind + (tall ? ' is-tall' : '') + season + '" style="font-size:' + em.toFixed(4) + 'em;' + ckVars(Object.assign({}, context, { checkin: Object.assign({}, context.checkin, { airline: airline }) })) + (airline ? '' : ckBandColours(iata, snow ? 'snow' : year ? 'year' : '') + dateAt) + (light || '') + '">'; };
     if (airline) {
       // the gate sign at the size of this band: 1em is its 10 px
       const em = tall ? Math.min(box.w / 860, box.h / 240) : Math.min(box.h / 139, box.w / 10 / ((snow ? 92 : year ? 97 : 84) + longest * 5 + 7));
@@ -1362,19 +1468,26 @@
     // no airline: the band of the departures list, the airport in its middle
     const logo = airportRecord(context.airport && context.airport.iata).logo;
     const src = safePicture(context.brandLogo) || /^data:image\//.test(context.brandLogo || '') ? context.brandLogo : logo && safePicture(logo.url) ? logo.url : '';
-    const iata = String(context.airport && context.airport.iata || '').toUpperCase();
-    const centre = src || ownValue(CK_AIRPORT_MARKS, iata)
+    const mark = src || ownValue(CK_AIRPORT_MARKS, iata), name = ckCity(iata) || airportSaid(context);
+    const centre = mark
       ? ckAirportMark(Object.assign({}, context, { brandLogo: src }))
-      : '<span class="ck-apmark is-name"><b>' + escapeHTML(ckShownCode(iata)) + '</b><small>' + escapeHTML(ckCity(iata) || airportSaid(context)) + '</small></span>';
+      : '<span class="ck-apmark is-name"><b>' + escapeHTML(ckShownCode(iata)) + '</b><small>' + escapeHTML(name) + '</small></span>';
     const em = tall ? Math.min(box.w / 760, box.h / 250) : box.h / 133;
-    const wide = box.w / em / 10;
-    // the words end where the solid colour of the band ends (its middle is
-    // white behind the airport): 41 of 100 of its width at most
-    const size = tall ? 0 : Math.min(title.length > 1 ? 5.4 : 7.4, (wide * 0.41 - 15.5) / longest);
-    const ends = tall ? 0 : Math.max(30, Math.min(42, (15.5 + longest * size + 1.5) / wide * 100));
+    const wide = box.w / em / 10, high = box.h / em / 10;
+    // how wide the airport stands in the middle, and the words beside it: to 41
+    // of 100 of the band at most, and clear of a wide logo
+    const most = Math.min(24, wide * (tall ? 0.34 : 0.22));
+    const middle = mark ? Math.min(most, 10.2 * ckShape(mark)) : Math.max(ckEms(ckShownCode(iata)) * 5, Math.min(18.4, ckEms(name) * 2.3));
+    const reach = Math.min(wide * 0.41, (wide - middle) / 2 - Math.min(3, wide * 0.025));
+    const size = tall ? 0 : Math.max(0.6, Math.min(title.length > 1 ? 5.4 : 7.4, (reach - 15.5) / longest));
+    // the light of the band for words at its end as wide as this
+    // (the date in one line stands low beside it, under the clock)
+    const hour = ckEms(clock) * (tall || desks ? 5.6 : 7) * 1.1;
+    const lightFor = function (end) { return ckLight({ tall: tall, wide: wide, high: high, middle: middle, title: 15.5 + longest * size, lines: title.length * size, clock: Math.min(hour, end), end: end, low: year ? -1 : desks ? 0 : 1.4 }); };
+    let end = Math.max(hour, tall ? ckLongest(dates) * 2.5 : Math.max(ckTogether(dates), ckTogether(counters)) * 1.95);
     const row = tall ? box.h / em / 10 - 14.5 - (desks ? 3 : 0) : 0;
     const one = Math.min(row * 0.6, (wide - 8) / ckTogether(title)), two = Math.min(row / title.length * 0.84, (wide - 8) / longest);
-    let pieces = snow ? '<i class="ck-flakes" aria-hidden="true"></i><i class="ck-flakes is-second" aria-hidden="true"></i>' : '';
+    let pieces = snow ? (!tall && lightFor(end).thin ? '' : '<i class="ck-flakes" aria-hidden="true"></i>') + '<i class="ck-flakes is-second" aria-hidden="true"></i>' : '';
     if (year) {
       // between the white behind the airport and the clock, the date under the
       // clock in two lines to leave the room: as wide as the date of either of
@@ -1384,17 +1497,19 @@
         const at = Object.assign({}, context, { clock: null, nowMs: day });
         return Math.max.apply(null, langs.map(function (lang) { return ckEms(ckDate(at, lang)); }));
       }));
-      const from = tall ? Math.max(27.6, wide * 0.335) : wide * (1.53 - ends / 100) / 2 + 0.8;
+      const hours = ckEms('10:00PM') * (tall ? 5.6 : desks ? 4.1 : 6.2) * 1.12;
+      const from = lightFor(hours).from;
       // a long date (Donnerstag, 31. Dezember), or the counters in two long
       // words, are made a little smaller where the year would not have its room
       const line = Math.max(longDate, tall ? 0 : ckTogether(counters));
       const under = Math.max(tall ? 1.95 : 1.7, Math.min(tall ? 2.5 : 1.95, (wide - from - 6.6 - 15) / line / 1.05));
       dateAt = '--ck-date:' + under.toFixed(3) + 'em;';
-      const aside = Math.max(line * under * 1.05, ckEms('10:00PM') * (tall ? 5.6 : desks ? 4.1 : 6.2) * 1.12) + 5.2 + 1.4;
+      end = Math.max(line * under * 1.05, hours);
+      const aside = end + 5.2 + 1.4;
       pieces = ckYearContent(year, 'inset-inline-start:' + from.toFixed(2) + 'em;width:' + Math.max(0, wide - aside - from).toFixed(2) + 'em') + (year.eve || tall ? '' : ckYearArt('burst', 'ck-ny-burst ck-ny-far'));
     }
     const stacked = tall || !!year;
-    return open('is-airport' + (desks && !tall ? ' has-desks' : ''), em, ends) + '<i class="ck-silk" aria-hidden="true"></i>' +
+    return open('is-airport' + (desks && !tall ? ' has-desks' : ''), em, '--ck-logo:' + most.toFixed(2) + 'em;' + lightFor(end).css) + '<i class="ck-silk" aria-hidden="true"></i>' +
       (tall ? '' : '<div class="ck-title"><i class="ck-ico ck-ico-pass" aria-hidden="true"></i>' + words(size) + '</div>') + pieces + centre +
       '<div class="ck-now"><b class="ck-clock" data-fit>' + clock + '</b><span class="ck-date" data-fit>' + (stacked ? ckStack(dates) : ckSide(dates)) + '</span>' + (tall ? '' : desks) + '</div>' +
       (tall ? '<div class="ck-title">' + (title.length === 1 || one >= two ? side(one) : words(two)) + desks + '</div>' : '') + ribbon + '</div>';
@@ -2170,11 +2285,12 @@
     countersChosen,
     airportRecord,
     airportRecordAgain,
+    airportLook,
     languagesOf,
     newYear: function (airport, nowMs) { return ckNewYear({ airport: airport, nowMs: nowMs }); },
     newYearTick,
     // what is copied from the boards, for the test that holds it equal to them
-    checkinTables: Object.freeze({ colours: CK_COLOURS, gate: CK_GATE, plates: CK_PLATES, labels: CK_LABELS, flatBands: CK_FLAT_BANDS, looks: CK_LOOKS, cardOf: ckGate, lockups: CK_LOCKUPS, lightArt: CK_LIGHT_ART, letteringAlone: CK_LETTERING_ALONE, fonts: CK_FONTS, airportMarks: CK_AIRPORT_MARKS, states: CK_STATE, noChristmas: CK_NO_CHRISTMAS, noNewYear: CK_NO_NEW_YEAR, newYearAt: CK_NEW_YEAR_AT, newYearArt: CK_NEW_YEAR_ART, newYearBand: CK_NEW_YEAR_BAND, left: ckLeft }),
+    checkinTables: Object.freeze({ colours: CK_COLOURS, gate: CK_GATE, plates: CK_PLATES, labels: CK_LABELS, flatBands: CK_FLAT_BANDS, looks: CK_LOOKS, cardOf: ckGate, lockups: CK_LOCKUPS, lightArt: CK_LIGHT_ART, letteringAlone: CK_LETTERING_ALONE, fonts: CK_FONTS, airportMarks: CK_AIRPORT_MARKS, states: CK_STATE, noChristmas: CK_NO_CHRISTMAS, noNewYear: CK_NO_NEW_YEAR, newYearAt: CK_NEW_YEAR_AT, newYearArt: CK_NEW_YEAR_ART, bands: CK_BANDS, left: ckLeft }),
     canvasHTML,
     wxIconName,
     fitText,

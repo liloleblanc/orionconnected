@@ -71,6 +71,8 @@ const PASSENGER_SCRIPTS = [
   'fids-current/js/gids-layout.js',
   'fids-current/js/board-design.js',
   'fids-current/js/gids-mobile-nav.js',
+  // the colours of an airport's logo and the light behind it: no words
+  'fids-current/js/airport-colours.js',
   'fids-current/js/studio-render.js',
   'fids-current/js/studio-examples.js', 'fids-current/js/studio-data.js',
   'fids-current/js/studio-player.js',

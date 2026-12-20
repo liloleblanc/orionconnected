@@ -533,10 +533,11 @@ test('New Year, 31 December and 1 January: the boards\' own airports and days, t
   }
   // the colours of the list: the band and its ivory middle
   const colours = vm.runInNewContext('(' + cut('\nvar HOLIDAY_BAND = {').body + ')')['new-year'];
-  assert.equal(T.newYearBand, '--ck-dark:' + colours[0] + ';--ck-accent:' + colours[1] + ';--ck-white:#FFF8E8;');
+  assert.equal(T.bands.year, [...colours, '#FFF8E8'].join(' '));
+  const worn = '--ck-b1:' + colours[0] + ';--ck-b2:' + colours[1] + ';--ck-b3:' + colours[2] + ';--ck-b4:' + colours[3] + ';--ck-white:#FFF8E8;';
   assert.ok(read('css/display-overrides.css').toUpperCase().includes('#FFF8E8'));
-  assert.ok(band('2026-12-31T21:20:05Z').includes(T.newYearBand) && !band('2026-12-31T21:20:05Z', AC).includes('--ck-white'), 'the band of an airline keeps its own');
-  assert.match(CSS, /var\(--ck-white,#F5FAFF\) 47%,var\(--ck-white,#F5FAFF\) 53%/);
+  assert.ok(band('2026-12-31T21:20:05Z').includes(worn) && !band('2026-12-31T21:20:05Z', AC).includes('--ck-white'), 'the band of an airline keeps its own');
+  // (where its light stands: tests/airport-colours.test.js)
 });
 
 test('the countdown of 31 December and the turn of the year, by the clock of the airport, as on the boards', () => {

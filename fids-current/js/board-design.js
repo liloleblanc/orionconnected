@@ -1171,8 +1171,10 @@
     var x;
     try { x = new URL(typeof u === 'string' ? u : (u && u.url) || String(u), root.location.href); } catch (e) { return false; }
     if (!/^(GET|HEAD)$/i.test((how && how.method) || (u && u.method) || 'GET')) return false;
-    if (/\.workers\.dev$/.test(x.hostname)) return /^\/api\//.test(x.pathname);
-    return x.origin !== root.location.origin || !/^\/(flights|proxy|adsb|miafids|data\/hotels)(\/|$)/.test(x.pathname);
+    // its own files come first: the site can have such an address itself (the
+    // try-out of a change), and the Earth and its menu are files of the site
+    if (x.origin === root.location.origin) return !/^\/(flights|proxy|adsb|miafids|data\/hotels)(\/|$)/.test(x.pathname);
+    return !/\.workers\.dev$/.test(x.hostname) || /^\/api\//.test(x.pathname);
   }
   function quiet() {
     var ask = root.fetch;

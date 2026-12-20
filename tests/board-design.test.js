@@ -449,3 +449,17 @@ test('the three boards load the file before the engine, with the same stamp, and
   const body = CORE.slice(CORE.indexOf('async function fetchLive('), CORE.indexOf('async function fetchLive(') + 900);
   assert.match(body, /if \(window\.boardDesign && window\.boardDesign\.studio\) \{ LIVE_MODE = false; window\._fidsBoardIsDemo = true; return; \}/);
 });
+
+test('a preview reads the files of its own site wherever the site stands, and looks up no flight, aircraft or hotel', () => {
+  const at = BOARD.indexOf('function mayAsk(u, how) {'), rule = BOARD.slice(at, BOARD.indexOf('\n  }\n', at) + 4);
+  // the address of every day, and that of the try-out of a change
+  for (const site of ['https://fids.orionconnected.com', 'https://a-change-fids.n-leblanc1984.workers.dev']) {
+    const may = new Function('root', 'URL', rule + '; return mayAsk;')({ location: { origin: site, href: site + '/fids.html?ap=YQM&studio=1' } }, URL);
+    for (const own of ['menu.html', '/earth/v1/earth.js', '/logos/a.svg', '/logoimg?u=x', '/data/gates/YQM.json']) assert.equal(may(own), true, site + ' ' + own);
+    for (const no of ['/flights/YQM', '/proxy/x', '/adsb/x', '/miafids', '/data/hotels/yqm.json']) assert.equal(may(no), false, site + ' ' + no);
+    const server = 'https://' + 'fids-proxy.n-leblanc1984.workers.dev';
+    assert.equal(may(server + '/api/airport-config/YQM'), true);
+    for (const no of ['/yqm/flights/departures', '/adsb/x', '/fr24/x', '/wx', '/']) assert.equal(may(server + no), false, no);
+    assert.equal(may(server + '/api/airport-config/YQM', { method: 'PUT' }), false, 'it writes nothing');
+  }
+});
