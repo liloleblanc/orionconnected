@@ -62,14 +62,21 @@ const DECK_VARS = (() => {
   assert.ok(a > 0 && b > a, 'the state of the deck');
   return CORE.slice(a, b + '\nvar _gateAdRetimeNow = null;'.length);
 })();
+// v24277 — a frame comes in sight once its video has played for a moment
+// (_gateAdClean, gate-video-clean-picture.test.js). That moment is none here, so
+// what this file says of the order, the place, the holds and the ends is read
+// as it was; and its playlist has no videos of 11 letters, so it plays as a list.
+const CLEAN = [...['FIDS_AD_WAKE_MS', 'FIDS_AD_SETTLE_RATE', 'FIDS_AD_IDS_STORE', 'FIDS_AD_IDS_MS', '_gadIdsBook', '_gadOnePick'].map(topVar), 'var FIDS_AD_SETTLE_MS = 0;',
+  ...['_gateAdTell', '_gateAdCaptionsOff', '_gateAdInSight', '_gateAdHideFrame', '_gateAdClean', '_gateAdUnderHtml', '_gateAdUnderGone'].map(topFn)].join('\n');
 const CODE = [
   DECK_VARS,
   ['FIDS_AD_SECONDS_MIN', 'FIDS_AD_SECONDS_MAX', 'FIDS_AD_VIDEO_CAP_MS', 'FIDS_AD_END_GRACE_MS', 'FIDS_AD_STALL_MS',
     'FIDS_AD_REVEAL_MS', 'FIDS_AD_LIST_STORE', '_gadListBook', '_gadListMemOnly', '_GATE_CARD_TYPES', '_GATE_CARD_DWELL_MS', 'GATE_ADS'].map(topVar).join('\n'),
   ...['fidsAdSlotPlan', 'fidsAdSeconds', 'fidsAdLoops', 'fidsAdYouTubeSrc', '_gateAdEnded', '_gateAdWatchEnd', '_gateAdYouTubeMessage',
     '_gateAdRetime', '_gateAdOwnMs', '_gateAdListId', '_gateAdListBookNow', '_gateAdListKey', 'fidsAdListPlace', 'fidsAdListSeen',
-    '_gateAdListKeep', '_gateAdListTurnAt', '_gateAdListenSrc', '_gateAdShowFrame', '_gateAdVideoUp', '_gateAdVideoHoldMs', '_gateAdKeepVideo',
-    '_gateAdPutVideoBack', '_getGateAdDwellMs', 'renderGateAd', '_restartGateAdsTimer'].map(topFn)
+    '_gateAdListKeep', '_gateAdListTurnAt', '_gateAdListenSrc', '_gateAdWakeFrame', '_gateAdMuteFrame', '_gateAdVideoUp', '_gateAdVideoHoldMs', '_gateAdKeepVideo',
+    '_gateAdPutVideoBack', '_getGateAdDwellMs', 'renderGateAd', '_restartGateAdsTimer'].map(topFn),
+  CLEAN
 ].join('\n');
 
 const S = 1000;
@@ -408,10 +415,10 @@ test('the playlist plays 1, 2, 3 and back to 1, one turn after the other, each v
     assert.ok(near(x.to, x.ends[0], 50), 'and the turn ended there: ' + JSON.stringify(x));
     assert.ok(near(x.to - x.from, LOAD_MS + len, 1500), 'the turn lasts the video');
   }
-  // a turn that starts further on is painted out of sight, and shown once its player is there:
-  // the first video, which the player opens at, is never seen on those turns
-  assert.deepEqual(P.frames.slice(0, 4).map((f) => f._paintOpacity), ['', '0', '0', '']);
-  assert.ok(P.frames.slice(0, 3).every((f) => f.style.opacity !== '0'), 'each was shown');
+  // every turn is painted out of sight (v24277), and shown once its player is there: on
+  // a turn that starts further on the first video, which the player opens at, is never seen
+  assert.deepEqual(P.frames.slice(0, 4).map((f) => f._paintOpacity), ['0', '0', '0', '0']);
+  assert.ok(P.frames.slice(0, 3).every((f) => P.log.some((y) => y.play && y.seen && y.node === f)), 'each was shown');
   const unseen = P.log.filter((y) => y.play && !y.seen && P.frames.slice(0, 3).includes(y.node));
   assert.deepEqual(unseen.map((y) => y.video), [1, 1], 'opened at video 1 on turns 2 and 3, moved on before it was seen');
   // the player was asked to move, once a turn, and only to the video of the turn
@@ -643,8 +650,10 @@ test('a single YouTube video (not a playlist) is never asked to move: its player
   let first = P.turns()[0];
   assert.deepEqual(first.plays, [1]);
   assert.ok(near(first.to, LOAD_MS + 6 * S, 100), 'the turn ends at the end of the video, 6.6 s in: ' + first.to);
-  assert.equal(P.frames[0]._paintOpacity, '', 'painted in sight');
-  assert.notEqual(P.frames[0].style.opacity, '0', 'and never hidden');
+  assert.equal(P.frames[0]._paintOpacity, '0', 'painted out of sight (v24277)');
+  const seen = P.log.find((y) => y.play && y.node === P.frames[0]);
+  assert.equal(seen.seen, true, 'and in sight as it plays');
+  assert.equal(P.frames[0].style.opacity, '0', 'out of sight again the moment it has ended');
   // looping (loop not set), 30 s: a list of one at 0; held at 22 s to the end of its play
   P = page().deck([single(), picture('promo')]);
   P.onFrame((f) => player(P, f, [30]));
@@ -833,6 +842,7 @@ test('a board rebuild without moveBefore: the frame loads again at the video and
   assert.deepEqual(asked.filter((x) => x === 'playVideoAt' || x === 'seekTo'), ['playVideoAt', 'seekTo'], 'back to video 3, then to its second');
   const seek = P.sent.find((s) => s.frame === f && s.m.func === 'seekTo');
   assert.ok(seek.m.args[0] >= 28 && seek.m.args[0] <= 30, 'not from its start: ' + seek.m.args[0]);
+  P.sleep(500);
   assert.equal(f.style.opacity, '', 'in sight again');
 });
 
