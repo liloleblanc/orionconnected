@@ -618,10 +618,11 @@ test('an upright flight list: the aeroplane is on the screen, every status ends 
   const w = await open(t); if (!w) return;
   const usual = RECORD.langs; t.after(() => { RECORD.langs = usual; });
   await w.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1080, height: 1920, deviceScaleFactor: 1, mobile: false });
-  const LOOK = `(function(){var ink=function(e){var r=document.createRange();r.selectNodeContents(e);return r.getBoundingClientRect();},i=document.getElementById('fidsBoardIcon').getBoundingClientRect(),
+  // the words alone: a range over an element counts the padding inside it
+  const LOOK = `(function(){var ink=function(e){var k=document.createTreeWalker(e,4),n,o={left:1e9,right:-1e9};while((n=k.nextNode())){var r=document.createRange();r.selectNodeContents(n);[].forEach.call(r.getClientRects(),function(b){if(b.width>0){o.left=Math.min(o.left,b.left);o.right=Math.max(o.right,b.right);}});}return o;},i=document.getElementById('fidsBoardIcon').getBoundingClientRect(),
     words=[].map.call(document.querySelectorAll('#hdrBoard > *'),ink),ends=[].map.call(document.querySelectorAll('#fidsTable tbody td.td-status'),function(e){return Math.round(ink(e).right);}),
     d=document.querySelector('.fids-banner-time-block .fids-banner-date'),u=[].map.call(d.querySelectorAll('.fx-unit'),function(e){return e.getBoundingClientRect();}),s=d.querySelector('.fx-brk');
-    return {icon:i.left,gap:Math.min.apply(0,words.map(function(b){return b.left;}))-i.right,right:Math.max.apply(0,words.map(function(b){return b.right;})),ends:ends,head:Math.round(ink(document.querySelector('#fidsTable th.col-status')).right),twoLines:u.length>1&&u[1].top>u[0].bottom-4,bar:!!s&&s.getClientRects().length>0};})()`;
+    return {icon:i.left,clock:Math.round(ink(document.getElementById('clock')).right),date:Math.round(ink(d).right),gap:Math.min.apply(0,words.map(function(b){return b.left;}))-i.right,right:Math.max.apply(0,words.map(function(b){return b.right;})),ends:ends,head:Math.round(ink(document.querySelector('#fidsTable th.col-status')).right),twoLines:u.length>1&&u[1].top>u[0].bottom-4,bar:!!s&&s.getClientRects().length>0};})()`;
   for (const pair of ['en', 'en,fr', 'de,pt', 'ar,en']) {
     RECORD.langs = pair.split(',');
     await w.js('window.__old=1').catch(() => 0); await w.cdp.send('Page.navigate', { url: w.origin + '/fids.html?ap=YQM&holiday=none&langs=' + pair });
@@ -632,6 +633,7 @@ test('an upright flight list: the aeroplane is on the screen, every status ends 
     const o = await w.js(LOOK), say = pair + ' ' + JSON.stringify(o);
     assert.ok(o.icon >= 12 && o.gap >= 8 && o.right <= 400, say);
     assert.ok(o.ends.length > 3 && o.ends.every((x) => x === o.ends[0]) && Math.abs(o.ends[0] - o.head) <= 5, say);
+    assert.ok([o.clock, o.date].every((x) => x >= 1062 && x <= 1070), say);
     if (pair.includes(',')) assert.equal(o.bar, !o.twoLines, say);
     if (pair === 'en,fr') assert.ok(o.twoLines, say);
     if (process.env.PICS) w.keep('upright-' + pair, await w.grab());
