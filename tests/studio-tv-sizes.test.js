@@ -218,12 +218,13 @@ const MEASURE = `(function () {
       rec.cells.push({ group: el.getAttribute('data-fit-group'), field: el.getAttribute('data-field') || '', airline: el.classList.contains('fx-airline'), px: parseFloat(getComputedStyle(el).fontSize), lines: tops.length, t: el.textContent.trim().slice(0, 30) });
     });
     // the same of a check-in row: words of two sizes stand on one line there (a
-    // city and its code), so a line is one whose middle is past the others
-    [].forEach.call(m.querySelectorAll('.ck-cols>[data-fit-group],.ck-row [data-fit-group]'), function (el) {
+    // city and its code), so a line is one whose middle is past the others; the
+    // airport may stand under its city, a line of its own
+    [].forEach.call(m.querySelectorAll('.ck-cols [data-fit-group],.ck-row [data-fit-group]'), function (el) {
       var r = document.createRange(); r.selectNodeContents(el);
       var lines = [];
       [].slice.call(r.getClientRects()).filter(function (q) { return q.width; }).sort(function (a, b) { return b.height - a.height; }).forEach(function (q) { var y = (q.top + q.bottom) / 2; if (!lines.some(function (l) { return y > l.top && y < l.bottom; })) lines.push(q); });
-      rec.cells.push({ desk: true, group: el.getAttribute('data-fit-group'), field: el.getAttribute('data-field') || '', px: parseFloat(getComputedStyle(el).fontSize), lines: lines.length, t: el.textContent.trim().slice(0, 30) });
+      rec.cells.push({ desk: true, under: !!el.querySelector('.ck-sub.is-under'), group: el.getAttribute('data-fit-group'), field: el.getAttribute('data-field') || '', px: parseFloat(getComputedStyle(el).fontSize), lines: lines.length, t: el.textContent.trim().slice(0, 30) });
     });
     var walk = document.createTreeWalker(m, NodeFilter.SHOW_TEXT);
     for (var n = walk.nextNode(); n; n = walk.nextNode()) {
@@ -292,7 +293,7 @@ function judge(view, lang, doc, page) {
     // a flight number, a gate or belt, a time: one line; a column: one size
     const sizes = {};
     for (const c of m.cells) {
-      if (c.desk && c.lines > 1 && c.field !== 'status') problems.push(`${where(m)}: "${c.t}" is on ${c.lines} lines`);
+      if (c.desk && c.lines > (c.under ? 2 : 1) && c.field !== 'status') problems.push(`${where(m)}: "${c.t}" is on ${c.lines} lines`);
       const whole = (['flight', 'gate', 'time'].includes(c.field) && !c.airline) || (c.field === 'city' && !/\s/.test(c.t));
       if (whole && c.lines > 1) problems.push(`${where(m)}: "${c.t}" is split over ${c.lines} lines`);
       (sizes[c.group] = sizes[c.group] || []).push(c.px);
