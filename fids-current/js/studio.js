@@ -205,9 +205,17 @@
   }
 
   function saveDraft(message) {
-    documentModel.name = $('#studioName').value.trim() || 'Untitled display';
+    // the name is read from its field only while that field is on screen: on
+    // the start page nothing has filled it in, and the design took its name
+    // from there
+    if (view !== 'start') {
+      const typed = $('#studioName').value.trim();
+      if (typed !== String(documentModel.name || '').trim()) documentModel.name = typed || 'Untitled display';
+    }
+    clearTimeout(keepTimer);
+    keepTimer = null;
     documentModel.updatedAt = new Date().toISOString();
-    captureHistory();
+    if (captureHistory()) { if (lookOnly()) ownCopy(); else noteChange(documentModel.id, true); }
     if (!persistDraft()) return;
     $('#studioAutosave').textContent = 'Autosaved in this browser just now';
     scheduleCloudSave();
@@ -229,15 +237,17 @@
     return JSON.stringify(copy);
   }
 
+  // says whether the design changed since the step before
   function captureHistory() {
     const current = documentSnapshot();
-    if (historySnapshot === null) { historySnapshot = current; return; }
-    if (current === historySnapshot) return;
+    if (historySnapshot === null) { historySnapshot = current; return false; }
+    if (current === historySnapshot) return false;
     historyUndo.push(historySnapshot);
     if (historyUndo.length > HISTORY_LIMIT) historyUndo.shift();
     historyRedo = [];
     historySnapshot = current;
     updateHistoryButtons();
+    return true;
   }
 
   function restoreSnapshot(snapshot) {
@@ -1659,7 +1669,7 @@
       fetchDocument(button.dataset.copyDocument).then(function (entry) {
         if (!entry) return;
         const copy = Schema.normalizeDocument(JSON.parse(JSON.stringify(entry)));
-        copy.id = 'doc_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8);
+        copy.id = newId();
         copy.name = (entry.name || 'Untitled display') + ' copy';
         copy.updatedAt = new Date().toISOString();
         writeDocuments(loadDocuments().concat([copy]));
@@ -1807,7 +1817,8 @@
   const NINE = ['en', 'fr', 'es', 'de', 'it', 'pt', 'ja', 'zh', 'ar'];
   // the sign-in of the boards (js/auth.js declares it as a page-wide const)
   const Sign = (function () { try { return typeof Auth === 'object' && Auth ? Auth : null; } catch (error) { return null; } })();
-  const cloud = { signedIn: false, who: '', role: '', canChange: false, loaded: false, failed: '', docs: {}, saving: false, error: '', screens: null, screensError: '' };
+  const cloud = { signedIn: false, who: '', role: '', canChange: false, loaded: false, failed: '', ended: false, docs: {}, saving: false, error: '', refused: {}, screens: null, screensError: '' };
+  const SAVE_AGAIN_MS = 20000;
   const createdHere = {};
   let cloudTimer = null;
 
@@ -1848,6 +1859,34 @@
     if (answer.status === 0) return what + ': the server did not answer. This browser keeps the draft.';
     if (answer.status === 401) return what + ': sign in again.';
     return what + ': ' + (answer.data && answer.data.error || 'the server said no (' + answer.status + ')') + '.';
+  }
+
+  // v24278 — A DESIGN THE AIRPORT DID NOT KEEP, AND WHY. Said in words under
+  // the bar while the design is open and on its card on the start page ("Not
+  // saved" alone told nobody what to do). What another try can mend (a server
+  // that did not answer) is tried again by itself.
+  function notKept(model, why, next) {
+    // it goes on after a colon: "Not saved for YQM: the name has markup in it."
+    why = String(why || 'the server said no').replace(/\.+$/, '').replace(/^[A-Z](?=[a-z ])/, function (letter) { return letter.toLowerCase(); });
+    cloud.refused[model.id] = { why: why, next: next || '' };
+    cloud.error = 'Not saved for ' + model.airport.iata + ': ' + why + '.';
+    if (next === 'again' && model.id === documentModel.id) {
+      clearTimeout(cloudTimer);
+      cloudTimer = setTimeout(function () { cloudTimer = null; cloudSave(documentModel); }, SAVE_AGAIN_MS);
+    }
+  }
+  function refusedSave(model, answer) {
+    if (answer.status === 0) notKept(model, 'the server did not answer', 'again');
+    else if (answer.status === 401) notKept(model, 'your sign-in has ended', 'signin');
+    else notKept(model, answer.data && answer.data.error || 'the server said no (' + answer.status + ')', answer.status === 429 || answer.status >= 500 ? 'again' : '');
+  }
+  function nowKept(model) {
+    cloud.error = '';
+    delete cloud.refused[model.id];
+  }
+  const KEPT_HERE = { again: 'Your work is kept on this computer, and is sent again by itself.', signin: 'Your work is kept on this computer. Sign in again to save it.' };
+  function notKeptLine(refused, iata) {
+    return 'Not saved for ' + iata + ': ' + refused.why + '. ' + (KEPT_HERE[refused.next] || 'Your work is kept on this computer.');
   }
 
   /** The words a passenger reads in a design, as a map of the nine languages. */
@@ -1990,7 +2029,7 @@
     } catch (error) { cloud.error = 'The pasted logo cannot be read. Choose a logo from the asset library.'; return Promise.resolve(false); }
     const file = new Blob([bytes], { type: match[1] });
     return uploadPicture(file, doc.airport.iata + ' logo').then(function (address) {
-      if (!address) return false;
+      if (!address) { cloud.error = 'The pasted logo could not go to the media library. Choose a logo from the asset library.'; return false; }
       doc.brand.logo = address;
       if (doc === documentModel) { persistDraft(); renderCanvas(); }
       toast('The pasted logo is in the media library now; the design keeps its address.');
@@ -2002,9 +2041,11 @@
   // first, and no picture pasted anywhere else.
   function readyForCloud(model) {
     return movePastedLogo(model).then(function (moved) {
-      if (!moved) { updateSaveState(); renderCloudChip(); return false; }
-      if (pastedPicture(model)) { cloud.error = 'An image block has a picture pasted into it. Choose it from the asset library instead.'; updateSaveState(); return false; }
-      return true;
+      const why = !moved ? cloud.error : pastedPicture(model) ? 'An image block has a picture pasted into it. Choose it from the asset library instead.' : '';
+      if (!why) return true;
+      notKept(model, why);
+      updateSaveState(); renderCloudChip();
+      return false;
     });
   }
 
@@ -2018,11 +2059,11 @@
       return api('PUT', '/api/studio/designs/' + encodeURIComponent(iata) + '/' + encodeURIComponent(model.id), { document: model }).then(function (answer) {
         cloud.saving = false;
         if (answer.status !== 200) {
-          cloud.error = cloudRefusal(answer, 'Not saved for ' + iata);
+          refusedSave(model, answer);
           updateSaveState(); renderCloudChip();
           return false;
         }
-        cloud.error = '';
+        nowKept(model);
         cloud.docs[model.id] = { id: model.id, name: model.name, family: model.family, updatedAt: Number(answer.data.updatedAt) || Date.now(), published: answer.data.published || null };
         markSynced(model, answer.data.updatedAt);
         adoptZone(model, answer.data.document);
@@ -2045,7 +2086,7 @@
 
   function scheduleCloudSave() {
     if (!cloud.canChange) return;
-    if (!cloud.docs[documentModel.id] && !createdHere[documentModel.id]) return;
+    if (!cloud.docs[documentModel.id] && !createdHere[documentModel.id] && !cloud.refused[documentModel.id]) return;
     clearTimeout(cloudTimer);
     cloudTimer = setTimeout(function () { cloudTimer = null; cloudSave(documentModel); }, SAVE_DELAY_MS);
   }
@@ -2075,7 +2116,7 @@
   function refreshCloud() {
     cloud.signedIn = !!(Sign && Sign.token);
     if (!cloud.signedIn) {
-      cloud.loaded = true; cloud.canChange = false; cloud.docs = {}; cloud.who = ''; cloud.role = ''; cloud.screens = null;
+      cloud.loaded = true; cloud.canChange = false; cloud.docs = {}; cloud.refused = {}; cloud.who = ''; cloud.role = ''; cloud.screens = null;
       updateSaveState(); renderCloudChip();
       return Promise.resolve();
     }
@@ -2084,12 +2125,12 @@
       const me = answers[0], list = answers[1];
       if (me.status === 401 || list.status === 401) {
         if (Sign) Sign.logout();
-        cloud.signedIn = false; cloud.canChange = false; cloud.docs = {};
+        cloud.signedIn = false; cloud.canChange = false; cloud.docs = {}; cloud.refused = {}; cloud.ended = true;
         toast('The sign-in has ended. Sign in again to save for the airport.');
       } else if (list.status !== 200) {
         cloud.failed = cloudRefusal(list, 'The designs of ' + iata + ' could not be read');
       } else {
-        cloud.failed = '';
+        cloud.failed = ''; cloud.ended = false;
         cloud.who = me.data.displayName || me.data.username || '';
         cloud.role = me.data.role || '';
         cloud.docs = list.data.docs || {};
@@ -2121,13 +2162,55 @@
     const all = syncedTimes(model.airport);
     all[model.id] = time;
     try { localStorage.setItem(Schema.airportStorageKey(SYNCED_KEY, model.airport), JSON.stringify(all)); } catch (error) {}
+    noteChange(model.id, false);
   }
+
+  // v24278 — the designs changed in this browser since the airport copy of
+  // them was last sent or taken (markSynced)
+  const CHANGED_KEY = 'orion_studio_changed:v1';
+  function changedHere() {
+    try { const all = JSON.parse(localStorage.getItem(Schema.airportStorageKey(CHANGED_KEY, documentModel.airport)) || '{}'); return all && typeof all === 'object' ? all : {}; }
+    catch (error) { return {}; }
+  }
+  function noteChange(id, changed) {
+    const all = changedHere();
+    if (!!all[id] === changed) return;
+    if (changed) all[id] = 1; else delete all[id];
+    try { localStorage.setItem(Schema.airportStorageKey(CHANGED_KEY, documentModel.airport), JSON.stringify(all)); } catch (error) {}
+  }
+
+  // v24278 — A CHANGE OF SOMEBODY WHO MAY ONLY LOOK (a User, or a Manager of
+  // another airport) was called Saved, and the next load put the copy of the
+  // airport in its place. Their first change now makes the design a copy of
+  // their own, on this computer; the one of the airport stays as it was.
+  function lookOnly() { return cloud.signedIn && !cloud.canChange && !!cloud.docs[documentModel.id]; }
+  function ownCopy() {
+    const was = documentModel.id;
+    const saved = cloud.docs[was];
+    const theirs = saved.name || 'No name';
+    const copyName = freshName(theirs.slice(0, 70) + ' copy', yourDesigns().map(function (entry) { return entry.name; }));
+    const id = newId();
+    const own = function (entry) { entry.id = id; if (!entry.name || entry.name === theirs) entry.name = copyName; return entry; };
+    const step = function (snapshot) { return JSON.stringify(own(JSON.parse(snapshot))); };
+    own(documentModel);
+    historyUndo = historyUndo.map(step);
+    historyRedo = historyRedo.map(step);
+    historySnapshot = documentSnapshot();
+    // the list shows the one of the airport again, as the airport keeps it
+    writeDocuments(loadDocuments().filter(function (entry) { return entry && entry.id !== was; }));
+    noteChange(was, false);
+    $('#studioName').value = $('#easyName').value = documentModel.name;
+    if (view !== 'start') nameAddress(id);
+    toast('You can look at “' + theirs + '”, not change it. Your changes are in “' + documentModel.name + '”, on this computer.');
+  }
+  function newId() { return 'doc_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8); }
 
   // The design open in this browser, against the airport copy: a User looks
   // at the airport copy; when the airport copy is still the one this browser
   // last sent or took, the draft here is the newer, and is sent; when it
   // changed since (saved from another computer), it replaces the draft. A
   // draft this browser never sent nor took is weighed by its time, as before.
+  // What a User changed here before the sign-in was read is kept as a copy.
   function settleOpenDocument() {
     const saved = cloud.docs[documentModel.id];
     if (!saved) return Promise.resolve();
@@ -2140,6 +2223,11 @@
       if (answer.status !== 200 || !answer.data.document || id !== documentModel.id) return;
       const fresh = wordsToMaps(Schema.normalizeDocument(answer.data.document));
       const differs = JSON.stringify(Object.assign({}, fresh, { updatedAt: '' })) !== JSON.stringify(Object.assign({}, documentModel, { updatedAt: '' }));
+      if (differs && !cloud.canChange && changedHere()[id]) {
+        ownCopy(); persistDraft(); updateSaveState();
+        if (view === 'start') renderStart();
+        return;
+      }
       if (differs) adoptDocument(fresh, cloud.canChange ? 'Opened the newer copy saved for ' + documentModel.airport.iata + '.' : 'Opened the copy saved for ' + documentModel.airport.iata + ' (look only).');
       markSynced(documentModel, answer.data.updatedAt || saved.updatedAt);
     });
@@ -2312,10 +2400,10 @@
       cloud.saving = true; renderCloudChip();
       return api('POST', '/api/studio/designs/' + encodeURIComponent(iata) + '/' + encodeURIComponent(id) + '/publish', { document: model }).then(function (answer) {
         cloud.saving = false;
-        const kept = answer.status === 200 || answer.status === 422;
-        if (kept) {
+        const taken = answer.status === 200 || answer.status === 422;
+        if (taken) {
           // the working copy is saved for the airport either way
-          cloud.error = '';
+          nowKept(model);
           cloud.docs[id] = Object.assign({}, cloud.docs[id], { id: id, name: model.name, family: model.family, updatedAt: Number(answer.data.updatedAt) || Date.now() });
           markSynced(model, answer.data.updatedAt);
           adoptZone(model, answer.data.document);
@@ -2326,7 +2414,8 @@
           toast('Not published: ' + answer.data.missing.length + ' word' + (answer.data.missing.length === 1 ? '' : 's') + ' still to fill in. See the Lang tab.');
           return false;
         }
-        if (!kept) {
+        if (!taken) {
+          refusedSave(model, answer);
           cloud.error = cloudRefusal(answer, 'Not published');
           updateSaveState(); renderCloudChip();
           toast(cloud.error);
@@ -2359,17 +2448,26 @@
     const saved = cloud.docs[documentModel.id];
     let label;
     if (!cloud.signedIn) label = 'Only in this browser · sign in to save for ' + iata;
-    else if (!saved) label = cloud.canChange ? (createdHere[documentModel.id] ? 'Saving for ' + iata + '…' : 'Only in this browser · Templates to save it') : 'Look only';
-    else label = 'Saved for ' + iata + (saved.published ? ' · v' + saved.published.version + ' published' : ' · not published');
+    else if (!saved) label = cloud.canChange ? (createdHere[documentModel.id] ? 'Saving for ' + iata + '…' : 'Only in this browser · Templates to save it') : 'Only in this browser';
+    else label = 'Saved for ' + iata + (saved.published ? ' · v' + saved.published.version + ' published' : ' · not published') + (cloud.canChange ? '' : ' · look only');
     if (cloud.saving) label = 'Saving for ' + iata + '…';
-    if (cloud.error) label += ' · not saved';
+    const refused = cloud.refused[documentModel.id];
+    const problem = refused ? notKeptLine(refused, iata) : '';
+    if (refused) label = 'Not saved for ' + iata + ': ' + refused.why;
     const node = $('#studioSaveState');
     node.textContent = label + (suffix ? ' · ' + suffix : '');
-    node.title = cloud.error || '';
+    node.title = problem;
+    const look = !refused && !!saved && !cloud.canChange;
     const easy = $('#easySaved');
-    easy.textContent = cloud.error ? 'Not saved' : cloud.saving ? 'Saving…' : saved ? 'Saved' : 'Saved on this computer';
-    easy.title = cloud.error || '';
-    easy.classList.toggle('is-bad', !!cloud.error);
+    easy.textContent = refused ? 'Not saved' : cloud.saving ? 'Saving…' : look ? 'Look only' : saved ? 'Saved' : 'Saved on this computer';
+    easy.title = look ? 'What you change goes in a copy of your own, on this computer.' : '';
+    easy.classList.toggle('is-bad', !!refused);
+    easy.classList.toggle('is-look', look);
+    // the reason and what to do, in words, under the bar
+    $('#easyProblem').hidden = !refused;
+    if ($('#easyProblemText').textContent !== problem) $('#easyProblemText').textContent = problem;
+    $('#easyProblemGo').hidden = !refused || !refused.next;
+    $('#easyProblemGo').textContent = refused && refused.next === 'signin' ? 'Sign in' : 'Try now';
   }
 
   // A copy of the published version in this browser, so the player opened
@@ -2387,6 +2485,33 @@
   // screen. The same choice is on the settings page.
 
   const BOARD_WORDS = { fids: 'Departures and arrivals', gids: 'Gate', bids: 'Baggage', checkin: 'Check-in' };
+  // what a TV shows without a design; Check-in has no board of its own
+  const SHOWS = { fids: 'the flight list', gids: 'its gate', bids: 'the baggage list', checkin: 'the departures' };
+
+  // a TV as the server keeps it. v24278 — `before`: the line it had, while a
+  // design of another kind plays on it (screenLineBefore in fids-proxy.js)
+  function tvLine(code, raw) {
+    const part = function (line) { return { board: String(line.board || ''), gate: String(line.gate || ''), belt: String(line.belt || ''), choices: line.choices && typeof line.choices === 'object' && !Array.isArray(line.choices) ? line.choices : null }; };
+    return Object.assign({ code: code, name: String(raw.name || code), airport: String(raw.airport || ''), design: String(raw.design || ''),
+      before: raw.before && BOARD_WORDS[raw.before.board] ? part(raw.before) : null }, part(raw));
+  }
+  // the TV without its design, as the server is asked for it: the board and
+  // the gate it had before, else the ones it has. Its belt and its choices
+  // are left out: the server puts them back with the board (handlePutScreen)
+  function normalLine(screen) {
+    const line = screen.before || screen;
+    return { name: screen.name, airport: screen.airport, board: line.board, gate: line.board === 'gids' ? line.gate : '', design: null };
+  }
+  function normalWords(screen) { return SHOWS[(screen.before || screen).board] || 'its normal board'; }
+  // takes the design off; the problem in one sentence, or ''
+  function putNormalBack(screen, name) {
+    const body = Object.assign(normalLine(screen), name ? { name: name } : {});
+    return api('PUT', '/api/screens/' + encodeURIComponent(screen.code), body).then(function (answer) {
+      if (answer.status !== 200) return plainRefusal(answer, screen.name + ' was not changed');
+      Object.assign(screen, tvLine(screen.code, Object.assign({}, body, answer.data.screen)));
+      return '';
+    });
+  }
 
   function loadScreensList() {
     return api('GET', '/api/screens').then(function (answer) {
@@ -2398,16 +2523,15 @@
       const all = answer.data.screens || {};
       cloud.screensError = '';
       cloud.screens = Object.keys(all).map(function (code) {
-        const screen = all[code] || {};
-        return { code: code, name: String(screen.name || code), airport: String(screen.airport || ''), board: String(screen.board || ''), gate: String(screen.gate || ''), belt: String(screen.belt || ''), design: String(screen.design || ''),
-          choices: screen.choices && typeof screen.choices === 'object' && !Array.isArray(screen.choices) ? screen.choices : null };
+        return tvLine(code, all[code] || {});
       }).sort(function (a, b) { return a.name.localeCompare(b.name, 'en', { numeric: true }); });
       return cloud.screens;
     });
   }
 
-  function designOptions(board, current) {
-    const options = [['', 'Normal board']];
+  function designOptions(screen) {
+    const board = screen.board, current = screen.design;
+    const options = [['', screen.before || board === 'checkin' ? 'Normal board (' + normalWords(screen) + ')' : 'Normal board']];
     Object.keys(cloud.docs).forEach(function (id) {
       const entry = cloud.docs[id];
       if (entry.family === board && entry.published) options.push([id, entry.name + ' (v' + entry.published.version + ')']);
@@ -2424,12 +2548,12 @@
       const playing = screens.filter(function (screen) { return screen.design; }).length;
       const rows = screens.map(function (screen) {
         const where = screen.board === 'gids' ? (screen.gate ? 'Gate ' + screen.gate : 'A gate the TV picks') : screen.board === 'bids' && screen.belt ? 'Carousel ' + screen.belt : (BOARD_WORDS[screen.board] || screen.board);
-        const options = designOptions(screen.board, screen.design);
+        const options = designOptions(screen);
         const chosen = cloud.docs[screen.design];
         const select = '<select data-screen-design="' + escapeHTML(screen.code) + '" aria-label="Design of ' + escapeHTML(screen.name) + '"' + (cloud.canChange ? '' : ' disabled') + '>' +
           options.map(function (option) { return '<option value="' + escapeHTML(option[0]) + '"' + (option[0] === screen.design ? ' selected' : '') + '>' + escapeHTML(option[1]) + '</option>'; }).join('') + '</select>';
         return '<div class="display-row"><div><h3>' + escapeHTML(screen.name) + '</h3><small>Code ' + escapeHTML(screen.code) + ' · ' + escapeHTML(where) + '</small></div>' +
-          '<span class="display-meta">' + (screen.design ? 'Plays ' + escapeHTML(chosen ? chosen.name : screen.design) : 'Its normal board') + '</span>' +
+          '<span class="display-meta">' + (screen.design ? 'Plays ' + escapeHTML(chosen ? chosen.name : screen.design) : screen.board === 'checkin' ? 'The departures' : 'Its normal board') + '</span>' +
           '<span class="family-chip">' + escapeHTML((Schema.DISPLAY_FAMILIES[screen.board] || { label: screen.board }).label) + '</span>' +
           (screen.design ? '<span class="status-chip is-online"><i></i>Studio design</span>' : '<span class="status-chip is-legacy"><i></i>Normal board</span>') +
           '<span class="display-actions"><label class="design-pick">Design ' + select + '</label>' +
@@ -2451,12 +2575,12 @@
           const screen = (cloud.screens || []).find(function (item) { return item.code === select.dataset.screenDesign; });
           if (!screen) return;
           select.disabled = true;
-          const body = { name: screen.name, airport: screen.airport, board: screen.board, gate: screen.gate, design: select.value || null };
+          const body = select.value ? { name: screen.name, airport: screen.airport, board: screen.board, gate: screen.gate, design: select.value } : normalLine(screen);
           api('PUT', '/api/screens/' + encodeURIComponent(screen.code), body).then(function (answer) {
             if (answer.status !== 200) { toast(cloudRefusal(answer, 'Not changed')); renderDisplaysWorkspace(); return; }
-            screen.design = String(answer.data.screen && answer.data.screen.design || '');
+            Object.assign(screen, tvLine(screen.code, Object.assign({}, body, answer.data.screen)));
             draw('');
-            toast(screen.name + (screen.design ? ' plays “' + (cloud.docs[screen.design] || { name: screen.design }).name + '”' : ' shows its normal board') + ' within about a minute.');
+            toast(screen.name + (screen.design ? ' plays “' + (cloud.docs[screen.design] || { name: screen.design }).name + '”' : ' shows ' + normalWords(screen)) + ' within about a minute.');
           });
         });
       });
@@ -2560,7 +2684,7 @@
   function toast(message) {
     if (hushed) return;
     const node = $('#studioToast'); node.textContent = message; node.classList.add('is-visible');
-    clearTimeout(toastTimer); toastTimer = setTimeout(function () { node.classList.remove('is-visible'); }, 2600);
+    clearTimeout(toastTimer); toastTimer = setTimeout(function () { node.classList.remove('is-visible'); }, Math.max(2600, message.length * 55));
   }
 
   function escapeHTML(value) {
@@ -2588,7 +2712,6 @@
     { family: 'bids', label: 'Baggage belt' },
     { family: 'checkin', label: 'Check-in' }
   ];
-  const SHOWS = { fids: 'the flight list', gids: 'its gate', bids: 'the baggage list', checkin: 'check-in' };
   const PLAIN_NAMES = {
     'airport-header': 'Top bar', 'flight-table': 'Flight list', advertisement: 'Advert', weather: 'Weather and message',
     'gate-flight': 'Flight at the gate', 'destination-weather': 'Weather at the destination', 'boarding-state': 'Message',
@@ -2600,6 +2723,8 @@
   const WORD_LABELS = {
     text: 'Words', headline: 'Big words', title: 'Title', brandName: 'Airport name', ticker: 'Message', counters: 'Words for the counters', body: 'Message'
   };
+  // the two lines of a check-in message: the one to write first, and a small one
+  const PART_LABELS = { 'passenger-message': { title: 'Message', body: 'Smaller line under it' }, advertisement: { body: 'Small words' } };
   const COLOURS = [['#ffffff', 'White'], ['#f9c20b', 'Yellow'], ['#8ecae6', 'Light blue'], ['#2f8df4', 'Blue'], ['#1fa65a', 'Green'], ['#d64545', 'Red'], ['#0b2545', 'Dark blue'], ['#000000', 'Black']];
   const SIZES = [['small', 'Small'], ['medium', 'Medium'], ['large', 'Large']];
   const WORD_SIZES = { text: { small: 2, medium: 3.2, large: 5 }, clock: { small: 3.2, medium: 5, large: 8 } };
@@ -2817,6 +2942,7 @@
       return '<article class="easy-design"><button type="button" class="easy-picture" data-open="' + escapeHTML(entry.id) + '" data-picture="' + escapeHTML(entry.id) + '" tabindex="-1" aria-hidden="true">' +
         (doc && doc !== 'none' ? pictureOf(doc) : '<span class="scene-thumb" style="aspect-ratio:16 / 9"></span>') + '</button>' +
         '<div class="easy-about"><h3>' + escapeHTML(entry.name || 'No name') + '</h3><p class="easy-status' + (/^On TV/.test(status) ? ' is-on' : '') + '">' + escapeHTML(status) + '</p>' +
+        (cloud.refused[entry.id] ? '<p class="easy-why">' + escapeHTML(iata + ' did not keep it: ' + cloud.refused[entry.id].why) + '.</p>' : '') +
         '<div class="easy-row"><button type="button" class="easy-button" data-open="' + escapeHTML(entry.id) + '">Open</button>' +
         '<button type="button" class="easy-button easy-go" data-put="' + escapeHTML(entry.id) + '">' + (entry.family === 'baggage' ? 'Show it' : 'Put it on a TV') + '</button>' +
         '<span class="easy-menu-at"><button type="button" class="easy-button easy-dots" data-menu="' + escapeHTML(entry.id) + '" aria-label="More for ' + escapeHTML(entry.name || 'No name') + '" aria-haspopup="true" aria-expanded="false">⋯</button></span></div></div></article>';
@@ -2861,6 +2987,8 @@
       const saved = cloud.docs[id];
       adoptDocument(entry);
       if (!newest && saved) markSynced(entry, saved.updatedAt);
+      // one the airport did not keep is sent again when it is opened
+      if (cloud.refused[id]) scheduleCloudSave();
       return true;
     });
   }
@@ -2885,12 +3013,42 @@
     if (wasOpen) return;
     const menu = document.createElement('div');
     menu.className = 'easy-menu';
-    menu.innerHTML = '<button type="button" data-menu-do="copy">Copy</button><button type="button" data-menu-do="delete">Delete</button>';
+    const on = cloud.canChange ? tvsWith(id) : [];
+    menu.innerHTML = (on.length ? '<button type="button" data-menu-do="off">Take it off ' + (on.length === 1 ? escapeHTML(on[0].name) : 'a TV') + '</button>' : '') +
+      '<button type="button" data-menu-do="copy">Copy</button><button type="button" data-menu-do="delete">Delete</button>';
     button.parentNode.appendChild(menu);
     button.setAttribute('aria-expanded', 'true');
+    if (on.length) $('[data-menu-do="off"]', menu).addEventListener('click', function () { closeMenu(); if (on.length === 1) askOff(on[0]); else offWhich(id); });
     $('[data-menu-do="copy"]', menu).addEventListener('click', function () { closeMenu(); copyDesign(id); });
     $('[data-menu-do="delete"]', menu).addEventListener('click', function () { closeMenu(); askDelete(id); });
     $('button', menu).focus();
+  }
+
+  // the TVs of the airport that show a design
+  function tvsWith(id) { return (screensHere() || []).filter(function (screen) { return screen.design === id; }); }
+
+  // Off a TV, at any time after it was put on it: which one, then it is asked
+  // once, with what the TV will show.
+  function offWhich(id) {
+    const on = tvsWith(id);
+    easyWindow('Take it off which TV?', '<div class="easy-list">' + on.map(function (screen, index) {
+      return '<button type="button" class="easy-choice" data-off="' + index + '"><strong>' + escapeHTML(screen.name) + '</strong><small>Goes back to ' + escapeHTML(normalWords(screen)) + '</small></button>';
+    }).join('') + '</div>', [['Cancel', easyClose]]);
+    $$('#easyDialogBody [data-off]').forEach(function (button) { button.addEventListener('click', function () { askOff(on[Number(button.dataset.off)], function () { offWhich(id); }); }); });
+  }
+  function askOff(screen, back) {
+    const draw = function (error) {
+      easyWindow('Take it off ' + screen.name + '?', '<p>' + escapeHTML(screen.name) + ' goes back to ' + escapeHTML(normalWords(screen)) + '. Your design is kept.</p>' + errorLine(error),
+        [[back ? 'Back' : 'Cancel', back || easyClose], ['Take it off ' + screen.name, function () {
+          easyBusy('Taking it off…');
+          putNormalBack(screen).then(function (problem) { if (problem) draw(problem); else offDone(screen); });
+        }, 'go']]);
+    };
+    draw('');
+  }
+  function offDone(screen) {
+    easyWindow('Done', '<p class="easy-done">' + escapeHTML(screen.name) + ' shows ' + escapeHTML(normalWords(screen)) + ' within about a minute.</p><p class="easy-line">Your design is kept.</p>',
+      [['Close', function () { easyClose(); if (view === 'start') renderStart(); }, 'go']]);
   }
 
   function copyDesign(id) {
@@ -2899,7 +3057,7 @@
     return (here && copyHereIsNewest(here) ? Promise.resolve(wordsToMaps(Schema.normalizeDocument(here))) : fetchDocument(id)).then(function (entry) {
       if (!entry) return;
       const copy = Schema.normalizeDocument(JSON.parse(JSON.stringify(entry)));
-      copy.id = 'doc_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8);
+      copy.id = newId();
       copy.name = freshName((entry.name || 'No name').slice(0, 70) + ' copy', names);
       writeDocuments(loadDocuments().concat([copy]));
       renderStart();
@@ -2911,14 +3069,14 @@
   function askDelete(id) {
     const entry = yourDesigns().find(function (item) { return item.id === id; });
     if (!entry) return;
-    const on = (screensHere() || []).filter(function (screen) { return screen.design === id; }).map(function (screen) { return screen.name; });
+    const on = tvsWith(id);
     const saved = !!cloud.docs[id];
     if (saved && !cloud.canChange) {
       easyWindow('You cannot delete this one', '<p>Only an Admin, or a Manager of ' + escapeHTML(airportContext.iata) + ', can delete a design that is kept for the airport.</p>', [['Close', easyClose, 'go']]);
       return;
     }
     const draw = function (error) {
-      easyWindow('Delete “' + (entry.name || 'No name') + '”?', '<p>' + (on.length ? escapeHTML(on.join(', ')) + (on.length === 1 ? ' shows it now and goes' : ' show it now and go') + ' back to the normal board. ' : '') + 'It cannot be brought back.</p>' + errorLine(error),
+      easyWindow('Delete “' + (entry.name || 'No name') + '”?', '<p>' + on.map(function (screen) { return escapeHTML(screen.name + ' shows it now and goes back to ' + normalWords(screen)) + '. '; }).join('') + 'It cannot be brought back.</p>' + errorLine(error),
         [['Keep it', easyClose], ['Delete', function () {
           easyBusy('Deleting…');
           removeDesign(id).then(function (problem) {
@@ -2938,7 +3096,8 @@
       if (answer.status !== 200 && answer.status !== 404) return plainRefusal(answer, 'It was not deleted');
       delete cloud.docs[id];
       delete createdHere[id];
-      (cloud.screens || []).forEach(function (screen) { if (screen.design === id) screen.design = ''; });
+      delete cloud.refused[id];
+      (cloud.screens || []).forEach(function (screen) { if (screen.design === id) Object.assign(screen, screen.before, { design: '', before: null }); });
       writeDocuments(loadDocuments().filter(function (item) { return item.id !== id; }));
       const published = readPublished();
       if (published[id]) {
@@ -2993,7 +3152,7 @@
       }).join('') + '</div>' : '');
     (buttons || []).forEach(function (item, index) { $('#easyDialogBody [data-foot="' + index + '"]').addEventListener('click', item[1]); });
     if (!box.open) box.showModal();
-    const first = $('#easyDialogBody input:not([readonly]), #easyDialogBody textarea');
+    const first = $('#easyDialogBody [data-first]') || $('#easyDialogBody input:not([readonly]), #easyDialogBody textarea');
     (first || $('#easyDialogTitle')).focus({ preventScroll: true });
     $('#easyDialogBody').scrollTop = 0;
   }
@@ -3112,6 +3271,9 @@
     const value = module.props[key];
     if (!value) {
       if (module.type === 'queue-guidance') return 'Empty: a TV leaves this part out.';
+      // as passengerMessageContent (studio-render.js) draws it
+      if (module.type === 'passenger-message' && key === 'body') return module.props.title ? 'Empty: only the message shows.' : 'Empty: the day and the date.';
+      if (module.type === 'passenger-message') return 'Empty: it says Welcome, in all 9 languages.';
       return module.type === 'text' ? 'No words yet.' : module.type === 'advertisement' && key === 'body' ? 'Empty.' : key === 'brandName' ? 'Empty: the name of the airport.' : 'Empty: the usual words, in all 9 languages.';
     }
     const left = languagesLeft(value).length;
@@ -3122,7 +3284,7 @@
     const value = module.props[key];
     const lang = mainLanguage();
     const left = value ? languagesLeft(value).length : 0;
-    const label = key === 'body' && module.type === 'advertisement' ? 'Small words' : WORD_LABELS[key] || 'Words';
+    const label = PART_LABELS[module.type] && PART_LABELS[module.type][key] || WORD_LABELS[key] || 'Words';
     return '<div class="easy-field"><label for="easyWord-' + key + '">' + label + (lang === 'en' ? '' : ' (' + escapeHTML(languageOf(lang).label) + ')') + '</label>' +
       '<textarea id="easyWord-' + key + '" data-easy-word="' + key + '" rows="2" maxlength="400" placeholder="Type your own words" lang="' + lang + '" dir="' + languageOf(lang).direction + '">' + escapeHTML(wordIn(value, lang)) + '</textarea>' +
       '<p class="easy-langs' + (left ? ' is-short' : '') + '" data-langs="' + key + '">' + languageLine(module, key) + '</p>' +
@@ -3171,6 +3333,8 @@
 
   let keepTimer = null;
   function keepSoon() { clearTimeout(keepTimer); keepTimer = setTimeout(function () { saveDraft(); }, 500); }
+  // what was typed and still waits its moment, now
+  function keepNow() { if (!keepTimer) return false; saveDraft(); return true; }
 
   // the canvas as big as its place is (under 1000 px it is as wide as the page)
   function simpleWidth() {
@@ -3402,9 +3566,12 @@
       const value = module.props[key];
       commitProp(module, key, typedWords(value, mainLanguage(), field.value, isReady(value)));
       renderCanvas();
-      const line = $('[data-langs="' + key + '"]', box);
-      line.textContent = languageLine(module, key);
-      line.classList.toggle('is-short', !!module.props[key] && languagesLeft(module.props[key]).length > 0);
+      // every line: what an empty one shows can depend on the other
+      $$('[data-langs]', box).forEach(function (line) {
+        const word = line.dataset.langs;
+        line.textContent = languageLine(module, word);
+        line.classList.toggle('is-short', !!module.props[word] && languagesLeft(module.props[word]).length > 0);
+      });
       $('[data-easy-nine="' + key + '"]', box).hidden = !module.props[key];
       keepSoon();
     });
@@ -3535,7 +3702,7 @@
       return;
     }
     if (!cloud.signedIn) {
-      signInWindow('Sign in first', 'A TV takes its screen from your airport account.', tvNext);
+      signInWindow(cloud.ended ? 'Your sign-in has ended' : 'Sign in first', cloud.ended ? 'Your design is kept. Sign in again to go on.' : 'A TV takes its screen from your airport account.', tvNext);
       return;
     }
     if (cloud.failed) {
@@ -3543,7 +3710,7 @@
       return;
     }
     if (!cloud.canChange) {
-      easyWindow('You can look, not change', '<p>Only an Admin, or a Manager of ' + escapeHTML(airportContext.iata) + ', puts a screen on a TV. Your design is kept.</p>', [['Close', easyClose], ['Use another name', function () { Sign.logout(); refreshCloud().then(tvNext); }, 'go']]);
+      easyWindow('You can look, not change', '<p>Only an Admin, or a Manager of ' + escapeHTML(airportContext.iata) + ', puts a screen on a TV.' + (cloud.docs[documentModel.id] ? '' : ' Your design is kept on this computer.') + '</p>', [['Close', easyClose], ['Use another name', function () { Sign.logout(); refreshCloud().then(tvNext); }, 'go']]);
       return;
     }
     if (!tv.words) tv.words = missingWords(documentModel);
@@ -3583,13 +3750,13 @@
       easyWindow('A picture is missing' + count, '<p>One picture on this screen is still empty.</p>' + (home.src ? '<p class="easy-preview"><img src="' + escapeHTML(home.src) + '" alt=""></p>' : '') + errorLine(error) +
         '<div class="easy-row"><button type="button" class="easy-button" data-tv="picture">' + (home.src ? 'Choose another picture' : 'Choose a picture') + '</button><button type="button" class="easy-button" data-tv="off">Take it off the screen</button></div>',
         [['Back', back], ['Next', function () { if (home.src) next(); else tvWords('Choose a picture, or take it off the screen.'); }, 'go']]);
-      $('#easyDialogBody [data-tv="picture"]').addEventListener('click', function () { openAssetPicker(function (path) { home.src = path; tvWords(''); }); });
+      $('#easyDialogBody [data-tv="picture"]').addEventListener('click', function () { openAssetPicker(function (path) { home.src = path; keepSoon(); tvWords(''); }); });
       $('#easyDialogBody [data-tv="off"]').addEventListener('click', takeOff);
       return;
     }
     const value = home[item.prop];
     const said = wordIn(value, mainLanguage()) || NINE.map(function (code) { return wordIn(value, code); }).filter(Boolean)[0] || '';
-    const fields = nineFields(item.missing, value, function (map) { home[item.prop] = map || { }; });
+    const fields = nineFields(item.missing, value, function (map) { home[item.prop] = map || { }; keepSoon(); });
     easyWindow('Some words are missing' + count, '<p>Passengers read this screen in nine languages. Fill in the ones below, or pick a ready message.</p>' +
       (said ? '<blockquote>' + escapeHTML(said) + '</blockquote>' : '') + errorLine(error) +
       '<div class="easy-row"><button type="button" class="easy-button" data-tv="ready">Pick a ready message</button><button type="button" class="easy-button" data-tv="off">Take these words off</button></div>' + fields.html,
@@ -3605,7 +3772,7 @@
   function showsNow(screen, id) {
     if (screen.design === id) return 'Shows this design now';
     if (screen.design) return 'Shows “' + (cloud.docs[screen.design] || { name: 'another design' }).name + '” now';
-    return screen.board === 'checkin' ? 'Shows its normal board now' : 'Shows ' + (SHOWS[screen.board] || 'its normal board') + ' now';
+    return 'Shows ' + normalWords(screen) + ' now';
   }
 
   function tvWhich(error) {
@@ -3619,11 +3786,12 @@
       return '<button type="button" class="easy-choice" data-tv-code="' + escapeHTML(screen.code) + '" aria-pressed="' + (screen.code === tv.code) + '"><strong>' + escapeHTML(screen.name) + '</strong><small>' + escapeHTML(showsNow(screen, id)) + '</small></button>';
     };
     const also = all.filter(function (screen) { return screen.design === id && screen.code !== tv.code; }).map(function (screen) { return screen.name; });
-    const notes = (picked && picked.board !== family ? '<p class="easy-line">' + escapeHTML(picked.name) + ' shows ' + (SHOWS[picked.board] || 'its normal board') + ' now. It changes to this design.</p>' : '') +
+    const notes = (picked && picked.board !== family ? '<p class="easy-line">' + escapeHTML(picked.name + ' ' + showsNow(picked, id).replace(/^S/, 's')) + '. It changes to this design.</p>' : '') +
       (picked && also.length ? '<p class="easy-line">' + escapeHTML(also.join(', ')) + (also.length === 1 ? ' shows' : ' show') + ' this design too, and ' + (also.length === 1 ? 'changes' : 'change') + ' with it.</p>' : '');
-    easyWindow('Which TV?', (mine.length ? '<div class="easy-list">' + mine.map(row).join('') + '</div>' : cloud.screens ? '<p class="easy-line">No TV of ' + escapeHTML(airportContext.iata) + ' shows ' + (SHOWS[family] || 'this') + ' yet.</p>' : '') +
+    easyWindow('Which TV?', (mine.length ? '<div class="easy-list">' + mine.map(row).join('') + '</div>' : cloud.screens ? '<p class="easy-line">No TV of ' + escapeHTML(airportContext.iata) + ' shows ' + (family === 'checkin' ? 'check-in' : SHOWS[family] || 'this') + ' yet.</p>' : '') +
       (others.length ? '<details class="easy-others"' + (picked && picked.board !== family ? ' open' : '') + '><summary>Use a TV that shows something else</summary><div class="easy-list">' + others.map(row).join('') + '</div></details>' : '') +
-      '<div class="easy-row"><button type="button" class="easy-button" data-tv="add">＋ Add a new TV</button><button type="button" class="easy-button" data-tv="here">Just show it on this computer</button></div>' + notes + errorLine(tv.error),
+      '<div class="easy-row"><button type="button" class="easy-button" data-tv="add">＋ Add a new TV</button><button type="button" class="easy-button" data-tv="here">Just show it on this computer</button>' +
+      (picked && picked.design === id ? '<button type="button" class="easy-button" data-tv="off">Take it off ' + escapeHTML(picked.name) + '</button>' : '') + '</div>' + notes + errorLine(tv.error),
       [['Back', function () { if (tv.words && tv.words.length) { tv.at = tv.words.length - 1; tvWords(''); } else easyClose(); }],
         cloud.screens ? ['Put it on ' + (picked ? picked.name : 'a TV'), function () { putItOn(picked); }, 'go', !picked] : ['Try again', tvNext, 'go']]);
     $$('#easyDialogBody [data-tv-code]').forEach(function (button) { button.addEventListener('click', function () {
@@ -3631,13 +3799,14 @@
       const screen = all.find(function (item) { return item.code === tv.code; });
       tv.change = null;
       // a TV that becomes a gate screen is asked which gate
-      if (screen.board !== family && family === 'gids') { tvAdd({ code: screen.code, name: screen.name, gate: '', belt: '', known: true }, ''); return; }
+      if (screen.board !== family && family === 'gids') { tvAdd({ code: screen.code, name: screen.name, gate: screen.before ? screen.before.gate : '', belt: '', known: true }, ''); return; }
       tvWhich('');
       const now = $('#easyDialogBody [data-tv-code="' + tv.code + '"]');
       if (now) now.focus();
     }); });
     $('#easyDialogBody [data-tv="add"]').addEventListener('click', function () { tvAdd({ code: '', name: '', gate: '', belt: '' }, ''); });
     $('#easyDialogBody [data-tv="here"]').addEventListener('click', showHere);
+    if (picked && picked.design === id) $('#easyDialogBody [data-tv="off"]').addEventListener('click', function () { askOff(picked, function () { tvWhich(''); }); });
   }
 
   // The checks of the settings page (screenProblem), in the same words.
@@ -3655,7 +3824,7 @@
     easyWindow(fields.known ? 'Which gate is it at?' : 'Add a new TV', (fields.known ? '' : '<p>On the TV, open <b>fids.orionconnected.com/screen</b>. It shows a code. Type it here.</p>') +
       '<form id="easyNewTv"><label class="easy-field"' + (fields.known ? ' hidden' : '') + '><span>Code on the TV</span><input id="easyCode" class="easy-code" maxlength="8" autocomplete="off" autocapitalize="characters" spellcheck="false" value="' + escapeHTML(fields.code) + '"' + (fields.known ? ' readonly' : '') + '></label>' +
       '<label class="easy-field"><span>Name</span><input id="easyTvName" maxlength="48" autocomplete="off" placeholder="' + ({ gids: 'Gate 4', checkin: 'Check-in left', bids: 'Baggage hall' }[family] || 'Departures hall') + '" value="' + escapeHTML(fields.name) + '"></label>' +
-      (family === 'gids' ? '<label class="easy-field"><span>Gate number</span><input id="easyGate" maxlength="5" autocomplete="off" placeholder="4" value="' + escapeHTML(fields.gate) + '"></label><p class="easy-line">Empty: the TV picks a gate itself.</p>' : '') +
+      (family === 'gids' ? '<label class="easy-field"><span>Gate number</span><input id="easyGate"' + (fields.known ? ' data-first' : '') + ' maxlength="5" autocomplete="off" placeholder="4" value="' + escapeHTML(fields.gate) + '"></label><p class="easy-line">Empty: the TV picks a gate itself.</p>' : '') +
       (family === 'bids' ? '<label class="easy-field"><span>Belt number</span><input id="easyBelt" maxlength="7" autocomplete="off" placeholder="2" value="' + escapeHTML(fields.belt) + '"></label><p class="easy-line">Empty: every belt.</p>' : '') +
       errorLine(error) + '<div class="easy-foot"><button type="button" class="easy-button" id="easyNewBack">Back</button><button type="submit" class="easy-button easy-go">' + (fields.known ? 'Use this TV' : 'Add this TV') + '</button></div></form>');
     $('#easyNewBack').addEventListener('click', function () { if (fields.known) tv.code = ''; tvWhich(''); });
@@ -3687,9 +3856,19 @@
   }
 
   // Published once as it is now; asked again only when the design has changed.
+  // The version on the TVs may be from an earlier visit: the copy this browser
+  // kept of it says whether it is this design (publishLocalCopy).
+  function publishedNow(id) {
+    const live = cloud.docs[id] && cloud.docs[id].published;
+    if (!live) return false;
+    if (publishedAs[id] === documentSnapshot()) return true;
+    const copy = readPublished()[id];
+    const plain = function (doc) { return JSON.stringify(Object.assign({}, Schema.normalizeDocument(JSON.parse(JSON.stringify(doc))), { updatedAt: '' })); };
+    return !!copy && copy.version === live.version && plain(copy.document) === plain(documentModel);
+  }
   function publishOnce() {
     const id = documentModel.id;
-    if (publishedAs[id] === documentSnapshot() && cloud.docs[id] && cloud.docs[id].published) return Promise.resolve(true);
+    if (publishedNow(id)) return Promise.resolve(true);
     hushed = true;
     return cloudPublish().then(function (ok) {
       hushed = false;
@@ -3709,7 +3888,7 @@
 
   function putItOn(screen) {
     const id = documentModel.id, family = documentModel.family, iata = airportContext.iata;
-    const was = Object.assign({}, screen);
+    const was = screen.name;
     const change = tv.change || {};
     const name = change.name || screen.name;
     easyBusy('Putting it on ' + name + '…');
@@ -3725,7 +3904,7 @@
             : 'The design is saved. ' + plainRefusal(answer, name + ' did not take it'));
           return;
         }
-        Object.assign(screen, { name: name, board: family, gate: body.gate, design: id });
+        Object.assign(screen, tvLine(screen.code, Object.assign({}, body, answer.data.screen)));
         tvDone(screen, was);
       });
     });
@@ -3733,25 +3912,18 @@
 
   function lookAddress() { return 'player.html?ap=' + encodeURIComponent(airportContext.iata) + '&design=' + encodeURIComponent(documentModel.id); }
 
-  function tvDone(screen, was) {
+  // Done, with the way back beside it: the TV's line from before, its gate,
+  // its belt and its choices, and the name it had.
+  function tvDone(screen, name) {
     const close = function () { easyClose(); if (view === 'start') renderStart(); };
     const draw = function (error) {
       easyWindow('Done', '<p class="easy-done">' + escapeHTML(screen.name) + ' shows it within about a minute.</p>' +
         (tv.added === screen.code ? '<p class="easy-line">If the TV still shows a code after that, check that it is ' + escapeHTML(screen.code) + '.</p>' : '') + errorLine(error) +
-        '<div class="easy-row"><a class="easy-button" href="' + escapeHTML(lookAddress()) + '" target="_blank" rel="noopener">Look at it</a><button type="button" class="easy-button" data-tv="back">Put the normal board back</button></div>', [['Close', close, 'go']]);
+        '<div class="easy-row"><a class="easy-button" href="' + escapeHTML(lookAddress()) + '" target="_blank" rel="noopener">Look at it</a><button type="button" class="easy-button" data-tv="back">' +
+        ((screen.before || screen).board === 'checkin' ? 'Show the departures instead' : 'Put the normal board back') + '</button></div>', [['Close', close, 'go']]);
       $('#easyDialogBody [data-tv="back"]').addEventListener('click', function () {
         easyBusy('Close');
-        const body = { name: screen.name, airport: airportContext.iata, board: was.board, gate: was.board === 'gids' ? was.gate : '', design: null };
-        // a TV that showed something else goes back to it, with what was chosen for it
-        if (was.board !== documentModel.family) {
-          if (was.board === 'bids' && was.belt) body.belt = was.belt;
-          if (was.choices) body.choices = was.choices;
-        }
-        api('PUT', '/api/screens/' + encodeURIComponent(screen.code), body).then(function (answer) {
-          if (answer.status !== 200) { draw(plainRefusal(answer, screen.name + ' was not changed')); return; }
-          Object.assign(screen, { board: was.board, gate: body.gate, design: '' });
-          easyWindow('Done', '<p class="easy-done">' + escapeHTML(screen.name) + ' shows its normal board within about a minute.</p><p class="easy-line">Your design is kept.</p>', [['Close', close, 'go']]);
-        });
+        putNormalBack(screen, name).then(function (problem) { if (problem) draw(problem); else offDone(screen); });
       });
     };
     draw('');
@@ -3796,7 +3968,18 @@
     $('#easyPutOn').addEventListener('click', putOnTv);
     $('#easyDialogClose').addEventListener('click', function () { if (!$('#easyDialog').dataset.busy) easyClose(); });
     $('#easyDialog').addEventListener('cancel', function (event) { if (event.target === this && this.dataset.busy) event.preventDefault(); });
-    $('#easyDialog').addEventListener('close', function () { if (view === 'simple') renderEasyPanel(true); });
+    // closed in any way (Esc, the ×, Back): the words typed in it are saved
+    $('#easyDialog').addEventListener('close', function () {
+      const typed = keepNow();
+      if (typed && view === 'simple') renderCanvas();
+      if (typed && view === 'start') renderStart();
+      if (view === 'simple') renderEasyPanel(true);
+    });
+    $('#easyProblemGo').addEventListener('click', function () {
+      const refused = cloud.refused[documentModel.id];
+      if (refused && refused.next === 'signin') signInDialog();
+      else { clearTimeout(cloudTimer); cloudTimer = null; cloudSave(documentModel); }
+    });
     document.addEventListener('click', function (event) { if (!event.target.closest('.easy-menu-at')) closeMenu(); });
   }
 
@@ -3923,8 +4106,11 @@
   };
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(refitAll);
   if (document.fonts && typeof document.fonts.addEventListener === 'function') document.fonts.addEventListener('loadingdone', refitAll);
-  // the start page has no design open: nothing there to keep
-  window.addEventListener('beforeunload', function () { if (view !== 'start') saveDraft(); });
+  // the start page has no design open: nothing there to keep, but what was
+  // typed in a window over it
+  window.addEventListener('beforeunload', function () { if (view !== 'start') saveDraft(); else keepNow(); });
+  // the connection is back: what waits for it goes now
+  window.addEventListener('online', function () { if (cloud.refused[documentModel.id] && cloudTimer) sendWaitingSave(); });
   clockTimer = setInterval(function () {
     if (pointerState.mode) return;
     renderCanvas();

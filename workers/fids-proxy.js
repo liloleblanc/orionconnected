@@ -2574,6 +2574,32 @@ function screenChoicesFor(choices, board) {
 }
 __name(screenChoicesFor, "screenChoicesFor");
 
+// v24278 — WHAT A TV SHOWED BEFORE A DESIGN OF ANOTHER KIND. A check-in design
+// put on a gate TV makes its line a check-in line: the gate, the belt and the
+// choices of the gate board went, and once the design was taken off the TV was
+// left on the departures. The line it had stays with it as `before`, set here
+// and never by a request, while a design of another kind plays: the Studio and
+// the settings page put it back, and so does deleting the design.
+function screenLineBefore(was, airport, board, design) {
+  if (!was || !design || was.airport !== airport) return null;
+  const first = was.design && was.before ? was.before : was;
+  if (!first.board || first.board === board) return null;
+  const line = { board: first.board };
+  for (const k of ["gate", "belt", "choices"]) if (first[k]) line[k] = first[k];
+  return line;
+}
+__name(screenLineBefore, "screenLineBefore");
+
+/** The TV's line without its design: the one from before, else its own board. */
+function screenWithoutDesign(scr) {
+  const { design, before, ...line } = scr;
+  if (!before || !before.board) return line;
+  delete line.belt;
+  delete line.choices;
+  return { ...line, gate: "", ...before };
+}
+__name(screenWithoutDesign, "screenWithoutDesign");
+
 async function _screensDoc(env) {
   const raw = await env.FIDS_USERS.get("screens");
   if (!raw) return { v: 1, screens: {}, updatedAt: null };
@@ -2705,9 +2731,12 @@ async function handlePutScreen(request, env, payload, origin, id) {
 
   const was = doc.screens[id];
   if (was && !canChangeAirport(payload, was.airport)) return airportRefused(origin);
-  if (belt === undefined) belt = (was && board === "bids" && typeof was.belt === "string") ? was.belt : "";
+  // v24278 — back to the kind it was before the design of another kind: its
+  // belt and its choices are the ones of that line
+  const had = was && was.design && was.before && was.before.board === board ? was.before : was;
+  if (belt === undefined) belt = (had && board === "bids" && typeof had.belt === "string") ? had.belt : "";
   if (choices === undefined) {
-    choices = was ? screenChoicesFor(was.choices, board) : null;
+    choices = had ? screenChoicesFor(had.choices, board) : null;
     // A line moved to a Québec airport drops languages without French: the
     // TV then speaks as the airport does, French first.
     if (choices && choices.langs && SCREEN_FR_FIRST.has(airport) && choices.langs.indexOf("fr") === -1) {
@@ -2728,6 +2757,8 @@ async function handlePutScreen(request, env, payload, origin, id) {
   if (belt) doc.screens[id].belt = belt;
   if (choices) doc.screens[id].choices = choices;
   if (design) doc.screens[id].design = design;
+  const before = screenLineBefore(was, airport, board, design);
+  if (before) doc.screens[id].before = before;
   doc.v = 1;
   doc.updatedAt = Date.now();
   // the Studio's Displays list and the settings page may send two lines
@@ -3463,7 +3494,7 @@ async function handleStudioRollback(request, env, payload, origin, code, id) {
 __name(handleStudioRollback, "handleStudioRollback");
 
 // DELETE /api/studio/designs/{AP}/{id} — the design, its versions, and the
-// screens that played it go back to their normal board.
+// screens that played it go back to their normal board (screenWithoutDesign).
 async function handleStudioDelete(env, payload, origin, code, id) {
   const ap = studioAp(code);
   if (!ap || !STUDIO_ID_RE.test(id)) return jsonResponse({ error: "Bad design address" }, 400, origin);
@@ -3475,7 +3506,7 @@ async function handleStudioDelete(env, payload, origin, code, id) {
     let changed = false;
     for (const sid of Object.keys(screens.screens)) {
       const s = screens.screens[sid];
-      if (s && s.airport === ap && s.design === id) { delete s.design; changed = true; }
+      if (s && s.airport === ap && s.design === id) { screens.screens[sid] = screenWithoutDesign(s); changed = true; }
     }
     if (changed) { screens.updatedAt = Date.now(); await studioPut(env, "screens", JSON.stringify(screens)); }
   }

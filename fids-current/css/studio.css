@@ -129,7 +129,7 @@ button,input,select,textarea{font:inherit}
 .bottom-tools label{color:var(--muted);font-size:10px}
 .bottom-tools select{height:26px;margin-left:5px;max-width:150px;border:1px solid var(--line);border-radius:5px;background:var(--panel);color:var(--text);font-size:10.5px}
 #studioZoomLabel{min-width:34px;text-align:center;color:var(--muted);font-size:10.5px}
-.studio-save-state{margin-left:auto;color:var(--muted);font:10px ui-monospace,SFMono-Regular,Menlo,monospace;white-space:nowrap}
+.studio-save-state{margin-left:auto;max-width:320px;color:var(--muted);font:10px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;overflow-wrap:anywhere}
 .button{height:32px;padding:0 16px;border-radius:6px;border:1px solid var(--line);font-weight:750;cursor:pointer;font-size:12px}
 .button-secondary{background:var(--panel);color:var(--text)}
 .button-primary{background:var(--green);border-color:var(--green);color:#fff}
@@ -193,17 +193,18 @@ button,input,select,textarea{font:inherit}
 .easy-about h3{margin:0;font-size:17px;line-height:1.25;overflow-wrap:anywhere}
 .easy-status{margin:4px 0 12px;color:var(--muted);font-size:14px}
 .easy-status.is-on{color:#157a43;font-weight:650}
+.easy-why{margin:-6px 0 12px;color:#a52a2a;font-size:14px;line-height:1.4;overflow-wrap:anywhere}
 .easy-menu-at{position:relative;margin-left:auto}
 .easy-dots{min-width:42px;padding:7px 10px;font-size:17px}
 .easy-menu{position:absolute;right:0;bottom:calc(100% + 6px);z-index:20;display:grid;min-width:130px;padding:6px;border:1px solid var(--line-strong);border-radius:10px;background:var(--panel);box-shadow:0 14px 34px rgba(23,35,58,.22)}
-.easy-menu button{min-height:38px;padding:6px 12px;border:0;border-radius:6px;background:transparent;color:var(--text);font-size:14px;font-weight:650;text-align:left;cursor:pointer}
+.easy-menu button{max-width:230px;overflow-wrap:anywhere;min-height:38px;padding:6px 12px;border:0;border-radius:6px;background:transparent;color:var(--text);font-size:14px;font-weight:650;text-align:left;cursor:pointer}
 .easy-menu button:hover,.easy-menu button:focus-visible{outline:none;background:#e8f1fd}
 
 /* the simple view: one bar, the picture, one panel */
 .easy-bar,.easy-panel,.easy-example{display:none}
 .studio-app.is-simple{grid-template-rows:auto minmax(0,1fr)}
 .is-simple .studio-topbar,.is-simple .studio-toolbar,.is-simple .studio-states,.is-simple .studio-inspector,.is-simple .studio-bottombar,.is-simple .canvas-toolbar{display:none}
-.is-simple .easy-bar{display:flex;align-items:center;gap:8px;min-height:60px;padding:8px 16px;background:var(--panel);border-bottom:1px solid var(--line)}
+.is-simple .easy-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-height:60px;padding:8px 16px;background:var(--panel);border-bottom:1px solid var(--line)}
 /* the example flights are edited in the full view */
 .is-simple .cm-edit-pill{display:none}
 .easy-name{flex:1 1 120px;min-width:0}
@@ -212,6 +213,8 @@ button,input,select,textarea{font:inherit}
 .easy-name input:focus{outline:none;border-color:var(--blue);background:var(--field-bg)}
 .easy-saved{color:var(--muted);font-size:13px;white-space:nowrap}
 .easy-saved.is-bad{color:#a52a2a;font-weight:650}
+/* why it was not saved, whole, on a line of its own under the bar */
+.easy-problem{flex:1 0 100%;order:9;margin:0;padding:8px 12px;border-radius:8px;background:#fdecec;color:#8a1f1f;font-size:14px;line-height:1.4;overflow-wrap:anywhere}
 .is-simple .studio-workspace{grid-template-columns:minmax(0,1fr) 320px}
 .is-simple .studio-main{grid-template-rows:minmax(0,1fr)}
 .is-simple .canvas-area{align-content:center;gap:10px;padding:20px;overflow:hidden;background-image:none}
@@ -290,7 +293,7 @@ button,input,select,textarea{font:inherit}
 #studioDialogContent .asset-search input{height:40px;font-size:14px;font-weight:400;letter-spacing:0;text-transform:none}
 #easyDialogBody .easy-done{font-size:19px;font-weight:650}
 
-@media(max-width:1180px){.is-simple .easy-saved{display:none}.is-simple .easy-saved.is-bad{display:inline}.easy-kinds{gap:14px}}
+@media(max-width:1180px){.is-simple .easy-saved{display:none}.is-simple .easy-saved.is-bad,.is-simple .easy-saved.is-look{display:inline}.easy-kinds{gap:14px}}
 @media(max-width:999px){
   .easy-kinds{grid-template-columns:1fr 1fr}
   /* the page scrolls: the bar stays on top, the panel is under the picture */

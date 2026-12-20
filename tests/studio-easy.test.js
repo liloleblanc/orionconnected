@@ -13,6 +13,8 @@
 //   Esc              closes what is on top, then goes one page back
 //   the words        nine languages or off the TV, as before: a ready message
 //                    fills all nine, typed ones are filled in by a person
+//   nothing lost     a name, a typed word, a change of somebody who may only
+//                    look; what was not saved says why
 //
 // The functions run here as they stand in studio.js, with the real schema,
 // renderer, word store and shared names. Nothing leaves this process.
@@ -73,6 +75,80 @@ function studio(names, constants, given) {
 }
 const nine = (word) => Object.fromEntries(NINE.map((l) => [l, word + ' ' + l]));
 const AIR = { id: 'yqm', iata: 'YQM', name: 'Greater Moncton' };
+const soon = () => new Promise((r) => setTimeout(r, 5));
+
+// The page the windows are drawn on, as far as studio.js reaches for it: the
+// window itself, the buttons and fields of what is drawn in it, and one node
+// for every other id. A click on a button that waits does nothing, as in a
+// browser; Esc closes the window unless its cancel listener says no.
+function page() {
+  const node = (tag, attrs, text) => {
+    const n = { tag, attrs: attrs || {}, textContent: text || '', value: (attrs || {}).value || (tag === 'textarea' ? text : '') || '', disabled: !!attrs && 'disabled' in attrs, hidden: false, dataset: {}, heard: {}, classes: {},
+      classList: { toggle(name, on) { n.classes[name] = !!on; } }, focus() { box.focused = n; }, setAttribute(k, v) { n.attrs[k] = v; }, getAttribute: (k) => (k in n.attrs ? n.attrs[k] : null),
+      addEventListener(type, f) { (n.heard[type] = n.heard[type] || []).push(f); },
+      send(type, event) { const e = Object.assign({ target: n, prevented: false, preventDefault() { e.prevented = true; } }, event); (n.heard[type] || []).forEach((f) => f.call(n, e)); return e; },
+      click() { if (!n.disabled) n.send('click'); }, type(text) { n.value = text; n.send('input'); } };
+    for (const [k, v] of Object.entries(n.attrs)) if (k.startsWith('data-')) n.dataset[k.slice(5).replace(/-(.)/g, (m, c) => c.toUpperCase())] = v;
+    return n;
+  };
+  const ids = {}, drawn = [];
+  const body = node('div'); let html = '';
+  Object.defineProperty(body, 'innerHTML', { get: () => html, set(v) {
+    html = v; drawn.length = 0;
+    for (const m of v.matchAll(/<(h2|button|input|textarea|select|form|a)\b([^>]*)>([^<]*)/g)) {
+      drawn.push(node(m[1], Object.fromEntries([...m[2].matchAll(/([\w-]+)(?:="([^"]*)")?/g)].map((a) => [a[1], a[2] || ''])), m[3]));
+    }
+  } });
+  const dialog = node('dialog');
+  Object.assign(dialog, { open: false, showModal() { dialog.open = true; }, close() { if (!dialog.open) return; dialog.open = false; dialog.send('close'); } });
+  const fits = (n, one) => {
+    const not = /:not\(\[([\w-]+)\]\)/.exec(one);
+    if (not && not[1] in n.attrs) return false;
+    const rest = one.replace(/:not\([^)]*\)/, '');
+    const tag = /^[a-z][a-z0-9]*/.exec(rest);
+    return (!tag || tag[0] === n.tag) && [...rest.matchAll(/#([\w-]+)/g)].every((m) => n.attrs.id === m[1]) && [...rest.matchAll(/\.([\w-]+)/g)].every((m) => (n.attrs.class || '').split(' ').includes(m[1])) &&
+      [...rest.matchAll(/\[([\w-]+)(?:="([^"]*)")?\]/g)].every((m) => m[1] in n.attrs && (m[2] === undefined || n.attrs[m[1]] === m[2]));
+  };
+  const all = (q) => { const wanted = q.split(',').map((one) => one.trim().split(/\s+/).pop()); return drawn.filter((n) => wanted.some((one) => fits(n, one))); };
+  const box = {
+    $(q) { if (q === '#easyDialog') return dialog; if (q === '#easyDialogBody') return body; const found = all(q)[0]; if (found || !/^#[\w-]+$/.test(q)) return found || null; return ids[q] || (/^#(easy|studio)[A-Z]/.test(q) ? (ids[q] = node('div', { id: q.slice(1) })) : null); },
+    $$: all, dialog, focused: null,
+    title: () => (dialog.open && drawn.length ? drawn[0].textContent : ''),
+    says: () => html.replace(/<[^>]*>/g, ' ').replace(/&quot;/g, '"').replace(/\s+/g, ' ').trim(),
+    button: (label) => { const n = drawn.find((x) => x.tag === 'button' && x.textContent === label); assert.ok(n, 'a button ' + label + ' in: ' + box.says()); return n; },
+    has: (label) => drawn.some((x) => x.tag === 'button' && x.textContent === label),
+    esc() { if (dialog.open && !dialog.send('cancel').prevented) dialog.close(); }
+  };
+  return box;
+}
+// what the TV step, its windows and its way back are made of, with a server
+// that answers as told and a store that counts what is kept
+const TV_STEP = ['easyWindow', 'easyClose', 'easyBusy', 'errorLine', 'plainRefusal', 'tvNext', 'tvWords', 'tvWhich', 'tvAdd', 'newTvProblem', 'putItOn', 'publishOnce', 'publishedNow', 'notPublished', 'tvDone', 'offDone', 'askOff', 'offWhich', 'tvsWith', 'screensHere',
+  'putNormalBack', 'normalLine', 'normalWords', 'tvLine', 'showsNow', 'loadScreensList', 'wordHome', 'nineFields', 'languagesLeft', 'wordIn', 'mainLanguage', 'languageOf', 'missingWords', 'keepSoon', 'keepNow', 'lookAddress', 'wireEasyWay', 'signInWindow', 'showHere'];
+function tvStep(doc, screens, given) {
+  const p = page(), sent = [], saves = [];
+  const box = studio(TV_STEP, ['publishedAs', 'BOARD_WORDS', 'SHOWS'], Object.assign({
+    $: p.$, $$: p.$$, escapeHTML: Render.escapeHTML, documentModel: doc, airportContext: AIR, Sign: { token: 't' }, view: 'simple', selectedModuleId: null, keepTimer: null, hushed: false, window: {}, document: { addEventListener() {} },
+    tv: { words: null, at: 0, code: '', change: null, added: '', error: '' }, cloud: { loaded: true, signedIn: true, canChange: true, docs: {}, refused: {}, error: '', screens: null },
+    moduleById: (id) => doc.modules.find((m) => m.id === id), documentSnapshot: () => JSON.stringify(doc), readPublished: () => ({}), refreshCloud: () => Promise.resolve(),
+    saveDraft() { clearTimeout(box.keepTimer); box.keepTimer = null; saves.push(JSON.stringify(doc)); },
+    renderCanvas() { box.drew = true; }, renderEasyPanel() {}, renderStart() { box.restarted = true; }, closeMenu() {}, goStart() {}, undo() {}, redo() {}, openLivePreview() {}, putOnTv() {}, accountClick() {}, leaveStudio() {}, signInDialog() { box.asked = true; },
+    cloudPublish() { sent.push('publish'); box.cloud.docs[doc.id] = { id: doc.id, name: doc.name, family: doc.family, updatedAt: 1, published: { version: 1 } }; return soon().then(() => true); },
+    // a server as fids-proxy.js: the line as it was sent, and the one from before while a design of another kind plays
+    api(method, url, body) {
+      if (method === 'GET') return Promise.resolve({ status: 200, data: { screens } });
+      sent.push([method + ' ' + url, plain(body)]);
+      const code = url.split('/').pop(), was = screens[code] || {};
+      const before = body.design && was.board !== body.board ? (was.before || { board: was.board, gate: was.gate, belt: was.belt, choices: was.choices }) : null;
+      const line = before ? Object.assign({}, body, { before }) : Object.assign({}, was.before || was, body, { before: undefined });
+      if (!line.design) delete line.design;
+      screens[code] = line;
+      return soon().then(() => ({ status: 200, data: { screen: plain(line) } }));
+    }
+  }, given));
+  box.wireEasyWay();
+  return Object.assign(p, { box, sent, saves });
+}
 const design = (family, name, id) => Schema.newDocument({ airport: AIR, family, name, id });
 
 // ═══ THE START PAGE ═══════════════════════════════════════════════════════
@@ -133,7 +209,7 @@ test('a new screen has a name nothing else has', () => {
 });
 
 test('a visit keeps nothing, and a draft an older Studio left joins the list', () => {
-  assert.match(STUDIO, /addEventListener\('beforeunload', function \(\) \{ if \(view !== 'start'\) saveDraft\(\); \}\)/);
+  assert.match(STUDIO, /addEventListener\('beforeunload', function \(\) \{ if \(view !== 'start'\) saveDraft\(\); else keepNow\(\); \}\)/);
   const run = (draft, docs) => {
     const calls = [];
     const box = studio(['openAtFirst'], [], {
@@ -172,11 +248,11 @@ test('a change still waiting to be sent is sent before another design opens', ()
 test('Delete asks first, says what the TVs do, and takes the design off the airport', async () => {
   assert.match(lift(STUDIO, 'openMenu'), /askDelete\(id\)/);
   assert.match(lift(STUDIO, 'askDelete'), /'Keep it'/);
-  assert.match(lift(STUDIO, 'askDelete'), /back to the normal board/);
+  assert.match(lift(STUDIO, 'askDelete'), /shows it now and goes back to ' \+ normalWords\(screen\)/, 'what each TV will show, by name');
   const calls = [];
   let kept = [{ id: 'x' }, { id: 'y' }];
   const box = studio(['removeDesign', 'plainRefusal'], [], {
-    airportContext: AIR, cloud: { docs: { x: {} }, screens: [{ design: 'x' }] }, createdHere: {}, documentModel: { id: 'y' }, answer: { status: 200, data: {} },
+    airportContext: AIR, cloud: { docs: { x: {} }, refused: {}, screens: [{ design: 'x', board: 'checkin', gate: '', before: { board: 'gids', gate: '4', belt: '', choices: null } }] }, createdHere: {}, documentModel: { id: 'y' }, answer: { status: 200, data: {} },
     api(method, url) { calls.push(method + ' ' + url); return Promise.resolve(box.answer); },
     loadDocuments: () => kept, writeDocuments: (list) => { kept = list; }, readPublished: () => ({})
   });
@@ -187,7 +263,7 @@ test('Delete asks first, says what the TVs do, and takes the design off the airp
   assert.equal(await box.removeDesign('x'), '');
   assert.deepEqual(calls, ['DELETE /api/studio/designs/YQM/x', 'DELETE /api/studio/designs/YQM/x']);
   assert.deepEqual(kept, [{ id: 'y' }]);
-  assert.equal(box.cloud.screens[0].design, '');
+  assert.deepEqual(plain(box.cloud.screens[0]), { design: '', board: 'gids', gate: '4', belt: '', choices: null, before: null }, 'the list says what the server did');
 });
 
 // ═══ ESC AND THE WAY BACK ═════════════════════════════════════════════════
@@ -241,7 +317,7 @@ test('Esc in a field only leaves the field; an open window closes itself', () =>
 
 const panelBox = (doc) => studio(
   ['partControls', 'wordControl', 'languageLine', 'languagesLeft', 'wordIn', 'logoControl', 'swatches', 'choiceRow', 'sizeNow', 'nearestSize', 'countersOf', 'counterRange', 'counterControls', 'airlineOptions', 'airlineChoices', 'airlineNow', 'mainLanguage', 'languageOf', 'hiddenParts'],
-  ['PLAIN_NAMES', 'WORD_LABELS', 'COLOURS', 'SIZES', 'WORD_SIZES', 'BOX_SIZES', 'COUNTERS_MOST'],
+  ['PLAIN_NAMES', 'WORD_LABELS', 'PART_LABELS', 'COLOURS', 'SIZES', 'WORD_SIZES', 'BOX_SIZES', 'COUNTERS_MOST'],
   { documentModel: doc, escapeHTML: Render.escapeHTML, airlinesToday: null, askAirlinesToday() {}, previewLanguage: 'en', window: SHARED }
 );
 
@@ -457,7 +533,7 @@ test('one question at a time: the sign-in, then the words that lack a language, 
   const run = async (given) => {
     const calls = [];
     const box = studio(['tvNext'], [], Object.assign({
-      Sign: null, airportContext: AIR, escapeHTML: String, documentModel: { family: 'checkin' }, tv: { words: null, at: 0 }, cloud: { signedIn: true, canChange: true, screens: [] }, missingWords: () => [],
+      Sign: null, airportContext: AIR, escapeHTML: String, documentModel: { family: 'checkin' }, tv: { words: null, at: 0 }, cloud: { signedIn: true, canChange: true, screens: [], docs: {} }, missingWords: () => [],
       signInWindow: (t) => calls.push(t), tvWords: () => calls.push('words'), tvWhich: (e) => calls.push('which' + (e ? ': ' + e : '')), tvOnlyHere: () => calls.push('here'), easyWindow: (t) => calls.push(t), easyClose() {},
       $: () => ({ open: true }), loadScreensList: () => Promise.resolve()
     }, given));
@@ -466,12 +542,13 @@ test('one question at a time: the sign-in, then the words that lack a language, 
     return calls;
   };
   assert.deepEqual(await run({ cloud: { signedIn: false } }), ['Sign in first']);
+  assert.deepEqual(await run({ cloud: { signedIn: false, ended: true } }), ['Your sign-in has ended'], 'said, not asked as if for the first time');
   assert.deepEqual(await run({ Sign: { token: 't' }, cloud: { signedIn: false, loaded: false }, refreshCloud: () => new Promise(() => {}) }), ['Put it on a TV'], 'signed in, not answered yet: no second sign-in');
   assert.deepEqual(await run({ cloud: { signedIn: true, failed: 'no' } }), ['The server did not answer']);
-  assert.deepEqual(await run({ cloud: { signedIn: true, canChange: false } }), ['You can look, not change']);
+  assert.deepEqual(await run({ cloud: { signedIn: true, canChange: false, docs: {} } }), ['You can look, not change']);
   assert.deepEqual(await run({ missingWords: () => [{ module: 'a', prop: 'text', missing: ['fr'] }] }), ['words']);
   assert.deepEqual(await run({}), ['Which TV?', 'which']);
-  assert.match((await run({ cloud: { signedIn: true, canChange: true, screens: null } }))[1], /^which: The list of TVs could not be read\./);
+  assert.match((await run({ cloud: { signedIn: true, canChange: true, screens: null, docs: {} } }))[1], /^which: The list of TVs could not be read\./);
   assert.deepEqual(await run({ documentModel: { family: 'baggage' } }), ['here'], 'a baggage office screen has no TV');
 });
 
@@ -495,9 +572,9 @@ test('a new TV is checked as the settings page checks it', () => {
 function lastStep(family, screen, answers) {
   const calls = [];
   const doc = design(family, 'A', 'a');
-  const box = studio(['putItOn', 'publishOnce', 'notPublished', 'plainRefusal'], ['publishedAs'], {
+  const box = studio(['putItOn', 'publishOnce', 'publishedNow', 'notPublished', 'plainRefusal', 'tvLine'], ['publishedAs', 'BOARD_WORDS'], {
     documentModel: doc, airportContext: AIR, tv: { change: null, words: [], at: 0 }, hushed: false,
-    cloud: { docs: { a: {} }, error: '' }, documentSnapshot: () => JSON.stringify(doc), missingWords: () => [], easyBusy() {},
+    cloud: { docs: { a: {} }, error: '' }, documentSnapshot: () => JSON.stringify(doc), missingWords: () => [], easyBusy() {}, readPublished: () => ({}),
     cloudPublish() { calls.push('publish'); const ok = answers.publish !== false; if (ok) box.cloud.docs.a.published = 1; else box.cloud.error = 'Not published: the store did not answer.'; return Promise.resolve(ok); },
     api(method, url, body) { calls.push([method + ' ' + url, plain(body)]); return Promise.resolve(answers.tv); },
     tvWhich: (error) => calls.push('asked: ' + error), tvDone: (s) => calls.push('done: ' + s.name), tvNext: () => calls.push('next'), refreshCloud: () => Promise.resolve()
@@ -546,10 +623,291 @@ test('the green button names the TV; after it: Look at it, and the normal board 
   const done = lift(STUDIO, 'tvDone');
   assert.match(done, /shows it within about a minute\./);
   assert.match(done, />Look at it</);
-  assert.match(done, />Put the normal board back</);
-  assert.match(done, /design: null/);
+  assert.match(done, /'Put the normal board back'/);
   const { lookAddress } = studio(['lookAddress'], [], { airportContext: AIR, documentModel: { id: 'a b' } });
   assert.equal(lookAddress(), 'player.html?ap=YQM&design=a%20b');
+});
+
+const TVS = () => ({
+  GATE44: { name: 'Gate 4', airport: 'YQM', board: 'gids', gate: '4', choices: { langs: ['fr', 'en'], blocks: { map: false } } },
+  HALL22: { name: 'Departures hall', airport: 'YQM', board: 'fids', gate: '', choices: { view: 'dep' } },
+  BAGS23: { name: 'Baggage hall', airport: 'YQM', board: 'bids', gate: '', belt: '2', choices: { langs: ['fr', 'en'] } },
+  DESK24: { name: 'Porter desk', airport: 'YQM', board: 'checkin', gate: '' }
+});
+const whole = (family, name, id) => { const doc = design(family, name, id); return Object.assign(doc, { modules: doc.modules.filter((m) => !(Render.WORD_PROPS[m.type] || []).length) }); };
+
+test('on a TV of each kind and back: the board, the gate, and the name it had; three presses publish and send once', async () => {
+  const shows = { GATE44: 'its gate', HALL22: 'the flight list', BAGS23: 'the baggage list', DESK24: 'the departures' };
+  for (const code of Object.keys(TVS())) {
+    const screens = TVS(), was = plain(screens[code]);
+    const step = tvStep(whole('checkin', 'Desk', 'a'), screens);
+    step.box.tvNext(); await soon();
+    assert.equal(step.title(), 'Which TV?');
+    step.$('#easyDialogBody [data-tv-code="' + code + '"]').click();
+    const go = step.button('Put it on ' + was.name);
+    go.click(); go.click(); go.click();
+    await soon(); await soon(); await soon();
+    assert.equal(step.title(), 'Done', code);
+    assert.deepEqual(step.sent, ['publish', ['PUT /api/screens/' + code, { name: was.name, airport: 'YQM', board: 'checkin', gate: '', design: 'a' }]], 'one press, one publish');
+    const back = step.button(code === 'DESK24' ? 'Show the departures instead' : 'Put the normal board back');
+    back.click(); back.click();
+    await soon(); await soon();
+    assert.deepEqual(step.sent[2], ['PUT /api/screens/' + code, { name: was.name, airport: 'YQM', board: was.board, gate: was.gate, design: null }], 'its own board and gate; belt and choices are the server\'s to put back');
+    assert.equal(step.sent.length, 3);
+    assert.deepEqual(plain(screens[code]), was, 'all of the line it had');
+    assert.match(step.says(), new RegExp(was.name + ' shows ' + shows[code] + ' within about a minute\\. Your design is kept\\.'));
+  }
+});
+
+test('a TV that was given another name and gate gets its own name and its own board back', async () => {
+  const screens = TVS();
+  const step = tvStep(whole('gids', 'Gate look', 'a'), screens);
+  step.box.tvNext(); await soon();
+  step.$('#easyDialogBody [data-tv-code="HALL22"]').click();
+  assert.equal(step.title(), 'Which gate is it at?');
+  assert.equal(step.focused.attrs.id, 'easyGate', 'the name is known: the cursor is in the question');
+  step.$('#easyTvName').value = 'Gate 7'; step.$('#easyGate').value = '7';
+  step.$('#easyNewTv').send('submit');
+  step.button('Put it on Departures hall').click();
+  await soon(); await soon(); await soon();
+  assert.deepEqual(step.sent[1][1], { name: 'Gate 7', airport: 'YQM', board: 'gids', gate: '7', design: 'a' });
+  step.button('Put the normal board back').click();
+  await soon(); await soon();
+  assert.deepEqual(step.sent[2][1], { name: 'Departures hall', airport: 'YQM', board: 'fids', gate: '', design: null });
+});
+
+test('off a TV at any time after: from the design\'s own menu and from Which TV?, asked once with what the TV will show', async () => {
+  const screens = TVS();
+  const line = { board: 'gids', gate: '4', choices: { langs: ['fr', 'en'] } };
+  Object.assign(screens.GATE44, { board: 'checkin', gate: '', design: 'a', before: line });
+  Object.assign(screens.DESK24, { design: 'a' });
+  const step = tvStep(whole('checkin', 'Desk', 'a'), screens, { view: 'start' });
+  step.box.cloud.docs.a = { published: { version: 1 } };
+  await step.box.loadScreensList();
+  // two TVs: which one first
+  step.box.offWhich('a');
+  assert.equal(step.title(), 'Take it off which TV?');
+  assert.match(step.says(), /Gate 4 Goes back to its gate Porter desk Goes back to the departures/);
+  step.$('#easyDialogBody [data-off="0"]').click();
+  assert.equal(step.title(), 'Take it off Gate 4?');
+  assert.match(step.says(), /Gate 4 goes back to its gate\. Your design is kept\./);
+  assert.equal(step.sent.length, 0, 'asked first');
+  step.button('Take it off Gate 4').click();
+  await soon(); await soon();
+  assert.deepEqual(step.sent, [['PUT /api/screens/GATE44', { name: 'Gate 4', airport: 'YQM', board: 'gids', gate: '4', design: null }]]);
+  assert.match(step.says(), /Gate 4 shows its gate within about a minute\./);
+  step.button('Close').click();
+  assert.equal(step.box.restarted, true, 'and the cards say so');
+  assert.deepEqual(plain(step.box.tvsWith('a').map((s) => s.name)), ['Porter desk']);
+  // from Which TV?, once the TV that shows it is picked
+  step.box.tv.code = '';
+  step.box.tvWhich('');
+  assert.ok(!step.has('Take it off Porter desk'));
+  step.$('#easyDialogBody [data-tv-code="DESK24"]').click();
+  step.button('Take it off Porter desk').click();
+  assert.equal(step.title(), 'Take it off Porter desk?');
+  step.button('Back').click();
+  assert.equal(step.title(), 'Which TV?');
+  // the menu: for somebody who may change the airport, on a design that is on a TV
+  const menu = lift(STUDIO, 'openMenu');
+  assert.match(menu, /const on = cloud\.canChange \? tvsWith\(id\) : \[\];/);
+  assert.match(menu, /if \(on\.length === 1\) askOff\(on\[0\]\); else offWhich\(id\);/);
+});
+
+test('a check-in TV without a design shows the departures, and is never said to show check-in', () => {
+  const step = tvStep(whole('checkin', 'Desk', 'a'), {});
+  const now = (line) => step.box.showsNow(step.box.tvLine('X', line), 'a');
+  assert.equal(now({ name: 'D', board: 'checkin' }), 'Shows the departures now');
+  assert.equal(now({ name: 'D', board: 'gids', gate: '4' }), 'Shows its gate now');
+  assert.equal(now({ name: 'D', board: 'checkin', design: 'a' }), 'Shows this design now');
+  step.box.cloud.docs.b = { name: 'Winter' };
+  assert.equal(now({ name: 'D', board: 'checkin', design: 'b' }), 'Shows “Winter” now');
+});
+
+test('while the server works, Esc and the × do not close the window', async () => {
+  const step = tvStep(whole('checkin', 'Desk', 'a'), TVS());
+  step.box.tvNext(); await soon();
+  step.$('#easyDialogBody [data-tv-code="DESK24"]').click();
+  step.button('Put it on Porter desk').click();
+  assert.equal(step.dialog.dataset.busy, 'yes');
+  step.esc(); step.$('#easyDialogClose').click();
+  assert.equal(step.dialog.open, true);
+  await soon(); await soon(); await soon();
+  assert.equal(step.title(), 'Done');
+  step.esc();
+  assert.equal(step.dialog.open, false, 'done: it closes again');
+});
+
+// a check-in screen with one sentence of a person, in English only
+const worded = () => { const doc = whole('checkin', 'Desk', 'a'); doc.modules.push(Schema.normalizeModule({ id: 'w', type: 'text', order: 9, props: { text: { en: 'Have your passport ready' } }, layout: { x: 5, y: 5, w: 40, h: 10 } }, 'checkin', 9)); return doc; };
+
+test('Next does not go on while a language is missing, and says which ones', async () => {
+  const doc = worded(), step = tvStep(doc, TVS());
+  step.box.tvNext();
+  assert.equal(step.title(), 'Some words are missing');
+  step.$('#easyDialogBody [data-nine="fr"]').type('Passeport en main');
+  step.button('Next').click();
+  assert.equal(step.title(), 'Some words are missing');
+  assert.match(step.says(), /Still to fill in: Español, Deutsch, Italiano, Português, 日本語, 中文, العربية\./);
+  assert.deepEqual(step.sent, [], 'nothing is published');
+  for (const code of NINE) if (code !== 'en') step.$('#easyDialogBody [data-nine="' + code + '"]').type('Passport ' + code);
+  step.button('Next').click(); await soon();
+  assert.equal(step.title(), 'Which TV?');
+});
+
+test('words typed in the window over the start page or the picture are kept, however it closes', () => {
+  for (const view of ['start', 'simple']) for (const [name, close] of [['Esc', (s) => s.esc()], ['the ×', (s) => s.$('#easyDialogClose').click()], ['Back', (s) => s.button('Back').click()]]) {
+    const doc = worded(), step = tvStep(doc, TVS(), { view });
+    step.box.tvNext();
+    step.$('#easyDialogBody [data-nine="fr"]').type('Passeport en main');
+    assert.equal(step.saves.length, 0, 'not at every letter');
+    close(step);
+    assert.equal(step.dialog.open, false);
+    assert.equal(step.saves.length, 1, view + ', ' + name);
+    assert.equal(JSON.parse(step.saves[0]).modules.pop().props.text.fr, 'Passeport en main');
+    assert.equal(view === 'start' ? step.box.restarted : step.box.drew, true, 'and drawn');
+  }
+  // a window closed with nothing typed keeps nothing
+  const still = tvStep(worded(), TVS(), { view: 'start' });
+  still.box.tvNext(); still.esc();
+  assert.equal(still.saves.length, 0);
+  // a picture chosen in the window waits the same way
+  assert.match(lift(STUDIO, 'tvWords'), /home\.src = path; keepSoon\(\); tvWords\(''\);/);
+});
+
+test('a design as it is on the TVs is not published again after a reload; a changed one is', async () => {
+  const doc = whole('checkin', 'Desk', 'a');
+  const copy = JSON.parse(JSON.stringify(doc));
+  const run = async (version) => {
+    const step = tvStep(doc, TVS(), { readPublished: () => ({ a: { version, document: copy } }) });
+    step.box.cloud.docs.a = { published: { version: 3 } };
+    assert.equal(await step.box.publishOnce(), true);
+    return step.sent.length;
+  };
+  doc.updatedAt = '2026-12-20T10:00:00.000Z';
+  assert.equal(await run(3), 0);
+  assert.equal(await run(2), 1, 'another computer published since');
+  doc.modules[0].layout.x += 1;
+  assert.equal(await run(3), 1);
+});
+
+// ═══ NOTHING IS LOST ══════════════════════════════════════════════════════
+
+// a save as the Studio makes it, with the list of designs in a store
+function saver(doc, given) {
+  const p = page(), store = {}, said = [], sent = [];
+  const local = { list: given && given.local || [] };
+  const box = studio(['saveDraft', 'captureHistory', 'documentSnapshot', 'lookOnly', 'ownCopy', 'newId', 'freshName', 'yourDesigns', 'copyHereIsNewest', 'syncedTimes', 'markSynced', 'changedHere', 'noteChange', 'settleOpenDocument', 'updateSaveState',
+    'notKept', 'refusedSave', 'nowKept', 'notKeptLine', 'cloudSave', 'readyForCloud', 'scheduleCloudSave', 'sendWaitingSave', 'keepNow'], ['HISTORY_LIMIT', 'SYNCED_KEY', 'CHANGED_KEY', 'SAVE_DELAY_MS', 'SAVE_AGAIN_MS', 'KEPT_HERE'], Object.assign({
+    $: p.$, documentModel: doc, view: 'simple', historyUndo: [], historyRedo: [], historySnapshot: null, keepTimer: null, cloudTimer: null, createdHere: {}, hushed: false,
+    localStorage: { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); } },
+    cloud: { signedIn: true, canChange: true, docs: {}, refused: {}, error: '', saving: false },
+    loadDocuments: () => local.list, writeDocuments: (list) => { local.list = list; },
+    persistDraft() { local.list = local.list.filter((d) => d.id !== box.documentModel.id).concat([plain(box.documentModel)]); return true; },
+    toast: (t) => said.push(t), nameAddress: (id) => said.push('address ' + id), updateHistoryButtons() {}, renderScenes() {}, renderCloudChip() {}, renderStart() { said.push('start'); }, wordsToMaps: (d) => d,
+    movePastedLogo: () => Promise.resolve(true), pastedPicture: () => false, adoptZone() {}, adoptDocument(next) { box.documentModel = next; said.push('replaced'); },
+    api(method, url, body) { sent.push(method + ' ' + url); return Promise.resolve(box.answer(method, body)); }, answer: () => ({ status: 200, data: { updatedAt: 5 } }),
+    // no test waits: what would go later is asked for by hand
+    setTimeout: (f, ms) => { box.later = { f, ms }; return 1; }, clearTimeout() { box.later = null; }
+  }, given));
+  vm.runInContext('documentSnapshot();', box);
+  box.historySnapshot = box.documentSnapshot();
+  p.$('#studioName').value = p.$('#easyName').value = doc.name;
+  return Object.assign(p, { box, said, sent, local, store });
+}
+
+test('a design opened on a TV from the start page keeps its name: the name field has it only while it is on screen', () => {
+  assert.match(HTML, /<input id="studioName" aria-label=/, 'no name of its own');
+  const s = saver(design('fids', 'Hall left', 'a'), { view: 'start' });
+  for (const left of ['', 'YQM Departures · Master', 'Another one']) { s.$('#studioName').value = left; s.box.saveDraft(); assert.equal(s.box.documentModel.name, 'Hall left'); }
+  s.box.view = 'simple';
+  s.$('#studioName').value = 'Hall right'; s.box.saveDraft();
+  assert.equal(s.box.documentModel.name, 'Hall right');
+  s.$('#studioName').value = '  '; s.box.saveDraft();
+  assert.equal(s.box.documentModel.name, 'Untitled display');
+});
+
+test('what somebody who may only look changes becomes a copy of their own, named so; the airport\'s stays', () => {
+  const doc = design('fids', 'Airport hall', 'a');
+  const s = saver(doc, { cloud: { signedIn: true, canChange: false, docs: { a: { id: 'a', name: 'Airport hall', family: 'fids', updatedAt: 5 } }, refused: {}, error: '' }, local: [plain(doc)] });
+  s.box.saveDraft();
+  assert.equal(s.box.documentModel.id, 'a', 'looking alone makes no copy');
+  assert.equal(s.$('#easySaved').textContent, 'Look only');
+  assert.equal(s.$('#easySaved').classes['is-look'], true);
+  doc.canvas.background = '#123456';
+  s.box.saveDraft();
+  const mine = s.box.documentModel;
+  assert.notEqual(mine.id, 'a');
+  assert.deepEqual([mine.name, s.$('#easyName').value, s.$('#studioName').value], ['Airport hall copy', 'Airport hall copy', 'Airport hall copy']);
+  assert.deepEqual(s.said, ['address ' + mine.id, 'You can look at “Airport hall”, not change it. Your changes are in “Airport hall copy”, on this computer.']);
+  assert.equal(s.$('#easySaved').textContent, 'Saved on this computer');
+  assert.deepEqual(plain(s.local.list.map((d) => [d.id, d.canvas.background])), [[mine.id, '#123456']], 'the airport\'s own copy is read again, as it was');
+  assert.ok(s.box.historyUndo.every((step) => JSON.parse(step).id === mine.id), 'a step back stays in the copy');
+  assert.deepEqual(s.sent, []);
+  doc.canvas.background = '#222222'; s.box.saveDraft();
+  assert.equal(s.box.documentModel.id, mine.id, 'one copy, not one at each change');
+  assert.match(lift(STUDIO, 'tvNext'), /cloud\.docs\[documentModel\.id\] \? '' : ' Your design is kept on this computer\.'/, 'and the TV window says kept only of what is');
+});
+
+test('a change made before the sign-in was read is kept as a copy too, not replaced by the airport\'s', async () => {
+  const run = async (changed) => {
+    const doc = design('fids', 'Airport hall', 'a');
+    const s = saver(doc, { cloud: { signedIn: false, canChange: false, docs: {}, refused: {}, error: '' } });
+    s.box.markSynced(doc, 5);
+    if (changed) doc.canvas.background = '#123456';
+    s.box.saveDraft();
+    Object.assign(s.box.cloud, { signedIn: true, docs: { a: { id: 'a', name: 'Airport hall', family: 'fids', updatedAt: 6 } } });
+    const theirs = design('fids', 'Airport hall', 'a'); theirs.canvas.background = '#ffffff';
+    s.box.answer = () => ({ status: 200, data: { document: theirs, updatedAt: 6 } });
+    await s.box.settleOpenDocument();
+    return [s.box.documentModel.name, s.box.documentModel.canvas.background, s.said.includes('replaced')];
+  };
+  assert.deepEqual(await run(true), ['Airport hall copy', '#123456', false]);
+  assert.deepEqual(await run(false), ['Airport hall', '#ffffff', true], 'nothing changed here: the newer copy of the airport opens');
+});
+
+test('not saved says why and what happens to the work, under the bar; what another try can mend is sent again', async () => {
+  const s = saver(design('fids', 'Hall', 'a'));
+  const refuse = async (answer) => { s.box.answer = () => answer; s.box.later = null; await s.box.cloudSave(); return [s.$('#easyProblem').hidden, s.$('#easyProblemText').textContent, s.$('#easyProblemGo').hidden, s.$('#easyProblemGo').textContent, !!s.box.later]; };
+  assert.deepEqual(await refuse({ status: 400, data: { error: 'The name has markup or a script in it. Type plain words only.' } }),
+    [false, 'Not saved for YQM: the name has markup or a script in it. Type plain words only. Your work is kept on this computer.', true, 'Try now', false]);
+  assert.equal(s.$('#easySaved').textContent, 'Not saved');
+  assert.deepEqual(await refuse({ status: 0, data: {} }), [false, 'Not saved for YQM: the server did not answer. Your work is kept on this computer, and is sent again by itself.', false, 'Try now', true]);
+  assert.equal(s.box.later.ms, s.box.SAVE_AGAIN_MS);
+  assert.deepEqual(await refuse({ status: 401, data: {} }), [false, 'Not saved for YQM: your sign-in has ended. Your work is kept on this computer. Sign in again to save it.', false, 'Sign in', false]);
+  // a design the airport never had is sent again at the next change (it has no copy there yet)
+  s.box.scheduleCloudSave();
+  assert.ok(s.box.later, 'a refused design waits for its next try');
+  s.box.answer = () => ({ status: 200, data: { updatedAt: 9 } });
+  await s.box.cloudSave();
+  assert.deepEqual([s.$('#easyProblem').hidden, s.$('#easySaved').textContent, plain(s.box.cloud.refused)], [true, 'Saved', {}]);
+  // the second in line, refused while another is open, says it on its card
+  s.box.answer = () => ({ status: 400, data: { error: 'The name has markup or a script in it.' } });
+  await s.box.cloudSave(design('bids', 'Belt <b>', 'b'));
+  assert.equal(s.$('#easyProblem').hidden, true, 'not said of the one that is open');
+  assert.equal(s.box.cloud.refused.b.why, 'the name has markup or a script in it');
+  assert.match(lift(STUDIO, 'renderStart'), /cloud\.refused\[entry\.id\] \? '<p class="easy-why">' \+ escapeHTML\(iata \+ ' did not keep it: '/);
+  assert.match(STUDIO, /addEventListener\('online', function \(\) \{ if \(cloud\.refused\[documentModel\.id\] && cloudTimer\) sendWaitingSave\(\); \}\)/);
+  assert.match(HTML, /<p class="easy-problem" id="easyProblem" role="alert" hidden>/);
+  assert.match(CSS, /\.is-simple \.easy-bar\{display:flex;flex-wrap:wrap/, 'whole, on a line of its own');
+});
+
+test('a check-in message: the sentence first, the smaller line under it, and each says what an empty one shows, as the TV draws it', () => {
+  const doc = design('checkin', 'A', 'a');
+  const part = doc.modules.find((m) => m.type === 'passenger-message');
+  const box = panelBox(doc);
+  const panel = () => box.partControls(part).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ');
+  doc.modules = [part];
+  const drawn = () => Render.canvasHTML(doc, { airport: doc.airport, family: doc.family, canvas: doc.canvas, language: 'en', direction: 'ltr', rows: { departures: [], arrivals: [] }, clock: { time: '10:10', date: 'Sunday, December 20', minutes: 610 } });
+  part.props = {};
+  assert.match(panel(), /^ ?Message .*Empty: it says Welcome, in all 9 languages\..*Smaller line under it .*Empty: the day and the date\./);
+  assert.match(drawn(), /Welcome[\s\S]*Sunday, December 20/);
+  part.props = { title: nine('Passport ready') };
+  assert.match(panel(), /In all 9 languages.*Smaller line under it .*Empty: only the message shows\./);
+  assert.doesNotMatch(panel(), /usual words/);
+  assert.match(drawn(), /Passport ready en/);
+  assert.doesNotMatch(drawn(), /Sunday, December 20/, 'no date beside the sentence');
+  assert.match(lift(STUDIO, 'bindEasyPanel'), /\$\$\('\[data-langs\]', box\)\.forEach/, 'both lines follow what is typed');
 });
 
 // ═══ IT FITS ══════════════════════════════════════════════════════════════

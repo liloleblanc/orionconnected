@@ -2429,6 +2429,12 @@
     var d = plainObject(list[id]);
     return d.name ? '"' + d.name + '"' : '(' + id + ')';
   }
+  /** v24278 — the line a TV had before a design of another kind took it (the
+   *  server keeps it as `before`): its normal board, or null. */
+  function lineBefore(s) {
+    var b = plainObject(plainObject(s.stored).before);
+    return labelOf(SCREEN_BOARDS, b.board) ? { board: b.board, gate: String(b.gate || ''), belt: String(b.belt || ''), choices: b.choices || null } : null;
+  }
   /** The Design choice of a TV: Normal board, or a published design that fits. */
   function designChoice(s, draft, may, keep) {
     if (!labelOf(SCREEN_BOARDS, s.board)) return null;
@@ -2441,7 +2447,8 @@
     }
     var list = plainObject(box.data);
     // v24278 — a check-in TV has no board of its own without a design
-    var desk = s.board === 'checkin', usual = desk ? 'No design (the departures board)' : 'Normal board';
+    var before = s.design ? lineBefore(s) : null, desk = s.board === 'checkin' && !before;
+    var usual = desk ? 'No design (the departures board)' : before ? 'Normal board (' + showsWords(before) + ')' : 'Normal board';
     var options = [{ value: '', label: usual }];
     Object.keys(list).forEach(function (k) {
       var d = plainObject(list[k]), live = plainObject(d.published);
@@ -2454,6 +2461,7 @@
     return el('div', { class: 'ask' }, el('label', { for: id }, 'Design'), pick,
       el('p', { class: 'hint' }, options.length > 1
         ? (desk ? 'Pick the check-in design this TV shows. With none, or one it cannot play, it shows the departures of ' + place(s.airport) + '.'
+          : before ? 'Normal board puts back what this TV showed before the design.'
           : 'Normal board is the usual board. A design is made and published in the Display Studio; a TV that cannot play it shows its normal board.')
         : desk ? 'No check-in design is published at ' + place(s.airport) + ' yet, so this TV shows the departures. Make one in the Display Studio (Design, in the list of sections).'
         : 'No design for this kind of screen is published at ' + place(s.airport) + ' yet. Designs are made and published in the Display Studio.'));
@@ -2521,11 +2529,15 @@
     // v24237 — the design goes only when it changed: left out, the TV keeps it
     var design = draft.design === undefined ? s.design : (draft.design || '');
     if (design !== s.design) body.design = design || null;
+    // v24278 — off a TV that was something else before it: that board again.
+    // Its belt and its choices are left out: the server puts them back with it
+    var before = s.design && !design ? lineBefore(s) : null, choices = before ? before.choices : body.choices;
+    if (before) { body.board = before.board; body.gate = before.gate; belt = before.belt; delete body.belt; delete body.choices; }
     save({
       line: 'choices-' + s.code, record: 'screens', airport: s.airport, where: 'screen ' + s.name + ' (' + s.code + ')', when: 'The TV changes within 2 minutes.',
       why: function (a) { return a.status === 403 && !isAdmin() && canChange(s.airport) ? 'Not saved: that TV is a screen of another airport now, so it is not yours to change. An Admin can.' : ''; },
       send: function () { return { method: 'PUT', path: '/api/screens/' + s.code, body: body }; },
-      kept: function (a) { var k = plainObject(a.screen); return k.board === body.board && String(k.belt || '') === belt && sameThing(k.choices || null, body.choices) && String(k.design || '') === design; },
+      kept: function (a) { var k = plainObject(a.screen); return k.board === body.board && String(k.belt || '') === belt && sameThing(k.choices || null, choices) && String(k.design || '') === design; },
       done: function (a) { state.screens.data[s.code] = a.screen; state.screens = fresher(state.screens.data); delete state.screenDrafts[s.code]; }
     });
   }
