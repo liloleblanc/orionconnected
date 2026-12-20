@@ -448,14 +448,18 @@ test('a picture sent to the library after the board read it is there at once: un
 
 test('on a TV: a published design plays, follows a new version without a reload, outlives a silent server, and leaves the usual board', { timeout: 200000 * PACE }, async (t) => {
   const w = await open(t); if (!w) return;
-  // the light behind the logo is measured at one of the board's own turns, up to
-  // two seconds after its rows are there: done here at once, when the letters it
-  // is measured by are in, or a picture taken before it shows the light wider
-  const go = async (q) => { await w.cdp.send('Page.navigate', { url: w.origin + '/fids.html?ap=YQM&holiday=none' + q }); await w.till('the board', () => w.js(`document.readyState==='complete'&&location.search.indexOf(${JSON.stringify(q || 'holiday')})!==-1&&/AC649/.test(document.getElementById('fidsTable').textContent)&&${READY.fids}`)); await w.still(); await w.js('_fidsBannerBand();1'); };
+  // the light behind the logo is measured at one of the board's own turns, every
+  // two seconds, from what stands there at that moment: the picture the others
+  // are held against is taken when a new measure changes nothing more
+  const go = async (q) => { await w.cdp.send('Page.navigate', { url: w.origin + '/fids.html?ap=YQM&holiday=none' + q }); await w.till('the board', () => w.js(`document.readyState==='complete'&&location.search.indexOf(${JSON.stringify(q || 'holiday')})!==-1&&/AC649/.test(document.getElementById('fidsTable').textContent)&&${READY.fids}`)); };
+  const measured = async () => { await w.js('_fidsBannerBand();1'); return w.still(); };
+  const settled = () => w.till('the board at rest', async () => { const a = await measured(), b = await measured(); return differ(a, b) === 0 && b; }, 20000);
+  const where = (a, b) => { const r = { l: a.w, t: -1, r: 0, b: 0 }; for (let y = 0; y < a.h; y++) if (differ(a, b, { x: 0, y, w: a.w, h: 1 })) { if (r.t < 0) r.t = y; r.b = y; for (let x = 0; x < a.w; x++) if (differ(a, b, { x, y, w: 1, h: 1 })) { r.l = Math.min(r.l, x); r.r = Math.max(r.r, x); } } return differ(a, b) + ' pixels changed, from ' + r.l + ',' + r.t + ' to ' + r.r + ',' + r.b; };
+  const asUsual = async (what) => { let now = null; await w.till(what, async () => { now = await w.grab(); return differ(usual, now) === 0; }, 20000).catch(() => { w.keep('tv-after', now); assert.fail(what + ': ' + where(usual, now)); }); };
   const shown = () => w.js("JSON.stringify([getComputedStyle(document.body).getPropertyValue('--fids-band-1').trim(),document.querySelectorAll('#ocDesignFoot').length,document.body.getAttribute('data-fids-theme')])");
-  await go(''); const usual = w.keep('tv-usual', await w.still());
+  await go(''); const usual = w.keep('tv-usual', await settled());
   // no design behind the id: the board of every day, pixel for pixel
-  await go('&design=look'); await w.till('the server said there is none', async () => w.asked.includes('GET /api/studio/live/YQM/look')); await w.till('the usual board', async () => differ(usual, await w.grab()) === 0, 20000);
+  await go('&design=look'); await w.till('the server said there is none', async () => w.asked.includes('GET /api/studio/live/YQM/look')); await asUsual('the usual board');
   // published: it plays; a new version, and no reload (the mark on the page stays)
   w.design = { version: 1, document: design('fids', { theme: 'mist' }) }; await w.js('window.__mark=1');
   await w.till('version 1', () => w.js("document.body.getAttribute('data-fids-theme')==='mist'"), 10000);
@@ -468,7 +472,7 @@ test('on a TV: a published design plays, follows a new version without a reload,
   w.down = false; w.design = { version: 3, document: design('fids', { theme: 'mist', rowSize: 'huge' }) }; await w.till('an unreadable design is none', () => w.js("!document.getElementById('ocDesignFoot')&&document.body.getAttribute('data-fids-theme')!=='mist'"), 10000);
   w.design = { version: 4, document: design('fids', { theme: 'mist' }) }; await w.till('version 4', () => w.js("document.body.getAttribute('data-fids-theme')==='mist'"), 10000);
   // gone: the usual board again, pixel for pixel, and nothing kept
-  w.design = null; let end = null; await w.till('the usual board again', async () => { end = await w.grab(); return differ(usual, end) === 0; }, 20000).catch(() => { w.keep('tv-after', end); assert.fail('gone leaves ' + differ(usual, end) + ' pixels changed'); }); assert.equal(await w.js("Object.keys(localStorage).filter(function(k){return /^oc_board_design:/.test(k);}).length"), 0);
+  w.design = null; await asUsual('the usual board again'); assert.equal(await w.js("Object.keys(localStorage).filter(function(k){return /^oc_board_design:/.test(k);}).length"), 0);
   assert.deepEqual(w.errors, []);
 });
 
@@ -546,7 +550,7 @@ test('what is added stays in its place and can be read: words on either side, da
   ]) {
     assert.equal((await s.show(design('gids', { langs }, mods))).event, 'applied'); await w.till('the card', () => s.inside("document.querySelectorAll('#gateAdCarousel > .oc-d-card .oc-d-cell').length===" + mods.filter((m) => m.type !== 'box').length), 10000);
     // the box takes a turn just now, as it does every 22 seconds: the copy that fades away is not a second card
-    assert.equal(await s.inside("_gateAdTurnNow();!!document.querySelector('[data-ad-fading] .oc-d-card')"), true);
+    await w.till('the copy that fades away', () => s.inside("!!document.querySelector('[data-ad-fading] .oc-d-card')||(_gateAdTurnNow(),!!document.querySelector('[data-ad-fading] .oc-d-card'))"), 20000);
     const { c } = await cells('gate card ' + langs), by = [...c].sort((a, b) => a.y - b.y), card = (await s.parts()).places[0].rect;
     for (let i = 1; i < by.length; i++) assert.ok(by[i].y >= by[i - 1].b - 1, by[i].id + ' is under ' + by[i - 1].id + ', not over it');
     assert.ok(by.every((x) => x.x >= card.x - 1 && x.r <= card.x + card.w + 1 && x.y >= card.y - 1 && x.b <= card.y + card.h + 1 && x.small >= 18), JSON.stringify(by));
