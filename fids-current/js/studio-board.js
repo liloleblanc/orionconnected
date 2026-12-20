@@ -358,7 +358,7 @@
     let usual = null, usualConfig = null;       // the settings of the airport
     let frame = null, frameFamily = '', ready = false, waitTimer = null, late = false;
     let parts = [], places = [], notes = [];
-    let rev = 0, sent = '', docs = {}, good = '', shownAt = 0;
+    let rev = 0, sent = '', docs = {}, good = '', shownAt = 0, bottom = '', leaving = null;
     let page = '', picked = '', hover = '', module = '', placing = null;
     let upright = false, night = false, empty = false, noFlight = false, arrivals = false;
     let ownOpen = false;                        // the single colours of a belt set are being changed
@@ -412,11 +412,15 @@
     }
 
     // one board page at a time: the one of the design that is open
-    function open(again) {
+    // `still`: the picture of before stays up until the board is there again
+    function open(again, still) {
       const family = doc().family;
       if (frame && frameFamily === family && !again) return;
       if (!$('.board-view', stage())) build();
+      const old = still && !leaving ? frame : null;
+      if (old) frame = null;
       close();
+      leaving = old;
       frameFamily = family;
       frame = document.createElement('iframe');
       // the board is looked at through the Studio: it takes no click and no
@@ -425,20 +429,23 @@
       frame.tabIndex = -1;
       frame.setAttribute('aria-hidden', 'true');
       frame.title = 'The board';
-      $('.board-frame', stage()).appendChild(frame);
+      $('.board-frame', stage()).insertBefore(frame, leaving);
       frame.addEventListener('load', keepFocus);
       frame.src = addressOf(family);
-      waiting('Opening your board…');
+      waiting(leaving ? '' : 'Opening your board…');
       waitTimer = setTimeout(function () {
         late = true;
+        gone();
         waiting('Your board does not open just now. Your design is safe. Check the internet, then try again.', 'Try again');
       }, WAIT_MS);
       layout();
     }
+    function gone() { if (leaving) leaving.remove(); leaving = null; }
     function close() {
       clearTimeout(waitTimer);
+      gone();
       if (frame) frame.remove();
-      frame = null; frameFamily = ''; ready = false; late = false; parts = []; places = []; notes = []; sent = ''; docs = {}; good = '';
+      frame = null; frameFamily = ''; bottom = ''; ready = false; late = false; parts = []; places = []; notes = []; sent = ''; docs = {}; good = '';
     }
     function waiting(words, button) {
       const node = $('.board-wait', stage());
@@ -478,6 +485,10 @@
       if (!frame || !frame.contentWindow) return;
       frame.contentWindow.postMessage(Object.assign({ type: MSG, v: 1 }, message), location.origin);
     }
+    // The Earth does not come back by itself on a board that showed the map or
+    // a picture (fids-earth.js): that board is opened again.
+    function bottomOf(design) { return design.family !== 'fids' ? '' : design.changes.floor || (plain(usualConfig) && usualConfig.floor === 'classic' ? 'classic' : 'earth'); }
+    function earthAgain(was, now) { return !!was && was !== 'earth' && now === 'earth'; }
     // the whole design, every time it looks different from what the board has
     function show() {
       if (!ready) return;
@@ -485,6 +496,9 @@
       const shown = shownDocument(now, night);
       const key = JSON.stringify([shown.changes, shown.modules]);
       if (key === sent) return;
+      const was = bottom;
+      bottom = bottomOf(now);
+      if (earthAgain(was, bottom)) { open(true, true); return; }
       sent = key;
       rev += 1;
       shownAt = Date.now();
@@ -509,6 +523,7 @@
           Object.keys(docs).forEach(function (key) { if (Number(key) < m.rev) delete docs[key]; });
         }
         if (m.rev !== rev && rev) return;
+        if (leaving) setTimeout(gone, 600);
         notes = Array.isArray(m.notes) ? m.notes : [];
         sayNotes();
       } else if (m.event === 'refused') refused(m);
@@ -1363,7 +1378,7 @@
       worker = null;
     }
     function take(design) {
-      if (worker && worker.family !== design.family) rest();
+      if (worker && (worker.family !== design.family || earthAgain(worker.bottom, bottomOf(design)))) rest();
       return new Promise(function (give) {
         const started = Date.now();
         let quiet = null, end = null;
@@ -1377,9 +1392,11 @@
         callOff = function () { finish(null); };
         end = setTimeout(function () { if (worker.ready) snap(); else { finish(''); rest(); } }, WAIT_MS);
         // the board goes on saying where its parts are while it draws: the
-        // picture is taken once it has been quiet for a moment
-        const settle = function () { clearTimeout(quiet); quiet = setTimeout(snap, Date.now() - started > 4000 ? 50 : 700); };
-        const ask = function () { worker.rev += 1; worker.frame.contentWindow.postMessage({ type: MSG, v: 1, action: 'show', rev: worker.rev, document: shownDocument(design, false) }, location.origin); };
+        // picture is taken once it has been quiet for a moment (longer when its
+        // bottom changes: the board looks at that once a second)
+        let calm = 700;
+        const settle = function () { clearTimeout(quiet); quiet = setTimeout(snap, Date.now() - started > 4000 ? 50 : calm); };
+        const ask = function () { if ((worker.bottom || bottomOf({ family: design.family, changes: {} })) !== bottomOf(design)) calm = 1400; worker.rev += 1; worker.bottom = bottomOf(design); worker.frame.contentWindow.postMessage({ type: MSG, v: 1, action: 'show', rev: worker.rev, document: shownDocument(design, false) }, location.origin); };
         if (!worker) {
           const made = document.createElement('iframe');
           made.className = 'board-worker'; made.inert = true; made.tabIndex = -1; made.title = ''; made.setAttribute('aria-hidden', 'true');

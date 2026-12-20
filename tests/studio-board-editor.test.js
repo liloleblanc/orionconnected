@@ -304,7 +304,12 @@ localStorage.setItem('fids_token',${JSON.stringify(w.token)});localStorage.setIt
 else if(frameElement&&frameElement.className!=='board-worker')addEventListener('message',function(e){if(e.data&&e.data.type==='oc-board-design'&&e.data.action)top.out.push(e.data);});}catch(e){}`;
   for (const [method, a] of [['Fetch.enable', { patterns: [{ urlPattern: '*' }] }], ['Page.enable'], ['Runtime.enable'], ['Emulation.setDeviceMetricsOverride', { width: 1200, height: 760, deviceScaleFactor: 1, mobile: false }], ['Page.addScriptToEvaluateOnNewDocument', { source: ears }]]) await cdp.send(method, a);
 
-  s.js = async (expression) => { const r = await cdp.send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }); if (r.result.exceptionDetails) throw new Error('the page threw: ' + JSON.stringify(r.result.exceptionDetails).slice(0, 400)); return r.result.result.value; };
+  s.js = async (expression) => {
+    let late = null;
+    const r = await Promise.race([cdp.send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }), new Promise((no, stop) => { late = setTimeout(() => stop(new Error('no answer from the page: ' + expression.slice(0, 120))), 20000); })]).finally(() => clearTimeout(late));
+    if (r.result.exceptionDetails) throw new Error('the page threw: ' + JSON.stringify(r.result.exceptionDetails).slice(0, 400));
+    return r.result.result.value;
+  };
   s.mouse = (type, x, y) => cdp.send('Input.dispatchMouseEvent', { type, x, y, button: type === 'mouseMoved' ? 'none' : 'left', clickCount: type === 'mouseMoved' ? 0 : 1 });
   s.size = (width, height) => cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
   s.go = async (search) => { await cdp.send('Page.navigate', { url: origin + '/studio/index.html?ap=YQM' + (search || '') }); await s.till('the Studio', () => s.js(`location.pathname==='/studio/index.html'&&document.readyState==='complete'&&!!document.querySelector('#easyKinds button,#boardStage iframe')`)); };
@@ -326,13 +331,18 @@ if(!n)return 'nothing says it: '+all.map(say).join(' / ').slice(0,500);if(n.disa
   s.state = () => s.js(`({page:(document.querySelector('#easyPanel h2,#easyPanel .easy-lead')||{}).textContent||'',panel:document.querySelector('#easyPanel').innerText,picked:(function(n){return n&&!n.hidden?n.textContent:'';})(document.querySelector('.board-line.is-picked')),hover:(function(n){return n&&!n.hidden?n.textContent:'';})(document.querySelector('.board-line.is-hover')),start:!document.querySelector('#easyStart').hidden,undo:!document.querySelector('#easyUndo').disabled,redo:!document.querySelector('#easyRedo').disabled,saved:document.querySelector('#easySaved').textContent,toast:(document.querySelector('.studio-toast')||{}).textContent||''})`);
   // the board has answered the last design it was sent (a message arrives a
   // moment after it is posted)
-  s.answered = async () => { await s.js(`new Promise(function(r){document.querySelector('.board-frame iframe').contentWindow.setTimeout(r,20);})`); return s.till('the board takes the design', () => s.js(`(function(){var m=out.filter(function(x){return x.action==='show';}).pop();return !!m&&came.some(function(c){return (c.event==='applied'||c.event==='refused')&&c.rev===m.rev;});})()`)); };
+  s.answered = async () => { await s.js('new Promise(function(r){setTimeout(r,30);})'); return s.till('the board takes the design', () => s.js(`(function(){var m=out.filter(function(x){return x.action==='show';}).pop();return !!m&&came.some(function(c){return (c.event==='applied'||c.event==='refused')&&c.rev===m.rev;});})()`)); };
   s.opened = async () => { await s.till('the board in its frame', () => s.js(`(function(n){return !!n&&n.hidden;})(document.querySelector('.board-wait'))`), 30000); await s.answered(); };
   s.kept = () => s.js(`(function(){var d=JSON.parse(localStorage.getItem('orion_studio_documents:v1:yqm')||'[]');return (Array.isArray(d)?d:Object.keys(d).map(function(k){return d[k];}));})()`);
+  // the design on screen, as this browser keeps it (designs of before come back
+  // from the server in their own time, so it is found by its name in the store)
+  s.mine = async () => { const last = await s.js(`(out.filter(function(x){return x.action==='show';}).pop()||{}).document||null`); return (await s.kept()).find((d) => last && d.id === last.id); };
   // the same design in the three places: sent, kept here, kept by the server
   s.now = async () => {
-    await s.answered();
-    const last = await s.js(`out.filter(function(x){return x.action==='show';}).pop().document`), kept = (await s.kept())[0];
+    const read = async () => { await s.answered(); return [await s.js(`out.filter(function(x){return x.action==='show';}).pop().document`), await s.mine()]; };
+    let [last, kept] = await read();
+    // a board that is opened again gets the design when it is there
+    for (let i = 0; i < 100 && kept && JSON.stringify([last.modules, last.changes]) !== JSON.stringify([kept.modules, Board.shownDocument(kept, !!last.changes.theme && last.changes.theme === (kept.changes.dayNight || {}).night).changes]); i++) { await sleep(50); [last, kept] = await read(); }
     assert.ok(kept, 'it is kept in this browser');
     assert.deepEqual([last.base, kept.base, last.id], ['board', 'board', kept.id]);
     assert.deepEqual(kept.modules, last.modules);
@@ -340,7 +350,7 @@ if(!n)return 'nothing says it: '+all.map(say).join(' / ').slice(0,500);if(n.disa
     return kept;
   };
   s.served = async () => {
-    const kept = (await s.kept())[0];
+    const kept = await s.mine();
     await s.till('the server keeps the same', async () => { const a = await w.call('GET', '/api/studio/designs/YQM/' + kept.id, undefined, 'Bearer ' + w.token); const doc = a.json && (a.json.document || a.json.draft); return doc && JSON.stringify([doc.changes, doc.modules.length]) === JSON.stringify([kept.changes, kept.modules.length]); });
     return kept;
   };
@@ -456,6 +466,27 @@ test('the editor of the real boards, in a browser', { timeout: 420000 }, async (
     await s.home();
   });
 
+  await t.test('the Earth is back when the map or a picture is undone, on the picture and in the small ones', async () => {
+    await s.fresh(); await s.make('fids');
+    const earth = () => s.till('the Earth', () => s.js(`(function(){var all=document.querySelectorAll('.board-frame iframe');return all.length===1&&!!all[0].contentDocument.querySelector('#ocFloor.ready > canvas');})()`));
+    await earth();
+    await s.part('Under the flights'); await s.press('The map'); await s.now();
+    await s.till('the map instead', () => s.js(`!document.querySelector('.board-frame iframe').contentDocument.querySelector('#ocFloor.ready > canvas')`));
+    await s.js(`document.querySelector('#easyUndo').click()`);
+    assert.equal(await s.js(`document.querySelector('.board-wait').hidden`), true, 'the picture of before stays up meanwhile');
+    await earth();
+    assert.deepEqual((await s.now()).changes, usual);
+    await s.home();
+    // two designs whose small pictures are made by the same board, one after the other
+    const two = [{ floor: 'classic' }, { rowSize: 'small', hideWeather: true }].map((changes, i) => ({ ...board('fids', changes), id: 'two-' + i, name: 'Two ' + i }));
+    await s.js(`localStorage.setItem('orion_studio_documents:v1:yqm',${JSON.stringify(JSON.stringify(two))})`);
+    await s.go();
+    const small = (id) => `document.querySelector('[data-picture="${id}"] .board-thumb iframe.is-there')`;
+    await s.till('their pictures', () => s.js(`!!${small('two-0')}&&!!${small('two-1')}`), 60000);
+    const floors = await s.js(`[${small('two-0')},${small('two-1')}].map(function(f){return !!f.contentDocument.querySelector('#ocFloor.ready');})`);
+    assert.deepEqual(floors, [false, true], 'the map in the first, the Earth in the second');
+  });
+
   await t.test('the night look is seen while it is chosen, and the schedule is what is kept', async () => {
     await s.fresh(); await s.make('fids');
     await s.part('Night look'); await s.press('Other colours'); await s.answered();
@@ -463,9 +494,9 @@ test('the editor of the real boards, in a browser', { timeout: 420000 }, async (
     assert.deepEqual(await shown(), { v: 1, theme: 'tus-teal-deep' });
     await s.press('By day', '.board-look'); await s.answered();
     assert.deepEqual(await shown(), usual);
-    assert.equal((await s.kept())[0].changes.dayNight.night, 'tus-teal-deep');
+    assert.equal((await s.mine()).changes.dayNight.night, 'tus-teal-deep');
     await s.pick('nightStart', '07:00');
-    assert.equal((await s.kept())[0].changes.dayNight.nightStart, '19:00', 'night and day never begin together');
+    assert.equal((await s.mine()).changes.dayNight.nightStart, '19:00', 'night and day never begin together');
     assert.match((await s.state()).toast, /cannot begin at the same time/);
     await s.home();
   });
@@ -565,7 +596,7 @@ test('the editor of the real boards, in a browser', { timeout: 420000 }, async (
       assert.equal(await s.js(`document.querySelectorAll('.board-places button').length`), 0);
       assert.match((await s.state()).page, /Click on the picture/);
     }
-    assert.deepEqual(await s.kept(), []);
+    assert.equal(await s.mine(), undefined);
     await s.home();
   });
 
@@ -593,16 +624,16 @@ test('the editor of the real boards, in a browser', { timeout: 420000 }, async (
     // the window of the board has the keys: they come back to the Studio
     await s.js(`document.querySelector('.board-frame iframe').contentWindow.focus()`);
     await s.key('Escape'); assert.match((await s.state()).page, /Click on the picture/);
-    const id = (await s.kept())[0].id;
+    const id = (await s.mine()).id;
     await s.till('the address names it', () => s.js(`new URLSearchParams(location.search).get('design')===${JSON.stringify(id)}`));
     await s.key('Escape'); await s.till('the start page', async () => (await s.state()).start);
     await s.till('a clean address', () => s.js(`location.search==='?ap=YQM'`));
-    const open = async () => { await s.js(`document.querySelector('#easyDesigns [data-open]').click()`); await s.opened(); };
+    const open = async () => { await s.js(`document.querySelector('#easyDesigns [data-open="' + ${JSON.stringify(id)} + '"]').click()`); await s.opened(); };
     await open(); await s.js('history.back()');
     await s.till('the start page', async () => (await s.state()).start);
     assert.equal(await s.js('location.search'), '?ap=YQM');
     await s.js('history.forward()'); await s.opened();
-    assert.equal((await s.kept())[0].id, id); assert.equal((await s.state()).start, false, 'Forward opens it again');
+    assert.equal((await s.mine()).id, id); assert.equal((await s.state()).start, false, 'Forward opens it again');
     // a window on top goes first
     await s.press('Put it on a TV', '.easy-bar'); await s.window('Which TV?');
     await s.js('history.back()'); await s.till('the window is gone', () => s.js(`!document.querySelector('dialog[open]')`));
@@ -616,7 +647,7 @@ test('the editor of the real boards, in a browser', { timeout: 420000 }, async (
     assert.doesNotMatch((await s.state()).panel, /so they can be read/, 'own colours begin without a word of blame');
     await s.colour('[data-colour="part"][data-key="text"]', ['#0c0c30']); await s.answered();
     await s.till('the note', async () => /We made the letters lighter so they can be read\./.test((await s.state()).panel));
-    assert.equal((await s.kept())[0].changes.customColors.text, '#0c0c30', 'the choice itself is kept');
+    assert.equal((await s.mine()).changes.customColors.text, '#0c0c30', 'the choice itself is kept');
     await s.press('Teal'); await s.answered();
     assert.doesNotMatch((await s.state()).panel, /so they can be read/);
     await s.home();
@@ -631,7 +662,7 @@ test('the editor of the real boards, in a browser', { timeout: 420000 }, async (
     await s.js(`window.no=function(){document.querySelector('.board-frame iframe').contentWindow.eval("parent.postMessage({type:'oc-board-design',v:1,event:'refused',rev:${rev + 1},reason:'band'},location.origin)")}`);
     await s.js(`document.querySelector('.board-frame iframe').contentWindow.eval("addEventListener('message',function(e){if(e.data.action==='show'&&e.data.rev===${rev + 1}){e.stopImmediatePropagation();top.no();}},true)")`);
     await s.press('Purple');
-    await s.till('the last good one', async () => (await s.kept())[0].changes.band === '#a52a2a');
+    await s.till('the last good one', async () => (await s.mine()).changes.band === '#a52a2a');
     const now = await s.state();
     assert.equal(now.toast, 'The board cannot show that colour, so nothing was changed.');
     await s.js(`document.querySelector('#easyUndo').click()`);
@@ -645,7 +676,7 @@ test('the editor of the real boards, in a browser', { timeout: 420000 }, async (
     assert.deepEqual(await s.js(`(function(w){return [w.innerWidth,w.innerHeight];})(document.querySelector('.board-frame iframe').contentWindow)`), [1080, 1920]);
     await s.press('Wide TV', '.board-look'); await s.opened();
     assert.deepEqual(await s.js(`(function(w){return [w.innerWidth,w.innerHeight];})(document.querySelector('.board-frame iframe').contentWindow)`), [1920, 1080]);
-    assert.deepEqual(await s.kept(), [], 'a way of looking is no change');
+    assert.equal(await s.mine(), undefined, 'a way of looking is no change');
     await s.home();
   });
 
@@ -673,7 +704,7 @@ test('the editor of the real boards, in a browser', { timeout: 420000 }, async (
     await s.fresh(); await s.make('gids');
     await s.press('Put it on a TV', '.easy-bar'); await s.window('Gate 4');
     await s.press('Gate 4', 'dialog[open]'); await s.press('Put it on Gate 4', 'dialog[open]'); await s.window('Look at it');
-    const [doc] = await s.kept(), line = s.screen('GATE44');
+    const doc = await s.mine(), line = s.screen('GATE44');
     assert.deepEqual([line.design, line.designBase, line.board, line.gate], [doc.id, 'board', 'gids', '4']);
     assert.equal(await s.js(`[].filter.call(document.querySelectorAll('dialog[open] a'),function(a){return /Look at it/.test(a.textContent);})[0].getAttribute('href')`), '../gids?ap=YQM&design=' + doc.id + '&gate=4');
     await s.press('Close', 'dialog[open]'); await s.home();
