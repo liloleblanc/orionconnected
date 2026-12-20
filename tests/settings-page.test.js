@@ -1021,6 +1021,83 @@ test('Media: the star sits where the gate screens play from, never on an ad gone
   await ui.settled();
 });
 
+test('Videos at the gates: first on Media, for the airport at the top, saved like its other choices, one field', async () => {
+  const ui = await open({ section: 'media' });
+  await ui.until(() => ui.has('card-videos'), 'the card');
+  const titles = [...walk(ui.$('main'))].filter((n) => n instanceof Element && n.tagName === 'h2').map((n) => n.textContent);
+  assert.deepEqual(titles.slice(0, 2), ['Videos at the gates', 'Ads by airline'], 'above the ads');
+  const group = [...walk(ui.$('card-videos'))].find((n) => n instanceof Element && n.getAttribute('role') === 'radiogroup');
+  assert.equal(group.getAttribute('aria-label'), 'How often a video plays');
+  assert.deepEqual([...walk(group)].filter((n) => n instanceof Element && n.tagName === 'label').map((n) => n.textContent),
+    ['Every round', 'One every 10 minutes', 'One every 15 minutes (usual)', 'One every 30 minutes', 'One an hour', 'No videos']);
+  assert.equal(ui.text('card-videos'), 'Videos at the gates' + group.textContent + 'On each gate screen of Moncton. Pictures and the other pages play in between.');
+  assert.equal(ui.$('videos-2').checked, true, 'nothing chosen yet: the usual');
+  ui.choose('videos-5');
+  await ui.settled();
+  assert.deepEqual(ui.api.writes(), [], 'a pick sends nothing');
+  ui.click('save-videos');
+  assert.equal(await ui.line('videos', /^Saved/), 'Saved for the gate screens at Moncton (YQM). Screens change within 2 minutes.');
+  assert.deepEqual(ui.api.writes().map((w) => [w.method, w.path, w.body]), [['PUT', '/api/airport-config/YQM', { videoEvery: 'off' }]]);
+  const kept = ui.api.kept('airport:YQM');
+  assert.equal(kept.videoEvery, 'off');
+  assert.equal(kept.logoSize, 'small', 'the rest of the airport stays');
+  // back to the usual is an empty value, as with the other choices
+  ui.choose('videos-2'); ui.click('save-videos');
+  await ui.until(() => ui.api.kept('airport:YQM').videoEvery === '', 'the usual again');
+  await ui.settled();
+  // another airport has its own
+  send(ui.$('airport'), 'click'); ui.type('airport', 'YHZ'); ui.key('Enter', ui.$('airport'));
+  await ui.until(() => ui.has('card-videos') && /On each gate screen of Halifax/.test(ui.text('card-videos')), 'the card of Halifax');
+  ui.choose('videos-4'); ui.click('save-videos');
+  await ui.until(() => (ui.api.kept('airport:YHZ') || {}).videoEvery === '60', 'Halifax');
+  assert.equal(ui.api.kept('airport:YQM').videoEvery, '');
+  // nowhere else on the page
+  for (const s of ['look', 'screens', 'airport']) { ui.click('nav-' + s); await ui.settled(40); assert.ok(!/Videos at the gates/.test(ui.words()), s); }
+});
+
+test('Videos at the gates: a User sees it and cannot change it; a refusal says why', async () => {
+  const user = await open({ who: 'lobby', section: 'media', more: (put) => put('airport:YQM', { videoEvery: '60' }) });
+  await user.until(() => user.has('card-videos'), 'the card');
+  for (let i = 0; i < 6; i++) assert.equal(user.$('videos-' + i).disabled, true);
+  assert.equal(user.$('videos-4').checked, true, 'what the airport has');
+  assert.ok(!user.has('save-videos'));
+  const ui = await open({ section: 'media' });
+  await ui.until(() => ui.has('card-videos'), 'the card');
+  ui.api.breaks((m, p) => (m === 'PUT' && p === '/api/airport-config/YQM' ? 'offline' : null));
+  ui.choose('videos-0'); ui.click('save-videos');
+  assert.match(await ui.line('videos', /^Not saved/), /cannot reach the server/);
+  assert.equal(ui.$('videos-0').checked, true, 'the pick is kept to try again');
+});
+
+test('the server keeps how often a video plays as one of its values, refuses any other in a plain sentence, and answers it', async () => {
+  const ui = await open({ who: 'yqm.manager', more: MANAGERS }), API = ui.page.addresses.API;
+  const put = async (who, code, body) => {
+    const token = await ui.api.login(who, ui.password);
+    const r = await ui.api.fetch(API + '/api/airport-config/' + code, { method: 'PUT', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    return { status: r.status, json: await r.json() };
+  };
+  for (const v of ['always', '10', '15', '30', '60', 'off', '']) {
+    const r = await put('yqm.manager', 'YQM', { videoEvery: v });
+    assert.equal(r.status, 200, v);
+    assert.equal(r.json.config.videoEvery, v, 'answered with the rest of the record');
+  }
+  await put('admin', 'YQM', { videoEvery: '30' });
+  for (const bad of ['5', '15 ', 'OFF', 15, 0, null, true, ['off'], { every: 10 }, '<b>off</b>']) {
+    for (const who of ['admin', 'yqm.manager']) {
+      const r = await put(who, 'YQM', { videoEvery: bad, logoSize: 'large' });
+      assert.equal(r.status, 400, JSON.stringify(bad));
+      assert.equal(r.json.error, 'Pick how often a video plays at the gates: every round, every 10, 15, 30 or 60 minutes, or no videos');
+    }
+  }
+  assert.equal(ui.api.kept('airport:YQM').videoEvery, '30', 'what was there stays');
+  assert.equal(ui.api.kept('airport:YQM').logoSize, 'small', 'and nothing sent with it is kept');
+  assert.equal((await put('yqm.manager', 'YHZ', { videoEvery: 'off' })).status, 403, 'another airport');
+  assert.equal((await put('lobby', 'YQM', { videoEvery: 'off' })).status, 403, 'a User');
+  // a screen reads it with the record it reads already
+  const r = await ui.api.fetch(API + '/api/airport-config/YQM', {});
+  assert.equal((await r.json()).videoEvery, '30');
+});
+
 test('Media: only an Admin has the ad controls', async () => {
   const ui = await open({ who: 'desk', section: 'media' });
   ui.click('ads-AC');
@@ -1375,11 +1452,18 @@ test('a Manager of Moncton changes the look, the name and logo, and the screens 
   const found = [...walk(ui.$('screen-airport-list'))].filter((n) => n instanceof Element && n.getAttribute && n.getAttribute('role') === 'option').map((n) => n.textContent);
   assert.equal(found.length, 1, 'their airports only: ' + found.join(', '));
   assert.ok(found[0].endsWith('YQM'), found[0]);
-  // Media and People stay with an Admin, and are not even asked for
-  for (const s of ['media', 'people']) {
-    ui.click('nav-' + s); await ui.settled(40);
-    assert.match(ui.words(), /You can look here, but not change anything: only an Admin can\. You are signed in as a Manager of Moncton \(YQM\)\./, s);
-  }
+  // People stays with an Admin, and is not even asked for; so does Media, but
+  // for the one choice there that belongs to the airport (v24277)
+  ui.click('nav-people'); await ui.settled(40);
+  assert.match(ui.words(), /You can look here, but not change anything: only an Admin can\. You are signed in as a Manager of Moncton \(YQM\)\./);
+  ui.click('nav-media'); await ui.until(() => ui.has('videos-0') && ui.has('ads-AC'), 'Media');
+  assert.match(ui.words(), /You can set how often a video plays at Moncton \(YQM\)\. Only an Admin can change the rest of this page\./);
+  assert.ok(!/You can look here/.test(ui.words()));
+  ui.click('ads-AC');
+  assert.ok(!ui.has('add-ads') && ui.$('ads-mode-videos-0').disabled, 'the ads stay with an Admin');
+  ui.choose('videos-3'); ui.click('save-videos');
+  assert.match(await ui.line('videos', /^Saved/), /^Saved for the gate screens at Moncton \(YQM\)/);
+  assert.equal(ui.api.kept('airport:YQM').videoEvery, '30');
   assert.ok(!ui.api.sent.some((x) => x.path === '/auth/users' || x.path === '/api/bulk-font'));
 });
 
@@ -2364,6 +2448,11 @@ test('fonts, row sizes, icons and bottoms are the server\'s own lists', () => {
   assert.deepEqual(values(lists.ROW_SIZES), [...field('logoSize')].sort());
   assert.deepEqual(values(lists.WEATHER_ICONS), [...field('wxIcons')].sort());
   assert.deepEqual(values(lists.FLOORS), [...field('floor')].sort());
+  // v24277 — how often a video plays: the server's values, and the minutes the gate screens count
+  assert.deepEqual(values(lists.VIDEO_EVERY), [...listOf(WORKER, /const VIDEO_EVERY = (\[[^\]]*\])/, 'the video choices')].sort());
+  const ve = CORE.indexOf('function fidsVideoEvery(');
+  const every = new Function(/\nvar FIDS_VIDEO_USUAL = \d+;/.exec(CORE)[0] + CORE.slice(ve, CORE.indexOf('\n}\n', ve) + 2) + 'return fidsVideoEvery;')();
+  assert.deepEqual(lists.VIDEO_EVERY.map((o) => [every(o.value), o.label]), [[0, 'Every round'], [10, 'One every 10 minutes'], [15, 'One every 15 minutes (usual)'], [30, 'One every 30 minutes'], [60, 'One an hour'], [-1, 'No videos']]);
   assert.deepEqual(values(lists.ROW_COLOURS), [...field('rowPalette')].sort());
   // and the boards paint the logo colours for that one word (_fidsAirportRowPalOf)
   assert.match(CORE, /function _fidsAirportRowPalOf\(cfg\) \{\n  return \(cfg && cfg\.rowPalette === 'airport'\) \? 'airport' : '';/);

@@ -1245,6 +1245,9 @@ function airportLangsOf(v, code) {
   return { value: out };
 }
 __name(airportLangsOf, "airportLangsOf");
+// v24277 — how often a video plays on the gate screens of an airport, as
+// fidsVideoEvery (fids-core.js) and the choice on the settings page read it
+const VIDEO_EVERY = ["", "always", "10", "15", "30", "60", "off"];
 async function handlePutAirport(request, env, payload, origin, code) {
   const norm = normIata(code);
   // v24227 — an Admin, or a Manager of this airport (canChangeAirport)
@@ -1276,6 +1279,11 @@ async function handlePutAirport(request, env, payload, origin, code) {
       const l = airportLangsOf(body.langs, norm);
       if (l.error) return jsonResponse({ error: l.error }, 400, origin);
       body.langs = l.value;
+    }
+    // v24277 — how often a video plays on the gate screens: one of a few, or
+    // nothing is kept
+    if (body.videoEvery !== undefined && !VIDEO_EVERY.includes(body.videoEvery)) {
+      return jsonResponse({ error: "Pick how often a video plays at the gates: every round, every 10, 15, 30 or 60 minutes, or no videos" }, 400, origin);
     }
   }
   const existing = await env.FIDS_USERS.get(`airport:${norm}`);
@@ -1343,6 +1351,7 @@ async function handlePutAirport(request, env, payload, origin, code) {
     // above), in place of the free text slot tickerMessage, which nothing
     // filled or read and which is not kept any more (one stored stays as it is)
     "tickerMessages",
+    "videoEvery",     // v24277 — videos at the gates (checked above): '' nothing chosen (one every 15 minutes) | always | 10 | 15 | 30 | 60 | off
     "dayNight"        // v24234 — the night look at a set time (checked above); null removes it
   ];
   for (const f of fields) { if (body[f] !== undefined) cfg[f] = body[f]; }

@@ -133,6 +133,17 @@
     { value: '', label: 'Earth, now', same: ['earth'] },
     { value: 'classic', label: 'Classic' }
   ];
+  // v24277 — how often a video plays on the gate screens (videoEvery in the
+  // airport record; fidsVideoEvery in fids-core.js reads the same values, and
+  // the Display menu of the boards offers them with the same words).
+  var VIDEO_EVERY = [
+    { value: 'always', label: 'Every round' },
+    { value: '10', label: 'One every 10 minutes' },
+    { value: '', label: 'One every 15 minutes (usual)', same: ['15'] },
+    { value: '30', label: 'One every 30 minutes' },
+    { value: '60', label: 'One an hour' },
+    { value: 'off', label: 'No videos' }
+  ];
   // The rows of the departures and arrivals (rowPalette, _fidsAirportRowPal in
   // fids-core.js): the theme's, or the colours of the airport logo.
   var ROW_COLOURS = [
@@ -807,7 +818,7 @@
     if (state.section === 'look') loadConfig(again);
     if (state.section === 'airport') { loadConfig(again); loadDock(again); loadMedia(false); }
     if (state.section === 'screens') { loadScreens(again); loadDock(again); }
-    if (state.section === 'media') loadMedia(again);
+    if (state.section === 'media') { loadMedia(again); loadConfig(again); }
     if (state.section === 'people') loadPeople(again);
   }
 
@@ -1284,6 +1295,8 @@
     wxIcons: function (cfg) { return pick(WEATHER_ICONS, cfg.wxIcons || ''); },
     floor: function (cfg) { return pick(FLOORS, cfg.floor || ''); },
     rowPalette: function (cfg) { return pick(ROW_COLOURS, cfg.rowPalette || ''); },
+    // '15' and anything the boards do not know are the usual, as on the boards
+    videoEvery: function (cfg) { return labelOf(VIDEO_EVERY, cfg.videoEvery) ? cfg.videoEvery : ''; },
     // v24234 — the ticked messages, in the order of the list above
     tickerMessages: function (cfg) {
       var ids = Array.isArray(cfg.tickerMessages) ? cfg.tickerMessages : [];
@@ -1344,7 +1357,7 @@
   }
   function simpleCard(o) {
     return card(o.title, o.boards, [
-      choice({ id: o.key, label: o.title, options: o.options, value: now(o.field), disabled: !canHere(), stack: o.stack, pick: function (v) { pickLook(o.field, v, o.key); } }),
+      choice({ id: o.key, label: o.ask || o.title, options: o.options, value: now(o.field), disabled: !canHere(), stack: o.stack, pick: function (v) { pickLook(o.field, v, o.key); } }),
       o.hint ? el('p', { class: 'hint' }, o.hint) : null,
       saveBar(o.key, [o.field], function () { saveLook(o.key, [o.field], o.where || TABLE_BOARDS); })
     ], 'card-' + o.key);
@@ -2505,9 +2518,19 @@
   var GATE_LATER = 'The gate screens take the change within about 5 minutes.';
 
   function mediaView() {
-    var top = heading('Media', 'The pictures and videos you can use, and which airline\'s gate screens play them. The same at every airport.', isAdmin());
+    var top = [heading('Media', 'The pictures and videos you can use, and which airline\'s gate screens play them. The same at every airport.', isAdmin() || canHere()),
+      !isAdmin() && canHere() ? el('p', { class: 'notice' }, 'You can set how often a video plays at ' + place(state.airport) + '. Only an Admin can change the rest of this page.') : null];
     if (!ready(state.library)) return [top, waiting(state.library, 'the library', loadMedia)];
-    return [top, el('div', { class: 'cards single' }, adsCard(), libraryCard())];
+    return [top, el('div', { class: 'cards single' }, videosCard(), adsCard(), libraryCard())];
+  }
+  // v24277 — the one choice of this section that belongs to the airport at the top
+  function videosCard() {
+    var box = state.config[state.airport];
+    if (!ready(box)) return waiting(box, 'how often a video plays at ' + place(state.airport), loadConfig);
+    return simpleCard({
+      key: 'videos', title: 'Videos at the gates', ask: 'How often a video plays', field: 'videoEvery', options: VIDEO_EVERY, where: 'the gate screens',
+      hint: 'On each gate screen of ' + airportName(state.airport) + '. Pictures and the other pages play in between.'
+    });
   }
   function itemById(id) { return (ready(state.library) ? state.library.data : []).filter(function (i) { return i.id === id; })[0] || null; }
   function itemName(i) { return tidy(i.label) || 'No name'; }
@@ -3372,7 +3395,7 @@
   return {
     start: start, tuning: tuning,
     lists: {
-      AIRPORTS: AIRPORTS, THEMES: THEMES, FONTS: FONTS, ROW_SIZES: ROW_SIZES, LOGO_SIZES: LOGO_SIZES, WEATHER_ICONS: WEATHER_ICONS, FLOORS: FLOORS, ROW_COLOURS: ROW_COLOURS, AIRLINE_COLUMN: AIRLINE_COLUMN,
+      AIRPORTS: AIRPORTS, THEMES: THEMES, FONTS: FONTS, ROW_SIZES: ROW_SIZES, VIDEO_EVERY: VIDEO_EVERY, LOGO_SIZES: LOGO_SIZES, WEATHER_ICONS: WEATHER_ICONS, FLOORS: FLOORS, ROW_COLOURS: ROW_COLOURS, AIRLINE_COLUMN: AIRLINE_COLUMN,
       SCREEN_BOARDS: SCREEN_BOARDS, SCREEN_LANGS: SCREEN_LANGS, SCREEN_VIEWS: SCREEN_VIEWS, SCREEN_TURNS: SCREEN_TURNS, SCREEN_BLOCKS: SCREEN_BLOCKS, BELT: BELT, ROLES: ROLES, MEDIA_KINDS: MEDIA_KINDS, UPLOAD_KINDS: UPLOAD_KINDS, LIMITS: LIMITS, SCREEN_CODE: SCREEN_CODE, GATE: GATE,
       COLOUR_KEYS: COLOUR_KEYS, COLOUR_PARTS: COLOUR_PARTS, AIRLINES: AIRLINES, AD_MODES: AD_MODES, AD_SECONDS: AD_SECONDS, AD_CITIES_MOST: AD_CITIES_MOST, TICKER_MESSAGES: TICKER_MESSAGES, DAY_NIGHT_LOOKS: DAY_NIGHT_LOOKS,
       BOARD_LANGS: BOARD_LANGS, QUEBEC: QUEBEC, ENGLISH_SPANISH: ENGLISH_SPANISH,
