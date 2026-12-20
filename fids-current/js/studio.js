@@ -508,7 +508,11 @@
   }
 
   function renderContext(overrides) {
-    const language = Schema.LANGUAGES.find(function (item) { return item.code === previewLanguage; }) || Schema.LANGUAGES[0];
+    // a check-in screen: the two languages its TV shows, or the one that was
+    // picked in More tools to look at
+    const two = documentModel.family === 'checkin' ? checkinPair(documentModel) : null;
+    const shown = two && (view !== 'full' || two.indexOf(previewLanguage) !== -1) ? two : null;
+    const language = Schema.LANGUAGES.find(function (item) { return item.code === (shown && view !== 'full' ? shown[0] : previewLanguage); }) || Schema.LANGUAGES[0];
     const activeScene = activeSceneId();
     const scene = documentModel.scenes.find(function (item) { return item.id === activeScene; });
     return Object.assign({
@@ -516,6 +520,7 @@
       family: documentModel.family,
       canvas: documentModel.canvas,
       language: language.code,
+      languages: shown || undefined,
       direction: language.direction,
       scene: activeScene,
       sceneLabel: view !== 'full' ? '' : scene ? scene.label : 'Default',
@@ -745,7 +750,6 @@
       return wordField(module, 'title', 'Title', false, '') + wordField(module, 'body', 'Message', true, '', true);
     }
     if (type === 'airline-brand' || type === 'flight-assignment') {
-      askAirlinesToday();
       // the words of an older design only where it has them: the counters
       // module says which counters they are
       return '<div class="field"><label>' + (type === 'airline-brand' ? 'Airline' : 'Flights of') + '</label><select data-airline>' + airlineOptions(String(module.props.airline || '')) + '</select></div>' +
@@ -2745,6 +2749,7 @@
   // here translates.
 
   const VIEW_KEY = 'orion_studio_view:v1';
+  const ALL_AIRLINES_KEY = 'orion_studio_all_airlines:v1';
   const SETTINGS_PAGE = 'https://settings.orionconnected.com/';
   const KINDS = [
     { family: 'fids', label: 'Flight list' },
@@ -2909,10 +2914,34 @@
     if (Boards.isBoard(doc)) return boardEditor.pictureHtml(doc);
     const open = documentModel;
     documentModel = doc;
+    const two = doc.family === 'checkin' ? checkinPair(doc) : null;
+    const lead = languageOf(two ? two[0] : 'en');
     try {
       return '<span class="scene-thumb" aria-hidden="true" style="aspect-ratio:' + doc.canvas.width + ' / ' + doc.canvas.height + ';--canvas-w:' + doc.canvas.width + '">' +
-        Render.canvasHTML(doc, renderContext({ editing: false, selectedId: null, scene: 'default', sceneLabel: '', showGrid: false, showSafe: false, dataBadge: '', language: 'en', direction: 'ltr' })) + '</span>';
+        Render.canvasHTML(doc, renderContext({ editing: false, selectedId: null, scene: 'default', sceneLabel: '', showGrid: false, showSafe: false, dataBadge: '', language: two ? two[0] : 'en', languages: two || undefined, clock: clockNow(two ? two[0] : 'en'), direction: lead.direction || 'ltr' })) + '</span>';
     } finally { documentModel = open; }
+  }
+  // The small pictures of check-in screens, drawn again in their places when
+  // the record of the airport (its colours, its logo, its languages) comes in,
+  // a moment after the page does.
+  let recordDrawn = '';
+  function recordNow() { return JSON.stringify(Render.airportRecord(airportContext.iata)); }
+  function drawCheckinPictures() {
+    if (recordDrawn === recordNow()) return;
+    recordDrawn = recordNow();
+    const put = function (spot, doc) {
+      const old = spot && spot.querySelector('.scene-thumb');
+      if (!old) return;
+      old.outerHTML = pictureOf(doc);
+      Render.fitText(spot.querySelector('.scene-thumb'));
+    };
+    put($('#easyKinds [data-make="checkin"]'), startDocument('checkin', false, 'Check-in'));
+    $$('#easyDesigns [data-picture]').forEach(function (spot) {
+      const id = spot.dataset.picture;
+      const entry = yourDesigns().find(function (item) { return item.id === id; });
+      const doc = entry && (entry.local ? wordsToMaps(Schema.normalizeDocument(entry.local)) : copiesRead[entry.id + '|' + entry.at]);
+      if (doc && doc !== 'none' && doc.family === 'checkin') put(spot, doc);
+    });
   }
 
   // "Check-in", then "Check-in 2": a name nothing else has
@@ -3010,6 +3039,7 @@
     $('#easyWhere').textContent = 'Screens of ' + iata;
     renderAccount();
     if (!kindPictures) {
+      recordDrawn = recordNow();
       kindPictures = KINDS.map(function (kind) { return pictureOf(startDocument(kind.family, false, kind.label)); });
       $('#easyKinds').innerHTML = KINDS.map(function (kind, index) {
         return '<button type="button" class="easy-kind" data-make="' + kind.family + '">' + kindPictures[index] + '<strong>' + kind.label + '</strong></button>';
@@ -3502,15 +3532,16 @@
 
   // From, To, and the counters to tap: open or closed. In both views.
   function counterControls(props) {
-    const range = countersOf(props);
+    const said = Render.countersChosen(props);
+    const range = said ? countersOf(props) : { from: '', to: '' };
     const closed = Array.isArray(props.closedCounters) ? props.closedCounters.map(Number) : [];
     const chips = [];
-    for (let number = range.from; number <= range.to; number += 1) {
+    for (let number = range.from; said && number <= range.to; number += 1) {
       const shut = closed.indexOf(number) !== -1;
       chips.push('<button type="button" data-counter="' + number + '" aria-pressed="' + shut + '"><b>' + number + '</b><small>' + (shut ? 'Closed' : 'Open') + '</small></button>');
     }
     return '<div class="easy-two"><label class="easy-field"><span>From counter</span><input type="number" min="1" max="99" inputmode="numeric" data-counter-from value="' + range.from + '"></label><label class="easy-field"><span>To counter</span><input type="number" min="1" max="99" inputmode="numeric" data-counter-to value="' + range.to + '"></label></div>' +
-      '<h3>Tap a counter to close it</h3><div class="easy-counters">' + chips.join('') + '</div>';
+      (said ? '<h3>Tap a counter to close it</h3><div class="easy-counters">' + chips.join('') + '</div>' : '<p class="easy-line easy-under">With no counters, the TV leaves them out.</p>');
   }
   function bindCounters(box, module, shown) {
     const now = function () { return (effectiveModuleById(module.id) || module).props; };
@@ -3524,7 +3555,13 @@
       input.addEventListener('change', function () {
         const range = counterRange($('[data-counter-from]', box).value, $('[data-counter-to]', box).value);
         keep(range, shut().filter(function (number) { return number >= range.from && number <= range.to; }));
-        shown(range.cut ? 'One screen shows 12 counters at most.' : '');
+        // drawn again once the hand is in the next field, and the hand stays there
+        setTimeout(function () {
+          const at = document.activeElement && box.contains(document.activeElement) ? ['[data-counter-from]', '[data-counter-to]'].find(function (name) { return document.activeElement.matches(name); }) : '';
+          shown(range.cut ? 'One screen shows 12 counters at most.' : '');
+          const again = at && $(at, box);
+          if (again) { again.focus(); again.select(); }
+        }, 0);
       });
     });
     $$('[data-counter]', box).forEach(function (button) {
@@ -3539,38 +3576,20 @@
     });
   }
 
-  // The airlines to pick from: the ones flying today first, then every
-  // airline of the boards' table that carries passengers, by name.
-  function airlineChoices(today, names, off) {
-    const flies = function (code) { return /^[A-Z0-9]{2}$/.test(code) && !!names[code] && (off || []).indexOf(code) === -1; };
-    const byName = function (a, b) { return a.name.localeCompare(b.name, 'en') || (a.code < b.code ? -1 : 1); };
-    const entry = function (code) { return { code: code, name: String(names[code]).trim() }; };
-    const now = (today || []).filter(function (code, index, all) { return flies(code) && all.indexOf(code) === index; });
-    return { today: now.map(entry).sort(byName), all: Object.keys(names || {}).filter(function (code) { return flies(code) && now.indexOf(code) === -1; }).map(entry).sort(byName) };
+  // The airlines to pick from: every airline of the boards' table that carries
+  // passengers, by name. From the table alone: the Studio asks for no flights.
+  function airlineChoices(names, off) {
+    return Object.keys(names || {}).filter(function (code) { return /^[A-Z0-9]{2}$/.test(code) && !!names[code] && (off || []).indexOf(code) === -1; })
+      .map(function (code) { return { code: code, name: String(names[code]).trim() }; })
+      .sort(function (a, b) { return a.name.localeCompare(b.name, 'en') || (a.code < b.code ? -1 : 1); });
   }
 
-  // the airlines of today, asked once, of the same list the boards read
-  let airlinesToday = null;
-  function askAirlinesToday() {
-    if (airlinesToday) return;
-    airlinesToday = [];
-    ensurePilotRouter().then(function (router) {
-      const source = StudioData.choose({ mode: 'pilot', airport: airportContext, routerFetch: router });
-      return source.flights('departures').then(function (rows) { return source.health().then(function (health) { return health.fallback ? [] : rows; }); });
-    }).then(function (rows) {
-      airlinesToday = rows.map(function (row) { return Render.airlineFromFlight(row.flight).code; }).filter(Boolean);
-      $$('#easyPanel [data-airline], #studioInspectorBody [data-airline]').forEach(function (select) {
-        if (select !== document.activeElement) select.innerHTML = airlineOptions(select.value);
-      });
-    }).catch(function () {});
-  }
-
+  // null: nobody said yet, so the first line of the list is a question
   function airlineOptions(now) {
-    const choices = airlineChoices(airlinesToday, window.FIDS_SHARED_AIRLINE || {}, window.FIDS_SHARED_OFF_BOARD);
-    const option = function (item) { return '<option value="' + escapeHTML(item.code) + '"' + (item.code === now ? ' selected' : '') + '>' + escapeHTML(item.name) + ' (' + escapeHTML(item.code) + ')</option>'; };
-    const known = choices.today.concat(choices.all).some(function (item) { return item.code === now; });
-    return '<option value="">All airlines</option>' + (now && !known ? '<option value="' + escapeHTML(now) + '" selected>' + escapeHTML(now) + '</option>' : '') +
-      (choices.today.length ? '<optgroup label="Flying today">' + choices.today.map(option).join('') + '</optgroup><optgroup label="Every airline">' + choices.all.map(option).join('') + '</optgroup>' : choices.all.map(option).join(''));
+    const choices = airlineChoices(window.FIDS_SHARED_AIRLINE || {}, window.FIDS_SHARED_OFF_BOARD);
+    const known = !now || choices.some(function (item) { return item.code === now; });
+    return (now === null ? '<option value="?" selected disabled>Pick one</option>' : '') + '<option value="">All airlines</option>' + (known ? '' : '<option value="' + escapeHTML(now) + '" selected>' + escapeHTML(now) + '</option>') +
+      choices.map(function (item) { return '<option value="' + escapeHTML(item.code) + '"' + (item.code === now ? ' selected' : '') + '>' + escapeHTML(item.name) + ' (' + escapeHTML(item.code) + ')</option>'; }).join('');
   }
 
   // one airline for the whole check-in screen: its name and its flights
@@ -3582,6 +3601,70 @@
     documentModel.modules.forEach(function (module) {
       if (module.type === 'airline-brand' || module.type === 'flight-assignment') commitProp(module, 'airline', code || null);
     });
+    sayAllAirlines(documentModel.id, !code);
+  }
+  // "All airlines" is an answer too, and leaves nothing in the design: this
+  // browser keeps that it was given, so a TV does not ask for it again.
+  function allAirlinesSaid() { try { const list = JSON.parse(localStorage.getItem(ALL_AIRLINES_KEY) || '[]'); return Array.isArray(list) ? list : []; } catch (error) { return []; } }
+  function sayAllAirlines(id, yes) {
+    const list = allAirlinesSaid().filter(function (item) { return item !== id; });
+    try { localStorage.setItem(ALL_AIRLINES_KEY, JSON.stringify((yes ? [id] : []).concat(list).slice(0, 200))); } catch (error) {}
+  }
+
+  /* A check-in screen ------------------------------------------------------ */
+
+  // ITS TWO LANGUAGES, as its TV shows them (languageTurns, studio-player.js):
+  // the ones picked here, else those of the airport; French first in Quebec.
+  function checkinPair(doc) {
+    const Strings = window.BoardStrings, iata = doc.airport.iata, own = doc.languages.enabled;
+    return Strings.pairLangs(own.length < NINE.length ? own : airportLangs(iata), iata);
+  }
+  function airportLangs(iata) { return window.BoardStrings.resolveLangs({ iata: iata, configured: Render.airportRecord(iata).langs }).langs; }
+  // The same two as the airport has are no choice: the screen follows the
+  // airport again.
+  function setCheckinPair(first, second) {
+    const list = first ? [first].concat(second && second !== first ? [second] : []) : [];
+    const usual = window.BoardStrings.pairLangs(airportLangs(documentModel.airport.iata), documentModel.airport.iata);
+    const own = list.length && list.join() !== usual.join();
+    documentModel.languages.enabled = own ? list : NINE.slice();
+    documentModel.languages.primary = previewLanguage = own ? list[0] : 'en';
+  }
+  function pairControls() {
+    const now = checkinPair(documentModel), enabled = documentModel.languages.enabled;
+    const french = window.BoardStrings.isFrFirst(documentModel.airport.iata) && now[0] === 'fr';
+    const more = enabled.length < NINE.length ? enabled.filter(function (code) { return now.indexOf(code) === -1; }) : [];
+    const list = function (at, value) {
+      return '<select data-pair="' + at + '"' + (at === 0 && french ? ' disabled' : '') + '>' + (at ? '<option value="">No second language</option>' : '') + NINE.map(function (code) {
+        return '<option value="' + code + '"' + (code === value ? ' selected' : '') + '>' + escapeHTML(languageOf(code).label) + '</option>';
+      }).join('') + '</select>';
+    };
+    return '<h3>Languages</h3><label class="easy-field"><span>First language</span>' + list(0, now[0]) + '</label>' + (french ? '<p class="easy-line easy-under">In Quebec, French comes first.</p>' : '') +
+      '<label class="easy-field"><span>Second language</span>' + list(1, now[1] || '') + '</label>' +
+      (more.length ? '<p class="easy-line easy-under">Takes turns with ' + more.map(function (code) { return escapeHTML(languageOf(code).label); }).join(', ') + '.</p>' : '') +
+      '<div class="easy-row"><button type="button" class="easy-button" data-easy="usual-pair"' + (enabled.length < NINE.length ? '' : ' disabled') + '>Back to the usual</button></div>';
+  }
+  function pickPair(at, code) {
+    const now = checkinPair(documentModel);
+    if (at === 0) setCheckinPair(code, now[1] === code ? now[0] : now[1]);
+    else if (code && code === now[0] && !window.BoardStrings.isFrFirst(documentModel.airport.iata)) setCheckinPair(now[1] || now[0], now[0]);
+    else setCheckinPair(now[0], code);
+  }
+
+  // which counters, in a few words; '' when nobody said
+  function countersSaid(props) {
+    if (!Render.countersChosen(props)) return '';
+    const range = countersOf(props);
+    const closed = (props.closedCounters || []).map(Number).filter(function (number) { return number >= range.from && number <= range.to; });
+    return (range.to > range.from ? range.from + ' to ' + range.to : String(range.from)) + (closed.length ? ', ' + closed.join(' and ') + ' closed' : '');
+  }
+  // what makes it the screen of these counters, first on the panel
+  function checkinList() {
+    const there = function (types) { return documentModel.modules.find(function (module) { return module.enabled !== false && types.indexOf(module.type) !== -1; }); };
+    const airline = there(['airline-brand']) || there(['flight-assignment']), desks = there(['counter-status']), now = airlineNow();
+    const name = now ? (window.FIDS_SHARED_AIRLINE || {})[now] || now : 'All airlines';
+    const row = function (module, label, says) { return module ? '<button type="button" data-part="' + escapeHTML(module.id) + '"><strong>' + label + '</strong><span>' + escapeHTML(says) + '</span></button>' : ''; };
+    const rows = row(airline, 'Airline', name) + row(desks, 'Counters', desks ? countersSaid(desks.props) || 'Which ones?' : '');
+    return rows ? '<div class="board-list easy-parts">' + rows + '</div>' : '';
   }
 
   // what is not on the picture: the hidden parts, and the deleted parts of its kind
@@ -3603,7 +3686,6 @@
     if (type === 'destination-weather') html += '<p class="easy-line">Shows the weather where the next flight goes.</p>';
     if (type === 'airline-brand' || type === 'flight-assignment') {
       html += '<div class="easy-field"><label for="easyAirline">' + (type === 'airline-brand' ? 'Which airline?' : 'Flights of which airline?') + '</label><select id="easyAirline" data-airline>' + airlineOptions(airlineNow()) + '</select></div>';
-      askAirlinesToday();
     }
     if (type === 'counter-status') html += counterControls(props);
     (Render.WORD_PROPS[type] || []).forEach(function (key) {
@@ -3646,11 +3728,13 @@
     if (!always && box.dataset.module === key && box.contains(document.activeElement) && isField(document.activeElement)) return;
     box.dataset.module = key;
     const canvas = documentModel.canvas;
+    box.dataset.pair = !module && documentModel.family === 'checkin' ? checkinPair(documentModel).join() : '';
     const hidden = module ? [] : hiddenParts();
     box.innerHTML = '<div class="easy-panel-main">' + (module
-      ? '<h2>' + escapeHTML(PLAIN_NAMES[module.type] || moduleDefinition(module).label) + '</h2>' + partControls(module) +
+      ? '<button type="button" class="easy-link board-up" data-easy="up">← All parts</button><h2>' + escapeHTML(PLAIN_NAMES[module.type] || moduleDefinition(module).label) + '</h2>' + partControls(module) +
         '<div class="easy-row easy-part-foot"><button type="button" class="easy-button" data-easy="copy">Copy</button><button type="button" class="easy-button" data-easy="hide">Hide</button><button type="button" class="easy-button easy-bad" data-easy="delete">Delete</button></div>'
       : '<p class="easy-lead">Click anything on the picture to change it.</p>' +
+        (documentModel.family === 'checkin' ? checkinList() + pairControls() : '') +
         '<h3>Add</h3><div class="easy-add">' + [['text', 'Words'], ['image', 'Picture'], ['clock', 'Clock'], ['box', 'Colour box']].map(function (item) {
           return '<button type="button" class="easy-button" data-easy-add="' + item[0] + '">' + item[1] + '</button>';
         }).join('') + '</div>' +
@@ -3724,9 +3808,13 @@
       }
       shown();
     });
+    on('[data-part]', 'click', function (button) { selectModule(button.dataset.part); });
+    on('[data-pair]', 'change', function (select) { pickPair(Number(select.dataset.pair), select.value); shown(); again('[data-pair="' + select.dataset.pair + '"]'); });
     on('[data-easy]', 'click', function (button) {
       const what = button.dataset.easy;
       if (what === 'more') { showView('full'); return; }
+      if (what === 'up') { selectedModuleId = null; renderModulesPane(); renderCanvas(); renderInspector(); return; }
+      if (what === 'usual-pair') { setCheckinPair('', ''); shown(); return; }
       if (what === 'copy') { duplicateModule(module); return; }
       if (what === 'delete') { removeModule(module); return; }
       if (what === 'front' || what === 'behind') { putInOrder(module, what === 'front'); shown(); again('[data-easy="' + what + '"]'); return; }
@@ -3796,7 +3884,7 @@
 
   function putOnTv() {
     saveDraft();
-    tv = { words: null, at: 0, code: '', change: null, added: '', error: '' };
+    tv = { asks: null, asked: 0, words: null, at: 0, code: '', change: null, added: '', error: '' };
     tvNext();
   }
 
@@ -3819,6 +3907,8 @@
       easyWindow('You can look, not change', '<p>Only an Admin, or a Manager of ' + escapeHTML(airportContext.iata) + ', puts a screen on a TV.' + (cloud.docs[documentModel.id] ? '' : ' Your design is kept on this computer.') + '</p>', [['Close', easyClose], ['Use another name', function () { Sign.logout(); refreshCloud().then(tvNext); }, 'go']]);
       return;
     }
+    if (!tv.asks) tv.asks = neverChosen(documentModel);
+    if (tv.asked < tv.asks.length) { tvAsk(''); return; }
     if (!tv.words) tv.words = missingWords(documentModel);
     if (tv.at < tv.words.length) { tvWords(''); return; }
     const left = missingWords(documentModel);
@@ -3826,6 +3916,66 @@
     if (documentModel.family === 'baggage') { tvOnlyHere(''); return; }
     easyWindow('Which TV?', '<p class="easy-line">Looking for the TVs of ' + escapeHTML(airportContext.iata) + '…</p>', [['Cancel', easyClose]]);
     loadScreensList().then(function () { if ($('#easyDialog').open) tvWhich(cloud.screens ? '' : 'The list of TVs could not be read. Check the internet, then press Try again.'); });
+  }
+
+  // WHAT A CHECK-IN SCREEN HAS TO KNOW FIRST: whose counters, and which ones.
+  // Asked when nobody ever said; a part that is not on the screen asks for
+  // nothing, and a screen that was published said it then.
+  function neverChosen(doc) {
+    if (doc.family !== 'checkin') return [];
+    const there = function (types) { return doc.modules.filter(function (module) { return module.enabled !== false && types.indexOf(module.type) !== -1; }); };
+    const airline = there(['airline-brand', 'flight-assignment']), desks = there(['counter-status']);
+    const before = !!(cloud.docs[doc.id] && cloud.docs[doc.id].published);
+    return (airline.length && !before && !airline.some(function (module) { return module.props.airline; }) && allAirlinesSaid().indexOf(doc.id) === -1 ? ['airline'] : [])
+      .concat(desks.length && !desks.every(function (module) { return Render.countersChosen(module.props); }) ? ['counters'] : []);
+  }
+  // one window back: the last thing asked for, or out
+  function tvBack() {
+    while (tv.words && tv.at > 0) {
+      tv.at -= 1;
+      // what was taken off the screen is not asked for again
+      if (moduleById(tv.words[tv.at].module) && wordHome(tv.words[tv.at])) { tvWords(''); return; }
+    }
+    if (tv.asks && tv.asked > 0) { tv.asked -= 1; tvAsk(''); return; }
+    easyClose();
+  }
+  function tvAsk(error, typed) {
+    const what = tv.asks[tv.asked];
+    const next = function () { saveDraft(); if (view === 'simple') { renderCanvas(); renderEasyPanel(true); } tv.asked += 1; tvNext(); };
+    if (what === 'airline') {
+      const now = airlineNow() || (allAirlinesSaid().indexOf(documentModel.id) === -1 ? null : '');
+      easyWindow('Which airline checks in here?', '<p>The TV shows its flights.</p><label class="easy-field"><span>Airline</span><select id="tvAirline" data-first>' + airlineOptions(now) + '</select></label>' + errorLine(error), [['Back', tvBack], ['Next', function () {
+        const picked = $('#tvAirline').value;
+        if (picked === '?' || picked === undefined) { tvAsk('Pick an airline, or All airlines.'); return; }
+        inDesign(function () { setAirline(picked); });
+        next();
+      }, 'go']]);
+      return;
+    }
+    const desks = documentModel.modules.filter(function (module) { return module.type === 'counter-status'; });
+    const said = desks.find(function (module) { return Render.countersChosen(module.props); });
+    const now = typed || (said ? countersOf(said.props) : { from: '', to: '' });
+    const field = function (id, label, value) { return '<label class="easy-field"><span>' + label + '</span><input type="number" min="1" max="99" inputmode="numeric" id="' + id + '" value="' + value + '"></label>'; };
+    easyWindow('Which counters?', '<p>For one counter, type only the first.</p><div class="easy-two">' + field('tvFrom', 'From counter', now.from) + field('tvTo', 'To counter', now.to) + '</div>' + errorLine(error) +
+      '<div class="easy-row"><button type="button" class="easy-button" data-tv="none">Show no counters</button></div>', [['Back', tvBack], ['Next', function () {
+      const from = $('#tvFrom').value.trim(), to = $('#tvTo').value.trim();
+      if (!from && !to) { tvAsk('Type the number of a counter, or show none.'); return; }
+      const range = counterRange(from || to, to || from);
+      if (range.cut) { tvAsk('One screen shows 12 counters at most.', range); return; }
+      inDesign(function () { desks.forEach(function (module) {
+        module.enabled = true;
+        commitProp(module, 'counterFrom', range.from); commitProp(module, 'counterTo', range.to); commitProp(module, 'counters', null);
+        commitProp(module, 'closedCounters', (module.props.closedCounters || []).map(Number).filter(function (number) { return number >= range.from && number <= range.to; }));
+      }); });
+      next();
+    }, 'go']]);
+    $('#easyDialogBody [data-tv="none"]').addEventListener('click', function () { desks.forEach(function (module) { module.enabled = false; }); next(); });
+  }
+  // in the design itself, not in the state that More tools has open
+  function inDesign(run) {
+    const state = selectedScene;
+    selectedScene = 'default';
+    try { run(); } finally { selectedScene = state; }
   }
 
   // where the words of a missing item are written: the part, or a state of it
@@ -3842,7 +3992,7 @@
     const home = wordHome(item);
     const module = moduleById(item.module);
     if (!home || !module) { tv.at += 1; tvNext(); return; }
-    const back = function () { if (tv.at > 0) { tv.at -= 1; tvWords(''); } else easyClose(); };
+    const back = tvBack;
     const next = function () { saveDraft(); if (view === 'simple') { renderCanvas(); renderEasyPanel(true); } tv.at += 1; tvNext(); };
     const count = tv.words.length > 1 ? ' (' + (tv.at + 1) + ' of ' + tv.words.length + ')' : '';
     const takeOff = function () {
@@ -3899,7 +4049,7 @@
       (others.length ? '<details class="easy-others"' + (picked && picked.board !== family ? ' open' : '') + '><summary>Use a TV that shows something else</summary><div class="easy-list">' + others.map(row).join('') + '</div></details>' : '') +
       '<div class="easy-row"><button type="button" class="easy-button" data-tv="add">＋ Add a new TV</button><button type="button" class="easy-button" data-tv="here">Just show it on this computer</button>' +
       (picked && picked.design === id ? '<button type="button" class="easy-button" data-tv="off">Take it off ' + escapeHTML(picked.name) + '</button>' : '') + '</div>' + notes + errorLine(tv.error),
-      [['Back', function () { if (tv.words && tv.words.length) { tv.at = tv.words.length - 1; tvWords(''); } else easyClose(); }],
+      [['Back', tvBack],
         cloud.screens ? ['Put it on ' + (picked ? picked.name : 'a TV'), function () { putItOn(picked); }, 'go', !picked] : ['Try again', tvNext, 'go']]);
     $$('#easyDialogBody [data-tv-code]').forEach(function (button) { button.addEventListener('click', function () {
       tv.code = button.dataset.tvCode;
@@ -4243,7 +4393,15 @@
   canvasElement.addEventListener('pointercancel', onCanvasPointerUp);
   document.addEventListener('keydown', onKeyDown);
   document.addEventListener('keydown', onEscape);
-  window.addEventListener('resize', function () { if (view === 'simple') renderCanvas(); else updateZoomLabel(); });
+  // the renderer says "resize" too when the record of the airport came in: the
+  // small pictures take it, and the panel its two languages
+  window.addEventListener('resize', function () {
+    if (view === 'start') { drawCheckinPictures(); return; }
+    if (view !== 'simple') { updateZoomLabel(); return; }
+    renderCanvas();
+    const pair = $('#easyPanel').dataset.pair;
+    if (pair && !onBoard() && pair !== checkinPair(documentModel).join()) renderEasyPanel();
+  });
   // what was fitted before the fonts came in is fitted again with them: the
   // canvas, the state thumbnails and an open full-screen preview, as each
   // font arrives (the player does the same, studio-player.js)
