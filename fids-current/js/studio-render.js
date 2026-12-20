@@ -1016,8 +1016,8 @@
     const flakes = snow ? '<i class="ck-flakes" aria-hidden="true"></i>' : '<i class="ck-gap" aria-hidden="true"></i>';
     const words = function (px) { return '<div class="ck-words" data-fit style="font-size:' + px.toFixed(2) + 'em">' + ckStack(title, 'ck-word') + '</div>'; };
     const side = function (px) { return '<div class="ck-words is-side" data-fit style="font-size:' + px.toFixed(2) + 'em">' + ckSide(title, 'ck-word') + '</div>'; };
-    const date = '<span class="ck-date" data-fit>' + ckSide(dates) + '</span>';
-    const desks = counters.length ? '<span class="ck-range" data-fit>' + ckSide(counters) + '</span>' : '';
+    let date = '<span class="ck-date" data-fit>' + ckSide(dates) + '</span>';
+    let desks = counters.length ? '<span class="ck-range" data-fit>' + ckSide(counters) + '</span>' : '';
     const open = function (kind, em, ends) { return '<div class="ck-head ' + kind + (tall ? ' is-tall' : '') + (snow ? ' has-snow' : '') + '" style="font-size:' + em.toFixed(4) + 'em;' + ckVars(Object.assign({}, context, { checkin: Object.assign({}, context.checkin, { airline: airline }) })) + (ends ? '--ck-s1:' + ends.toFixed(1) + '%;--ck-s2:' + (100 - ends).toFixed(1) + '%;' : '') + '">'; };
     if (airline) {
       // the gate sign at the size of this band: 1em is its 10 px
@@ -1025,7 +1025,16 @@
       const room = tall ? box.h / em / 10 - 14.6 - (desks ? 3 : 0) : 0;
       const wide = box.w / em / 10 - 8;
       const one = Math.min(room * 0.6, wide / ckTogether(title)), two = Math.min(room / title.length * 0.84, wide / longest);
-      const tab = tall ? (title.length === 1 || one >= two ? side(one) : words(two)) : words(title.length > 1 ? 5 : Math.min(8, 40 / longest));
+      const large = title.length > 1 ? 5 : Math.min(8, 40 / longest);
+      const tab = tall ? (title.length === 1 || one >= two ? side(one) : words(two)) : words(large);
+      if (desks && !tall) {
+        // the counters and the date stand on one bar beside the tab, in one
+        // size: the largest both have room for
+        const letters = [dates, counters].reduce(function (sum, halves) { return sum + ckTogether(halves) + (halves.length - 1) * 0.38; }, 0);
+        const bar = ' data-fit data-fit-group="' + escapeHTML(module.id + ':bar') + '" style="font-size:' + Math.min(1.95, (box.w / em / 10 - longest * large - 15.2) / letters).toFixed(3) + 'em"';
+        date = '<span class="ck-date"' + bar + '>' + ckSide(dates) + '</span>';
+        desks = '<span class="ck-range"' + bar + '>' + ckSide(counters) + '</span>';
+      }
       return open('is-airline', em) + '<div class="ck-band">' + ckAirlineArt(airline) + flakes +
         '<div class="ck-now">' + ckAirportMark(context) + '<i class="ck-bar" aria-hidden="true"></i><b class="ck-clock" data-fit>' + clock + '</b></div>' + (snow ? '<i class="ck-ribbon" aria-hidden="true"></i>' : '') + '</div>' +
         '<div class="ck-datebar">' + (tall || !desks ? '<i class="ck-gap"></i>' : desks) + date + '</div><div class="ck-tab">' + tab + (tall ? desks : '') + '</div></div>';
@@ -1146,10 +1155,16 @@
       return null;
     };
     const slotsOf = function (room) { return Math.min(CHECKIN_FLIGHTS_MAX, list.length, Math.max(1, Math.floor((box.h - HEADROW + 1) / room))); };
+    const ROOM = [88, 132, 156];   // how tall a flight is on one, two and three lines
     let best = null;
     for (let lines = 1; lines <= 3 && !(best && best.fits && best.px >= 36); lines += 1) {
-      const next = plan(lines, slotsOf([88, 132, 156][lines - 1]));
+      const next = plan(lines, slotsOf(ROOM[lines - 1]));
       if (next && (!best || (next.fits && (!best.fits || next.px > best.px)))) best = next;
+    }
+    // a few flights on a tall part: one line more where it makes them larger
+    for (let lines = best ? best.lines + 1 : 4; lines <= 3 && best.fits && best.rowH >= ROOM[lines - 1]; lines += 1) {
+      const next = plan(lines, best.count);
+      if (next && next.fits && next.px >= best.px * 1.15) best = next;
     }
     if (!best) best = { lines: 1, two: false, count: 1, px: 30, rowH: box.h - HEADROW, small: 30, first: 220, time: 150, gate: 120, status: 200, flights: [ckFlight(list[0], context, many)] };
     const px = function (n) { return 'calc(' + n.toFixed(1) + ' * var(--dp))'; };
