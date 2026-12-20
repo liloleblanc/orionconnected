@@ -28,7 +28,7 @@
   const SCREEN_RE = /^[A-HJ-NP-Z2-9]{6}$/;
   const DESIGN_RE = /^[A-Za-z0-9_-]{3,64}$/;
   const OFF_KEY = 'oc_screen_design_off';
-  // v24277 — a TV can be a check-in screen too
+  // v24278 — a TV can be a check-in screen too
   const TV_BOARD_RE = /^(fids|gids|bids|checkin)$/;
   const FOLLOW_MS = 30000;
   const DESIGN_MS = 60000;
@@ -162,7 +162,7 @@
       if (belt && direction === 'arrivals') rows = rows.filter(function (flight) { return StudioData.samePlace(flight.belt, belt); });
       // and keeps them as the boards keep them: by time, the gone ones off
       const family = documentModel && documentModel.family;
-      // (v24277: a check-in screen too lists flights still to leave)
+      // (v24278: a check-in screen too lists flights still to leave)
       const kind = (family === 'gids' || family === 'checkin') && direction !== 'arrivals' ? 'gate' : family === 'bids' && direction === 'arrivals' ? 'belt' : 'board';
       rows = StudioData.tvRows(rows, kind, Date.now());
     }
@@ -260,7 +260,7 @@
       destinationWeather: liveDesign ? underSky(destinationWeather) : undefined,
       gate: liveDesign && tvLine && tvLine.board === 'gids' ? tvLine.gate || '' : '',
       feedDown: liveDesign && flightsDown,
-      // v24277 — the rows have not come in yet: a check-in screen then says
+      // v24278 — the rows have not come in yet: a check-in screen then says
       // nothing of its flights, rather than that there are none
       rowsPending: liveDesign && !flightRowsLoaded,
       rows: rows,
@@ -302,7 +302,7 @@
     const namesReady = new Promise(function (done) {
       if (window.FIDS_SHARED_OFF_BOARD) { done(); return; }
       const names = document.createElement('script');
-      names.src = '../js/shared-names.js?v=24277';
+      names.src = '../js/shared-names.js?v=24278';
       names.async = true;
       names.addEventListener('load', function () { done(); });
       names.addEventListener('error', function () { done(); });
@@ -310,7 +310,7 @@
     });
     pilotRouterPromise = new Promise(function (resolve, reject) {
       const script = document.createElement('script');
-      script.src = '../js/feed-router.js?v=24277';
+      script.src = '../js/feed-router.js?v=24278';
       script.async = true;
       script.addEventListener('load', function () {
         if (typeof window.adbFetch === 'function') namesReady.then(function () { resolve(window.adbFetch); });

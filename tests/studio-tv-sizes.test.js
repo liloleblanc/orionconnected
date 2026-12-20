@@ -125,7 +125,7 @@ const SEED = `(function () {
   var e = S.newDocument({ family: 'fids', airport: ap, id: 'size-emergency', name: 'size emergency' });
   e.scenes.forEach(function (sc) { if (sc.id === 'emergency') sc.rule = { kind: 'data', condition: 'any-boarding' }; });
   put(e);
-  // v24277 — check-in: a queue line is drawn once it has words; then the desks
+  // v24278 — check-in: a queue line is drawn once it has words; then the desks
   // of one airline (twelve counters, some closed) and an airline with no
   // departure left today
   var part = function (d, type) { return d.modules.filter(function (m) { return m.type === type; })[0]; };

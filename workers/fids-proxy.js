@@ -1245,6 +1245,9 @@ function airportLangsOf(v, code) {
   return { value: out };
 }
 __name(airportLangsOf, "airportLangsOf");
+// v24277 — how often a video plays on the gate screens of an airport, as
+// fidsVideoEvery (fids-core.js) and the choice on the settings page read it
+const VIDEO_EVERY = ["", "always", "10", "15", "30", "60", "off"];
 async function handlePutAirport(request, env, payload, origin, code) {
   const norm = normIata(code);
   // v24227 — an Admin, or a Manager of this airport (canChangeAirport)
@@ -1276,6 +1279,11 @@ async function handlePutAirport(request, env, payload, origin, code) {
       const l = airportLangsOf(body.langs, norm);
       if (l.error) return jsonResponse({ error: l.error }, 400, origin);
       body.langs = l.value;
+    }
+    // v24277 — how often a video plays on the gate screens: one of a few, or
+    // nothing is kept
+    if (body.videoEvery !== undefined && !VIDEO_EVERY.includes(body.videoEvery)) {
+      return jsonResponse({ error: "Pick how often a video plays at the gates: every round, every 10, 15, 30 or 60 minutes, or no videos" }, 400, origin);
     }
   }
   const existing = await env.FIDS_USERS.get(`airport:${norm}`);
@@ -1343,6 +1351,7 @@ async function handlePutAirport(request, env, payload, origin, code) {
     // above), in place of the free text slot tickerMessage, which nothing
     // filled or read and which is not kept any more (one stored stays as it is)
     "tickerMessages",
+    "videoEvery",     // v24277 — videos at the gates (checked above): '' nothing chosen (one every 15 minutes) | always | 10 | 15 | 30 | 60 | off
     "dayNight"        // v24234 — the night look at a set time (checked above); null removes it
   ];
   for (const f of fields) { if (body[f] !== undefined) cfg[f] = body[f]; }
@@ -2404,7 +2413,7 @@ const SCREEN_ID_RE = /^[A-HJ-NP-Z2-9]{6}$/;   // no I/O/0/1 — they are read wr
 // stored. A request that leaves `belt` or `choices` out keeps what the
 // screen has (the old menu sends neither), minus what the board it is given
 // does not have. Who may change them is who may change the screen.
-// What a TV can show. v24277 — and a check-in screen: a design of the Display
+// What a TV can show. v24278 — and a check-in screen: a design of the Display
 // Studio of the check-in kind. It has no page of its own, so with no design,
 // or one that cannot play, the TV shows the departures of its airport
 // (fids.html, departures only: handleGetScreen).
@@ -2593,7 +2602,7 @@ async function handleGetScreen(env, origin, id) {
     gate: scr.gate || "", belt: scr.belt || "",
     choices: screenChoicesFor(scr.choices, scr.board) || {}
   };
-  // v24277 — the normal board of a check-in TV is the departures of its
+  // v24278 — the normal board of a check-in TV is the departures of its
   // airport, and arrivals never take a turn there. Sent as a choice of the
   // TV, which the board reads as it starts, and not kept on the line: the
   // same TV set to Departures and arrivals shows both again.
@@ -2774,7 +2783,7 @@ const STUDIO_HISTORY_KEEP = 5;
 const STUDIO_ID_RE = /^(?!(?:__proto__|constructor|prototype|hasOwnProperty|toString|valueOf)$)[A-Za-z0-9_-]{3,64}$/;
 const STUDIO_LANGS = SCREEN_LANGS;
 const STUDIO_FAMILIES = ["fids", "gids", "bids", "checkin", "baggage"];
-// The board a family plays on. v24277 — a check-in design plays on a TV set to
+// The board a family plays on. v24278 — a check-in design plays on a TV set to
 // Check-in. A baggage office design has no board and is refused: nothing
 // measures the numbers it shows (bags, milestones, belt health).
 const STUDIO_BOARD_FAMILY = { fids: "fids", gids: "gids", bids: "bids", checkin: "checkin" };
@@ -2902,7 +2911,7 @@ const STUDIO_PROP_RULES = {
   src: { picture: true },
   gate: { gate: true },
   airline: { name: 48 },
-  // v24277 — how a part comes on, and in how long (the Motion tab)
+  // v24278 — how a part comes on, and in how long (the Motion tab)
   entrance: { one: ["", "fade", "slide"] }, entranceMs: { min: 200, max: 3000 }
 };
 const STUDIO_HEX_RE = /^#[0-9a-fA-F]{3,8}$/;
@@ -2993,7 +3002,7 @@ function studioProps(raw, type, where) {
     const at = where + " " + k;
     if (words.indexOf(k) !== -1) { const w = studioWords(v, at); if (w) out[k] = w; continue; }
     if (type === "counter-status") {
-      // v24277 — which counters (counterFrom to counterTo, 12 at most), and
+      // v24278 — which counters (counterFrom to counterTo, 12 at most), and
       // the ones that are closed. `counters` is the count of an older design.
       if (k === "counters") { out.counters = Math.round(studioNum(v, 2, 8, 4)); continue; }
       if (k === "counterFrom" || k === "counterTo") {

@@ -345,7 +345,7 @@ test('time-window rules match daily windows, including overnight wrap', () => {
   assert.equal(Render.sceneRuleMatches(daytime, context({ clock: { minutes: 18 * 60 } })), false);
 });
 
-// ═══ CHECK-IN: ONLY WHAT IS KNOWN (v24277) ════════════════════════════════
+// ═══ CHECK-IN: ONLY WHAT IS KNOWN (v24278) ════════════════════════════════
 // The check-in screen named Air Canada when no airline was picked, put the
 // first departure of any airline under that name, called every counter open
 // and gave a waiting time nothing measures.

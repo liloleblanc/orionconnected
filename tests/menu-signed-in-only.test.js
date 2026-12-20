@@ -1115,6 +1115,9 @@ function barControls(p) {
       // theme of Options are gone: one staff line each says where they are
       // (v24260: the font and the theme on the settings page)
       'the line in Display': inside(display, '.mbar-moved', /^Font: the /),
+      // v24277 — how often a video plays at the gates of this airport
+      'the Videos at the gates label': inside(display, '.mbar-sec', 'Videos at the gates'), 'the videos choice': id('mbarVideos'),
+      'what became of it': id('mbarVideosSaid'), 'the link to the videos': inside(display, '.mbar-videos-more', 'Choose the videos'),
       'the line in Options': inside(options, '.mbar-moved', /^Theme: the /), 'the Customize link of Options': inside(options, '#mbarCustomize', 'Customize'),
       'Add flight': id('testFlightBtn'), 'Override': id('overrideBtn'),
       'Refresh live data': named('.mbar-link', 'Refresh live data'), 'Sign out': named('.mbar-link', 'Sign out'),
@@ -1522,8 +1525,106 @@ test('staff find the Settings page first in the bar and in the head of the conso
   assert.deepEqual(openTitles(p), [], 'the open dropdown closes');
 });
 
+// ── v24277: Videos at the gates, in Display ─────────────────────────────────
+const SETTINGS_SRC = fs.readFileSync(path.resolve(JS, '..', '..', 'settings-site', 'public', 'settings.js'), 'utf8');
+// a board with the real choice and the real save; only the request is a stand-in
+function videosPage(o) {
+  const p = boardPage({ local: o.token ? { fids_token: o.token } : {}, file: o.file });
+  const sent = [];
+  p.ap = { value: o.ap || 'YQM' };
+  const by = p.dom.document.getElementById;
+  p.dom.document.getElementById = (id) => (id === 'apSel' ? p.ap : by(id));
+  p.ctx._airportConfigCache = o.cache || { YQM: { videoEvery: '30' }, YHZ: null };
+  p.ctx.refreshAirportConfig = async (code) => { p.ctx._airportConfigCache[code] = { videoEvery: JSON.parse(sent[sent.length - 1].body).videoEvery }; };
+  p.ctx.fetch = async (url, q) => {
+    sent.push({ url, method: q.method, auth: q.headers.Authorization, body: q.body });
+    const a = o.answer ? o.answer(JSON.parse(q.body)) : { status: 200, json: { success: true, config: JSON.parse(q.body) } };
+    if (a === 'offline') throw new TypeError('Failed to fetch');
+    return { ok: a.status < 400, status: a.status, json: async () => a.json, clone() { return this; } };
+  };
+  p.run([/\nvar _AC_WORKER_URL = [^;]+;/.exec(MENU)[0], 'var langs = [];', ...['_acGetToken', '_acFetch', '_menuIsAdmin', '_menuMayPublish', '_acCurrentCode', 'menuVideoEvery', 'menuSaveVideoEvery'].map((n) => lift(MENU, n, 'menu.js'))].join('\n'));
+  const d = p.dom.document, sel = d.getElementById('mbarVideos');
+  return Object.assign(p, { sent, sel, said: () => d.getElementById('mbarVideosSaid').textContent,
+    shown: () => [d.querySelectorAll('.mbar-sec').find((x) => x.textContent === 'Videos at the gates'), sel, d.querySelector('.mbar-videos-more')].map((x) => x.style.display !== 'none'),
+    open: () => { p.ctx._syncMenu = () => {}; titleOf(p.dom, 'Display').click(); },
+    async pick(v) { sel.value = v; sel.fire('change'); for (let i = 0; i < 20; i++) await Promise.resolve(); await new Promise((r) => setImmediate(r)); } });
+}
+
+test('Videos at the gates in Display: the words and the values of the settings page, the value of this airport, saved with one request', async () => {
+  for (const file of ['fids.html', 'gids.html', 'bids.html']) {
+    const p = videosPage({ token: ADMIN, file });
+    p.open();
+    assert.deepEqual(p.shown(), [true, true, true], file);
+    const list = /\n  var VIDEO_EVERY = \[\n([\s\S]*?)\n  \];/.exec(SETTINGS_SRC)[1];
+    const offered = [...list.matchAll(/\{ value: '([^']*)', label: '([^']*)'/g)].map((m) => [m[1], m[2]]);
+    assert.equal(offered.length, 6);
+    assert.deepEqual(p.sel.children.map((x) => [x.value, x.textContent]), offered, 'as on the settings page');
+    assert.equal(p.sel.value, '30', 'what the airport has');
+    assert.equal(p.said(), '');
+    await p.pick('off');
+    assert.equal(p.said(), 'Saved');
+    assert.equal(p.sent.length, 1);
+    assert.equal(new URL(p.sent[0].url).pathname, '/api/airport-config/YQM');
+    assert.deepEqual([p.sent[0].method, p.sent[0].auth, JSON.parse(p.sent[0].body)], ['PUT', 'Bearer ' + ADMIN, { videoEvery: 'off' }], 'that field alone');
+    assert.equal(p.sel.value, 'off');
+    const more = p.dom.document.querySelector('.mbar-videos-more');
+    assert.deepEqual([more.href, more.target, more.rel], ['https://settings.orionconnected.com/#media', '_blank', 'noopener noreferrer']);
+    // opened again: the line is gone, the value stays
+    p.open(); p.open();
+    assert.equal(p.said(), '');
+    assert.equal(p.sel.value, 'off');
+  }
+});
+
+test('Videos at the gates in Display: for an Admin, or a Manager of this airport; nobody else has it', () => {
+  const who = (token, ap) => { const p = videosPage({ token, ap }); p.open(); return p.shown(); };
+  const yes = [true, true, true], no = [false, false, false];
+  assert.deepEqual(who(ADMIN, 'YHZ'), yes);
+  assert.deepEqual(who(jwtWith({ role: 'operator', airports: ['YQM'] }), 'YQM'), yes);
+  assert.deepEqual(who(jwtWith({ role: 'operator', airports: ['YQM'] }), 'YHZ'), no, 'a Manager of another airport');
+  assert.deepEqual(who(jwtWith({ role: 'viewer' }), 'YQM'), no, 'a User');
+  assert.deepEqual(who('', 'YQM'), no, 'a visitor');
+  // the sign-in ends while the page is up
+  const p = videosPage({ token: ADMIN });
+  p.open();
+  p.ctx.localStorage.removeItem('fids_token');
+  p.ctx.dispatchEvent(new p.ctx.CustomEvent('fids-signed-in-change', { detail: {} }));
+  assert.deepEqual(p.shown(), no);
+});
+
+test('Videos at the gates in Display: not saved says why, and the value goes back to what the airport has', async () => {
+  const said = async (answer) => { const p = videosPage({ token: ADMIN, answer: () => answer }); p.open(); await p.pick('10'); assert.equal(p.sel.value, '30'); assert.ok(!p.sel.disabled); return p.said(); };
+  assert.equal(await said('offline'), 'Not saved: cannot reach the server. Check the connection, then pick it again.');
+  assert.equal(await said({ status: 403, json: {} }), 'Not saved: only an Admin, or a Manager of YQM, can change this.');
+  assert.equal(await said({ status: 400, json: { error: 'Pick how often a video plays at the gates' } }), 'Not saved: Pick how often a video plays at the gates.');
+  assert.equal(await said({ status: 500, json: {} }), 'Not saved: something went wrong on the server. Try again in a minute.');
+  assert.equal(await said({ status: 200, json: { success: true, config: { videoEvery: '30' } } }), 'Not saved: something went wrong on the server. Try again in a minute.', 'an older server that does not know the field');
+  // signed out by the time it is picked: nothing is sent
+  const p = videosPage({ token: ADMIN });
+  p.open();
+  p.ctx.localStorage.removeItem('fids_token');
+  await p.pick('10');
+  assert.equal(p.sent.length, 0);
+});
+
+test('Videos at the gates in Display: an airport not read yet is read first; one with no record has the usual; another airport of the board has its own', async () => {
+  const p = videosPage({ token: ADMIN, cache: {} });
+  p.ctx.loadAirportConfig = async () => { p.ctx._airportConfigCache.YQM = { videoEvery: 'always' }; };
+  p.open();
+  assert.equal(p.sel.disabled, true, 'nothing to choose from yet');
+  await new Promise((r) => setImmediate(r));
+  assert.equal(p.sel.disabled, false);
+  assert.equal(p.sel.value, 'always');
+  const q = videosPage({ token: ADMIN, ap: 'YHZ' });
+  q.open();
+  assert.deepEqual([q.sel.disabled, q.sel.value], [false, ''], 'the usual');
+  q.ap.value = 'YQM';
+  q.ctx.dispatchEvent(new q.ctx.CustomEvent('fids-airport-config-ready', { detail: { code: 'YQM' } }));
+  assert.equal(q.sel.value, '30');
+});
+
 // v24266 — the settings page opens on the airport of the board the link is on
-// v24277 — and knows which board it was (?from=, and the gate), to come back to it
+// v24278 — and knows which board it was (?from=, and the gate), to come back to it
 test('every link of the menu to the settings page names the airport and the board it is on when it is pressed', () => {
   const PAGE = 'https://settings.orionconnected.com/';
   const p = boardPage({ local: { fids_token: ADMIN } });

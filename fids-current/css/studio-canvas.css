@@ -5,7 +5,7 @@
 
 .canvas-module{position:absolute;overflow:hidden;border-radius:4px}
 .studio-app.is-editing .canvas-module{cursor:move}
-/* v24277: the frame of what is picked, above the whole picture: the part
+/* v24278: the frame of what is picked, above the whole picture: the part
    itself stays in front of or behind the others. Its line and its handles
    take the pointer, its middle lets it through to the parts. */
 .cm-frame{position:absolute;z-index:210;pointer-events:none;outline:1.5px solid var(--blue);outline-offset:1px}

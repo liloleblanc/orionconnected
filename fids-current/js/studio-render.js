@@ -498,7 +498,7 @@
     return '<div class="mod-band" data-fit><b>' + title + '</b><span>' + body + '</span></div>';
   }
 
-  // ── CHECK-IN: ONLY WHAT IS KNOWN (v24277) ───────────────────────────────
+  // ── CHECK-IN: ONLY WHAT IS KNOWN (v24278) ───────────────────────────────
   // A check-in screen named Air Canada when nobody had picked an airline,
   // put the first departure of any airline under that name, called every
   // counter open, and gave a waiting time that nothing measures. Now:
@@ -888,7 +888,7 @@
       moduleContent(module, context) + '</div>';
   }
 
-  // v24277 — THE FRAME OF WHAT IS PICKED: its line and its handles, above the
+  // v24278 — THE FRAME OF WHAT IS PICKED: its line and its handles, above the
   // whole picture. What is picked stays where it is, in front of or behind
   // the others: it was drawn over everything while picked, so "Put behind"
   // showed nothing, and a big part hid the words that stand on it. The line
@@ -898,7 +898,7 @@
       ['n', 'e', 's', 'w'].map(function (side) { return '<i class="cm-edge cm-edge-' + side + '"></i>'; }).join('') + handlesHTML() + '</div>';
   }
 
-  // v24277 — HOW A PART COMES ON (the Motion tab): it fades in or slides up
+  // v24278 — HOW A PART COMES ON (the Motion tab): it fades in or slides up
   // when the screen starts, and when a state switches it on. The page keeps
   // since when each part is on (partsSince) from one picture to the next, so
   // a picture drawn again while a part comes on goes on from where it was,

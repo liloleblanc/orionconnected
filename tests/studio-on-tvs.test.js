@@ -447,7 +447,7 @@ test('the server knows the modules of the Studio, kind by kind', () => {
   const blocks = (Schema.BUILDING_BLOCKS || []).map((b) => b.type);
   assert.deepEqual(blocks.slice().sort(), ['box', 'clock', 'image', 'text']);
   assert.match(WORKER, /const STUDIO_BLOCK_TYPES = \["text", "box", "image", "clock"\];/);
-  // v24277: a check-in design has its TV; a baggage office one has none,
+  // v24278: a check-in design has its TV; a baggage office one has none,
   // since nothing measures the numbers it shows
   assert.deepEqual(workerConst('STUDIO_BOARD_FAMILY'), { fids: 'fids', gids: 'gids', bids: 'bids', checkin: 'checkin' });
   assert.match(WORKER, /const SCREEN_BOARDS = \["fids", "gids", "bids", "checkin"\];/);
@@ -710,7 +710,7 @@ test('a design missing, broken, for another kind of screen or failing to draw: t
   assert.doesNotMatch(read('fids-current', 'studio', 'player.html'), /<(button|input|select|a)\b/i);
 });
 
-// ═══ A CHECK-IN TV (v24277) ═══════════════════════════════════════════════
+// ═══ A CHECK-IN TV (v24278) ═══════════════════════════════════════════════
 // Its line has the board `checkin`. It plays a check-in design; with none, or
 // one that cannot play, it shows the departures of its airport (fids.html).
 

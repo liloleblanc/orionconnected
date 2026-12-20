@@ -22,7 +22,7 @@
 .canvas-module{font-size:calc(10 * var(--dp));line-height:1.15;overflow-wrap:normal;word-break:normal;hyphens:manual}
 .canvas-module,.canvas-module *,.cm-emergency,.cm-emergency *{box-sizing:border-box}
 
-/* v24277 — how a part comes on (the Motion tab; studio-render.js entranceOf).
+/* v24278 — how a part comes on (the Motion tab; studio-render.js entranceOf).
    A screen set to show less motion has it there at once. */
 @keyframes cm-in-fade{from{opacity:0}}
 @keyframes cm-in-slide{from{opacity:0;transform:translateY(calc(70 * var(--dp)))}}
@@ -155,7 +155,7 @@
 .bh-panel .bh-label{font-size:2.8em;font-weight:800;letter-spacing:.06em;line-height:1.2}
 .bh-panel .bh-flight{margin:.25em 0;font-size:4.4em;line-height:1.12;font-weight:700}
 
-/* ── CHECK-IN (v24277) ─────────────────────────────────────────────────────
+/* ── CHECK-IN (v24278) ─────────────────────────────────────────────────────
    White lettering on the dark ground of the boards. The header: the logo
    140, the airline 80 (an airport 60), the clock 64, the counters 32. A row
    of flights: 34 to 44 by the height it has (studio-render.js), its logo one

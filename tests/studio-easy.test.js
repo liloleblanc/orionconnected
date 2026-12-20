@@ -1,5 +1,5 @@
 // ═══════════════════════════════════════════════════════════════════════════
-// v24277 — THE STUDIO, THE EASY WAY. Somebody who never saw the page makes a
+// v24278 — THE STUDIO, THE EASY WAY. Somebody who never saw the page makes a
 // check-in screen and has it on a TV without reading anything but buttons:
 //
 //   the start page   "What do you want to make?": four kinds of screen drawn

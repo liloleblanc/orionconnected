@@ -64,7 +64,7 @@
   let weatherNow = null;
   let pilotRouterPromise = null;
   let documentModel = loadDraft();
-  // v24277 — three ways to see this page: the start page (what to make, and
+  // v24278 — three ways to see this page: the start page (what to make, and
   // the designs there are), the simple view (one panel, plain words) and the
   // full view (More tools: everything the Studio has). See THE EASY WAY below.
   let view = 'start';
@@ -151,7 +151,7 @@
     const namesReady = new Promise(function (done) {
       if (window.FIDS_SHARED_OFF_BOARD) { done(); return; }
       const names = document.createElement('script');
-      names.src = '../js/shared-names.js?v=24277';
+      names.src = '../js/shared-names.js?v=24278';
       names.async = true;
       names.addEventListener('load', function () { done(); });
       names.addEventListener('error', function () { done(); });
@@ -159,7 +159,7 @@
     });
     pilotRouterPromise = new Promise(function (resolve, reject) {
       const script = document.createElement('script');
-      script.src = '../js/feed-router.js?v=24277';
+      script.src = '../js/feed-router.js?v=24278';
       script.async = true;
       script.addEventListener('load', function () {
         if (typeof window.adbFetch === 'function') namesReady.then(function () { resolve(window.adbFetch); });
@@ -1214,7 +1214,7 @@
     }
   }
 
-  // v24277 — ONE STEP FORWARD OR BACK. Every part gets its own place in the
+  // v24278 — ONE STEP FORWARD OR BACK. Every part gets its own place in the
   // order (two parts of the same one had nothing to swap), and the toolbar
   // steps past the next part it can be seen to pass: one that is shown and
   // that it stands on or under.
@@ -1488,7 +1488,7 @@
     const shown = renderContext({ editing: false, selectedId: null, showGrid: false, showSafe: false });
     shown.since = Render.partsSince({}, documentModel, shown.scene, shown.nowMs);
     overlay.firstChild.innerHTML = Render.canvasHTML(documentModel, shown);
-    // v24277 — the whole screen when the browser gives it. The browser takes
+    // v24278 — the whole screen when the browser gives it. The browser takes
     // that Esc for itself, so leaving the whole screen closes the preview too.
     let whole = false;
     const onWhole = function () {
@@ -1696,7 +1696,7 @@
     }); });
   }
 
-  // v24277 — THE ASSETS SECTION: the pictures of the site and the ones
+  // v24278 — THE ASSETS SECTION: the pictures of the site and the ones
   // uploaded to the media library, by kind. A click puts one on the screen as
   // an image block; an Admin adds one from this computer. Films are left out:
   // a design shows pictures (its adverts take them in turn).
@@ -2050,7 +2050,7 @@
     cloudTimer = setTimeout(function () { cloudTimer = null; cloudSave(documentModel); }, SAVE_DELAY_MS);
   }
 
-  // v24277 — a change still waiting its moment is sent now, before another
+  // v24278 — a change still waiting its moment is sent now, before another
   // design takes its place or the page is left: the timer saves the design
   // open when it fires, so the last change to the one before it was not sent.
   function sendWaitingSave() {
@@ -2567,7 +2567,7 @@
     return Render.escapeHTML(value);
   }
 
-  /* ── THE EASY WAY (v24277) ─────────────────────────────────────────── */
+  /* ── THE EASY WAY (v24278) ─────────────────────────────────────────── */
   // For someone who never saw this page. Three views of the same Studio:
   //   start    "What do you want to make?": four kinds of screen, each drawn
   //            by the renderer of the TVs, and the designs there are

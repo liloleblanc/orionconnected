@@ -39,7 +39,7 @@
   // pressed (by mouse, finger or key), so a board that changed airport since
   // the menu loaded opens the right one, and every link has it: those of the
   // bar here and those of the console in menu.html.
-  // v24277 — and which board it is (?from=, with the gate of a gate board), so
+  // v24278 — and which board it is (?from=, with the gate of a gate board), so
   // Esc and Back to the board on the settings page come back to this one.
   function boardNow() {
     var kind = '', page = '', gate = '';
@@ -197,6 +197,10 @@
       + 'body.fids-light-board .mbar-moved{color:#5b6b80;}'
       + '.mbar-moved a{color:#f0b429;}'
       + 'body.fids-light-board .mbar-moved a{color:#16283C;}'
+      // v24277 — under the videos choice: what became of it, and the link
+      + '.mbar-videos-said,.mbar-videos-more{font-size:12px;line-height:1.4;color:#cdd6e4;padding:0 9px;margin-top:-4px;max-width:250px;}'
+      + '.mbar-videos-more{color:#f0b429;}'
+      + 'body.fids-light-board .mbar-videos-said,body.fids-light-board .mbar-videos-more{color:#16283C;}'
       // v24204 — Sign in: at the right end, outlined, and only while signed out
       + '.ctrl .mbar-signin{margin-left:auto;border:1px solid rgba(255,255,255,.35);}'
       + 'body.fids-light-board .ctrl .mbar-signin{border-color:rgba(13,36,64,.35);}'
@@ -308,6 +312,63 @@
       return n;
     }
 
+    // v24277 — HOW OFTEN A VIDEO PLAYS AT THE GATES of the airport of this
+    // board: the choice of the card of that name on the settings page (Media),
+    // with the same words, saved in the airport record (menuSaveVideoEvery,
+    // menu.js) and read by its gate screens within seconds. For the people who
+    // may change this airport (_menuMayPublish: an Admin, or a Manager of it);
+    // nobody else sees it.
+    function videosChoice(g) {
+      var add = function (tag, cls, text) {
+        var n = document.createElement(tag); n.className = cls; n.textContent = text;
+        g.panel.appendChild(n);
+        return n;
+      };
+      var head = add('label', 'mbar-sec', 'Videos at the gates');
+      var sel = add('select', 'mbar-videos', '');
+      sel.id = 'mbarVideos';
+      head.setAttribute('for', 'mbarVideos');
+      [['always', 'Every round'], ['10', 'One every 10 minutes'], ['', 'One every 15 minutes (usual)'], ['30', 'One every 30 minutes'], ['60', 'One an hour'], ['off', 'No videos']].forEach(function (o) {
+        var op = document.createElement('option'); op.value = o[0]; op.textContent = o[1];
+        sel.appendChild(op);
+      });
+      var said = add('div', 'mbar-videos-said', '');
+      said.id = 'mbarVideosSaid';
+      said.setAttribute('role', 'status');
+      var more = add('a', 'mbar-videos-more', 'Choose the videos');
+      more.href = SETTINGS_PAGE + '#media'; more.target = '_blank'; more.rel = 'noopener noreferrer';
+      var saving = false, at = '';
+      function code() { return typeof _acCurrentCode === 'function' ? _acCurrentCode() : ''; }
+      function say(text) { said.textContent = text; said.style.display = text ? '' : 'none'; }
+      function sync() {
+        var ap = code(), may = typeof _menuMayPublish === 'function' && _menuMayPublish(ap);
+        [head, sel, more].forEach(function (n) { n.style.display = may ? '' : 'none'; });
+        if (ap !== at || !may) { at = ap; say(''); }
+        if (!may || saving) return;
+        var now = menuVideoEvery(ap);
+        // its record is still being read: nothing to choose from yet
+        sel.disabled = now === null;
+        sel.value = now || '';
+      }
+      sel.addEventListener('change', function () {
+        var ap = code();
+        saving = sel.disabled = true;
+        say('Saving...');
+        menuSaveVideoEvery(ap, sel.value).then(function (why) {
+          saving = false;
+          sync();
+          if (code() === ap) say(why ? 'Not saved: ' + why : 'Saved');
+        });
+      });
+      g.root.querySelector('.mbar-title').addEventListener('click', function () {
+        say(''); sync();
+        // a board that has not read its airport yet
+        if (sel.disabled && typeof loadAirportConfig === 'function') loadAirportConfig(code()).then(sync, function () {});
+      });
+      ['fids-signed-in-change', 'fids-airport-config-ready'].forEach(function (t) { window.addEventListener(t, sync); });
+      say(''); sync();
+    }
+
     // ── build the bar ───────────────────────────────────────────────────
     var stw = ctrl.querySelector('.screen-type-wrap');
 
@@ -351,6 +412,7 @@
     }
     var apBtn = document.getElementById('btnAirport');
     if (apBtn) { gDisplay.panel.appendChild(apBtn); }
+    videosChoice(gDisplay);
     // v24250 — the copies of Customize that sat here (the Background squares
     // with their gear, moved out of the bar of the board, and a second Font
     // list) are gone. A User could change the font here although Customize

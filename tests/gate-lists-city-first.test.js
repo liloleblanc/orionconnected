@@ -73,8 +73,16 @@ const DECK_VARS = (() => {
   return CORE.slice(a, b + last.length);
 })();
 const CITY_FNS = ['fidsAdCityVideos', 'fidsAdAwayTable', '_gateAdHome', '_gateAdCityTable', 'fidsAdCityTogether', '_gateAdCityTogether', 'fidsAdCityStart', 'fidsAdCityNext', 'fidsAdCityFailed', '_gateAdCityBook',
-  'fidsAdCityKeep', '_gateAdCityKept', '_gateAdCityCodes', '_gateAdSameFlight', '_gateAdIsList', '_gateAdCityTurn', '_gateAdCityItem',
+  'fidsAdCityKeep', '_gateAdCityKept', '_gateAdCityCodes', '_gateAdCityFlight', '_gateAdCityLists', '_gateAdSameFlight', '_gateAdIsList', '_gateAdCityOf', '_gateAdCityTurn', '_gateAdCityItem',
   '_gateAdMixOut', '_gateAdMixHome', '_gateAdIsHome', '_gateAdHomeUp', '_gateAdHomeEnd', '_gateAdMixFrom', '_gateAdMixVain', '_gateAdMixOutOf', 'fidsAdShuffle', '_gateAdMixHad', 'fidsAdMixOrder', 'fidsAdMixSeen', '_gateAdMixMove', '_gateAdWakeFrame'];
+// v24277 — a turn of a playlist whose videos are known plays one of them by its
+// own address, and a frame comes in sight once its video has played for a moment
+// (both in gate-video-clean-picture.test.js, with the city turns as they are
+// seen). This file is the turn that plays the playlist itself, to hear its
+// videos: no videos known, and no moment, so what it says of the order, the
+// place, the city and the airport of the gate is read as it was.
+const CLEAN = [...['FIDS_AD_SETTLE_RATE', 'FIDS_AD_SETTLE_MOST_MS', 'FIDS_AD_IDS_STORE', 'FIDS_AD_IDS_MS', '_gadIdsBook', '_gadOnePick'].map(topVar), 'var FIDS_AD_SETTLE_MS = 0;', 'function _gateAdOneTurn() { return null; }',
+  ...['_gateAdTell', '_gateAdCaptionsOff', '_gateAdInSight', '_gateAdHideFrame', '_gateAdClean', '_gateAdUnderHtml', '_gateAdUnderGone'].map(topFn)].join('\n');
 const CODE = [
   DECK_VARS,
   ['FIDS_AD_SECONDS_MIN', 'FIDS_AD_SECONDS_MAX', 'FIDS_AD_VIDEO_CAP_MS', 'FIDS_AD_END_GRACE_MS', 'FIDS_AD_STALL_MS',
@@ -82,8 +90,9 @@ const CODE = [
     '_GATE_CARD_TYPES', '_GATE_CARD_DWELL_MS', 'GATE_ADS'].map(topVar).join('\n'),
   ...['fidsAdSlotPlan', 'fidsAdSeconds', 'fidsAdLoops', 'fidsAdYouTubeSrc', '_gateAdEnded', '_gateAdWatchEnd', '_gateAdYouTubeMessage',
     '_gateAdRetime', '_gateAdOwnMs', '_gateAdListId', '_gateAdListBookNow', '_gateAdListKey', 'fidsAdListPlace', 'fidsAdListSeen',
-    '_gateAdListKeep', '_gateAdListTurnAt', '_gateAdListenSrc', '_gateAdShowFrame', '_gateAdVideoUp', '_gateAdVideoHoldMs', '_gateAdKeepVideo',
-    '_gateAdPutVideoBack', '_getGateAdDwellMs', 'renderGateAd', '_restartGateAdsTimer', '_flightLegs'].concat(CITY_FNS).map(topFn)
+    '_gateAdListKeep', '_gateAdListTurnAt', '_gateAdListenSrc', '_gateAdMuteFrame', '_gateAdVideoUp', '_gateAdVideoHoldMs', '_gateAdKeepVideo',
+    '_gateAdPutVideoBack', '_getGateAdDwellMs', 'renderGateAd', '_restartGateAdsTimer', '_flightLegs'].concat(CITY_FNS).map(topFn),
+  CLEAN
 ].join('\n');
 
 const S = 1000;
@@ -578,7 +587,7 @@ test('a flight to Toronto: the city in English, right after it in French, each w
   assert.deepEqual(Object.fromEntries(u.searchParams), { autoplay: '1', mute: '1', controls: '0', modestbranding: '1', playsinline: '1', rel: '0', enablejsapi: '1', origin: 'https://fids.orionconnected.com' });
   assert.equal(f.getAttribute('data-gad-end'), '1');
   assert.equal(f.getAttribute('data-gad-list'), null, 'no place in a playlist to keep');
-  assert.equal(f.paintedOpacity, '', 'its player opens at it: in sight from the first moment');
+  assert.equal(f.paintedOpacity, '0', 'out of sight until it plays (v24277)');
   assert.ok(!P.sent.some((s) => s.frame === f && /playVideoAt|loadPlaylist/.test(s.m.func)), 'and it is never asked to move');
 });
 
@@ -787,7 +796,7 @@ test('a frame at random is drawn before it is shown, so the video its player ope
   // a playlist that is not in the table comes in sight as it did
   const W = page({ store: new Map([['fids_ad_list_at', JSON.stringify({ [HOME + '-4|PLanother-airline-list']: { at: 1, n: 3, t: 1 } })]]) }).deck([list('other', 'PLanother-airline-list')]).start(), h = W.frames[0], had = [];
   for (let t = 0; t <= 4 * S; t += 10) { W.runTo(t); if (had[had.length - 1] !== h.style.opacity) had.push(h.style.opacity); }
-  assert.deepEqual(had, ['0', '']);
+  assert.deepEqual(had, ['0', '0.01', ''], 'drawn first as well (v24277)');
 });
 
 test('a slow link: a player at the first video of its order is left to load it, never asked again', () => {
@@ -803,12 +812,13 @@ test('a slow link: a player at the first video of its order is left to load it, 
     assert.deepEqual(t.inSight, t.seen, label + 'and no other');
     if (store) assert.equal(t.seen[0], ids[0]);
   }
-  // longer than the 12 s a frame stays out of sight: shown as it loads, and the video is still whole
+  // longer than the 12 s a silent player stays out of sight: this one says that it loads, so it
+  // stays out of sight until it plays (v24277), and the video is still whole
   const P = page({ startMs: 14000 }).deck([acEn(), picture('promo')]).start().runTo(12 * S);
   const f = P.frames[0];
   assert.equal(f.style.opacity, '0');
   P.runTo(13 * S);
-  assert.equal(f.style.opacity, '');
+  assert.equal(f.style.opacity, '0');
   P.toTurn(2);
   assert.deepEqual(P.turns()[0].plays.filter((x) => x.seen).map((x) => [x.from, x.to]), [[0, LEN]]);
   assert.equal(P.sent.filter((s) => s.frame === f && s.m.func === 'loadPlaylist').length, 2);
@@ -981,7 +991,7 @@ test('a playlist that is not in the table, or no table: painted as before, to th
   const foreign = () => [list('other', 'PLanother-airline-list'), picture('promo')];
   const ac = () => [acEn(), acFr(), picture('promo')];
   const embed = (id) => '<iframe src="https://www.youtube.com/embed/videoseries?list=' + id + '&autoplay=1&mute=1&controls=0&modestbranding=1&playsinline=1&rel=0&loop=1&enablejsapi=1&origin=https%3A%2F%2Ffids.orionconnected.com"'
-    + ' data-gad-video="1" data-gad-list="' + id + '" data-gad-at="0" style="position:absolute;inset:0;width:100%;height:100%;border:0;pointer-events:none;" allow="autoplay; encrypted-media" allowfullscreen></iframe>';
+    + ' data-gad-video="1" data-gad-list="' + id + '" data-gad-at="0" style="position:absolute;inset:0;width:100%;height:100%;border:0;pointer-events:none;opacity:0;" allow="autoplay; encrypted-media" allowfullscreen></iframe>';
   const before = seen({ noTable: true, flight: flight('AC123', 'YYZ') }, ac);
   assert.equal(before.html[0], embed(EN));
   assert.deepEqual(before.plays[0], Object.keys(TABLE[EN]).slice(0, 2));

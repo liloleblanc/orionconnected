@@ -151,7 +151,7 @@ button,input,select,textarea{font:inherit}
 
 @media(max-width:1320px){.studio-workspace{grid-template-columns:168px minmax(0,1fr) 260px}.studio-nav .rail-item{padding:0 10px}.studio-brand span:last-child{display:none}}
 
-/* ═══ THE EASY WAY (v24277): the start page, the simple view, one window ═══
+/* ═══ THE EASY WAY (v24278): the start page, the simple view, one window ═══
    Big plain words on the Studio's own colours. From 1000 px the picture and
    its panel stand side by side; under that the panel is under the picture. */
 .easy-button{display:inline-flex;align-items:center;justify-content:center;min-height:38px;padding:7px 14px;border:1px solid var(--line-strong);border-radius:8px;background:var(--panel);color:var(--text);font-size:14px;font-weight:650;line-height:1.2;text-align:center;text-decoration:none;white-space:nowrap;cursor:pointer}

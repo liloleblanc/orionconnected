@@ -87,7 +87,7 @@ img, video, svg { display: block; max-width: 100%; }
 .top-right { margin-left: auto; display: flex; align-items: center; gap: 18px; font-size: 15px; color: #c9d6e4; white-space: nowrap; }
 .who { overflow: hidden; text-overflow: ellipsis; }
 .who b { color: #fff; font-weight: 600; }
-/* v24277 — back to the board: at every width, with its words */
+/* v24278 — back to the board: at every width, with its words */
 .btn.back { display: inline-flex; align-items: center; justify-content: center; gap: 10px; flex: none; white-space: nowrap; }
 .top .old-menu { color: #fff; font-weight: 600; text-underline-offset: 3px; }
 kbd { display: inline-block; padding: 2px 8px; border: 1px solid #486787; border-bottom-width: 2px; border-radius: 6px; background: var(--navy-2); color: #fff; font: 600 14px/1.4 var(--body); }
@@ -377,7 +377,7 @@ img.broken { visibility: hidden; }
   .sample .flight:nth-child(n+6) { display: none; }
   .sample .floor { height: 12px; }
 }
-/* v24277 — the way back took room in the bar: the airport picker keeps its own,
+/* v24278 — the way back took room in the bar: the airport picker keeps its own,
    and the words beside it go first (the mark stays, and Old staff menu is
    under the sections at every width) */
 @media (max-width: 1440px) {
