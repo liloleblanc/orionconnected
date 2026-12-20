@@ -541,10 +541,10 @@ test('the two languages of a check-in screen: those of the airport until somebod
   const doc = at('YQM'), box = pairBox(doc, ['en', 'es']);
   assert.deepEqual(plain(box.checkinPair(doc)), ['en', 'es'], 'the languages of the airport');
   assert.deepEqual(picked(box.pairControls()), ['en', 'es']);
-  assert.match(box.pairControls(), /data-easy="usual-pair" disabled>Back to the usual</);
+  assert.doesNotMatch(box.pairControls(), /usual-pair/, 'nothing to go back from');
   box.pickPair(1, 'de');
   assert.deepEqual([plain(doc.languages.enabled), doc.languages.primary, box.previewLanguage], [['en', 'de'], 'en', 'en']);
-  assert.doesNotMatch(box.pairControls(), /data-easy="usual-pair" disabled/);
+  assert.match(box.pairControls(), /data-easy="usual-pair">Back to the usual</);
   // the one that is there already: the two change places
   box.pickPair(0, 'de');
   assert.deepEqual([plain(doc.languages.enabled), doc.languages.primary], [['de', 'en'], 'de']);

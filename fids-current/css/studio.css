@@ -239,6 +239,7 @@ button,input,select,textarea{font:inherit}
 .easy-two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .easy-line.easy-under{margin:-6px 0 14px}
 .easy-parts{margin:16px 0 0}
+.board-tiles+.easy-two{margin-top:14px}
 .easy-parts button{min-height:44px}
 .easy-swatches{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}
 .easy-swatch{width:32px;height:32px;padding:0;border:1px solid rgba(23,35,58,.35);border-radius:8px;cursor:pointer}

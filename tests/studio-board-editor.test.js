@@ -378,6 +378,25 @@ if(!n)return 'nothing says it: '+all.map(say).join(' / ').slice(0,500);if(n.disa
 }
 const usual = { v: 1 };
 
+// For a person who reads little: a sentence is short, and the line under a
+// title does not say the title again.
+test('the sentences of the editor are short, and none says its title again', () => {
+  const easy = read('fids-current', 'js', 'studio.js'), boards = read('fids-current', 'js', 'studio-board.js');
+  const plain = (words) => words.replace(/'\s*\+[\s\S]*?\+\s*'/g, 'X').replace(/<[^>]*>/g, ' ');
+  const long = (words) => plain(words).split(/(?<=[.?!])\s+/).filter((one) => one.trim().split(/\s+/).length > 12);
+  const said = [];      // of studio.js the simple view; More tools is for whoever opens it
+  for (const source of [boards, easy.slice(easy.indexOf('── THE EASY WAY'))]) for (const m of source.matchAll(/<p(?: class="[^"]*")?>([^<]*)<\/p>/g)) if (/[a-z]{3}/.test(plain(m[1]))) said.push(m[1]);
+  for (const m of boards.matchAll(/line: '([^']+)'/g)) said.push(m[1]);
+  for (const m of /function noteWords[\s\S]*?\n  }/.exec(boards)[0].matchAll(/return '([^']+)'/g)) said.push(m[1]);
+  assert.ok(said.length > 35, 'it reads them: ' + said.length);
+  assert.deepEqual(said.flatMap(long), [], 'too long');
+  for (const m of easy.matchAll(/easyWindow\('([^']+)'(?: \+ count)?, '<p>([^<]*)<\/p>/g)) {
+    const words = (x) => plain(x).toLowerCase().match(/[a-z]{4,}/g) || [];
+    const title = words(m[1]), again = title.filter((w) => words(m[2].split('. ')[0]).includes(w));
+    assert.ok(title.length < 2 || again.length < title.length, 'said twice: ' + m[1] + ' / ' + m[2]);
+  }
+});
+
 test('the editor of the real boards, in a browser', { timeout: 420000 }, async (t) => {
   const s = await open(t);
   if (!s) return;
@@ -557,7 +576,7 @@ test('the editor of the real boards, in a browser', { timeout: 420000 }, async (
       ['langs', async () => { await s.press('← All parts'); await s.press('Picture'); await s.window('Sea'); await s.press('Sea', 'dialog[open]'); }, (d) => assert.deepEqual(d.modules.map((m) => [m.type, m.place, m.span, m.props]), [['image', 'card', 1, { src: R2 + 'sea.svg', fit: 'contain' }]])]
     ], tried);
     assert.deepEqual([...tried].sort(), Board.KEYS.gids.slice().sort());
-    assert.match((await s.state()).panel, /takes its turn among the pictures in the middle, 22 seconds/);
+    assert.match((await s.state()).panel, /It takes turns with the pictures in the middle\. It stays for 22 seconds\./);
     await s.served(); await backAndForth(was);
     // the picture goes to the empty gate while its background is chosen, and back
     const gate = () => s.js(`(out.filter(function(x){return x.action==='state';}).pop()||{}).state`);
@@ -896,7 +915,7 @@ test('the editor of the real boards, in a browser', { timeout: 420000 }, async (
     await s.press('More tools', '#easyPanel'); await s.js(`[].forEach.call(document.querySelectorAll('#studioModules [data-module]'),function(n){n.click();})`);
     await s.till('the Studio at rest', async () => { const n = s.asked.length; await new Promise((r) => setTimeout(r, 700)); return s.asked.length === n; });
     await s.js(`document.querySelector('#studioSimple').click()`); await s.home();
-    addresses = [...new Set(s.asked)].filter((x) => !/^GET \/[^?]+\.(js|css|svg|png|jpe?g|webp|gif|ico|woff2?|mp4)$/.test(x) && !/^(GET|PUT) [a-z0-9.-]+\/api\/studio\/designs\/YQM\/display_[a-z0-9_]+$/.test(x));
+    addresses = [...new Set(s.asked)].filter((x) => !/^GET \/[^?]+\.(js|css|svg|png|jpe?g|webp|gif|ico|woff2?|mp4)$/.test(x) && !/^(GET|PUT) [a-z0-9.-]+\/api\/studio\/designs\/YQM\/[a-z0-9_-]+$/.test(x));
     assert.ok(addresses.some((x) => /airport-config/.test(x)), 'it does hear what is asked');
     assert.deepEqual(addresses.filter((x) => !HOTELS.test(x) && !MAY_ASK.some((ok) => x === 'GET ' + ok || (/^[a-z]/.test(ok) && !/workers\.dev/.test(ok) && x.startsWith('GET ' + ok)))), []);
   });

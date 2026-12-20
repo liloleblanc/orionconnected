@@ -3051,7 +3051,7 @@
     const screens = screensHere();
     const checking = !!(Sign && Sign.token) && !cloud.loaded;
     const note = checking ? '' : cloud.failed ? '<p class="easy-line is-bad">The designs kept for ' + escapeHTML(iata) + ' could not be read just now. <button type="button" class="easy-link" data-start="again">Try again</button></p>'
-      : !cloud.signedIn && list.length ? '<p class="easy-line">Sign in to keep your designs for ' + escapeHTML(iata) + ' and put them on a TV. <button type="button" class="easy-link" data-start="signin">Sign in</button></p>' : '';
+      : !cloud.signedIn && list.length ? '<p class="easy-line">Sign in to keep them for ' + escapeHTML(iata) + '. <button type="button" class="easy-link" data-start="signin">Sign in</button></p>' : '';
     const cards = list.map(function (entry) {
       const status = checking ? 'Checking…' : designStatus(entry.id, cloud.docs[entry.id], screens);
       const doc = entry.local ? wordsToMaps(Schema.normalizeDocument(entry.local)) : copiesRead[entry.id + '|' + entry.at];
@@ -3205,7 +3205,7 @@
     const on = tvsWith(id);
     const saved = !!cloud.docs[id];
     if (saved && !cloud.canChange) {
-      easyWindow('You cannot delete this one', '<p>Only an Admin, or a Manager of ' + escapeHTML(airportContext.iata) + ', can delete a design that is kept for the airport.</p>', [['Close', easyClose, 'go']]);
+      easyWindow('You cannot delete this one', '<p>Only an Admin or a Manager of ' + escapeHTML(airportContext.iata) + ' can.</p>', [['Close', easyClose, 'go']]);
       return;
     }
     const draw = function (error) {
@@ -3431,7 +3431,7 @@
   function pickReady(done, back, most) {
     const every = readyList();
     const list = most ? every.filter(function (map) { return Boards.longest(map) <= most; }) : every;
-    easyWindow('Pick a ready message', '<p>Each one is ready in all nine languages.' + (list.length < every.length ? ' Longer ones show here when the words have more room.' : '') + '</p><div class="easy-list">' + list.map(function (map, index) {
+    easyWindow('Pick a ready message', '<p>Each one is ready in all nine languages.' + (list.length < every.length ? ' Make the words wider to see the longer ones.' : '') + '</p><div class="easy-list">' + list.map(function (map, index) {
       return '<button type="button" class="easy-choice" data-ready="' + index + '"><strong>' + escapeHTML(map.en) + '</strong><small lang="fr">' + escapeHTML(map.fr) + '</small></button>';
     }).join('') + '</div>', [['Back', back]]);
     $$('#easyDialogBody [data-ready]').forEach(function (button) { button.addEventListener('click', function () { done(Object.assign({}, list[Number(button.dataset.ready)])); }); });
@@ -3541,7 +3541,7 @@
       chips.push('<button type="button" data-counter="' + number + '" aria-pressed="' + shut + '"><b>' + number + '</b><small>' + (shut ? 'Closed' : 'Open') + '</small></button>');
     }
     return '<div class="easy-two"><label class="easy-field"><span>From counter</span><input type="number" min="1" max="99" inputmode="numeric" data-counter-from value="' + range.from + '"></label><label class="easy-field"><span>To counter</span><input type="number" min="1" max="99" inputmode="numeric" data-counter-to value="' + range.to + '"></label></div>' +
-      (said ? '<h3>Tap a counter to close it</h3><div class="easy-counters">' + chips.join('') + '</div>' : '<p class="easy-line easy-under">With no counters, the TV leaves them out.</p>');
+      (said ? '<h3>Tap a counter to close it</h3><div class="easy-counters">' + chips.join('') + '</div>' : '<p class="easy-line easy-under">Empty: the TV shows no counters.</p>');
   }
   function bindCounters(box, module, shown) {
     const now = function () { return (effectiveModuleById(module.id) || module).props; };
@@ -3641,7 +3641,7 @@
     return '<h3>Languages</h3><label class="easy-field"><span>First language</span>' + list(0, now[0]) + '</label>' + (french ? '<p class="easy-line easy-under">In Quebec, French comes first.</p>' : '') +
       '<label class="easy-field"><span>Second language</span>' + list(1, now[1] || '') + '</label>' +
       (more.length ? '<p class="easy-line easy-under">Takes turns with ' + more.map(function (code) { return escapeHTML(languageOf(code).label); }).join(', ') + '.</p>' : '') +
-      '<div class="easy-row"><button type="button" class="easy-button" data-easy="usual-pair"' + (enabled.length < NINE.length ? '' : ' disabled') + '>Back to the usual</button></div>';
+      (enabled.length < NINE.length ? '<div class="easy-row"><button type="button" class="easy-button" data-easy="usual-pair">Back to the usual</button></div>' : '');
   }
   function pickPair(at, code) {
     const now = checkinPair(documentModel);
@@ -3726,6 +3726,8 @@
     const key = module ? module.id : '';
     // someone is typing in it: what they type is on the picture already
     if (!always && box.dataset.module === key && box.contains(document.activeElement) && isField(document.activeElement)) return;
+    // drawn again, the number being changed keeps the hand
+    const hand = box.dataset.module === key && box.contains(document.activeElement) ? ['[data-counter-from]', '[data-counter-to]'].find(function (name) { return document.activeElement.matches(name); }) : '';
     box.dataset.module = key;
     const canvas = documentModel.canvas;
     box.dataset.pair = !module && documentModel.family === 'checkin' ? checkinPair(documentModel).join() : '';
@@ -3744,6 +3746,8 @@
         (documentModel.modules.some(function (item) { return item.type === 'airport-header'; }) ? logoControl() : '')) +
       '</div><div class="easy-panel-foot"><button type="button" class="easy-link" data-easy="more">More tools</button></div>';
     bindEasyPanel(module, hidden);
+    const held = hand && $(hand, box);
+    if (held) { held.focus(); held.select(); }
   }
 
   function bindEasyPanel(module, hidden) {
@@ -3896,7 +3900,7 @@
       return;
     }
     if (!cloud.signedIn) {
-      signInWindow(cloud.ended ? 'Your sign-in has ended' : 'Sign in first', cloud.ended ? 'Your design is kept. Sign in again to go on.' : 'A TV takes its screen from your airport account.', tvNext);
+      signInWindow(cloud.ended ? 'Your sign-in has ended' : 'Sign in first', cloud.ended ? 'Your design is kept. Sign in again to go on.' : 'Then you can put it on a TV.', tvNext);
       return;
     }
     if (cloud.failed) {
@@ -3904,7 +3908,7 @@
       return;
     }
     if (!cloud.canChange) {
-      easyWindow('You can look, not change', '<p>Only an Admin, or a Manager of ' + escapeHTML(airportContext.iata) + ', puts a screen on a TV.' + (cloud.docs[documentModel.id] ? '' : ' Your design is kept on this computer.') + '</p>', [['Close', easyClose], ['Use another name', function () { Sign.logout(); refreshCloud().then(tvNext); }, 'go']]);
+      easyWindow('You can look, not change', '<p>Only an Admin or a Manager of ' + escapeHTML(airportContext.iata) + ' can do that.' + (cloud.docs[documentModel.id] ? '' : ' Your design is kept on this computer.') + '</p>', [['Close', easyClose], ['Use another name', function () { Sign.logout(); refreshCloud().then(tvNext); }, 'go']]);
       return;
     }
     if (!tv.asks) tv.asks = neverChosen(documentModel);
@@ -4003,7 +4007,7 @@
       next();
     };
     if (item.prop === 'src') {
-      easyWindow('A picture is missing' + count, '<p>One picture on this screen is still empty.</p>' + (home.src ? '<p class="easy-preview"><img src="' + escapeHTML(home.src) + '" alt=""></p>' : '') + errorLine(error) +
+      easyWindow('A picture is missing' + count, '<p>Choose one, or take it off the screen.</p>' + (home.src ? '<p class="easy-preview"><img src="' + escapeHTML(home.src) + '" alt=""></p>' : '') + errorLine(error) +
         '<div class="easy-row"><button type="button" class="easy-button" data-tv="picture">' + (home.src ? 'Choose another picture' : 'Choose a picture') + '</button><button type="button" class="easy-button" data-tv="off">Take it off the screen</button></div>',
         [['Back', back], ['Next', function () { if (home.src) next(); else tvWords('Choose a picture, or take it off the screen.'); }, 'go']]);
       $('#easyDialogBody [data-tv="picture"]').addEventListener('click', function () { openAssetPicker(function (path) { home.src = path; keepSoon(); tvWords(''); }, '', onBoard() ? Boards.picture : null); });
@@ -4081,7 +4085,7 @@
     easyWindow(fields.known ? 'Which gate is it at?' : 'Add a new TV', (fields.known ? '' : '<p>On the TV, open <b>fids.orionconnected.com/screen</b>. It shows a code. Type it here.</p>') +
       '<form id="easyNewTv"><label class="easy-field"' + (fields.known ? ' hidden' : '') + '><span>Code on the TV</span><input id="easyCode" class="easy-code" maxlength="8" autocomplete="off" autocapitalize="characters" spellcheck="false" value="' + escapeHTML(fields.code) + '"' + (fields.known ? ' readonly' : '') + '></label>' +
       '<label class="easy-field"><span>Name</span><input id="easyTvName" maxlength="48" autocomplete="off" placeholder="' + ({ gids: 'Gate 4', checkin: 'Check-in left', bids: 'Baggage hall' }[family] || 'Departures hall') + '" value="' + escapeHTML(fields.name) + '"></label>' +
-      (family === 'gids' ? '<label class="easy-field"><span>Gate number</span><input id="easyGate"' + (fields.known ? ' data-first' : '') + ' maxlength="5" autocomplete="off" placeholder="4" value="' + escapeHTML(fields.gate) + '"></label><p class="easy-line">Empty: the TV picks a gate itself.</p>' : '') +
+      (family === 'gids' ? '<label class="easy-field"><span>Gate number</span><input id="easyGate"' + (fields.known ? ' data-first' : '') + ' maxlength="5" autocomplete="off" placeholder="4" value="' + escapeHTML(fields.gate) + '"></label><p class="easy-line">Empty: the TV picks a gate.</p>' : '') +
       (family === 'bids' ? '<label class="easy-field"><span>Belt number</span><input id="easyBelt" maxlength="7" autocomplete="off" placeholder="2" value="' + escapeHTML(fields.belt) + '"></label><p class="easy-line">Empty: every belt.</p>' : '') +
       errorLine(error) + '<div class="easy-foot"><button type="button" class="easy-button" id="easyNewBack">Back</button><button type="submit" class="easy-button easy-go">' + (fields.known ? 'Use this TV' : 'Add this TV') + '</button></div></form>');
     $('#easyNewBack').addEventListener('click', function () { if (fields.known) tv.code = ''; tvWhich(''); });
@@ -4188,7 +4192,7 @@
     const close = function () { easyClose(); if (view === 'start') renderStart(); };
     const draw = function (error) {
       easyWindow('Done', '<p class="easy-done">' + escapeHTML(screen.name) + ' shows it within about a minute.</p>' +
-        (tv.added === screen.code ? '<p class="easy-line">If the TV still shows a code after that, check that it is ' + escapeHTML(screen.code) + '.</p>' : '') + errorLine(error) +
+        (tv.added === screen.code ? '<p class="easy-line">If the TV still shows a code, it must be ' + escapeHTML(screen.code) + '.</p>' : '') + errorLine(error) +
         '<div class="easy-row"><a class="easy-button" href="' + escapeHTML(lookAddress(screen.gate)) + '" target="_blank" rel="noopener">Look at it</a><button type="button" class="easy-button" data-tv="back">' +
         ((screen.before || screen).board === 'checkin' ? 'Show the departures instead' : 'Put the normal board back') + '</button></div>', [['Close', close, 'go']]);
       $('#easyDialogBody [data-tv="back"]').addEventListener('click', function () {
@@ -4210,11 +4214,11 @@
       if (!tab) { again('The browser stopped the new tab. Allow new tabs for this page, then try again.'); return; }
       try { tab.opener = null; } catch (error) {}
       tab.location.href = new URL(lookAddress(gateAsked()), location.href).href;
-      easyWindow('It is in the new tab', '<p>Press F11 there for the whole screen, or Control, Command and F on a Mac.</p>', [['Close', function () { easyClose(); if (view === 'start') renderStart(); }, 'go']]);
+      easyWindow('It is in the new tab', '<p>For the whole screen, press F11 there. On a Mac, press Control, Command and F.</p>', [['Close', function () { easyClose(); if (view === 'start') renderStart(); }, 'go']]);
     });
   }
   function tvOnlyHere(error) {
-    easyWindow('This one stays on a computer', '<p>A baggage office screen does not go on a TV of the airport.</p>' + errorLine(error), [['Close', easyClose], ['Show it on this computer', showHere, 'go']]);
+    easyWindow('This one stays on a computer', '<p>It is for the baggage office, not for passengers.</p>' + errorLine(error), [['Close', easyClose], ['Show it on this computer', showHere, 'go']]);
   }
 
   /* Put together ---------------------------------------------------------- */
