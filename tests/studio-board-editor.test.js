@@ -528,8 +528,16 @@ test('the editor of the real boards, in a browser', { timeout: 600000 * PACE }, 
     for (let i = 0; i < 60 && (await s.state()).redo; i++) await s.js(`document.querySelector('#easyRedo').click()`);
     d = await s.now();
     assert.deepEqual([d.changes, d.modules], was[was.length - 1], 'all of it again');
-    for (const [name, keys] of [['Colours', ['theme', 'customColors']], ['Letters', ['font']], ['Languages', ['langs']], ['Size of the rows', ['rowSize']], ['Airport logo', ['logo']], ['Top band', ['band']], ['Weather', ['hideWeather']], ['Under the flights', ['floor', 'floorPics']], ['Message bar', ['tickerMessages']], ['Night look', ['dayNight']]]) await backToUsual(name, keys);
-    await s.press('← All parts'); await s.press('Put everything back to the usual');
+    for (const [name, keys] of [['Letters', ['font']], ['Languages', ['langs']], ['Size of the rows', ['rowSize']], ['Airport logo', ['logo']], ['Top band', ['band']], ['Weather', ['hideWeather']], ['Under the flights', ['floor', 'floorPics']], ['Message bar', ['tickerMessages']]]) await backToUsual(name, keys);
+    // where "The usual" is one of the choices, it is the only way back
+    for (const [name, key] of [['Night look', 'dayNight'], ['Colours', 'theme']]) {
+      await s.part(name);
+      assert.deepEqual(await s.js(`[].map.call(document.querySelectorAll('#easyPanel button'),function(n){return n.textContent.trim();}).filter(function(x){return /usual/i.test(x);})`), ['The usual'], name);
+      await s.press('The usual'); d = await s.now(); assert.equal(d.changes[key], undefined, name);
+    }
+    assert.equal(d.changes.customColors, undefined);
+    await s.press('Dark'); await s.press('← All parts'); assert.match((await s.state()).panel, /Colours\s+Dark/, 'the list calls it by its name');
+    await s.press('Put everything back to the usual');
     d = await s.now();
     assert.deepEqual([d.changes, d.modules], [usual, []]);
     await s.home();
@@ -594,7 +602,7 @@ test('the editor of the real boards, in a browser', { timeout: 600000 * PACE }, 
     await s.fresh(); await s.make('gids');
     const tried = new Set();
     const was = await walk([
-      ['blocks', async () => { await s.part('The three boxes'); await s.press('Move Pictures and boarding to the left'); }, { aircraft: true, media: true, map: true, order: ['media', 'aircraft', 'map'] }],
+      ['blocks', async () => { await s.part('The boxes'); await s.press('Move Pictures and boarding to the left'); }, { aircraft: true, media: true, map: true, order: ['media', 'aircraft', 'map'] }],
       ['blocks', () => s.press('Leave it out'), { aircraft: true, media: true, map: false, order: ['media', 'aircraft', 'map'] }],
       ['bg', async () => { await s.part('Gate with no flight'); await s.press('City photos'); }, { mode: 'photo' }],
       ['bg', () => s.press('Airline scenes'), { mode: 'airline' }],
@@ -610,8 +618,15 @@ test('the editor of the real boards, in a browser', { timeout: 600000 * PACE }, 
     const gate = () => s.js(`(out.filter(function(x){return x.action==='state';}).pop()||{}).state`);
     await s.part('Gate with no flight'); assert.equal(await gate(), 'empty');
     await s.press('← All parts'); assert.equal(await gate(), 'flight');
-    await s.part('The three boxes'); await s.press('Back to the usual');
+    await s.part('Gate with no flight'); assert.equal(await s.js(`document.querySelectorAll('#easyPanel [data-usual]').length`), 0); await s.press('The usual'); assert.equal((await s.now()).changes.bg, undefined);
+    await s.part('The boxes'); await s.press('Back to the usual');
     assert.equal((await s.now()).changes.blocks, undefined);
+    // the page and the list say what was done, and nothing that was not
+    const said = async () => { await s.press('← All parts'); const words = await s.js(`document.querySelector('#easyPanel [data-go="boxes"] span').textContent`); await s.part('The boxes'); return words; };
+    assert.equal(await said(), 'The usual');
+    await s.press('Leave it out'); assert.equal((await s.state()).page, 'The boxes'); assert.equal(await said(), 'No map');
+    await s.press('Move Flight details to the right'); assert.equal(await said(), 'Another order');
+    await s.press('Move Flight details to the left'); await s.press('Show it'); assert.equal(await said(), 'The usual');
     await s.home();
   });
 
@@ -689,6 +704,30 @@ test('the editor of the real boards, in a browser', { timeout: 600000 * PACE }, 
     await s.part('Words'); await s.press('Take it out'); await s.part('Colour box'); await s.press('Take it out');
     d = await s.now();
     assert.deepEqual([d.changes, d.modules], [usual, []]);
+    await s.home();
+  });
+
+  await t.test('the message bar leads to words of your own, and the middle of a gate to a picture: one press each', async () => {
+    await s.fresh(); await s.make('fids');
+    await s.part('Message bar'); assert.match((await s.state()).panel, /Another sentence\? It goes above this bar\./);
+    await s.press('Your own words'); assert.equal((await s.state()).page, 'Words');
+    let d = await s.now(); assert.deepEqual(d.modules.map((m) => [m.type, m.span]), [['text', 3]]);
+    // once there are some, the button goes to them
+    await s.part('Message bar'); await s.press('Your own words'); assert.equal((await s.state()).page, 'Words'); assert.equal((await s.now()).modules.length, 1);
+    await s.press('Take it out'); await s.press('Clock'); await s.lit(3); await s.press('Left', '.board-places'); await s.press('All of it'); await s.now();
+    await s.part('Message bar'); assert.match((await s.state()).panel, /There is no free place for your own words\./); assert.equal(await s.js(`document.querySelector('.board-more button').disabled`), true);
+    await s.home();
+    await s.fresh(); await s.make('gids');
+    const middle = () => s.till('the middle box', () => s.js(`(function(){var m=came.filter(function(x){return x.event==='parts';}).pop(),p=m&&m.parts.filter(function(x){return x.part==='media'&&x.shown!==false;})[0],o=document.querySelector('.board-over').getBoundingClientRect();return p?[o.left+(p.rect.x+p.rect.w/2)*o.width/1920,o.top+(p.rect.y+p.rect.h/2)*o.height/1080]:null;})()`));
+    const [x, y] = await middle(); for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) await s.mouse(type, x, y);
+    await s.till('its page', async () => (await s.state()).page === 'The boxes');
+    const first = () => s.js(`document.querySelector('#easyPanel h2').nextElementSibling.textContent`);
+    assert.equal(await first(), 'Put a picture here', 'it stands first');
+    await s.press('Put a picture here'); await s.window('Sea'); await s.press('Sea', 'dialog[open]');
+    d = await s.now(); assert.deepEqual(d.modules.map((m) => [m.type, m.place, m.props.src]), [['image', 'card', R2 + 'sea.svg']]);
+    assert.equal((await s.state()).page, 'Picture');
+    await s.part('The boxes'); await s.press('Flight details', '#easyPanel .board-boxes'); assert.notEqual(await first(), 'Put a picture here', 'only for the box that takes one');
+    await s.press('Pictures and boarding', '#easyPanel .board-boxes'); await s.press('Change the picture here'); assert.equal((await s.state()).page, 'Picture');
     await s.home();
   });
 

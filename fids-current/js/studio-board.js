@@ -237,7 +237,7 @@
   // the pages of the panel, in the order of its list
   const PAGES = {
     fids: [['colours', 'Colours', 'rows'], ['letters', 'Letters', ''], ['langs', 'Languages', ''], ['rows', 'Size of the rows', 'rows'], ['band', 'Top band', 'band'], ['logo', 'Airport logo', 'logo'], ['weather', 'Weather', 'weather'], ['bottom', 'Under the flights', 'bottom'], ['messages', 'Message bar', 'messages'], ['night', 'Night look', '']],
-    gids: [['boxes', 'The three boxes', ''], ['empty', 'Gate with no flight', ''], ['letters', 'Letters', ''], ['langs', 'Languages', '']],
+    gids: [['boxes', 'The boxes', ''], ['empty', 'Gate with no flight', ''], ['letters', 'Letters', ''], ['langs', 'Languages', '']],
     bids: [['colours', 'Colours', 'rows'], ['letters', 'Letters', ''], ['langs', 'Languages', '']]
   };
   // the keys of a page: "Back to the usual" takes them out
@@ -801,6 +801,7 @@
     /* The panel --------------------------------------------------------------- */
 
     function head(title) { return '<button type="button" class="easy-link board-up" data-go="">← All parts</button><h2>' + esc(title) + '</h2>'; }
+    // a page with "The usual" among its choices has no button for it as well
     function usualButton(name) { return '<div class="easy-part-foot"><button type="button" class="easy-button" data-usual="' + name + '"' + (changedPage(name) ? '' : ' disabled') + '>Back to the usual</button></div>'; }
     function noteSpot(part) { return '<p class="board-note" data-note="' + esc(part) + '" role="status" hidden></p>'; }
     function choices(act, items, now) {
@@ -843,7 +844,10 @@
       if (name === 'bottom') return { earth: 'The Earth', classic: oldFloor(iata).name, pictures: 'My pictures' }[c.floor || u.floor];
       if (name === 'messages') { const n = (c.tickerMessages || u.messages).length; return n ? n + (n === 1 ? ' message more' : ' messages more') : 'The usual'; }
       if (name === 'night') return c.dayNight ? 'From ' + hourName(c.dayNight.nightStart) : 'The usual';
-      if (name === 'boxes') return c.blocks ? 'Another order' : 'The usual';
+      if (name === 'boxes') {
+        const b = blocksNow(), there = function (key) { return key !== 'map' || b.map; };
+        return !same(b.order.filter(there), BOXES.filter(there)) ? 'Another order' : b.map ? 'The usual' : 'No map';
+      }
       if (name === 'empty') return c.bg ? { photo: 'City photos', airline: 'Airline scenes', custom: 'My pictures' }[c.bg.mode] : 'The usual';
       return '';
     }
@@ -884,9 +888,23 @@
         }).join('') + '</div>' + noteSpot('customColors.text') + noteSpot('customColors.hdrText') + (u.sets.length ? '<div class="easy-row"><button type="button" class="easy-button" data-act="sets">Colour sets saved for ' + esc(iata) + '</button></div>' : '') : '');
     }
 
+    // the box in the middle takes a picture: its button stands first, or the way
+    // to the picture that is there
+    function putHere() {
+      if (picked !== 'media') return '';
+      const there = doc().modules.filter(function (item) { return item.type === 'image'; })[0];
+      return '<div class="easy-row board-first">' + (there ? '<button type="button" class="easy-button" data-module="' + esc(there.id) + '">Change the picture here</button>' : '<button type="button" class="easy-button easy-go" data-add="image">Put a picture here</button>') + '</div>';
+    }
+    // the bar runs ready messages only: a sentence of one's own stands above it,
+    // and the button goes there (to the words themselves, once there are some)
+    function ownWords() {
+      const there = doc().modules.filter(function (item) { return item.type === 'text'; })[0], free = freePlaces(doc(), 'text').length;
+      return '<div class="board-more"><p class="easy-line">' + (free || there ? 'Another sentence? It goes above this bar.' : 'There is no free place for your own words.') + '</p><button type="button" class="easy-button"' + (there ? ' data-module="' + esc(there.id) + '"' : ' data-add="text"' + (free ? '' : ' disabled')) + '>Your own words</button></div>';
+    }
+
     const pageHtml = {
       '': homePage,
-      colours: function () { return head('Colours') + coloursPart() + usualButton('colours'); },
+      colours: function () { return head('Colours') + coloursPart(); },
       rows: function () {
         const now = doc().changes.rowSize || facts().rowSize;
         return head('Flights') + '<h3>Size of the rows</h3><div class="board-tiles is-three">' + SIZES.map(function (key) {
@@ -939,18 +957,18 @@
         const on = doc().changes.tickerMessages || facts().messages;
         return head('Message bar') + '<p class="easy-line">These run before the usual lines.</p><br><div class="board-ticks">' + MESSAGES.map(function (item) {
           return '<button type="button" data-act="message" data-value="' + item[0] + '" aria-pressed="' + (on.indexOf(item[0]) !== -1) + '"><i aria-hidden="true"></i><span>' + esc(item[1]) + '</span></button>';
-        }).join('') + '</div>' + usualButton('messages');
+        }).join('') + '</div>' + ownWords() + usualButton('messages');
       },
       night: function () {
         const plan = doc().changes.dayNight, own = doc().changes.customColors;
         return head('Night look') + '<p class="easy-line">Other colours when it is dark outside.</p><br>' + choices('night', [['off', 'The usual'], ['on', 'Other colours']], plan ? 'on' : 'off') +
-          (plan ? '<h3>At night</h3><div class="board-tiles">' + LOOKS.map(function (item) { return tile('nightLook', item.value, paintPicture(item.paint), item.label, plan.night === item.value); }).join('') + (own ? tile('nightLook', 'custom', paintPicture(own), 'My own colours', plan.night === 'custom') : '') + '</div>' +
-            '<div class="easy-two"><label class="easy-field"><span>Night begins</span><input type="time" data-pick="nightStart" value="' + plan.nightStart + '"></label><label class="easy-field"><span>Day begins</span><input type="time" data-pick="dayStart" value="' + plan.dayStart + '"></label></div>' : '') + usualButton('night');
+          (plan ? '<h3>At night</h3><div class="board-tiles">' + LOOKS.map(function (item) { return tile('nightLook', item.value, paintPicture(item.paint), item.label, plan.night === item.value); }).join('') + (own ? tile('nightLook', 'custom', paintPicture(own), isDark(own) ? DARK.label : 'My own colours', plan.night === 'custom') : '') + '</div>' +
+            '<div class="easy-two"><label class="easy-field"><span>Night begins</span><input type="time" data-pick="nightStart" value="' + plan.nightStart + '"></label><label class="easy-field"><span>Day begins</span><input type="time" data-pick="dayStart" value="' + plan.dayStart + '"></label></div>' : '');
       },
       boxes: function () {
         const now = blocksNow(), shown = now.order.filter(function (key) { return key !== 'map' || now.map; });
         const at = ['Left', 'Middle', 'Right'];
-        return head('The three boxes') + '<div class="board-boxes">' + shown.map(function (key, index) {
+        return head('The boxes') + putHere() + '<div class="board-boxes">' + shown.map(function (key, index) {
           return '<div' + (picked === key ? ' class="is-on"' : '') + '><button type="button" data-box="' + key + '"><small>' + at[shown.length === 2 && index === 1 ? 2 : index] + '</small><strong>' + BOX_NAMES[key] + '</strong></button><button type="button" class="easy-button" data-act="left" data-value="' + key + '" aria-label="Move ' + BOX_NAMES[key] + ' to the left"' + (index ? '' : ' disabled') + '>←</button><button type="button" class="easy-button" data-act="right" data-value="' + key + '" aria-label="Move ' + BOX_NAMES[key] + ' to the right"' + (index < shown.length - 1 ? '' : ' disabled') + '>→</button></div>';
         }).join('') + '</div><h3>Map and plane</h3>' + choices('map', [['show', 'Show it'], ['hide', 'Leave it out']], now.map ? 'show' : 'hide') + usualButton('boxes');
       },
@@ -958,7 +976,7 @@
         const bg = doc().changes.bg || null;
         return head('Gate with no flight') + '<p class="easy-line">Passengers see this when the gate has no flight.</p><br><div class="board-tiles">' + tile('bg', '', '<span class="board-floor is-usual"></span>', 'The usual', !bg) + tile('bg', 'photo', '<span class="board-floor is-city"></span>', 'City photos', !!bg && bg.mode === 'photo') +
           tile('bg', 'airline', '<span class="board-floor is-airline"></span>', 'Airline scenes', !!bg && bg.mode === 'airline') + tile('bg', 'custom', '<span class="board-floor is-pictures">' + (bg && bg.pics ? libraryPicture(bg.pics[0]) : '') + '</span>', 'My pictures', !!bg && bg.mode === 'custom') + '</div>' +
-          (bg && bg.mode === 'custom' ? pictureList(bg.pics) : '') + usualButton('empty');
+          (bg && bg.mode === 'custom' ? pictureList(bg.pics) : '');
       },
       fixed: function () {
         const item = meaning(picked) || { name: 'This part', line: 'This part cannot change.' };
@@ -990,7 +1008,7 @@
         html += '<p class="board-logo"><img src="' + esc(p.src) + '" alt=""></p>' + noteSpot(now.id) + '<div class="easy-row"><button type="button" class="easy-button" data-act="picture">Choose another picture</button></div><h3>In its place</h3>' + choices('fit', [['contain', 'Show all of it'], ['cover', 'Fill the place']], p.fit || 'contain');
       }
       if (now.type === 'clock') html += row('Shows', choices('date', [['both', 'Time and date'], ['time', 'Time only']], p.showDate === false ? 'time' : 'both'));
-      if (now.type === 'text' || now.type === 'clock') html += '<h3>Colour</h3>' + swatches('ink', INKS, p.color || '', true) + (now.type === 'clock' ? noteSpot(now.id) : '') + row(now.type === 'text' ? 'Words' : 'Time', aligns(p.align || 'center'));
+      if (now.type === 'text' || now.type === 'clock') html += '<h3>Colour</h3>' + swatches('ink', INKS, p.color || '', true) + (now.type === 'clock' ? noteSpot(now.id) : '') + row('Line up', aligns(p.align || 'center'));
       if (now.type === 'box') html += '<h3>Colour</h3>' + swatches('fill', SWATCHES, p.fill);
       if (!gate) {
         const long = longest(p.text);
