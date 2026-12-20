@@ -907,7 +907,7 @@ test('not saved says why and what happens to the work, under the bar; what anoth
   assert.match(CSS, /\.is-simple \.easy-bar\{display:flex;flex-wrap:wrap/, 'whole, on a line of its own');
 });
 
-test('a check-in message: the sentence first, the smaller line under it, and each says what an empty one shows, as the TV draws it', () => {
+test('a check-in message: the sentence first, the words after it on the same line, and each says what an empty one shows, as the TV draws it', () => {
   const doc = design('checkin', 'A', 'a');
   const part = doc.modules.find((m) => m.type === 'passenger-message');
   const box = panelBox(doc);
@@ -915,10 +915,17 @@ test('a check-in message: the sentence first, the smaller line under it, and eac
   doc.modules = [part];
   const drawn = () => Render.canvasHTML(doc, { airport: doc.airport, family: doc.family, canvas: doc.canvas, language: 'en', direction: 'ltr', rows: { departures: [], arrivals: [] }, clock: { time: '10:10', date: 'Sunday, December 20', minutes: 610 } });
   part.props = {};
-  assert.match(panel(), /^ ?Message .*Empty: it says Welcome, in all 9 languages\..*Smaller line under it .*Empty: the day and the date\./);
-  assert.match(drawn(), /Welcome[\s\S]*Sunday, December 20/);
+  assert.match(panel(), /^ ?Message .*Empty: it says Welcome, in all 9 languages\..*More words after it .*Empty: only Welcome shows\./);
+  assert.match(drawn(), /Welcome/);
+  assert.doesNotMatch(drawn(), /Sunday, December 20/, 'the date stands in the band, not here');
+  part.props = { body: nine('Bags at counter 3') };
+  assert.match(panel(), /^ ?Message .*Empty: only the words below show\./);
+  assert.match(drawn(), /Bags at counter 3 en/);
+  assert.doesNotMatch(drawn(), /Welcome/, 'the words below alone');
+  part.props = { title: nine('Passport ready'), body: nine('Bags at counter 3') };
+  assert.match(drawn(), /Passport ready en · Bags at counter 3 en/, 'one line, the message first');
   part.props = { title: nine('Passport ready') };
-  assert.match(panel(), /In all 9 languages.*Smaller line under it .*Empty: only the message shows\./);
+  assert.match(panel(), /In all 9 languages.*More words after it .*Empty: only the message shows\./);
   assert.doesNotMatch(panel(), /usual words/);
   assert.match(drawn(), /Passport ready en/);
   assert.doesNotMatch(drawn(), /Sunday, December 20/, 'no date beside the sentence');

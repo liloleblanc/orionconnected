@@ -195,7 +195,8 @@ const ALLOW = [
   [/gate-display\.css$/, /\.v2-map-pill$/, 'a map label: text'],
   [/display-overrides\.css$/, /\.gl-strip \.gl-(?:pill|orb)$/, 'the gate-change strip: the new gate number and a glyph'],
   // The Studio designer's own light UI (an editor, not a board).
-  [/studio(?:-canvas|-sections)?\.css$/, /^\.(?:token-chip|state-pill|col-chip|family-chip|status-chip|language-chip|template-card)\b/, 'the Studio editor\'s own light controls: text'],
+  [/studio(?:-canvas|-sections)?\.css$/, /^\.(?:token-chip|state-pill|col-chip|family-chip|status-chip|language-chip|template-card|board-tile)\b/, 'the Studio editor\'s own light controls: text'],
+  [/studio\.css$/, /^\.board-logo$/, 'the Studio editor shows the picked logo on the light middle of the top band, the ground it has on the board'],
   [/app\.html$/, /^\.fcard\.light \.chip(?:\.gate)?$/, 'the phone app\'s light flight card: a text chip'],
   [/studio-modules\.css$/, /^\.fx-brand$/, 'the Studio header\'s brand panel: a Light or Dark panel the designer chooses, carrying the airport name in its ink'],
 ];

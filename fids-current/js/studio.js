@@ -2764,7 +2764,7 @@
     text: 'Words', headline: 'Big words', title: 'Title', brandName: 'Airport name', ticker: 'Message', counters: 'Words for the counters', body: 'Message'
   };
   // the two lines of a check-in message: the one to write first, and a small one
-  const PART_LABELS = { 'passenger-message': { title: 'Message', body: 'Smaller line under it' }, advertisement: { body: 'Small words' } };
+  const PART_LABELS = { 'passenger-message': { title: 'Message', body: 'More words after it' }, advertisement: { body: 'Small words' } };
   const COLOURS = [['#ffffff', 'White'], ['#f9c20b', 'Yellow'], ['#8ecae6', 'Light blue'], ['#2f8df4', 'Blue'], ['#1fa65a', 'Green'], ['#d64545', 'Red'], ['#0b2545', 'Dark blue'], ['#000000', 'Black']];
   const SIZES = [['small', 'Small'], ['medium', 'Medium'], ['large', 'Large']];
   const WORD_SIZES = { text: { small: 2, medium: 3.2, large: 5 }, clock: { small: 3.2, medium: 5, large: 8 } };
@@ -3377,8 +3377,8 @@
     if (!value) {
       if (module.type === 'queue-guidance') return 'Empty: a TV leaves this part out.';
       // as passengerMessageContent (studio-render.js) draws it
-      if (module.type === 'passenger-message' && key === 'body') return module.props.title ? 'Empty: only the message shows.' : 'Empty: the day and the date.';
-      if (module.type === 'passenger-message') return 'Empty: it says Welcome, in all 9 languages.';
+      if (module.type === 'passenger-message' && key === 'body') return module.props.title ? 'Empty: only the message shows.' : 'Empty: only Welcome shows.';
+      if (module.type === 'passenger-message') return module.props.body ? 'Empty: only the words below show.' : 'Empty: it says Welcome, in all 9 languages.';
       return module.type === 'text' ? 'No words yet.' : module.type === 'advertisement' && key === 'body' ? 'Empty.' : key === 'brandName' ? 'Empty: the name of the airport.' : 'Empty: the usual words, in all 9 languages.';
     }
     const left = languagesLeft(value).length;
