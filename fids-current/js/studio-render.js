@@ -28,7 +28,8 @@
   function airportSaid(context) {
     const key = 'apHdr' + context.airport.iata;
     const name = context.airport.name || '';
-    if (name && Strings && Strings.entry(key) && Strings.bs(key, 'en') === name) return T(key, context);
+    const known = name && Strings ? Strings.entry(key) : null;
+    if (known && known.en === name) return T(key, context);
     return name || TF('airportNamed', context, { IATA: context.airport.iata });
   }
   // v23995 — the weather's condition in the canvas's language: the store's
