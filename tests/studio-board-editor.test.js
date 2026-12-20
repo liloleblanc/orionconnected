@@ -170,6 +170,10 @@ test('the colour sets of an airport: each look once, each with a name of its own
 
 // ═══ THE PAGE ═════════════════════════════════════════════════════════════
 
+// The machine of the checks runs three test files at once and has no screen of
+// its own: there a page takes its time, and is not asked to give way as well.
+// SLOW=6 does the same here, with a page that many times slower.
+const PACE = Number(process.env.SLOW) > 1 ? Number(process.env.SLOW) : process.env.CI ? 3 : 1;
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.woff2': 'font/woff2', '.json': 'application/json', '.mp4': 'video/mp4' };
 const COLOURS = { sea: '#148c8c', hills: '#c8641e', mark: '#14315c' };
 const flat = (id) => '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 270"><rect width="480" height="270" fill="' + COLOURS[id] + '"/></svg>';
@@ -283,7 +287,7 @@ async function open(t) {
   const prof = fs.mkdtempSync(path.join(os.tmpdir(), 'studio-board-'));
   const args = ['--headless=new', '--use-mock-keychain', '--password-store=basic', '--disable-gpu', '--mute-audio', '--hide-scrollbars', '--no-first-run', '--no-default-browser-check', '--disable-dev-shm-usage', '--window-size=1200,760', '--remote-debugging-port=' + (process.env.CHROME_PORT || 0), '--user-data-dir=' + prof, 'about:blank'];
   if (process.platform === 'linux') args.unshift('--no-sandbox');
-  const child = process.platform === 'win32' ? spawn(chrome, args, { stdio: 'ignore' }) : spawn('nice', ['-n', '10', chrome, ...args], { stdio: 'ignore' });
+  const child = process.platform === 'win32' || process.env.CI ? spawn(chrome, args, { stdio: 'ignore' }) : spawn('nice', ['-n', '10', chrome, ...args], { stdio: 'ignore' });
   const s = Object.assign(w, { origin, errors: [], sent: [], asked: [], late: null });
   let cdp = null;
   t.after(async () => {
@@ -295,7 +299,7 @@ async function open(t) {
     for (let i = 0; i < 10; i++) { try { fs.rmSync(prof, { recursive: true, force: true }); break; } catch (e) { await new Promise((r) => setTimeout(r, 200)); } }
   });
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  s.till = async (what, ask, ms) => { const end = Date.now() + (ms || 20000); let last; for (;;) { let v = null; try { v = await ask(); } catch (e) { last = e; } if (v) return v; if (Date.now() > end) assert.fail('not in time: ' + what + (last ? ' (' + last.message.slice(0, 200) + ')' : '')); await sleep(40); } };
+  s.till = async (what, ask, ms) => { const end = Date.now() + (ms || 20000) * PACE; let last; for (;;) { let v = null; try { v = await ask(); } catch (e) { last = e; } if (v) return v; if (Date.now() > end) assert.fail('not in time: ' + what + (last ? ' (' + last.message.slice(0, 200) + ')' : '')); await sleep(40); } };
   const port = process.env.CHROME_PORT || await s.till('the debugging port', async () => fs.readFileSync(path.join(prof, 'DevToolsActivePort'), 'utf8').split('\n')[0].trim());
   const page = await s.till('the page', async () => JSON.parse(await new Promise((r, j) => http.get('http://127.0.0.1:' + port + '/json/list', (x) => { let b = ''; x.on('data', (c) => { b += c; }); x.on('end', () => r(b)); }).on('error', j))).find((x) => x.type === 'page'));
   cdp = await cdpConnect(page.webSocketDebuggerUrl);
@@ -326,10 +330,11 @@ async function open(t) {
 localStorage.setItem('fids_token',${JSON.stringify(w.token)});localStorage.setItem('fids_user','{"username":"staff","role":"admin"}');}
 else if(frameElement&&frameElement.className!=='board-worker')addEventListener('message',function(e){if(e.data&&e.data.type==='oc-board-design'&&e.data.action)top.out.push(e.data);});}catch(e){}`;
   for (const [method, a] of [['Fetch.enable', { patterns: [{ urlPattern: '*' }] }], ['Page.enable'], ['Runtime.enable'], ['Emulation.setDeviceMetricsOverride', { width: 1200, height: 760, deviceScaleFactor: 1, mobile: false }], ['Page.addScriptToEvaluateOnNewDocument', { source: ears }]]) await cdp.send(method, a);
+  if (Number(process.env.SLOW) > 1) await cdp.send('Emulation.setCPUThrottlingRate', { rate: Number(process.env.SLOW) });
 
   s.js = async (expression) => {
     let late = null;
-    const r = await Promise.race([cdp.send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }), new Promise((no, stop) => { late = setTimeout(() => stop(new Error('no answer from the page: ' + expression.slice(0, 120))), 20000); })]).finally(() => clearTimeout(late));
+    const r = await Promise.race([cdp.send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }), new Promise((no, stop) => { late = setTimeout(() => stop(new Error('no answer from the page: ' + expression.slice(0, 120))), 20000 * PACE); })]).finally(() => clearTimeout(late));
     if (r.result.exceptionDetails) throw new Error('the page threw: ' + JSON.stringify(r.result.exceptionDetails).slice(0, 400));
     return r.result.result.value;
   };
@@ -402,7 +407,7 @@ test('the sentences of the editor are short, and none says its title again', () 
   }
 });
 
-test('the editor of the real boards, in a browser', { timeout: 420000 }, async (t) => {
+test('the editor of the real boards, in a browser', { timeout: 600000 * PACE }, async (t) => {
   const s = await open(t);
   if (!s) return;
 
@@ -688,15 +693,16 @@ test('the editor of the real boards, in a browser', { timeout: 420000 }, async (
     const point = async (name, press) => { const [x, y] = await spot(name); for (const type of press ? ['mouseMoved', 'mousePressed', 'mouseReleased'] : ['mouseMoved']) await s.mouse(type, x, y); };
     for (const [name, says, page] of [['logo', 'Airport logo', 'Airport logo'], ['messages', 'Message bar', 'Message bar'], ['status', 'Flights', 'Flights'], ['bottom', 'Under the flights', 'Under the flights']]) {
       await point(name);
-      assert.equal((await s.state()).hover, says);
+      await s.till('the name ' + says, async () => (await s.state()).hover === says);
       await point(name, true);
+      await s.till(says + ' is picked', async () => (await s.state()).picked === says).catch(() => 0);
       const now = await s.state();
       assert.deepEqual([now.picked, now.page], [says, page], name);
       await s.press('← All parts');
     }
     // the row of a list shows its part on the picture, for a hand or a keyboard
     await s.js(`document.querySelector('[data-go="logo"]').dispatchEvent(new PointerEvent('pointerover',{bubbles:true}))`);
-    assert.equal((await s.state()).hover, 'Airport logo');
+    await s.till('the name of the logo', async () => (await s.state()).hover === 'Airport logo');
     await s.home();
   });
 
@@ -705,7 +711,7 @@ test('the editor of the real boards, in a browser', { timeout: 420000 }, async (
     await s.part('Size of the rows'); await s.press('Small'); await s.now();
     // the window of the board has the keys: they come back to the Studio
     await s.js(`document.querySelector('.board-frame iframe').contentWindow.focus()`);
-    await s.key('Escape'); assert.match((await s.state()).page, /Click on the picture/);
+    await s.key('Escape'); await s.till('all the parts again', async () => /Click on the picture/.test((await s.state()).page));
     const id = (await s.mine()).id;
     await s.till('the address names it', () => s.js(`new URLSearchParams(location.search).get('design')===${JSON.stringify(id)}`));
     await s.key('Escape'); await s.till('the start page', async () => (await s.state()).start);

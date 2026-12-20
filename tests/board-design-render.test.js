@@ -30,6 +30,10 @@ const { spawn, execFileSync } = require('node:child_process');
 const ROOT = path.resolve(__dirname, '..', 'fids-current');
 const W = 1920, H = 1080, NOW = Date.parse('2026-12-20T17:20:05Z');
 const R2 = 'https://pub-e392224bda1a4096843ed05df504ca91.r2.dev/media-library/';
+// The machine of the checks runs three test files at once and has no screen of
+// its own: there a page takes its time, and is not asked to give way as well.
+// SLOW=6 does the same here, with a page that many times slower.
+const PACE = Number(process.env.SLOW) > 1 ? Number(process.env.SLOW) : process.env.CI ? 3 : 1;
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.woff2': 'font/woff2', '.json': 'application/json', '.mp4': 'video/mp4' };
 const NINE = ['en', 'fr', 'es', 'de', 'it', 'pt', 'ja', 'zh', 'ar'];
 
@@ -212,7 +216,7 @@ async function open(t) {
   const args = ['--headless=new', '--use-mock-keychain', '--password-store=basic', '--disable-gpu', '--mute-audio', '--hide-scrollbars', '--no-first-run', '--no-default-browser-check', '--disable-dev-shm-usage',
     '--window-size=' + W + ',' + H, '--remote-debugging-port=' + (process.env.CHROME_PORT || 0), '--user-data-dir=' + prof, 'about:blank'];
   if (process.platform === 'linux') args.unshift('--no-sandbox');
-  const child = process.platform === 'win32' ? spawn(chrome, args, { stdio: 'ignore' }) : spawn('nice', ['-n', '10', chrome, ...args], { stdio: 'ignore' });
+  const child = process.platform === 'win32' || process.env.CI ? spawn(chrome, args, { stdio: 'ignore' }) : spawn('nice', ['-n', '10', chrome, ...args], { stdio: 'ignore' });
   const w = { origin, design: null, down: false, held: null, asked: [], cdp: null, errors: [] };
   t.after(async () => {
     const gone = new Promise((r) => { if (child.exitCode !== null || child.signalCode !== null) r(); else child.once('exit', r); });
@@ -223,7 +227,7 @@ async function open(t) {
     for (let i = 0; i < 10; i++) { try { fs.rmSync(prof, { recursive: true, force: true }); break; } catch (e) { await new Promise((r) => setTimeout(r, 200)); } }
   });
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  const till = async (what, ask, ms) => { const end = Date.now() + (ms || 45000); for (;;) { let v = null; try { v = await ask(); } catch (e) {} if (v) return v; if (Date.now() > end) assert.fail('not in time: ' + what); await sleep(60); } };
+  const till = async (what, ask, ms) => { const end = Date.now() + (ms || 45000) * PACE; for (;;) { let v = null; try { v = await ask(); } catch (e) {} if (v) return v; if (Date.now() > end) assert.fail('not in time: ' + what); await sleep(60); } };
   const port = process.env.CHROME_PORT || await till('the debugging port', async () => fs.readFileSync(path.join(prof, 'DevToolsActivePort'), 'utf8').split('\n')[0].trim());
   const page = await till('the page', async () => JSON.parse(await new Promise((r, j) => http.get('http://127.0.0.1:' + port + '/json/list', (x) => { let b = ''; x.on('data', (c) => { b += c; }); x.on('end', () => r(b)); }).on('error', j))).find((x) => x.type === 'page'));
   const cdp = w.cdp = await cdpConnect(page.webSocketDebuggerUrl);
@@ -250,6 +254,7 @@ async function open(t) {
     json(404, { error: 'not here' });
   });
   for (const [m, a] of [['Fetch.enable', { patterns: [{ urlPattern: '*' }] }], ['Page.enable'], ['Runtime.enable'], ['Emulation.setDeviceMetricsOverride', { width: W, height: H, deviceScaleFactor: 1, mobile: false }], ['Page.addScriptToEvaluateOnNewDocument', { source: STILL }]]) await cdp.send(m, a || {});
+  if (Number(process.env.SLOW) > 1) await cdp.send('Emulation.setCPUThrottlingRate', { rate: Number(process.env.SLOW) });
   w.till = till; w.js = (e) => cdp.eval(e);
   w.grab = async () => { const png = Buffer.from((await cdp.send('Page.captureScreenshot', { format: 'png' })).result.data, 'base64'); return Object.assign(decode(png), { png }); };
   // PICS=<folder> keeps the pictures of a run, to look at
@@ -282,16 +287,19 @@ async function studio(w, family, extra) {
     show: async (d) => { rev++; await w.js(`send({action:'show',rev:${rev},document:${JSON.stringify(d)}})`); return w.till('an answer', () => w.js(`ans(${rev})`), 10000); },
     parts: async () => { const p = await inside('({parts:boardDesign.parts(),places:boardDesign.places()})'); return { box: (n) => (p.parts.find((x) => x.part === n) || {}).rect, places: p.places, names: p.parts.map((x) => x.part) }; }
   };
+  // letters fitted once more can leave a few faint pixels at their edges on a
+  // gate, as two openings of the same gate do; what stays of a change is hundreds
+  const faint = family === 'gids' ? 24 : 0;
   s.home = w.keep(family + '-home', await w.still(true));
   s.back = async (what, box) => {
     await s.show(null); let n = -1;
-    await w.till(what + ' taken off leaves the board as it was', async () => { const p = await w.grab(); n = differ(s.home, p, box); return n === 0; }, 20000).catch(async () => { w.keep(family + '-left', await w.grab()); assert.fail(what + ' taken off leaves ' + n + ' pixels changed'); });
+    await w.till(what + ' taken off leaves the board as it was', async () => { const p = await w.grab(); n = differ(s.home, p, box); return n <= faint; }, 20000).catch(async () => { w.keep(family + '-left', await w.grab()); assert.fail(what + ' taken off leaves ' + n + ' pixels changed'); });
   };
   return s;
 }
 const middle = (b) => [b.x + b.w / 2, b.y + b.h / 2];
 
-test('the flight list: every change shows, reads back, and is gone again when it is taken off', { timeout: 280000 }, async (t) => {
+test('the flight list: every change shows, reads back, and is gone again when it is taken off', { timeout: 280000 * PACE }, async (t) => {
   const w = await open(t); if (!w) return;
   const s = await studio(w, 'fids'), p0 = await s.parts();
   assert.deepEqual(s.ready.changes, ['langs', 'font', 'theme', 'customColors', 'rowSize', 'band', 'logo', 'floor', 'floorPics', 'hideWeather', 'tickerMessages', 'dayNight', 'foot']);
@@ -354,7 +362,7 @@ test('the flight list: every change shows, reads back, and is gone again when it
   assert.deepEqual(w.errors, []);
 });
 
-test('the gate: the order of the boxes, the map, the background and an added picture', { timeout: 200000 }, async (t) => {
+test('the gate: the order of the boxes, the map, the background and an added picture', { timeout: 200000 * PACE }, async (t) => {
   const w = await open(t); if (!w) return;
   const s = await studio(w, 'gids', '&gate=4&scene=ad'), p0 = await s.parts();
   assert.deepEqual(s.ready.changes, ['langs', 'font', 'blocks', 'bg']);
@@ -392,7 +400,7 @@ test('the gate: the order of the boxes, the map, the background and an added pic
   assert.deepEqual(w.errors, []);
 });
 
-test('the baggage belt: the colours of the sign and the strip under its list', { timeout: 200000 }, async (t) => {
+test('the baggage belt: the colours of the sign and the strip under its list', { timeout: 200000 * PACE }, async (t) => {
   const w = await open(t); if (!w) return;
   const s = await studio(w, 'bids'), p0 = await s.parts(), own = { ...OWN, hdr: '#0a5c4a' };
   assert.deepEqual(s.ready.changes, ['langs', 'font', 'customColors', 'foot']);
@@ -414,7 +422,7 @@ test('the baggage belt: the colours of the sign and the strip under its list', {
   assert.deepEqual(w.errors, []);
 });
 
-test('on a TV: a published design plays, follows a new version without a reload, outlives a silent server, and leaves the usual board', { timeout: 200000 }, async (t) => {
+test('on a TV: a published design plays, follows a new version without a reload, outlives a silent server, and leaves the usual board', { timeout: 200000 * PACE }, async (t) => {
   const w = await open(t); if (!w) return;
   // the light behind the logo is measured at one of the board's own turns, up to
   // two seconds after its rows are there: done here at once, or a picture taken
@@ -440,7 +448,7 @@ test('on a TV: a published design plays, follows a new version without a reload,
   assert.deepEqual(w.errors, []);
 });
 
-test('what is added stays in its place and can be read: words on either side, dates, two clocks, a box behind', { timeout: 240000 }, async (t) => {
+test('what is added stays in its place and can be read: words on either side, dates, two clocks, a box behind', { timeout: 240000 * PACE }, async (t) => {
   const w = await open(t); if (!w) return;
   let s = await studio(w, 'fids');
   const cells = async (what, notes) => {
@@ -490,7 +498,7 @@ test('what is added stays in its place and can be read: words on either side, da
   assert.deepEqual(w.errors, []);
 });
 
-test('own colours are read on the ground they stand on, and what was corrected is said', { timeout: 240000 }, async (t) => {
+test('own colours are read on the ground they stand on, and what was corrected is said', { timeout: 240000 * PACE }, async (t) => {
   const w = await open(t); if (!w) return;
   const worst = async (s, sel, what) => {
     const all = await s.inside(INKS(sel)); assert.ok(all.length, what + ': words to read');
@@ -546,7 +554,7 @@ test('own colours are read on the ground they stand on, and what was corrected i
   assert.deepEqual(w.errors, []);
 });
 
-test('on a TV: a late answer changes nothing, a picture that is missing leaves no empty place and comes back', { timeout: 200000 }, async (t) => {
+test('on a TV: a late answer changes nothing, a picture that is missing leaves no empty place and comes back', { timeout: 200000 * PACE }, async (t) => {
   const w = await open(t); if (!w) return;
   t.after(() => { delete PICS.gone; delete PICS.away; delete PICS.never; });
   // an answer is waited for 20 seconds, six tenths of one once __hurry is set; the questions given up are counted
@@ -580,7 +588,7 @@ test('on a TV: a late answer changes nothing, a picture that is missing leaves n
 });
 
 // ── REPAIRS OF THE BOARD ITSELF, seen on boards with no design at all ───────
-test('the Earth comes back after the map and after the pictures, as often as it is asked for', { timeout: 160000 }, async (t) => {
+test('the Earth comes back after the map and after the pictures, as often as it is asked for', { timeout: 160000 * PACE }, async (t) => {
   const w = await open(t); if (!w) return;
   const s = await studio(w, 'fids');
   // on the screen: the planet drawn, the floor said to be up, nothing see-through
@@ -595,7 +603,7 @@ test('the Earth comes back after the map and after the pictures, as often as it 
   assert.deepEqual(w.errors, []);
 });
 
-test('the day and night schedule of an airport: light by day, dark by night, and light again, rows and lettering', { timeout: 120000 }, async (t) => {
+test('the day and night schedule of an airport: light by day, dark by night, and light again, rows and lettering', { timeout: 120000 * PACE }, async (t) => {
   const w = await open(t); if (!w) return;
   t.after(() => { delete RECORD.theme; delete RECORD.dayNight; });
   const ROWS = `(function(){var r=[].filter.call(document.querySelectorAll('#fidsTable tbody tr'),function(x){return !/row-(?!click)[a-z]/.test(x.className.replace('fids-row-clickable',''));}).slice(0,2);return JSON.stringify({theme:document.body.getAttribute('data-fids-theme'),light:document.body.classList.contains('fids-light-board'),rows:r.map(function(x){var d=x.querySelector('td.td-dest');return getComputedStyle(x).backgroundColor+' '+getComputedStyle(d).color;}),name:(document.querySelector('#fidsTable td.td-airline img[src*="wordmark"]').src.match(/-(light|dark)\\./)||[])[1]});})()`;
@@ -617,7 +625,7 @@ test('the day and night schedule of an airport: light by day, dark by night, and
   assert.deepEqual(w.errors, []);
 });
 
-test('an upright belt sign: the weather stays in its card and no column name runs into the next, in every pair tried', { timeout: 160000 }, async (t) => {
+test('an upright belt sign: the weather stays in its card and no column name runs into the next, in every pair tried', { timeout: 160000 * PACE }, async (t) => {
   const w = await open(t); if (!w) return;
   const usual = RECORD.langs, flights = FEED.flights;
   t.after(() => { RECORD.langs = usual; FEED.flights = flights; delete WX.apparent_temperature; });
@@ -647,7 +655,7 @@ test('an upright belt sign: the weather stays in its card and no column name run
   assert.deepEqual(w.errors, []);
 });
 
-test('an upright flight list: the aeroplane is on the screen, every status ends on one line, and no bar is left at the end of the date', { timeout: 160000 }, async (t) => {
+test('an upright flight list: the aeroplane is on the screen, every status ends on one line, and no bar is left at the end of the date', { timeout: 160000 * PACE }, async (t) => {
   const w = await open(t); if (!w) return;
   const usual = RECORD.langs; t.after(() => { RECORD.langs = usual; });
   await w.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1080, height: 1920, deviceScaleFactor: 1, mobile: false });
@@ -690,7 +698,7 @@ test('the weather icons of the belt sign have an edge on the white card of the d
 // ── THE PREVIEW ────────────────────────────────────────────────────────────
 // what a board asks about a flight, an aircraft or a position
 const LOOKUP = /^\w+ \/(flights|proxy|adsb|fararr|acinfo|opinfo|oskypos|oskywant|fltrack|aircrafts|yqm|wxmap)\b/;
-test('the preview: ten past ten with flights to match, nothing looked up, and the two languages alike', { timeout: 200000 }, async (t) => {
+test('the preview: ten past ten with flights to match, nothing looked up, and the two languages alike', { timeout: 200000 * PACE }, async (t) => {
   const w = await open(t); if (!w) return;
   // the list: one gone, one at its final call, one boarding, then the rest of the day
   let s = await studio(w, 'fids');
@@ -719,7 +727,7 @@ test('the preview: ten past ten with flights to match, nothing looked up, and th
   assert.deepEqual(w.asked.filter((x) => LOOKUP.test(x)), [], 'nothing is looked up'); assert.deepEqual(w.errors, []);
 });
 
-test('the preview of a gate: a still picture stands where the map is until its streets are there, and nothing is looked up', { timeout: 120000 }, async (t) => {
+test('the preview of a gate: a still picture stands where the map is until its streets are there, and nothing is looked up', { timeout: 120000 * PACE }, async (t) => {
   const w = await open(t); if (!w) return;
   const s = await studio(w, 'gids', '&gate=4&scene=ad');
   assert.match(await s.inside("document.querySelector('#gateView').textContent"), /11:10 ?am/i, 'the flight of the gate is of this morning');
@@ -766,7 +774,7 @@ async function preview(w, family, ap, extra) {
   await w.till(ap + ' ready', () => w.js("log.some(function(m){return m.event==='ready';})"));
   return (e) => w.js(`f.contentWindow.eval(${asCode(e)})`);
 }
-test('the examples of a preview are the flights of its airport, every row with its weather, and every address it asks is known', { timeout: 150000 }, async (t) => {
+test('the examples of a preview are the flights of its airport, every row with its weather, and every address it asks is known', { timeout: 150000 * PACE }, async (t) => {
   const w = await open(t); if (!w) return;
   const asked = await listen(w);
   const LIST = "JSON.stringify([].map.call(document.querySelectorAll('#fidsTable tbody tr'),function(r){var c=function(k){return (r.querySelector('td.td-'+k)||{}).textContent||'';};return [r.textContent,c('wx'),c('gate'),c('status')];}))";
@@ -808,7 +816,7 @@ test('the examples of a preview are the flights of its airport, every row with i
   assert.deepEqual(w.errors, []);
 });
 
-test('a TV never shows an example: the file is not asked for, with a design or without, and its own flights are what it shows', { timeout: 120000 }, async (t) => {
+test('a TV never shows an example: the file is not asked for, with a design or without, and its own flights are what it shows', { timeout: 120000 * PACE }, async (t) => {
   const w = await open(t); if (!w) return;
   const asked = await listen(w);
   w.design = { version: 1, document: design('fids', { theme: 'mist' }) };
@@ -828,7 +836,7 @@ test('a TV never shows an example: the file is not asked for, with a design or w
 });
 function all_examples(ap) { const o = Examples.of(ap); return [...new Set([...o.dep, ...o.arr].map((f) => f.flight))]; }
 
-test('Esc, undo and redo pressed while the picture has the focus reach the Studio, and no other key does', { timeout: 90000 }, async (t) => {
+test('Esc, undo and redo pressed while the picture has the focus reach the Studio, and no other key does', { timeout: 90000 * PACE }, async (t) => {
   const w = await open(t); if (!w) return;
   const s = await studio(w, 'fids'); await w.js('f.focus();log.length=0');
   const press = async (key, modifiers, more) => { const v = { Escape: 27 }[key] || key.toUpperCase().charCodeAt(0); for (const type of ['rawKeyDown', 'keyUp']) await w.cdp.send('Input.dispatchKeyEvent', { type, key, code: key.length === 1 ? 'Key' + key.toUpperCase() : key, windowsVirtualKeyCode: v, modifiers: modifiers || 0, ...more }); };

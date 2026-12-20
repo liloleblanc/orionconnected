@@ -30530,8 +30530,15 @@ function _clearBandPalette() {
 // logo URL. Extraction is async and only runs on a cache miss, so a warm
 // board paints the branded band on the first frame with no flash.
 var _bandPaletteBusy = {};
+// BOARD DESIGN HOOK (js/board-design.js): the band colour of a design, or
+// null. The search below goes on for nine seconds and the logo is read on
+// its own time: a design that came meanwhile keeps its band.
+function _fidsDesignBand() {
+  try { return (window.boardDesign && window.boardDesign.band()) || null; } catch (e) { return null; }
+}
 function _autoBandPalette(ap, _tries) {
   try {
+    if (_fidsDesignBand()) return;
     // The logo lives in the KV-backed airport config, not the static AP table,
     // and that config arrives asynchronously — on a cold load the banner is
     // styled before it lands. So when there is no logo yet, come back for it
@@ -30556,6 +30563,7 @@ function _autoBandPalette(ap, _tries) {
     if (cachedPal) { _applyBandPalette(cachedPal); return; }
     if (_bandPaletteBusy[ap]) return;
     _fidsLogoPaletteRead(ap, logo, function (pal) {
+      if (_fidsDesignBand()) return;
       if (!pal) { _clearBandPalette(); return; }
       _applyBandPalette(pal);
     });
@@ -32307,7 +32315,7 @@ function _applyBannerStyle(iata, screen) {
       // derived and cached per logo URL.
       var pal = null;
       // BOARD DESIGN HOOK: the band colour of the design of this TV comes first
-      try { pal = (window.boardDesign && window.boardDesign.band()) || null; } catch (eBd) {}
+      pal = _fidsDesignBand();
       if (!pal) { try { pal = JSON.parse(localStorage.getItem('fids_banner_palette_' + ap) || 'null'); } catch (e5) {} }
       // v24041 — a holiday look recolours the band through this same hook, so
       // the core still deepens both ends until white clears the silk.

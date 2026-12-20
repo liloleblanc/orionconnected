@@ -1418,8 +1418,7 @@
     function take(design) {
       if (worker && worker.family !== design.family) rest();
       return new Promise(function (give) {
-        const started = Date.now();
-        let quiet = null, end = null;
+        let started = Date.now(), quiet = null, end = null;
         const finish = function (html) {
           clearTimeout(quiet); clearTimeout(end);
           if (worker) worker.then = null;
@@ -1448,7 +1447,8 @@
           document.body.appendChild(made);
         }
         worker.then = function (m) {
-          if (m.event === 'ready') { worker.ready = true; ask(); }
+          // the wait for the Earth begins when its board is there, not before
+          if (m.event === 'ready') { worker.ready = true; started = Date.now(); ask(); }
           else if (m.event === 'refused') finish('');
           else if (worker.rev) settle();
         };

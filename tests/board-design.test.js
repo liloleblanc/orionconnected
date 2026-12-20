@@ -348,6 +348,26 @@ test('the TV, the pairing page and the tour stay on the board with the design in
   assert.match(lift(read('fids-current', 'rotate.html'), 'checkHome'), /if \(typeof doc\.boardDesign === 'string' && \/\^\[A-Za-z0-9_-\]\{3,64\}\$\/\.test\(doc\.boardDesign\)\) u \+= '&design=' \+ encodeURIComponent\(doc\.boardDesign\);\s*else if \(typeof doc\.design/);
 });
 
+test('the band colour of a design stays when the search for the colours of the airport logo ends after it', () => {
+  const start = (logo) => {
+    const s = { logo, design: null, timers: [], reads: [], did: [] };
+    const box = { window: { boardDesign: { band: () => s.design } }, setTimeout: (f) => { s.timers.push(f); },
+      _fidsAirportLogoUrl: () => s.logo, _fidsLogoPaletteCached: () => null, _fidsLogoPaletteRead: (ap, url, cb) => { s.reads.push(cb); },
+      _applyBandPalette: (p) => s.did.push(p), _clearBandPalette: () => s.did.push('usual'), _bandPaletteBusy: {} };
+    vm.createContext(box);
+    vm.runInContext(lift(CORE, '_fidsDesignBand') + lift(CORE, '_autoBandPalette') + '\nthis.go = _autoBandPalette;', box);
+    s.go = () => box.go('YQM'); s.run = () => { while (s.timers.length) s.timers.shift()(); };
+    return s;
+  };
+  const green = ['#0d423a', '#14665a', '#14665a', '#0d423a'], own = ['#111111', '#222222', '#333333', '#444444'];
+  // an airport with no logo: the search ends by giving the usual band back
+  let s = start(''); s.go(); s.run(); assert.deepEqual(s.did, ['usual']);
+  s = start(''); s.go(); s.timers.shift()(); s.design = green; s.run(); assert.deepEqual(s.did, [], 'a design came meanwhile');
+  // an airport with a logo: its colours are read on their own time
+  s = start('https://x.test/logo.png'); s.go(); s.reads[0](own); assert.deepEqual(s.did, [own]);
+  for (const read of [own, null]) { s = start('https://x.test/logo.png'); s.go(); s.design = green; s.reads[0](read); assert.deepEqual(s.did, [], 'read after the design: ' + read); }
+});
+
 test('who wins: the address, the own choice of the TV, the design, the airport, the usual', () => {
   const win = { location: { search: '' }, URLSearchParams }; win.window = win;
   vm.createContext(win); vm.runInContext(read('fids-current', 'js', 'board-strings.js'), win);
