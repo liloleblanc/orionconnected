@@ -350,6 +350,7 @@ const SAME_AS_ENGLISH = {
   'Terminal': { langs: ['fr', 'es', 'de', 'it', 'pt'], why: 'code: the word in each of these languages' },
   'Gate': { langs: ['de', 'it'], why: 'German and Italian airports say Gate' },
   'Boarding': { langs: ['de'], why: 'German airports say Boarding' },
+  'Check-in': { langs: ['de', 'it', 'pt'], why: 'German, Italian and Brazilian airports write Check-in' },
   'Zone': { langs: ['fr', 'de'], why: 'the French and German word' },
   'Zones': { langs: ['fr'], why: 'the French word' },
   'Date': { langs: ['fr'], why: 'the French word' },
@@ -436,10 +437,10 @@ const NATIVE_WORDS = {
     dollars: 'code: the French word (dollars WestJet)', destinations: 'code: the French word',
     taxi: 'code: the French word'
   },
-  de: { taxi: 'code: the German word', 'check-in': 'code: the word German airports use' },
-  it: { 'check-in': 'code: the word Italian airports use', king: 'code: the bed size as Italian hotels write it (king size)', taxi: 'code: the Italian word' },
+  de: { taxi: 'code: the German word' },
+  it: { king: 'code: the bed size as Italian hotels write it (king size)', taxi: 'code: the Italian word' },
   pt: {
-    'check-in': 'code: the word Brazilian airports use', site: 'code: the Brazilian word for a website', king: 'code: the bed size as Brazilian hotels write it',
+    site: 'code: the Brazilian word for a website', king: 'code: the bed size as Brazilian hotels write it',
     transfers: 'code: the word Brazilian airports use for airport transfers', resorts: 'code: the word Brazilian Portuguese uses'
   }
 };
