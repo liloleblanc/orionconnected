@@ -2532,7 +2532,7 @@
   // design of another kind plays on it (screenLineBefore in fids-proxy.js)
   function tvLine(code, raw) {
     const part = function (line) { return { board: String(line.board || ''), gate: String(line.gate || ''), belt: String(line.belt || ''), choices: line.choices && typeof line.choices === 'object' && !Array.isArray(line.choices) ? line.choices : null }; };
-    return Object.assign({ code: code, name: String(raw.name || code), airport: String(raw.airport || ''), design: String(raw.design || ''),
+    return Object.assign({ code: code, name: String(raw.name || code), airport: String(raw.airport || ''), design: String(raw.design || ''), designBase: String(raw.designBase || ''),
       before: raw.before && BOARD_WORDS[raw.before.board] ? part(raw.before) : null }, part(raw));
   }
   // the TV without its design, as the server is asked for it: the board and
@@ -2597,7 +2597,7 @@
           '<span class="family-chip">' + escapeHTML((Schema.DISPLAY_FAMILIES[screen.board] || { label: screen.board }).label) + '</span>' +
           (screen.design ? '<span class="status-chip is-online"><i></i>Studio design</span>' : '<span class="status-chip is-legacy"><i></i>Normal board</span>') +
           '<span class="display-actions"><label class="design-pick">Design ' + select + '</label>' +
-          (screen.design ? '<a class="player-link" href="' + escapeHTML(playAddress(screen.design, chosen ? chosen.family : screen.board, chosen ? chosen.base : '')) + '" target="_blank" rel="noopener">▶ Look</a>' : '') +
+          (screen.design ? '<a class="player-link" href="' + escapeHTML(playAddress(screen.design, chosen ? chosen.family : screen.board, chosen ? chosen.base : screen.designBase, screen.gate)) + '" target="_blank" rel="noopener">▶ Look</a>' : '') +
           '</span></div>';
       }).join('');
       view.innerHTML = sectionShell('Displays', 'The TVs of ' + iata + ' in the Screens list, and what each one plays. A TV takes a new Design within about a minute.', '<button class="section-button" id="displaysRefresh">↻ Refresh</button>') +
@@ -2925,9 +2925,7 @@
 
   function makeNew(family, blank) {
     const kind = KINDS.find(function (item) { return item.family === family; });
-    const asked = new URLSearchParams(location.search);
-    const gate = String(asked.get('gate') || '').toUpperCase();
-    const wanted = blank ? 'Empty screen' : family === 'gids' && asked.get('from') === 'gids' && /^[A-Z]?[0-9]{1,3}[A-Z]?$/.test(gate) ? 'Gate ' + gate : kind.label;
+    const wanted = blank ? 'Empty screen' : family === 'gids' && gateAsked() ? 'Gate ' + gateAsked() : kind.label;
     startFresh(startDocument(family, blank, freshName(wanted, yourDesigns().map(function (entry) { return entry.name; }))));
     showView(blank || !Boards.isBoard(documentModel) ? rememberedView() : 'simple');
   }
@@ -4020,13 +4018,18 @@
     });
   }
 
-  // where a published design is looked at: the board itself, or the player
-  function playAddress(id, family, base) {
+  // where a published design is looked at: the board itself (a gate at its
+  // gate), or the player for the kinds that the Studio draws
+  function playAddress(id, family, base, gate) {
     const asked = '?ap=' + encodeURIComponent(airportContext.iata) + '&design=' + encodeURIComponent(id);
-    return base === 'board' && Boards.FAMILIES.indexOf(family) !== -1 ? '../' + family + asked : 'player.html' + asked;
+    if (base !== 'board' || Boards.FAMILIES.indexOf(family) === -1) return 'player.html' + asked;
+    return '../' + family + asked + (family === 'gids' && gate ? '&gate=' + encodeURIComponent(gate) : '');
   }
-  function lookAddress(gate) {
-    return playAddress(documentModel.id, documentModel.family, documentModel.base) + (onBoard() && documentModel.family === 'gids' && gate ? '&gate=' + encodeURIComponent(gate) : '');
+  function lookAddress(gate) { return playAddress(documentModel.id, documentModel.family, documentModel.base, gate); }
+  // the gate of the board the Studio was opened from, or ''
+  function gateAsked() {
+    const asked = new URLSearchParams(location.search), gate = String(asked.get('gate') || '').toUpperCase();
+    return asked.get('from') === 'gids' && /^[A-Z]?[0-9]{1,3}[A-Z]?$/.test(gate) ? gate : '';
   }
 
   // Done, with the way back beside it: the TV's line from before, its gate,
@@ -4056,7 +4059,7 @@
       if (!ok) { if (tab) tab.close(); notPublished(again); return; }
       if (!tab) { again('The browser stopped the new tab. Allow new tabs for this page, then try again.'); return; }
       try { tab.opener = null; } catch (error) {}
-      tab.location.href = new URL(lookAddress(), location.href).href;
+      tab.location.href = new URL(lookAddress(gateAsked()), location.href).href;
       easyWindow('It is in the new tab', '<p>Press F11 there for the whole screen, or Control, Command and F on a Mac.</p>', [['Close', function () { easyClose(); if (view === 'start') renderStart(); }, 'go']]);
     });
   }

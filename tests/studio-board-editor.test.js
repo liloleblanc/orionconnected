@@ -161,6 +161,13 @@ test('the usual of an airport is read from its settings; in Quebec French comes 
   assert.equal(Board.usualOf('fids', 'YQM', null, Strings).langs.length, 2, 'settings that cannot be read are no reason to stop');
 });
 
+test('the colour sets of an airport: each look once, each with a name of its own', () => {
+  const full = (colors) => ({ bg: colors.bg });
+  const sets = [['Harbour', '#000001'], ['Custom 3', '#000002'], ['', '#000003'], ['harbour', '#000004'], ['Set 2', '#000005'], ['Harbour', '#000001'], [undefined, '#000006'], ['YQM', '#000007']].map(([name, bg]) => ({ name, colors: { bg } }));
+  assert.deepEqual(Board.colourSets(sets, full).map((x) => x.name), ['Harbour', 'Set 1', 'Set 3', 'harbour 2', 'Set 2', 'Set 4', 'YQM']);
+  assert.deepEqual(Board.colourSets([], full), []);
+});
+
 // ═══ THE PAGE ═════════════════════════════════════════════════════════════
 
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.woff2': 'font/woff2', '.json': 'application/json', '.mp4': 'video/mp4' };
@@ -170,6 +177,7 @@ const LIBRARY = { items: [['sea', 'Sea'], ['hills', 'Hills'], ['mark', 'Mark']].
 const RECORD = {
   iata: 'YQM', updatedAt: 1, langs: ['en', 'fr'], theme: 'custom', customColors: { bg: '#0054a3', rowOdd: '#0b0236', rowEven: '#00285c', text: '#f2f2f2', hdrText: '#ffffff' }, font: 'ac-nord-display-bold', logoSize: 'medium',
   presets: [{ id: 'a', name: 'Harbour', colors: { bg: '#0c2a26', rowOdd: '#0f3b34', rowEven: '#14493f', text: '#f3f7f2', hdrText: '#ffffff' } }]
+    .concat(Array.from({ length: 17 }, (x, i) => ({ id: 'n' + i, name: i % 2 ? 'Custom ' + i : '', colors: { bg: '#0c2a' + (30 + i), rowOdd: '#0f3b34', rowEven: '#14493f', text: '#f3f7f2', hdrText: '#ffffff' } })))
 };
 const SCREENS = { HALL22: { name: 'Departures hall', airport: 'YQM', board: 'fids', gate: '' }, GATE44: { name: 'Gate 4', airport: 'YQM', board: 'gids', gate: '4' } };
 
@@ -484,6 +492,22 @@ test('the editor of the real boards, in a browser', { timeout: 420000 }, async (
     await s.home();
   });
 
+  await t.test('the colour sets of the airport: the first ones without a long scroll, the rest behind Show all, the one in use in sight', async () => {
+    await s.fresh(); await s.make('fids');
+    await s.part('Colours'); await s.press('My own colours');
+    const tiles = () => s.js(`[].map.call(document.querySelectorAll('dialog[open] .board-tile'),function(b){return [b.textContent,b.getAttribute('aria-pressed')==='true'];})`);
+    await s.press('Colour sets saved for YQM'); await s.window('Harbour');
+    let now = await tiles();
+    assert.deepEqual(now.map((x) => x[0]), ['Harbour'].concat(Array.from({ length: 11 }, (x, i) => 'Set ' + (i + 1))));
+    assert.ok(await s.js(`(function(b){return b.scrollHeight-b.clientHeight<2;})(document.querySelector('#easyDialogBody'))`), 'nothing to scroll');
+    await s.press('Show all 18', 'dialog[open]'); now = await tiles();
+    assert.equal(now.length, 18); assert.equal(now[17][0], 'Set 17'); assert.equal(await s.js(`[].some.call(document.querySelectorAll('dialog[open] button'),function(b){return /Show all/.test(b.textContent);})`), false);
+    await s.press('Set 17', 'dialog[open]'); assert.equal((await s.now()).changes.customColors.bg, '#0c2a46');
+    await s.press('Colour sets saved for YQM'); await s.window('Harbour');
+    assert.deepEqual((await tiles()).filter((x) => x[1]), [['Set 17', true]], 'the one in use is shown first'); assert.equal((await tiles()).length, 12);
+    await s.press('Cancel', 'dialog[open]'); await s.home();
+  });
+
   await t.test('the Earth is back when the map or a picture is undone, on the picture and in the small ones', async () => {
     await s.fresh(); await s.make('fids');
     const earth = () => s.till('the Earth', () => s.js(`(function(){var all=document.querySelectorAll('.board-frame iframe');return all.length===1&&!!all[0].contentDocument.querySelector('#ocFloor.ready > canvas');})()`));
@@ -768,6 +792,31 @@ test('the editor of the real boards, in a browser', { timeout: 420000 }, async (
     assert.equal(await s.js(`[].filter.call(document.querySelectorAll('dialog[open] a'),function(a){return /Look at it/.test(a.textContent);})[0].getAttribute('href')`), '../gids?ap=YQM&design=' + doc.id + '&gate=4');
     await s.press('Close', 'dialog[open]'); await s.home();
     await s.till('its card says so', () => s.js(`/On TV/.test(document.querySelector('#easyDesigns').innerText)`));
+  });
+
+  await t.test('every link to a published design made on a board opens that board, a gate at its gate; the player is for the other kinds', async () => {
+    const design = s.screen('GATE44').design, there = '../gids?ap=YQM&design=' + design;
+    assert.equal(s.screen('GATE44').designBase, 'board');
+    const old = Schema.newDocument({ airport: AIR, family: 'checkin', name: 'Desk', id: 'the-desk' });
+    old.modules = old.modules.filter((m) => m.type === 'flight-assignment');
+    for (const [m, at, body] of [['PUT', '', { document: old }], ['POST', '/publish', undefined]]) { const r = await s.call(m, '/api/studio/designs/YQM/the-desk' + at, body, 'Bearer ' + s.token); assert.equal(r.status, 200, JSON.stringify(r.json)); }
+    await s.fresh();
+    await s.js(`localStorage.setItem('orion_studio_documents:v1:yqm',${JSON.stringify(JSON.stringify({ 'the-desk': old }))})`); await s.go();
+    await s.till('its card', () => s.js(`!!document.querySelector('[data-open="the-desk"]')`)); await s.js(`document.querySelector('[data-open="the-desk"]').click()`);
+    await s.till('the panel', () => s.js(`/More tools/.test(document.querySelector('#easyPanel').innerText)`)); await s.press('More tools', '#easyPanel');
+    const links = async (section) => { await s.js(`document.querySelector('.rail-item[data-section="${section}"]').click()`); return s.till('the links of ' + section, async () => { const all = await s.js(`[].map.call(document.querySelectorAll('#studioSectionView a[href]'),function(a){return a.getAttribute('href');})`); return all.length ? all : null; }); };
+    assert.deepEqual((await links('displays')).filter((x) => x.includes(design)), [there + '&gate=4'], 'the list of the TVs');
+    const list = await links('templates');
+    assert.ok(list.includes(there), JSON.stringify(list)); assert.ok(list.includes('player.html?ap=YQM&design=the-desk'), 'a check-in design plays in the player');
+    assert.equal(list.filter((x) => /player/.test(x)).length, list.filter((x) => !/^\.\.\/(fids|gids|bids)\?/.test(x)).length);
+    // on this computer, opened from a gate board: the new tab shows that gate
+    await s.js(`document.querySelector('#studioSimple').click()`); await s.home();
+    await s.js(`history.replaceState(null,'','?ap=YQM&from=gids&gate=3')`); await s.make('gids');
+    await s.js(`window.__tab={closed:false,close:function(){},location:{href:''}};window.open=function(){return window.__tab;};1`);
+    await s.press('Put it on a TV', '.easy-bar'); await s.window('Just show it on this computer'); await s.press('Just show it on this computer', 'dialog[open]'); await s.window('It is in the new tab');
+    const went = new URL(await s.js('window.__tab.location.href'));
+    assert.deepEqual([went.pathname, went.search], ['/gids', '?ap=YQM&design=' + (await s.mine()).id + '&gate=3']);
+    await s.press('Close', 'dialog[open]'); await s.home();
   });
 
   await t.test('an older design says so in small letters, opens as before with all its tools, and is never turned into the new kind', async () => {

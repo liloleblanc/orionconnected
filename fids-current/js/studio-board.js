@@ -271,6 +271,28 @@
     };
   }
 
+  // The colour sets an airport saved, each look once and each with a name of
+  // its own: one with no name is Set 1, Set 2; the second YQM is YQM 2.
+  const SETS_SHOWN = 12;
+  function colourSets(sets, full) {
+    const seen = {}, named = {};
+    const list = sets.map(function (set) { return { name: String(set.name || '').trim(), paint: full(set.colors) }; }).filter(function (set) {
+      const key = JSON.stringify(set.paint);
+      if (seen[key]) return false;
+      if (/^Custom \d/.test(set.name)) set.name = '';
+      named[set.name.toLowerCase()] = (seen[key] = 1);
+      return true;
+    });
+    const used = {};
+    const free = function (name, number, taken) { while (taken[(name + ' ' + number).toLowerCase()]) number += 1; return name + ' ' + number; };
+    list.forEach(function (set) {
+      if (!set.name) set.name = free('Set', 1, named);
+      else if (used[set.name.toLowerCase()]) set.name = free(set.name, 2, named);
+      used[set.name.toLowerCase()] = named[set.name.toLowerCase()] = 1;
+    });
+    return list;
+  }
+
   // the colours of a design, all of them, as its board shows them by day
   function paintOf(doc, usual) {
     const c = doc.changes;
@@ -1095,10 +1117,17 @@
         done();
       },
       sets: function () {
-        const seen = {};
-        const list = facts().sets.map(function (set) { return { name: String(set.name || ''), paint: fullPaint(doc().family, set.colors, paintOf(doc(), facts())) }; }).filter(function (set) { const key = JSON.stringify(set.paint); if (seen[key]) return false; seen[key] = 1; return true; });
-        host.window('Colour sets saved for ' + iata, '<div class="board-tiles is-sets">' + list.map(function (set, index) { return tile('set', String(index), paintPicture(set.paint), /^Custom \d/.test(set.name) || !set.name ? 'No name' : set.name, same(set.paint, doc().changes.customColors)); }).join('') + '</div>', [['Cancel', host.close]]);
-        $$('#easyDialogBody [data-act="set"]').forEach(function (button) { button.addEventListener('click', function () { host.close(); setColours(list[Number(button.dataset.value)].paint); done(); }); });
+        const list = colourSets(facts().sets, function (colors) { return fullPaint(doc().family, colors, paintOf(doc(), facts())); });
+        const used = function (set) { return same(set.paint, doc().changes.customColors); };
+        // the set in use is always among the first ones shown
+        const at = list.findIndex(used);
+        if (at >= SETS_SHOWN) list.unshift(list.splice(at, 1)[0]);
+        const draw = function (all) {
+          host.window('Colour sets saved for ' + iata, '<div class="board-tiles is-sets">' + (all ? list : list.slice(0, SETS_SHOWN)).map(function (set, index) { return tile('set', String(index), paintPicture(set.paint), set.name, used(set)); }).join('') + '</div>',
+            [['Cancel', host.close]].concat(all || list.length <= SETS_SHOWN ? [] : [['Show all ' + list.length, function () { draw(true); }]]));
+          $$('#easyDialogBody [data-act="set"]').forEach(function (button) { button.addEventListener('click', function () { host.close(); setColours(list[Number(button.dataset.value)].paint); done(); }); });
+        };
+        draw(false);
       },
       rowSize: function (value) { choose('rowSize', value, facts().rowSize); },
       font: function (value) { choose('font', value, facts().font); },
@@ -1492,6 +1521,7 @@
   }
 
   return {
+    colourSets,
     FAMILIES, KEYS, PLACES, MOST, LOOKS, BELT_LOOKS, LETTERS, MESSAGES, PARTS, PAGES, COLOUR_KEYS,
     isBoard, normalize, newDocument, lookKey, changed, setChange, tidyChanges, tidyModules, picture, libraryId, fitFor, freePlaces, startFor, swapFor, moveTo, fits, mostLetters, longest,
     usualOf, paintOf, oldFloor, beltOfList, apart, readable, noteWords, refusedLine, shownDocument, partAt, editor, frozen

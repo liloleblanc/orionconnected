@@ -877,6 +877,37 @@ test('a TV that plays a design of another kind is its own board again after it: 
   assert.equal('before' in three.w.screen('BAGS22'), false);
 });
 
+test('a TV that gets its earlier board back keeps nothing of the design: no design, no designBase, no line from before', async () => {
+  const onBoard = (id, family) => ({ ...design(id, family), base: 'board', changes: { v: 1, langs: ['fr', 'en'] }, modules: [], scenes: [] });
+  const choices = { langs: ['fr', 'en'], blocks: { aircraft: true, media: true, map: false } };
+  const start = async () => {
+    const w = await world(), token = await w.token('yqm');
+    await saveAndPublish(w, 'yqm', onBoard('hall-sea', 'fids')); await saveAndPublish(w, 'yqm', onBoard('gate-sea', 'gids'));
+    const put = async (id, body) => { const r = await w.call('PUT', '/api/screens/' + id, body, token); assert.equal(r.status, 200, JSON.stringify(r.json)); };
+    // a gate TV that plays a flight list, and one that plays a design of its own kind
+    await put('GATE44', { name: 'Gate 4', airport: 'YQM', board: 'gids', gate: '4', choices });
+    await put('GATE44', { name: 'Gate 4', airport: 'YQM', board: 'fids', gate: '', design: 'hall-sea' });
+    await put('GATE33', { name: 'Gate 3', airport: 'YQM', board: 'gids', gate: '3', design: 'gate-sea' });
+    const has = w.screen('GATE44'); assert.deepEqual([has.board, has.design, has.designBase, has.before], ['fids', 'hall-sea', 'board', { board: 'gids', gate: '4', choices }]);
+    assert.equal(w.screen('GATE33').designBase, 'board');
+    return { w, put, token };
+  };
+  const clean = async (w, id, line, how) => {
+    const { claimedAt, updatedAt, updatedBy, ...rest } = w.screen(id); assert.deepEqual(rest, line, how);
+    const read = (await w.call('GET', '/api/screens/' + id)).json;
+    for (const key of ['design', 'designBase', 'before']) { assert.equal(key in w.screen(id), false, how + ': ' + key + ' is kept'); assert.equal(read[key], undefined, how + ': ' + key + ' is read out'); }
+  };
+  const gate4 = { name: 'Gate 4', airport: 'YQM', board: 'gids', gate: '4', choices }, gate3 = { name: 'Gate 3', airport: 'YQM', board: 'gids', gate: '3' };
+  // the designs are deleted (screenWithoutDesign)
+  const one = await start();
+  for (const id of ['hall-sea', 'gate-sea']) assert.equal((await one.w.call('DELETE', at(id), undefined, one.token)).status, 200);
+  await clean(one.w, 'GATE44', gate4, 'deleted'); await clean(one.w, 'GATE33', gate3, 'deleted, its own kind');
+  // the normal board is put back by a page
+  const two = await start();
+  await two.put('GATE44', { name: 'Gate 4', airport: 'YQM', board: 'gids', gate: '4', design: null }); await two.put('GATE33', { name: 'Gate 3', airport: 'YQM', board: 'gids', gate: '3', design: '' });
+  await clean(two.w, 'GATE44', gate4, 'put back'); await clean(two.w, 'GATE33', gate3, 'put back, its own kind');
+});
+
 test('the counters of a check-in design: 1 to 99, twelve at most, and the closed ones', async () => {
   const w = await world();
   const admin = await w.token('admin');
