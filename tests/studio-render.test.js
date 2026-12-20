@@ -17,7 +17,7 @@ const ROOT = path.join(__dirname, '..');
 const read = (file) => fs.readFileSync(path.join(ROOT, file), 'utf8');
 const SHARED = {};
 vm.runInNewContext(read('fids-current/js/shared-names.js'), { window: SHARED });
-const AIRLINE_TABLES = ['FIDS_SHARED_AIRLINE', 'FIDS_SHARED_TILE', 'FIDS_SHARED_EMBLEM'];
+const AIRLINE_TABLES = ['FIDS_SHARED_AIRLINE', 'FIDS_SHARED_TILE', 'FIDS_SHARED_EMBLEM', 'FIDS_SHARED_WORDMARK', 'FIDS_SHARED_CITY', 'FIDS_SHARED_SUBLINE'];
 for (const name of AIRLINE_TABLES) globalThis[name] = SHARED[name];
 
 // A table of fids-core.js as it is written there: the object literal, cut at
@@ -368,29 +368,36 @@ function desk(props, overrides) {
 }
 const flightsOf = (part) => [...part.matchAll(/data-field="flight" data-fit data-fit-group="[^"]*:flight">([^<]*)</g)].map((m) => m[1]);
 
-test('check-in: the airline that was picked, by the logo and name of the boards; none picked is the airport, and never an airline nobody chose', () => {
+test('check-in: the airline that was picked, by the art and name of the boards; none picked is the airport, and never an airline nobody chose', () => {
   const ac = desk({ 'airline-brand': { airline: 'ac' } });
-  assert.match(ac.part('airline-brand'), /<img src="\/logos\/airline-tiles\/ACA-black\.svg"/);
-  assert.match(ac.part('airline-brand'), />AIR CANADA</);
-  assert.deepEqual(flightsOf(ac.part('flight-assignment')), ['AC 1983', 'AC 7995', 'AC 8001', 'AC 8002'], 'its own flights, four at most');
+  assert.match(ac.part('airline-brand'), /<img class="ck-letters" src="\/logos\/airlines\/star-lockups\/AC\.svg"/, 'the lettering of the gate sign');
+  assert.match(ac.part('airline-brand'), />AIR CANADA</, 'and its name, for when the picture does not load');
+  assert.deepEqual(flightsOf(ac.part('flight-assignment')), ['AC1983', 'AC7995', 'AC8001', 'AC8002', 'AC8003'], 'its own flights, as many as stand there');
+  // an emblem beside the lettering, or the lettering alone where it is the whole mark
+  const ws = desk({ 'airline-brand': { airline: 'WS' } }).part('airline-brand');
+  assert.ok(ws.includes('class="ck-mark" src="' + SHARED.FIDS_SHARED_EMBLEM.WS + '"') && ws.includes('class="ck-letters" src="' + SHARED.FIDS_SHARED_WORDMARK.WS[0] + '"'));
+  const pd = desk({ 'airline-brand': { airline: 'PD' } }).part('airline-brand');
+  assert.ok(pd.includes(SHARED.FIDS_SHARED_WORDMARK.PD[0])); assert.doesNotMatch(pd, /ck-mark/);
   const all = desk({});
-  assert.doesNotMatch(all.html, /AIR CANADA/i);
-  assert.match(all.part('airline-brand'), /Greater Moncton Roméo LeBlanc International Airport/);
-  assert.doesNotMatch(all.part('airline-brand'), /<img/);
-  assert.deepEqual(flightsOf(all.part('flight-assignment')), ['WS 3355', 'AC 1983', 'PD 2294', 'AC 7995']);
-  // an older design holds a name: it is shown as typed, with the flights of the airline it names
+  assert.doesNotMatch(all.part('airline-brand'), /AIR CANADA|ck-art|ck-tab/i);
+  assert.match(all.part('airline-brand'), /class="ck-head is-airport/);
+  assert.match(all.part('airline-brand'), /aria-label="[^"]*Greater Moncton Roméo LeBlanc International Airport[^"]*"><img src="\/logos\/airports\/mark-CYQM-colour\.svg"/);
+  assert.deepEqual(flightsOf(all.part('flight-assignment')).slice(0, 4), ['3355', '1983', '2294', '7995'], 'beside its airline a number has no code, as on the departures list');
+  for (const code of ['WS', 'AC', 'PD']) assert.ok(all.part('flight-assignment').includes('src="' + SHARED.FIDS_SHARED_WORDMARK[code][1] + '"') || all.part('flight-assignment').includes('src="' + SHARED.FIDS_SHARED_WORDMARK[code][0] + '"'), code);
+  // an older design holds a name: the airline it names, with its art and its flights
   const named = desk({ 'airline-brand': { airline: 'WestJet' } });
   assert.match(named.part('airline-brand'), />WestJet</);
-  assert.deepEqual(flightsOf(named.part('flight-assignment')), ['WS 3355']);
+  assert.ok(named.part('airline-brand').includes(SHARED.FIDS_SHARED_WORDMARK.WS[0]));
+  assert.match(named.part('flight-assignment'), /class="ck-flights is-cards"[\s\S]*WS3355/);
   const typed = desk({ 'airline-brand': { airline: 'Counter A & B' } });
-  assert.match(typed.part('airline-brand'), />Counter A &amp; B</);
-  assert.equal(flightsOf(typed.part('flight-assignment')).length, 4, 'a name no airline has takes no flight off');
+  assert.match(typed.part('airline-brand'), /class="ck-art no-art"><b class="ck-name"[^>]*>Counter A &amp; B</);
+  assert.ok(flightsOf(typed.part('flight-assignment')).length >= 4, 'a name no airline has takes no flight off');
   // a code the boards have no name for is never shown bare
   const odd = desk({ 'airline-brand': { airline: 'Q9' } });
   assert.doesNotMatch(odd.part('airline-brand'), /Q9/);
   assert.match(odd.part('airline-brand'), /Greater Moncton/);
   // the part itself may name another airline than the header
-  assert.deepEqual(flightsOf(desk({ 'airline-brand': { airline: 'AC' }, 'flight-assignment': { airline: 'PD' } }).part('flight-assignment')), ['PD 2294']);
+  assert.match(desk({ 'airline-brand': { airline: 'AC' }, 'flight-assignment': { airline: 'PD' } }).part('flight-assignment'), />PD2294</);
   // a word about the flight tells of the airline on the screen
   const words = desk({ 'airline-brand': { airline: 'PD' }, 'passenger-message': { title: Object.fromEntries(NINE.map((l) => [l, '{flight.flight}'])) } });
   assert.match(words.part('passenger-message'), />PD 2294</);
@@ -399,9 +406,9 @@ test('check-in: the airline that was picked, by the logo and name of the boards;
 test('check-in: each flight has its time in the language, its gate once known and its status in the words of the boards; none left says so in all nine', () => {
   const de = desk({ 'airline-brand': { airline: 'AC' } }, { language: 'de' }).part('flight-assignment');
   assert.match(de, /05:30/); assert.match(de, /Pünktlich/); assert.match(de, /Annulliert/);
-  assert.match(de, />Toronto</, 'the city without its code');
-  const gates = [...de.matchAll(/<span class="fx-gate" data-field="gate"[^>]*>([^<]*)</g)].map((m) => m[1]);
-  assert.deepEqual(gates, ['Gate 4', '', 'Gate 1', 'Gate 1'], 'no dash where no gate is known');
+  assert.match(de, /<span class="ck-city">Toronto<\/span><small class="ck-sub"><i>·<\/i> Pearson<\/small><span class="ck-code"><i>\|<\/i> YYZ</, 'the city, its airport and its code, as on the departures list');
+  const gates = [...de.matchAll(/<span class="ck-gate[^"]*" data-field="gate"[^>]*>([^<]*)</g)].map((m) => m[1]);
+  assert.deepEqual(gates, ['4', '—', '1', '1', '1'], 'the dash of the boards where no gate is known');
   for (const language of NINE) {
     const none = desk({ 'airline-brand': { airline: 'TS' } }, { language }).part('flight-assignment');
     assert.ok(none.includes(Strings.bs('appNoDep', language)), language);
@@ -410,40 +417,41 @@ test('check-in: each flight has its time in the language, its gate once known an
     assert.ok(down.includes(Strings.bs('feedUnavailable', language)), language + ': a feed that cannot be read is said so');
   }
   const early = desk({}, { rowsPending: true, rows: { departures: [], arrivals: [] } }).part('flight-assignment');
-  assert.doesNotMatch(early, /fx-empty/, 'nothing is said before the rows are in');
-  // an airline without a logo is named beside its number, on a screen of all the airlines
-  const bare = Object.keys(SHARED.FIDS_SHARED_AIRLINE).find((c) => /^[A-Z]{2}$/.test(c) && !SHARED.FIDS_SHARED_TILE[c] && !SHARED.FIDS_SHARED_EMBLEM[c]);
-  const rows = { departures: [[bare + ' 12', 'Gander (YQX)', '1', '5:30 AM', 'On time']], arrivals: [] };
+  assert.match(early, /class="ck-flights is-waiting" style="[^"]*"><\/div>/, 'nothing is said before the rows are in');
+  // an airline without lettering is named beside its number, on a screen of all the airlines
+  const bare = Object.keys(SHARED.FIDS_SHARED_AIRLINE).find((c) => /^[A-Z]{2}$/.test(c) && !SHARED.FIDS_SHARED_TILE[c] && !SHARED.FIDS_SHARED_EMBLEM[c] && !SHARED.FIDS_SHARED_WORDMARK[c]);
+  const rows = { departures: [[bare + ' 12', 'Gander (YQX)', '1', '5:30 AM', 'On time'], HALL[0]], arrivals: [] };
   assert.ok(desk({}, { rows }).part('flight-assignment').includes('>' + SHARED.FIDS_SHARED_AIRLINE[bare] + '<'));
 });
 
 test('check-in: the counters that were given, open or closed as staff set them, in all nine languages', () => {
-  const cells = (part) => [...part.matchAll(/<div class="ck-counter is-(open|closed)"[^>]*><b>(\d+)<\/b><small>([^<]*)</g)].map((m) => m.slice(1));
+  const cells = (part) => [...part.matchAll(/<div class="ck-counter is-(open|closed)"><b>(\d+)<\/b><small[^>]*>([\s\S]*?)<\/small>/g)].map((m) => [m[1], m[2], m[3].replace(/<[^>]*>/g, '')]);
   for (const language of NINE) {
     const open = Strings.bs('counterOpen', language), shut = Strings.bs('counterClosed', language);
     assert.ok(shut && shut !== open && (language === 'en' || shut !== 'Closed'), language);
-    const part = desk({ 'counter-status': { counterFrom: 9, counterTo: 11, closedCounters: [10, 40] } }, { language }).part('counter-status');
+    const part = desk({ 'counter-status': { counterFrom: 9, counterTo: 11, closedCounters: [10, 40] } }, { language, languages: [language] }).part('counter-status');
     assert.deepEqual(cells(part), [['open', '9', open], ['closed', '10', shut], ['open', '11', open]], language);
   }
   assert.equal(cells(desk({ 'counter-status': { counters: 3 } }).part('counter-status')).length, 3, 'the count of an older design');
   const twelve = desk({ 'counter-status': { counterFrom: 1, counterTo: 12 } }).part('counter-status');
-  assert.match(twelve, /class="ck-counters is-low" style="grid-template-columns:repeat\(6,/, 'twelve stand in two lines');
+  assert.match(twelve, /class="ck-counters is-foot is-low" style="[^"]*grid-template-columns:repeat\(6,/, 'twelve stand in two lines');
   // the header says the same counters, never 01 to 04 by itself
   assert.match(desk({ 'counter-status': { counterFrom: 9, counterTo: 11 } }).part('airline-brand'), /9–11/);
   assert.doesNotMatch(desk({ 'counter-status': { counterFrom: 9, counterTo: 9 } }).part('airline-brand'), /ck-range/);
+  assert.doesNotMatch(desk({}).part('airline-brand'), /ck-range/);
 });
 
 test('check-in: no waiting time that nobody measured: a TV shows the words staff typed or nothing, and only the editor shows the place', () => {
   const bare = desk({});
-  assert.equal(bare.part('queue-guidance').replace(/^[^>]*>/, '').replace(/<\/div>[\s\S]*$/, ''), '', 'nothing is drawn');
+  assert.ok(!bare.html.includes('data-module-type="queue-guidance"'), 'nothing is drawn');
   assert.doesNotMatch(bare.html, /minute|2 hours/i);
   const typed = desk({ 'queue-guidance': { body: Object.fromEntries(NINE.map((l) => [l, 'Bags here ' + l])) } }, { language: 'fr' });
-  assert.match(typed.part('queue-guidance'), /Bags here fr/);
+  assert.match(typed.part('queue-guidance'), /Bags here en[\s\S]*Bags here fr/, 'in the two languages of the screen');
   // a preview that is not the editor (the state thumbnails, the full screen) is as the TV
-  assert.doesNotMatch(desk({}, { strictWords: false }).part('queue-guidance'), /mod-band/);
+  assert.ok(!desk({}, { strictWords: false }).html.includes('data-module-type="queue-guidance"'));
   const editor = desk({}, { strictWords: false, editing: true }).part('queue-guidance');
   assert.match(editor, /ck-example/);
-  assert.doesNotMatch(/data-fit>([^<]*)</.exec(editor)[1], /\d/, 'and no number there either');
+  assert.doesNotMatch(editor.slice(editor.indexOf('ck-half')).replace(/<[^>]*>/g, '').slice(0, 80), /\d/, 'and no number there either');
 });
 
 test('a part that is picked stays where it is in the pile: its frame is above the picture, not the part', () => {
@@ -508,7 +516,7 @@ test('Surface is behind words and a clock too, and is offered only for the parts
 
 test('a French screen writes the airport in French, from the store of the boards; a name of its own stays', () => {
   const doc = Schema.newDocument({ family: 'checkin' });
-  const draw = (language, name) => Render.canvasHTML(doc, context({ family: 'checkin', language, airport: { id: 'yqm', iata: 'YQM', name: name || Strings.bs('apHdrYQM', 'en') } }));
+  const draw = (language, name) => Render.canvasHTML(doc, context({ family: 'checkin', language, languages: [language], airport: { id: 'yqm', iata: 'YQM', name: name || Strings.bs('apHdrYQM', 'en') } }));
   for (const lang of NINE) assert.ok(draw(lang).includes(Render.escapeHTML(Strings.bs('apHdrYQM', lang))), lang);
   assert.ok(!draw('fr').includes(Strings.bs('apHdrYQM', 'en')));
   assert.ok(draw('fr', 'Moncton Flight College').includes('Moncton Flight College'));
@@ -519,7 +527,7 @@ test('a French screen writes the airport in French, from the store of the boards
   assert.ok(fr.split(Render.escapeHTML(Strings.bs('apHdrYQM', 'fr'))).length >= 3);
 });
 
-test('check-in: a flight number is written as on the boards, also when the feed has no space in it', () => {
-  const seen = (number) => { const d = desk({}, { rows: { departures: [[number, 'Montréal', '4', '8:15 PM', 'On time']], arrivals: [] } }); return flightsOf(d.part('flight-assignment'))[0]; };
-  for (const [from, to] of [['AC659', 'AC 659'], ['AC 659', 'AC 659'], ['9K1234', '9K 1234'], ['PD2370', 'PD 2370'], ['JZA659', 'JZA659']]) assert.equal(seen(from), to);
+test('check-in: a flight number is written as on the gate sign, also when the feed has a space in it or none', () => {
+  const seen = (number) => /data-field="flight" data-fit[^>]*><bdi dir="ltr">([^<]*)</.exec(desk({}, { rows: { departures: [[number, 'Montréal', '4', '8:15 PM', 'On time']], arrivals: [] } }).part('flight-assignment'))[1];
+  for (const [from, to] of [['AC659', 'AC659'], ['AC 659', 'AC659'], ['9K1234', '9K1234'], ['PD 2370', 'PD2370'], ['JZA659', 'JZA659']]) assert.equal(seen(from), to);
 });

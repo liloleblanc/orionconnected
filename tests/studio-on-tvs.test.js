@@ -827,8 +827,9 @@ test('a check-in TV plays its design with the next departures of its airline, li
   assert.match(html, />AIR CANADA</, 'the name of the airline, as the boards write it');
   assert.ok(html.indexOf('8821') !== -1 && html.indexOf('8821') < html.indexOf('8655'), 'its next flights, in order');
   assert.doesNotMatch(html, /3355|8800/, 'no flight of another airline, none that has left');
-  assert.match(html, /<b>7<\/b><small>Fermé<\/small>/);
-  assert.match(html, /<b>5<\/b><small>Ouvert<\/small>/);
+  const desks = html.slice(html.indexOf('data-module-type="counter-status"')).replace(/<(?!\/?(b|small)\b)[^>]*>/g, '').replace(/<small[^>]*>/g, '<small>');
+  assert.match(desks, /<b>7<\/b><small>Fermé<\/small>/);
+  assert.match(desks, /<b>5<\/b><small>Ouvert<\/small>/);
   assert.doesNotMatch(html, /minutes|AC 1983/, 'no waiting time, no sample flight');
   // before the rows are in, nothing is said of the flights
   let shown = null;
@@ -864,6 +865,61 @@ test('a check-in TV plays its design with the next departures of its airline, li
   await moved.prime(urls);
   const other = await playerTv(address, moved, { rows });
   assert.deepEqual(other.went, ['/studio/player.html?ap=YQM&screen=CHKN22&design=other-look&board=checkin']);
+});
+
+// v24277 — a check-in TV speaks two languages at a time, as the boards do, and
+// fills the screen it is on.
+test('a check-in TV shows two languages at a time: those of its line, else of its design, else of the airport; every other kind turns through one at a time', async () => {
+  const w = await world();
+  await saveAndPublish(w, 'admin', design('desk-look', 'checkin'));
+  const narrowed = design('desk-three', 'checkin');
+  narrowed.languages.enabled = ['en', 'fr', 'es'];
+  await saveAndPublish(w, 'admin', narrowed);
+  await saveAndPublish(w, 'admin', design('hall-look', 'fids', nine('Hall')));
+  const seen = async (designId, board, choices, record, opts) => {
+    const lines = { CHKN22: { claimed: true, id: 'CHKN22', name: 'x', airport: 'YQM', board, gate: '', belt: '', choices: choices || {}, design: designId } };
+    const base = answerFrom(server(w, lines));
+    await base.prime([API + '/api/screens/CHKN22', API + '/api/studio/live/YQM/' + designId, API + '/api/dry-dock']);
+    const asked = [], drawn = [];
+    const tv = await playerTv('?ap=YQM&screen=CHKN22&design=' + designId + '&board=' + board, (u) => {
+      if (u.startsWith(API + '/api/airport-config/')) { asked.push(u); return record ? { status: 200, body: record } : null; }
+      return base(u);
+    }, { beforePlayer: (win) => {
+      Object.assign(win, (opts || {}).win || {});
+      const draw = win.OrionStudioRender.canvasHTML;
+      win.OrionStudioRender.canvasHTML = (d, c) => { drawn.push({ langs: [...c.languages], lang: c.language, canvas: [c.canvas.width, c.canvas.height], own: [d.canvas.width, d.canvas.height] }); return draw(d, c); };
+    } });
+    const turn = async () => { for (let i = 0; i < 12; i++) await tv.run(1000); return drawn[drawn.length - 1]; };
+    return { tv, asked, drawn, last: () => drawn[drawn.length - 1], turn };
+  };
+  // all nine in the design, nothing of its own: the pair of the airport, and no turns
+  let tv = await seen('desk-look', 'checkin');
+  assert.deepEqual([tv.last().langs, tv.last().lang], [['en', 'fr'], 'en']);
+  assert.match(tv.tv.nodes.playerFrame.innerHTML, /Check-in<[\s\S]*Enregistrement</);
+  const drawnOnce = tv.last();
+  assert.deepEqual((await tv.turn()).langs, drawnOnce.langs);
+  assert.deepEqual(tv.asked, [API + '/api/airport-config/YQM'], 'the record of the airport is asked for once, from the same server as the design');
+  // the record of the airport names others
+  tv = await seen('desk-look', 'checkin', {}, { langs: ['de', 'it'] });
+  await tv.turn();
+  await tv.tv.run(20000);
+  assert.deepEqual(tv.last().langs, ['de', 'it']);
+  // the line of the TV decides; more than two take turns in pairs
+  tv = await seen('desk-look', 'checkin', { langs: ['fr'] }, { langs: ['de', 'it'] });
+  assert.deepEqual(tv.last().langs, ['fr']);
+  tv = await seen('desk-three', 'checkin');
+  assert.deepEqual(tv.last().langs, ['en', 'fr']);
+  assert.deepEqual((await tv.turn()).langs, ['es']);
+  // a flight list: one at a time, as before, and the record is not asked for
+  tv = await seen('hall-look', 'fids', { langs: ['en', 'fr'] });
+  assert.deepEqual([tv.last().langs, tv.last().lang], [['en'], 'en']);
+  assert.deepEqual([(await tv.turn()).lang, tv.asked], ['fr', []]);
+  // the canvas of check-in takes the shape of the screen; the design is not changed
+  for (const [win, canvas] of [[{ innerWidth: 1680, innerHeight: 1050 }, [1920, 1200]], [{ innerWidth: 1080, innerHeight: 1920 }, [1080, 1920]], [{ innerWidth: 3840, innerHeight: 2160 }, [1920, 1080]]]) {
+    const check = (await seen('desk-look', 'checkin', {}, null, { win })).last();
+    assert.deepEqual([check.canvas, check.own], [canvas, [1920, 1080]]);
+    assert.deepEqual((await seen('hall-look', 'fids', {}, null, { win })).last().canvas, [1920, 1080], 'a flight list keeps its own');
+  }
 });
 
 // ═══ THE SETTINGS PAGE ════════════════════════════════════════════════════
