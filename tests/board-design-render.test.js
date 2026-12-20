@@ -147,9 +147,24 @@ function cdpConnect(wsUrl) {
   });
 }
 
+// ── what can be read ───────────────────────────────────────────────────────
+const lumOf = (c) => { const [r, g, b] = c.map((v) => { v /= 255; return v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; }); return .2126 * r + .7152 * g + .0722 * b; };
+const ratio = (a, b) => { const [x, y] = [lumOf(a), lumOf(b)]; return (Math.max(x, y) + .05) / (Math.min(x, y) + .05); };
+const rgbOf = (s) => (s[0] === '#' ? [1, 3, 5].map((i) => parseInt(s.slice(i, i + 2), 16)) : s.match(/[\d.]+/g).slice(0, 3).map(Number));
+// every piece of words inside `sel`, with its colour and the flat colour behind it
+const INKS = (sel) => `(function(){var out=[],seen={};[].forEach.call(document.querySelectorAll(${JSON.stringify(sel)}),function(root){
+var t=document.createTreeWalker(root,NodeFilter.SHOW_TEXT),n;while((n=t.nextNode())){if(!/[\\p{L}\\d]/u.test(n.data))continue;var e=n.parentElement,r=e.getBoundingClientRect(),c=getComputedStyle(e);if(!(r.width>1&&r.height>1)||c.visibility==='hidden')continue;
+var g=null;for(var p=e;p&&!g;p=p.parentElement){var b=getComputedStyle(p).backgroundColor,m=b.match(/[\\d.]+/g).map(Number);if(m.length<4||m[3]===1)g=b;}
+var k=c.color+g;if(g&&!seen[k]){seen[k]=1;out.push({words:n.data.trim().slice(0,30),on:e.className||e.tagName,ink:c.color,ground:g});}}});return out;})()`;
+// how far what is drawn in a cell runs out of it (0: nothing does), and the
+// smallest letters in it
+const CELLS = `[].map.call(document.querySelectorAll('.oc-d-cell'),function(c){var b=c.getBoundingClientRect(),o={id:c.getAttribute('data-id'),x:b.left,y:b.top,r:b.right,b:b.bottom,out:0,small:999,way:''},w=c.querySelector('.oc-d-words,.oc-d-clock');
+if(w){o.way=w.getAttribute('data-way');var g=document.createRange();g.selectNodeContents(w);[].forEach.call(g.getClientRects(),function(r){if(r.width>.5)o.out=Math.max(o.out,b.left-r.left,r.right-b.right,b.top-r.top,r.bottom-b.bottom);});[].concat([].slice.call(w.querySelectorAll('*'))).forEach(function(e){if(e.offsetHeight&&e.textContent.trim())o.small=Math.min(o.small,parseFloat(getComputedStyle(e).fontSize));});}return o;})`;
+
 // ── the world around the boards ────────────────────────────────────────────
 const PICS = { orange: '#c8641e', teal: '#148c8c' };
-const LIBRARY = { items: [...Object.keys(PICS), 'whitelogo'].map((id) => ({ id, type: 'image', name: id, url: R2 + id + (id === 'whitelogo' ? '.svg' : '.png') })), updatedAt: 1 };
+// ('gone' and 'away' are on the list of the library, and their pictures are not there)
+const LIBRARY = { items: [...Object.keys(PICS), 'whitelogo', 'gone', 'away'].map((id) => ({ id, type: 'image', name: id, url: R2 + id + (id === 'whitelogo' ? '.svg' : '.png') })), updatedAt: 1 };
 const WHITE_LOGO = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 80"><rect x="20" y="20" width="160" height="40" fill="#ffffff"/></svg>';
 const RECORD = { iata: 'YQM', updatedAt: 1, floor: 'classic', langs: ['en'] };
 // the flights of a TV, in the shape of the feed: Moncton is four hours behind
@@ -194,7 +209,7 @@ async function open(t) {
     '--window-size=' + W + ',' + H, '--remote-debugging-port=' + (process.env.CHROME_PORT || 0), '--user-data-dir=' + prof, 'about:blank'];
   if (process.platform === 'linux') args.unshift('--no-sandbox');
   const child = process.platform === 'win32' ? spawn(chrome, args, { stdio: 'ignore' }) : spawn('nice', ['-n', '10', chrome, ...args], { stdio: 'ignore' });
-  const w = { origin, design: null, down: false, asked: [], cdp: null, errors: [] };
+  const w = { origin, design: null, down: false, held: null, asked: [], cdp: null, errors: [] };
   t.after(async () => {
     const gone = new Promise((r) => { if (child.exitCode !== null || child.signalCode !== null) r(); else child.once('exit', r); });
     try { w.cdp && w.cdp.close(); } catch (e) {}
@@ -223,6 +238,7 @@ async function open(t) {
     if (p === '/api/media-assignments') return json(200, { airlines: {}, updatedAt: 1 });
     if (p.startsWith('/api/dry-dock')) return json(200, { v: 1, docked: [] });
     if (p === '/api/studio/live/YQM/look') {
+      if (w.held) return w.held.push(((d) => () => json(200, d))(w.design));
       if (w.down) return json(503, { error: 'down' });
       if (!w.design) return json(404, { error: 'No published design here' });
       return json(200, u.searchParams.get('have') === String(w.design.version) ? { same: true, version: w.design.version } : w.design);
@@ -240,6 +256,11 @@ async function open(t) {
 }
 
 const words = (en, fr) => Object.fromEntries(NINE.map((l) => [l, l === 'en' ? en : l === 'fr' ? fr : en + ' ' + l]));
+const WELCOME = { en: 'Welcome to Moncton', fr: 'Bienvenue à Moncton', es: 'Bienvenido a Moncton', de: 'Willkommen in Moncton', it: 'Benvenuti a Moncton', pt: 'Bem-vindo a Moncton', ja: 'モンクトンへようこそ', zh: '欢迎来到蒙克顿', ar: 'مرحبًا بكم في مونكتون' };
+const say = (place, span, props, id) => ({ id: id || 'say', type: 'text', place, span, props: { text: WELCOME, ...props } });
+const hour = (place, span, props, id) => ({ id: id || 'hour', type: 'clock', place, span, props: { ...props } });
+const box = (place, span, fill, id) => ({ id: id || 'box', type: 'box', place, span, props: { fill } });
+const photo = (place, span, name, id) => ({ id: id || 'pic', type: 'image', place, span, props: { src: R2 + name + '.png', fit: 'cover' } });
 const design = (family, changes, modules) => ({ schema: 'orion.airport-display-studio', schemaVersion: 1, id: 'look', name: 'Look', family, base: 'board', changes: { v: 1, ...changes }, modules: modules || [] });
 const OWN = { bg: '#0c2a26', rowOdd: '#0f3b34', rowEven: '#14493f', text: '#f3f7f2', hdrText: '#ffffff' };
 const READY = { fids: "(function(){var c=[].slice.call(document.querySelectorAll('#fidsTable td.td-wx'));return c.length>3&&c.every(function(x){return x.textContent.indexOf('°')!==-1;});})()", gids: "document.querySelector('#gateView .g8-r1-gate')", bids: "document.querySelector('#baggageView .b5-row')" };
@@ -281,7 +302,7 @@ test('the flight list: every change shows, reads back, and is gone again when it
     customColors: [{ theme: 'custom', customColors: OWN }, null, async (p) => { const c = [await rowAt(p, 0), await rowAt(p, 1), await rowAt(p, 2)]; assert.ok(c.every((x) => near(x, OWN.rowOdd) || near(x, OWN.rowEven)), c.map(hexOf).join(' ')); }],
     rowSize: [{ rowSize: 'small' }, null, async () => { const r = "document.querySelector('#fidsTable tbody tr').offsetHeight", small = await s.inside(r); await s.show(design('fids', { rowSize: 'large' })); const big = await w.till('larger rows', async () => { const b = await s.inside(r); return b > small && b; }, 8000); assert.ok(big >= small * 1.2, small + ' then ' + big); }],
     band: [{ band: '#14665a' }, null, async (p) => { const c = p.at(8, 60); assert.ok(c[1] > c[0] + 20 && c[1] > c[2], hexOf(c) + ' is the green chosen'); assert.ok(lum(p.at(W / 2, 6)) > 0.75, 'the middle stays light for the logo'); }],
-    logo: [{ logo: { url: R2 + 'teal.png', size: 'small' } }, null, async (p) => { const b = (await s.parts()).box('logo'); assert.ok(near(p.at(...middle(b)), PICS.teal, 6), hexOf(p.at(...middle(b)))); }],
+    logo: [{ logo: { url: R2 + 'teal.png', size: 'small' } }, null, async (p) => { const b = (await s.parts()).box('logo'); assert.ok(near(p.at(...middle(b)), PICS.teal, 6), hexOf(p.at(...middle(b)))); await w.till('the band takes the colours of the logo', () => s.inside('!!document.body.dataset.fidsBandPalette'), 10000); }],
     floor: [{ floor: 'pictures', floorPics: ['orange'] }, null, async (p) => { const b = (await s.parts()).box('bottom'); assert.ok(near(p.at(300, b.y + b.h - 8), PICS.orange, 6), hexOf(p.at(300, b.y + b.h - 8))); }],
     hideWeather: [{ hideWeather: true }, null, async () => assert.ok(p0.names.includes('weather') && !(await s.parts()).names.includes('weather'))],
     tickerMessages: [{ tickerMessages: ['de-icing'] }, null, async (p) => { assert.match(await s.inside("document.querySelector('#fidsBoard > .ticker').textContent"), /de-?icing/i); assert.ok(differ(s.home, p, p0.box('messages')) > 100); }],
@@ -298,6 +319,8 @@ test('the flight list: every change shows, reads back, and is gone again when it
   for (const [k, [changes, mods, read]] of Object.entries(tried)) {
     const a = await s.show(design('fids', changes, mods)); assert.equal(a.event, 'applied', k + ' ' + JSON.stringify(a));
     const p = w.keep('fids-' + k, await w.still(true)); await read(p, a); assert.ok(k === 'rowSize' || differ(s.home, p) > 0, k + ' shows');
+    // the band of a logo goes with it, in the same moment: this airport has none of its own to wait for
+    if (k === 'logo') { await s.show(null); assert.equal(await s.inside("document.body.dataset.fidsBandPalette||''"), '', 'the usual band is back at once'); }
     await s.back(k);
   }
   // Earth, kept at the bottom under what is added
@@ -394,5 +417,144 @@ test('on a TV: a published design plays, follows a new version without a reload,
   w.design = { version: 4, document: design('fids', { theme: 'mist' }) }; await w.till('version 4', () => w.js("document.body.getAttribute('data-fids-theme')==='mist'"), 10000);
   // gone: the usual board again, pixel for pixel, and nothing kept
   w.design = null; let end = null; await w.till('the usual board again', async () => { end = await w.grab(); return differ(usual, end) === 0; }, 20000).catch(() => { w.keep('tv-after', end); assert.fail('gone leaves ' + differ(usual, end) + ' pixels changed'); }); assert.equal(await w.js("Object.keys(localStorage).filter(function(k){return /^oc_board_design:/.test(k);}).length"), 0);
+  assert.deepEqual(w.errors, []);
+});
+
+test('what is added stays in its place and can be read: words on either side, dates, two clocks, a box behind', { timeout: 240000 }, async (t) => {
+  const w = await open(t); if (!w) return;
+  let s = await studio(w, 'fids');
+  const cells = async (what, notes) => {
+    const p = await w.still(true), c = await s.inside(CELLS);
+    for (const x of c) assert.ok(x.out <= 0.5, what + ': ' + x.id + ' runs ' + x.out + ' px out of its place (' + x.way + ')');
+    if (notes) assert.deepEqual((await w.js("log.filter(function(m){return m.event==='applied';}).pop()")).notes, notes, what);
+    return { p, c };
+  };
+  for (const langs of [['en', 'fr'], ['de', 'pt'], ['ja', 'ar']]) for (const align of ['left', 'center', 'right']) {
+    await s.show(design('fids', { langs }, [say('left', 1, { align }), say('middle', 2, { align }, 'wide')]));
+    const { c } = await cells(langs + ' ' + align, []); assert.equal(c.length, 2);
+  }
+  // a date of two languages in one third of the strip, at each of its heights
+  for (const foot of ['small', 'medium', 'large']) for (const align of ['left', 'right']) {
+    await s.show(design('fids', { langs: ['de', 'pt'], foot }, [hour('left', 1, { align }), box('middle', 2, '#ffcc33'), hour('middle', 2, {}, 'wide')]));
+    const { c } = await cells('date ' + foot + ' ' + align, []); assert.ok(c.filter((x) => /hour|wide/.test(x.id)).every((x) => x.small >= 18), foot + ' ' + JSON.stringify(c.map((x) => [x.id, x.way, x.small])));
+  }
+  // two clocks, one with no date: the next second is written to each by its own choice
+  await s.show(design('fids', {}, [hour('left', 1, { showDate: false }, 'bare'), hour('right', 1, {}, 'dated')]));
+  await w.js("(function(){var d=f.contentDocument;d.querySelectorAll('.oc-d-clock').forEach(function(c){c._h='';});})()");
+  await w.till('the clocks are written again', () => s.inside("[].every.call(document.querySelectorAll('.oc-d-clock'),function(c){return c._h;})"), 5000);
+  assert.deepEqual(await s.inside("[].map.call(document.querySelectorAll('.oc-d-cell'),function(c){return c.getAttribute('data-id')+' '+!!c.querySelector('.oc-d-date');}).filter(function(x){return !/^null/.test(x);})"), ['bare false', 'dated true']);
+  // hidden marks that turn letters round are not drawn
+  await s.show(design('fids', {}, [say('left', 3, { text: 'Gate \u202E12\u202C \u2066open\u2069' })]));
+  assert.equal(await s.inside("document.querySelector('.oc-d-words').textContent"), 'Gate 12 open');
+
+  // a gate: the colour behind, the picture and the clock together, each in its part of the card
+  s = await studio(w, 'gids', '&gate=4&scene=ad');
+  for (const langs of [['en', 'fr'], ['de', 'pt'], ['ja', 'ar']]) for (const mods of [
+    [say('card', 1, { align: 'right' }), hour('card', 1, {})], [photo('card', 1, 'teal'), say('card', 1, { align: 'right' }), hour('card', 1, {}), box('card', 1, '#10233f')], [hour('card', 1, { align: 'right' })]
+  ]) {
+    assert.equal((await s.show(design('gids', { langs }, mods))).event, 'applied'); await w.till('the card', () => s.inside("document.querySelectorAll('.oc-d-card .oc-d-cell').length===" + mods.filter((m) => m.type !== 'box').length), 10000);
+    const { c } = await cells('gate card ' + langs), by = [...c].sort((a, b) => a.y - b.y), card = (await s.parts()).places[0].rect;
+    for (let i = 1; i < by.length; i++) assert.ok(by[i].y >= by[i - 1].b - 1, by[i].id + ' is under ' + by[i - 1].id + ', not over it');
+    assert.ok(by.every((x) => x.x >= card.x - 1 && x.r <= card.x + card.w + 1 && x.y >= card.y - 1 && x.b <= card.y + card.h + 1 && x.small >= 18), JSON.stringify(by));
+  }
+  // the strip of the belt sign has the narrowest thirds: the date is never the small print under the time
+  s = await studio(w, 'bids');
+  for (const foot of ['small', 'medium', 'large']) for (const align of ['left', 'center', 'right']) {
+    await s.show(design('bids', { langs: ['de', 'pt'], foot }, [hour('left', 1, { align }), say('middle', 2, { align })]));
+    const { c } = await cells('belt ' + foot + ' ' + align, []); assert.ok(c[0].id === 'hour' && c[0].small >= 18, foot + ' ' + JSON.stringify(c[0]));
+  }
+  // and a colour behind a clock on the strip fills the whole of its third
+  s = await studio(w, 'fids'); await s.show(design('fids', {}, [box('left', 1, '#ffcc33'), hour('left', 1, {})]));
+  const { p } = await cells('a clock on a colour'), third = (await s.parts()).places[0].rect;
+  for (const [x, y] of [[4, 4], [third.w - 5, 4], [4, third.h - 5], [third.w - 5, third.h - 5]]) assert.ok(near(p.at(third.x + x, third.y + y), '#ffcc33'), x + ' ' + y);
+  assert.deepEqual(w.errors, []);
+});
+
+test('own colours are read on the ground they stand on, and what was corrected is said', { timeout: 240000 }, async (t) => {
+  const w = await open(t); if (!w) return;
+  const worst = async (s, sel, what) => {
+    const all = await s.inside(INKS(sel)); assert.ok(all.length, what + ': words to read');
+    for (const x of all) assert.ok(ratio(rgbOf(x.ink), rgbOf(x.ground)) >= 4.5, what + ': ' + JSON.stringify(x) + ' ' + ratio(rgbOf(x.ink), rgbOf(x.ground)).toFixed(2));
+  };
+  let s = await studio(w, 'fids');
+  const own = (c) => ({ theme: 'custom', customColors: { bg: '#14306b', rowOdd: '#14306b', rowEven: '#1c3d85', text: '#ffffff', hdrText: '#ffffff', ...c } });
+  const ROWS = "[].filter.call(document.querySelectorAll('#fidsTable tbody tr'),function(r){return !/row-(?!click)[a-z]/.test(r.className.replace('fids-row-clickable',''));})";
+  const dest = () => s.inside(`${ROWS}.map(function(r){return [getComputedStyle(r.querySelector('td.td-dest')).color,getComputedStyle(r).backgroundColor,(r.querySelector('td.td-airline img:not([src*="tile"])')||{}).src||''];})`);
+  for (const [what, c, notes] of [
+    ['white words on an orange', { bg: '#ff9900', rowOdd: '#ff9900', rowEven: '#f08c00' }, [{ part: 'customColors.text', why: 'contrast', shown: '#111111' }]],
+    ['a middle grey takes black', { rowOdd: '#777777', rowEven: '#777777' }, [{ part: 'customColors.text', why: 'contrast', shown: '#000000' }]],
+    ['a white row and a navy row', { rowOdd: '#ffffff', rowEven: '#14306b' }, [{ part: 'customColors.text', why: 'contrast', shown: '#111111' }]],
+    ['colours that read are left alone', {}, []]
+  ]) {
+    const a = await s.show(design('fids', own(c))); assert.deepEqual(a.notes, notes, what); await w.still(true);
+    for (const [ink, ground] of await dest()) assert.ok(ratio(rgbOf(ink), rgbOf(ground)) >= 4.5, what + ' ' + ink + ' on ' + ground);
+    await worst(s, '#ocDesignFoot', what).catch((e) => { if (!/words to read/.test(e.message)) throw e; });
+  }
+  // the lettering of an airline goes by its own row, in one list
+  for (const [odd, even] of [['#ffffff', '#14306b'], ['#14306b', '#ffffff']]) {
+    await s.show(design('fids', own({ rowOdd: odd, rowEven: even }))); await w.still(true); let seen = 0;
+    for (const [, ground, art] of await dest()) { const m = /wordmark-(light|dark)\./.exec(art); if (m) { seen++; assert.equal(m[1] === 'light', lumOf(rgbOf(ground)) < .5, art + ' on ' + ground); } }
+    assert.ok(seen > 1, 'lettering on rows of both colours');
+  }
+  // the column names stand on the metal bar, not on the ground chosen
+  for (const [hdrText, kept] of [['#ffffff', true], ['#ffe9a8', true], ['#333333', false], ['#6b737d', false]]) {
+    const a = await s.show(design('fids', own({ bg: '#ffffff', hdrText }))), p = await w.still(true);
+    const at = await s.inside("(function(){var e=document.querySelector('#fidsTable thead th:nth-child(4)'),r=e.getBoundingClientRect();return {ink:getComputedStyle(e).color,x:r.right-10,y:r.top+r.height/2};})()");
+    assert.ok(ratio(rgbOf(at.ink), p.at(at.x, at.y)) >= 3, hdrText + ': ' + at.ink + ' on ' + hexOf(p.at(at.x, at.y)));
+    assert.equal(hexOf(rgbOf(at.ink)), kept ? hdrText : '#ffffff'); assert.deepEqual(a.notes.filter((n) => n.part === 'customColors.hdrText'), kept ? [] : [{ part: 'customColors.hdrText', why: 'contrast', shown: '#ffffff' }]);
+  }
+  // the added words, on any colour: white, near black or black, never under 4.5 to 1
+  const hard = await s.inside(`(function(){var on=boardDesign.inks().on,bad=[],h=function(v){return ('0'+v.toString(16)).slice(-2);},L=function(c){c=[1,3,5].map(function(i){var v=parseInt(c.slice(i,i+2),16)/255;return v<=.03928?v/12.92:Math.pow((v+.055)/1.055,2.4);});return .2126*c[0]+.7152*c[1]+.0722*c[2];};
+    for(var r=0;r<256;r+=15)for(var g=0;g<256;g+=15)for(var b=0;b<256;b+=15){var c='#'+h(r)+h(g)+h(b);['#ffffff','#111111','#e2b04a'].forEach(function(f){var k=on(f,c),x=L(k),y=L(c);if((Math.max(x,y)+.05)/(Math.min(x,y)+.05)<4.5)bad.push(f+' on '+c+' '+k);});}return bad;})()`);
+  assert.deepEqual(hard, []);
+  assert.deepEqual((await s.show(design('fids', {}, [box('left', 3, '#ff9900'), say('left', 3, { color: '#ffffff' })]))).notes, [{ part: 'say', why: 'contrast', shown: '#111111' }]);
+
+  // the belt sign: rows, cards beside the list, page bar, column names
+  s = await studio(w, 'bids');
+  for (const [what, c] of [
+    ['light cards beside dark rows', { bg: '#0099cc', rowOdd: '#005580', rowEven: '#006699', text: '#ffffff', hdr: '#ff9900', hdrText: '#ffffff' }],
+    ['a light row and a dark one', { bg: '#14306b', rowOdd: '#ffffff', rowEven: '#14306b', text: '#ffffff', hdr: '#ffffff', hdrText: '#ffffff' }],
+    ['orange', { bg: '#ff9900', rowOdd: '#ff9900', rowEven: '#f08c00', text: '#ffffff', hdr: '#f08c00', hdrText: '#ffffff' }],
+    ['middle greys', { bg: '#777777', rowOdd: '#7a7a7a', rowEven: '#6e6e6e', text: '#888888', hdr: '#777777', hdrText: '#888888' }],
+    ['white', { bg: '#ffffff', rowOdd: '#ffffff', rowEven: '#f0f0f0', text: '#112233', hdr: '#dddddd', hdrText: '#112233' }]
+  ]) {
+    assert.equal((await s.show(design('bids', { customColors: c }))).event, 'applied', what); await w.still(true);
+    // the row of belts of an airport whose hall is not drawn: Moncton has its plan
+    await s.inside("(function(){var e=document.createElement('div');e.className='b5-schem';e.innerHTML='<span class=\"b5-tfn\">AC649</span>';document.querySelector('#baggageView .b5').appendChild(e);})()");
+    for (const sel of ['.b5-cols', '.b5-page.b5-on .b5-row', '.b5-krow .b5-kbody', '.b5-strip', '.b5-schem']) await worst(s, sel.split(', ').map((x) => '#baggageView ' + x).join(', '), what + ' ' + sel);
+  }
+  assert.deepEqual(w.errors, []);
+});
+
+test('on a TV: a late answer changes nothing, a picture that is missing leaves no empty place and comes back', { timeout: 200000 }, async (t) => {
+  const w = await open(t); if (!w) return;
+  t.after(() => { delete PICS.gone; delete PICS.away; delete PICS.never; });
+  // an answer is waited for 20 seconds, six tenths of one once __hurry is set; the questions given up are counted
+  await w.cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: "(function(){var st=window.setTimeout,get=window.fetch;window.__gaveUp=0;window.__seen=[];window.setTimeout=function(f,ms){var a=[].slice.call(arguments);if(ms===20000&&window.__hurry)a[1]=600;return st.apply(window,a);};window.fetch=function(u,o){if(/studio\\/live/.test(u)&&o&&o.signal)o.signal.addEventListener('abort',function(){window.__gaveUp++;});return get.apply(window,arguments);};setInterval(function(){var e=document.querySelector('.oc-d-words'),v=e?e.textContent:'';if(window.__seen[window.__seen.length-1]!==v)window.__seen.push(v);},15);})();" });
+  const go = async () => { await w.cdp.send('Page.navigate', { url: w.origin + '/frame.html' }); await w.till('a page between', () => w.js("location.pathname==='/frame.html'")); await w.js('localStorage.clear()'); await w.cdp.send('Page.navigate', { url: w.origin + '/fids.html?ap=YQM&holiday=none&design=look' }); await w.till('the board', () => w.js(`document.readyState==='complete'&&location.pathname==='/fids.html'&&/AC649/.test(document.getElementById('fidsTable').textContent)`)); };
+  const v = (n) => design('fids', {}, [say('left', 3, { text: 'Version ' + n })]);
+  // the first question is held, the next one answered, and then the first
+  w.design = { version: 1, document: v(1) }; const held = w.held = []; await go(); await w.till('a question held', async () => held.length > 0);
+  w.held = null; w.design = { version: 2, document: v(2) }; await w.till('version 2', () => w.js("(document.querySelector('.oc-d-words')||{}).textContent==='Version 2'"), 10000);
+  held.forEach((f) => f()); const n = w.asked.length; await w.till('two questions later', async () => w.asked.slice(n).filter((x) => /studio\/live/.test(x)).length > 2, 10000);
+  assert.deepEqual((await w.js('window.__seen')).filter(Boolean), ['Version 2'], 'the former version never came back');
+  // a server that takes the question and says nothing
+  const gave = await w.js('window.__hurry=1,window.__gaveUp'); w.held = []; await w.till('a question given up', () => w.js('window.__gaveUp>' + gave), 10000); assert.ok(await w.js("!!document.querySelector('.oc-d-words')"), 'the design stays'); w.held = null;
+
+  const state = () => w.js("JSON.stringify({strip:!!document.getElementById('ocDesignFoot'),shown:[].map.call(document.querySelectorAll('#ocDesignFoot [data-id]'),function(c){return c.getAttribute('data-id');}),floor:document.querySelectorAll('#ocDesignFloor img').length,usual:document.documentElement.getAttribute('data-fids-floor-pref')})").then(JSON.parse);
+  const noted = (part) => w.till(part + ' is missing', () => w.js(`boardDesign.notes().some(function(n){return n.part==='${part}'&&n.why==='missing';})`), 10000);
+  w.design = { version: 3, document: design('fids', {}, [photo('left', 1, 'gone'), say('middle', 2, {})]) }; await noted('pic'); assert.deepEqual((await state()).shown, ['say'], 'the words alone');
+  w.design = { version: 4, document: design('fids', {}, [photo('left', 1, 'gone'), box('left', 3, '#ffcc33')]) }; await w.till('no strip for a colour with nothing on it', async () => !(await state()).strip, 10000);
+  PICS.gone = '#c8641e'; await w.till('the picture is there now', async () => (await state()).shown.includes('pic'), 10000); assert.deepEqual(await w.js('boardDesign.notes()'), []);
+  // pictures at the bottom: none to be had is the bottom the airport has, and stays said when the board is laid again
+  w.design = { version: 5, document: design('fids', { floor: 'pictures', floorPics: ['away'] }) }; await noted('floorPics');
+  await w.js("applyAirportConfigToBoard('YQM')"); assert.deepEqual(await w.js('boardDesign.notes()'), [{ part: 'floorPics', why: 'missing' }]); assert.equal((await state()).usual, 'classic'); assert.equal((await state()).floor, 0);
+  PICS.away = '#148c8c'; await w.till('the picture at the bottom', async () => (await state()).floor === 1, 10000);
+  // a gate: no turn of the adverts for a picture that is not there, and its turn once it is
+  w.design = { version: 6, document: design('gids', {}, [photo('card', 1, 'never'), box('card', 1, '#ffcc33')]) };
+  await w.cdp.send('Page.navigate', { url: w.origin + '/gids.html?ap=YQM&gate=4&holiday=none&design=look' });
+  await w.till('the gate', () => w.js("location.pathname==='/gids.html'&&document.readyState==='complete'&&!!document.querySelector('#gateView .g8-r1-gate')")); await noted('pic');
+  const turns = () => w.js("_buildGateAdSlideList().filter(function(x){return x.type==='ocdesign';}).length");
+  assert.equal(await turns(), 0); PICS.never = '#c8641e'; await w.till('the turn of the picture', async () => (await turns()) === 1, 10000);
   assert.deepEqual(w.errors, []);
 });

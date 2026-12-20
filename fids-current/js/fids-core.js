@@ -44376,8 +44376,13 @@ function render() {
     // they must force the white-ink artwork — on light boards the default
     // variant is dark ink, which read as black-on-red (flagged three times:
     // airlines in general are all white on red).
+    // BOARD DESIGN HOOK (js/board-design.js): with the own row colours of a
+    // design, a plain row has the lettering that reads on that row (the rows of
+    // a past flight have a ground of their own, and keep the one of the board).
     const _rowWmVariant = (isDelayed || stKey === 'final-call') ? 'dark'
-      : (isCanc || isDiv) ? 'light' : undefined;
+      : (isCanc || isDiv) ? 'light'
+      : (window.boardDesign && typeof window.boardDesign.rowArt === 'function' && stKey !== 'departed' && stKey !== 'arrived' && stKey !== 'gate-closed')
+        ? (window.boardDesign.rowArt(pageFlights.indexOf(f)) || undefined) : undefined;
     // v23348 — a carrier with no light/dark pair may still have one of the
     // single-file wordmarks; it is tinted by CSS (.fids-wm-mono) rather than
     // swapped by variant, so it reads on dark and light rows alike.
@@ -51994,11 +51999,17 @@ function applyAirportConfigToBoard(iata) {
       var _iTxt   = _cc.text    || '#fff';
       var _iHdrT  = _cc.hdrText || '#fff';
       var _iAcc   = _cc.accent  || '#eab308';
-      var _inkOdd  = _fidsInk(_iTxt,  _gOdd);
-      var _inkEven = _fidsInk(_iTxt,  _gEven);
-      var _inkBg   = _fidsInk(_iTxt,  _gBg);
-      var _inkHdr  = _fidsInk(_iHdrT, _gHdr);
-      var _inkTh   = _fidsInk(_iHdrT, _gBg);
+      // BOARD DESIGN HOOK (js/board-design.js): the words of a design with own
+      // colours keep to its rule: 4.5 to 1, and the column names judged on the
+      // metal bar they stand on. Null for every other board.
+      var _dsgInks = null;
+      try { _dsgInks = (window.boardDesign && typeof window.boardDesign.inks === 'function') ? window.boardDesign.inks() : null; } catch (eBi) {}
+      var _inkOn   = _dsgInks ? _dsgInks.on : _fidsInk;
+      var _inkOdd  = _inkOn(_iTxt,  _gOdd);
+      var _inkEven = _inkOn(_iTxt,  _gEven);
+      var _inkBg   = _inkOn(_iTxt,  _gBg);
+      var _inkHdr  = _inkOn(_iHdrT, _gHdr);
+      var _inkTh   = _dsgInks ? _dsgInks.columns(_iHdrT) : _fidsInk(_iHdrT, _gBg);
       var _inkCrsl = _fidsInk(_gBg,   _gOdd);   // carousel block paints bg-colour text on a rowOdd ground
       var _inkAcc  = _fidsInk(_iAcc,  _gHdr);
       // v23219 — STATUS COLOURS STAY SEMANTIC ON CUSTOM PALETTES (UXmatters

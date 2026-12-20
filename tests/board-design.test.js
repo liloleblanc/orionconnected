@@ -261,6 +261,20 @@ test('a design is published with its added words in all nine languages, and with
   const doc = design('fids', {}, [text()]); assert.equal((await w.put(doc)).status, 200); assert.equal((await w.publish(doc)).status, 200);
 });
 
+test('hidden marks that turn the order of letters round are taken out of what is typed; the words stay', async () => {
+  const w = await studio(), turn = String.fromCharCode(0x202e), end = String.fromCharCode(0x202c), one = String.fromCharCode(0x2066), off = String.fromCharCode(0x2069), join = String.fromCharCode(0x200f);
+  const r = await w.put(design('fids', {}, [text({ text: { ...nine('Gate'), en: 'Gate ' + turn + '12' + end + ' open', ar: one + 'باب' + off + join + ' 12' } })]));
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  const kept = r.json.document.modules[0].props.text;
+  assert.equal(kept.en, 'Gate 12 open'); assert.equal(kept.ar, 'باب' + join + ' 12', 'the mark Arabic is typed with stays');
+});
+
+test('the added card of a gate is held as long as every slide of its deck: 22 seconds', () => {
+  const floors = CORE.match(/Math\.max\((\d+), (?:_getGateAdDwellMs\(|dwell\)|initDwell\))/g) || [];
+  assert.ok(floors.length >= 3 && floors.every((f) => /^Math\.max\(22000,/.test(f)), floors.join(' '));
+  assert.match(BOARD, /CARD_MS = 22000\b/);
+});
+
 test('a picture block may wait for its picture in a draft, and is not published without one', async () => {
   const w = await studio(), board = boardDesign();
   for (const f of ['fids', 'gids', 'bids']) {

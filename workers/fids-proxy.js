@@ -2933,11 +2933,13 @@ function studioNum(v, min, max, fallback) {
 }
 __name(studioNum, "studioNum");
 
-/** Plain text: control characters out, no markup, at most `cap` characters. */
+/** Plain text: control characters out, with the hidden marks that turn the
+ *  order of letters round (U+202A to 202E, U+2066 to 2069: the boards set the
+ *  direction of each language themselves), no markup, at most `cap` characters. */
 function studioText(v, cap, where) {
   if (v === undefined || v === null) return "";
   if (typeof v !== "string" && typeof v !== "number") studioRefuse(where + " must be text");
-  const s = String(v).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "").trim();
+  const s = String(v).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\u202A-\u202E\u2066-\u2069]/g, "").trim();
   if (STUDIO_MARKUP_RE.test(s)) studioRefuse(where + " has markup or a script in it. Type plain words only");
   if (s.length > cap) studioRefuse(where + " is longer than " + cap + " characters");
   return s;

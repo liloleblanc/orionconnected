@@ -14,6 +14,8 @@
 //                       leaves exactly the board there was.
 //   langs(), blocks(), bg(), band()   the languages, the gate boxes and their
 //                       order, the background of an empty gate, the band
+//   inks(), rowArt(n)   the words of own colours, and the airline lettering of
+//                       a row of them: each by the ground it stands on
 //   footEl()            the strip the design adds at the foot of the list
 //   applied(iata)       called when the board has applied its airport: the
 //                       parts the record has no field for are drawn here
@@ -47,7 +49,8 @@
   var ID = /^[A-Za-z0-9_-]{3,64}$/.test(q.get('design') || '') ? q.get('design') : '';
   var AP = String(q.get('ap') || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4);
   var CARD = 'ocdesign';                  // the type of our turn in the advert deck of a gate
-  var ASK_MS = 60000, TURN_MS = 20000, CARD_MS = 15000;
+  // the deck of a gate holds every slide 22 s at least (fids-core.js), ours too
+  var ASK_MS = 60000, GIVE_UP_MS = 20000, TURN_MS = 20000, CARD_MS = 22000;
 
   var D = null;                           // the design on this board: { changes, modules }
   var sig = '';                           // and what it was read from, to see a change
@@ -241,16 +244,39 @@
   }
   // the legibility rule of the settings (_fidsStatusInk: 4.5 to 1)
   function ink(fg, ground) { try { return cssOf(root._fidsStatusInk(fg, ground)); } catch (e) { return fg; } }
-  // and the one for words of an own colour (_fidsInk), held to the same 4.5
-  function words(fg, ground) { try { return cssOf(root._fidsInk(fg, ground, 4.5)); } catch (e) { return fg; } }
+  // and the one for words of an own colour: kept where it reads at 4.5 to 1,
+  // else white or near black, whichever reads better on that ground (_fidsInk
+  // answers white on an orange, 2 to 1), and black on the few middle tones
+  // where neither of the two gets there. Always 4.5 to 1.
+  var READS = 4.5;
+  function words(fg, ground) {
+    if (reads(fg, ground, READS)) return fg;
+    var best = contrast('#ffffff', ground) >= contrast('#111111', ground) ? '#ffffff' : '#111111';
+    return reads(best, ground, READS) ? best : '#000000';
+  }
+  function reads(fg, ground, floor) { var c = contrast(fg, ground); return c === null || c >= floor; }
+  // The column names of the flight list stand on its metal bar, whatever the
+  // colours chosen (display-overrides.css, GLOSSY BAR HEADER): this is the grey
+  // of the bar behind the letters. Large and bold: the 3 to 1 of the settings.
+  var BAR = '#6b737d';
+  function columnWords(fg) { return reads(fg, BAR, 3) ? fg : '#ffffff'; }
+  // Asked by applyAirportConfigToBoard when it lays own colours on the list:
+  // null, and its own rule, when the colours are not the ones of a design.
+  function inks() { return here() && FAMILY === 'fids' && D.changes.customColors ? { on: words, columns: columnWords } : null; }
+  // White or dark lettering, by the ground it stands on.
+  function darkGround(g) { return contrast('#ffffff', g) >= contrast('#0d2440', g); }
+  // The airline lettering of a row of the list (0 is the first): with own
+  // colours each row has the one that reads on it, as the belt sign has, so a
+  // light row and a dark one can stand in one list. '' is the rule of the board.
+  function rowArt(n) {
+    if (!inks() || !doc.body || doc.body.getAttribute('data-fids-theme') !== 'custom') return '';
+    return darkGround(D.changes.customColors[n % 2 ? 'rowEven' : 'rowOdd']) ? 'light' : 'dark';
+  }
   function cssOf(v) { return HEX.test(v) ? v : /^#[0-9a-f]{3}$/i.test(v) ? '#' + v[1] + v[1] + v[2] + v[2] + v[3] + v[3] : cssHex(v) || v; }
   function contrast(a, b) { try { return root._fidsContrast(a, b); } catch (e) { return 21; } }
-  // the colour chosen for words or a clock, when it had to change to be read
-  function inkNote(m, ground) {
-    if (!m || !m.color) return;
-    var t = words(m.color, ground);
-    if (t.toLowerCase() !== m.color.toLowerCase()) note(m.id, 'contrast', t);
-  }
+  // a colour that was chosen and had to change to be read, for the Studio
+  function inkSaid(part, chosen, used) { if (chosen && used.toLowerCase() !== chosen.toLowerCase()) note(part, 'contrast', used); }
+  function inkNote(m, ground) { if (m && m.color) inkSaid(m.id, m.color, words(m.color, ground)); }
   function note(part, why, shown) { var n = { part: part, why: why }; if (shown) n.shown = shown; if (!notes.some(function (x) { return x.part === part && x.why === why; })) notes.push(n); }
 
   // ── THE LOGO ─────────────────────────────────────────────────────────────
@@ -298,7 +324,7 @@
   // ── THE PICTURES AT THE BOTTOM OF THE LIST ───────────────────────────────
   // In the place Earth has: under the rows, above the bar, never over a row,
   // and gone when the rows leave no room (as Earth goes).
-  var floor = { el: null, key: '', timer: null, at: 0, seen: null, ids: '' };
+  var floor = { el: null, key: '', timer: null, at: 0, seen: null, ids: '', miss: false, have: [] };
   function floorOn() { return here() && FAMILY === 'fids' && D.changes.floor === 'pictures' && !q.get('floor'); }
   function libraryUrls(ids, then) {
     var lib;
@@ -315,13 +341,18 @@
     if (floor.timer) clearInterval(floor.timer);
     if (floor.seen) floor.seen.disconnect();
     if (floor.el && floor.el.parentNode) floor.el.parentNode.removeChild(floor.el);
-    floor = { el: null, key: '', timer: null, at: 0, seen: null, ids: '' };
+    floor = { el: null, key: '', timer: null, at: 0, seen: null, ids: '', miss: false, have: [] };
   }
   function floorPaint() {
     if (!floorOn()) { if (floor.el) floorOff(); return; }
     var ids = D.changes.floorPics, key = ids.join(',');
+    if (floor.key === key) {
+      if (floor.miss) note('floorPics', 'missing');     // applied() starts its notes anew
+      if (!floor.el) return;                             // none could be shown: the bottom the airport has
+      HTML.setAttribute('data-fids-floor-pref', 'pictures');
+      floorPlace(); return;
+    }
     HTML.setAttribute('data-fids-floor-pref', 'pictures');
-    if (floor.key === key) { floorPlace(); return; }
     floorOff();
     floor.key = key;
     var el = floor.el = doc.createElement('div');
@@ -335,7 +366,7 @@
         good.sort(function (a, b) { return a.n - b.n; });
         // none of them can be shown: the bottom the airport has
         if (!good.length) { floorMissing(); return; }
-        if (good.length < ids.length) tell('floorPics', 'missing');
+        if (good.length < ids.length) { floor.miss = true; tell('floorPics', 'missing'); }
         floor.pics = good;
         floorTurn(true);
         if (good.length > 1) floor.timer = setInterval(function () { floorTurn(false); }, 1000);
@@ -344,7 +375,7 @@
       if (!left) { ready(); return; }
       urls.forEach(function (u, n) {
         var i = new root.Image();
-        i.onload = function () { good.push({ n: n, i: i }); if (!--left) ready(); };
+        i.onload = function () { good.push({ n: n, i: i }); mine.have.push(u); if (!--left) ready(); };
         i.onerror = function () { if (!--left) ready(); };
         i.alt = ''; i.src = u;
       });
@@ -359,9 +390,22 @@
   function floorMissing() {
     var key = floor.key;
     floorOff();
-    floor.key = key;
+    floor.key = key; floor.miss = true;
     tell('floorPics', 'missing');
     try { HTML.setAttribute('data-fids-floor-pref', root._fidsAirportFloor(AP) === 'classic' ? 'classic' : 'earth'); } catch (e) {}
+  }
+  // a picture that was missing can be had now: the bottom is laid again
+  function floorAgain() {
+    if (!floorOn() || !floor.miss) return;
+    var mine = floor;
+    libraryUrls(D.changes.floorPics, function (urls) {
+      urls.forEach(function (u) {
+        if (mine.have.indexOf(u) !== -1) return;
+        var i = new root.Image();
+        i.onload = function () { if (floor === mine) { floor.key = ''; floorPaint(); } };
+        i.src = u;
+      });
+    });
   }
   // which picture is up: by the clock, so every TV of the hall shows the same
   function floorTurn(first) {
@@ -397,16 +441,19 @@
     var w = root.innerWidth || 1920, h = root.innerHeight || 1080;
     return h > w ? Math.min(w / 1080, h / 1920) * 1.2 : Math.min(w / 1920, h / 1080);
   }
+  // the hidden marks that turn the order of letters round are left out, as the
+  // server leaves them out (studioText)
+  function clean(v) { return String(v || '').replace(/[\u202A-\u202E\u2066-\u2069]/g, '').trim(); }
   function wordsOf(m) {
-    if (typeof m.text === 'string') return m.text.trim() ? [{ l: '', w: m.text.trim() }] : [];
+    if (typeof m.text === 'string') return clean(m.text) ? [{ l: '', w: clean(m.text) }] : [];
     var out = [], L = [];
     try { L = BoardStrings.pairLangs(langs, AP); } catch (e) { L = ['en', 'fr']; }
     L.forEach(function (l) {
-      var w = String(m.text[l] || '').trim();
+      var w = clean(m.text[l]);
       if (w && !out.some(function (o) { return o.w === w; })) out.push({ l: l, w: w });
     });
     // a draft in the Studio, not yet in the languages of the board: what there is
-    if (!out.length) BoardStrings.LANGS.some(function (l) { var w = String(m.text[l] || '').trim(); if (w) out.push({ l: l, w: w }); return !!w; });
+    if (!out.length) BoardStrings.LANGS.some(function (l) { var w = clean(m.text[l]); if (w) out.push({ l: l, w: w }); return !!w; });
     return out;
   }
   function wordsHtml(m) {
@@ -430,30 +477,86 @@
   }
   // The largest size at which every word fits: both languages on one line
   // with the bar, or one over the other, whichever reads larger. A phrase is
-  // never cut and never loses a word.
+  // never cut and never loses a word. The words themselves are measured (a
+  // Range), not the room they leave: words set to the right, or Arabic, run
+  // out on the left, which no scrollWidth counts.
+  //   A clock keeps its date as large as the smallest words may be: under the
+  // time, else the two dates one under the other, else both beside the time.
+  // 'long' is said when even that is too small to read on a TV.
   function fit(box, max, min) {
     var w = box.querySelector('.oc-d-words, .oc-d-clock');
-    if (!w) return 0;
-    var room = { w: w.clientWidth, h: w.clientHeight }, best = { s: 0, way: 'stack' };
-    if (!room.w || !room.h) return 0;
-    var ways = w.classList.contains('oc-d-clock') ? ['clock'] : w.children.length > 1 ? ['line', 'stack'] : ['stack'];
-    ways.forEach(function (way) {
+    if (!w || !w.clientWidth || !w.clientHeight) return 0;
+    var clock = w.classList.contains('oc-d-clock'), date = clock && w.querySelector('.oc-d-date'), best = { s: 0, way: '' };
+    var room = w.getBoundingClientRect().width, high = w.clientHeight, all = doc.createRange();
+    all.selectNodeContents(w);
+    var fits = function (px) { w.style.fontSize = px + 'px'; return all.getBoundingClientRect().width <= room + 1 && w.scrollHeight <= high + 1; };
+    var largest = function (way, from) {
       w.setAttribute('data-way', way);
-      var lo = 8, hi = max;
-      for (var i = 0; i < 9; i++) {
-        var mid = (lo + hi) / 2;
-        w.style.fontSize = mid + 'px';
-        if (w.scrollWidth <= room.w + 1 && w.scrollHeight <= room.h + 1) lo = mid; else hi = mid;
-      }
-      if (lo > best.s + .5) best = { s: lo, way: way };
+      if (from > 8 && !fits(from)) return 0;
+      var lo = from, hi = Math.max(from, max);
+      for (var i = 0; i < 9; i++) { var mid = (lo + hi) / 2; if (fits(mid)) lo = mid; else hi = mid; }
+      return lo;
+    };
+    var ways = clock ? (date ? ['clock', 'clock-two', 'clock-side'] : ['clock']) : w.children.length > 1 ? ['line', 'stack'] : ['stack'];
+    if (date) w.style.setProperty('--oc-d-min', min + 'px');
+    ways.forEach(function (way, i) {
+      // the date under the time, in its usual share of it, is the first choice
+      if (date && i && ways[0] === best.way && best.s * DATE >= min) return;
+      var s2 = largest(way, date ? min : 8);
+      if (s2 > best.s + .5) best = { s: s2, way: way };
     });
+    var small = best.s < min;
+    if (!best.way) {                      // no room for a date that can be read: the most there is
+      w.style.removeProperty('--oc-d-min');
+      ways.forEach(function (way) { var s2 = largest(way, 8); if (s2 > best.s + .5) best = { s: s2, way: way }; });
+      small = true;
+    }
     w.setAttribute('data-way', best.way);
     w.style.fontSize = Math.floor(best.s * 10) / 10 + 'px';
-    if (best.s < min) tell(box.getAttribute('data-id') || 'words', 'long');
+    if (small) tell(box.getAttribute('data-id') || 'words', 'long');
     return best.s;
   }
+  var DATE = .46;                         // the date of a clock, as a share of its time (css below)
 
-  function modulesIn() { return live(AP) && D.modules.length ? D.modules : []; }
+  // ── A PICTURE THAT DOES NOT LOAD ─────────────────────────────────────────
+  // On a TV what would show it is left out, so no bar stands empty and no turn
+  // of the adverts shows nothing; it is asked for again each minute and comes
+  // back by itself. In the Studio its place stays, to be clicked, and the
+  // Studio is told (missing).
+  var lost = {};
+  function lose(id, src) {
+    tell(id || 'image', 'missing');
+    if (lost[src]) return;
+    lost[src] = 1;
+    if (!STUDIO) picturesChanged();
+  }
+  function found(src) {
+    if (!lost[src]) return;
+    delete lost[src];
+    notes = notes.filter(function (n) { return n.why !== 'missing' || !D || !D.modules.some(function (m) { return m.id === n.part && m.src === src; }); });
+    if (STUDIO) sayApplied(); else picturesChanged();
+  }
+  function picturesChanged() { if (FAMILY === 'gids') cardChanged(); else apply(); }
+  function look(src, then) {
+    var i = new root.Image();
+    i.onload = function () { found(src); };
+    i.onerror = then || null;
+    i.src = src;
+  }
+  function watchPictures(el) {
+    Array.prototype.forEach.call(el.querySelectorAll('img'), function (i) {
+      var src = i.getAttribute('src'), id = i.parentNode.getAttribute('data-id');
+      i.onload = function () { found(src); };
+      i.onerror = function () { i.style.visibility = 'hidden'; lose(id, src); };
+    });
+  }
+
+  function modulesIn() {
+    if (!live(AP)) return [];
+    var all = D.modules, there = STUDIO ? all : all.filter(function (m) { return m.type !== 'image' || !lost[m.src]; });
+    // only the colour that was under a missing picture: nothing to show
+    return there.length < all.length && there.every(function (m) { return m.type === 'box'; }) ? [] : there;
+  }
   function footGround() {
     var g = '';
     try {
@@ -492,7 +595,7 @@
     el.style.setProperty('--oc-d-ground', ground);
     el.innerHTML = cells(mods).map(function (c) {
       var g = c.fill || ground, m = c.m, fg = words((m && m.color) || '#ffffff', g);
-      return '<div class="oc-d-cell' + (c.fill ? ' oc-d-fill' : '') + (m ? ' oc-d-' + m.type : '') + '" data-place="' + c.place + '" data-span="' + c.span + '"' + (m || c.b ? ' data-id="' + BoardStrings.esc((m || c.b).id) + '"' : '')
+      return '<div class="oc-d-cell' + (c.fill ? ' oc-d-fill' : '') + (m ? ' oc-d-is-' + m.type : '') + '" data-place="' + c.place + '" data-span="' + c.span + '"' + (m || c.b ? ' data-id="' + BoardStrings.esc((m || c.b).id) + '"' : '')
         + ' style="grid-column:' + (PLACES.indexOf(c.place) + 1) + ' / span ' + c.span + ';' + (c.fill ? 'background:' + c.fill + ';' : '') + 'color:' + fg + ';text-align:' + (m ? m.align : 'center') + '">' + (m ? partHtml(m) : '') + '</div>';
     }).join('');
     if (el.parentNode !== host) {
@@ -500,7 +603,7 @@
       else host.insertBefore(el, doc.getElementById('fidsFeedNotice') && doc.getElementById('fidsFeedNotice').parentNode === host ? doc.getElementById('fidsFeedNotice') : host.querySelector(':scope > .ticker'));
     }
     footFit();
-    Array.prototype.forEach.call(el.querySelectorAll('img'), function (i) { i.onerror = function () { i.style.visibility = 'hidden'; tell(i.parentNode.getAttribute('data-id') || 'image', 'missing'); }; });
+    watchPictures(el);
     try { if (root._fidsChromeRO) root._fidsChromeRO.observe(el); } catch (e) {}
   }
   // a cell for each thing, as wide as its thirds; its ground is the colour
@@ -580,7 +683,7 @@
     var ground = by.box ? by.box.fill : CARD_GROUND;
     var html = '<div class="oc-d-card" style="background:' + ground + '">' + ['image', 'text', 'clock'].map(function (t) {
       var m = by[t];
-      return m ? '<div class="oc-d-cell oc-d-' + t + '" data-id="' + BoardStrings.esc(m.id) + '" style="color:' + words(m.color || '#ffffff', ground) + ';text-align:' + m.align + '">' + partHtml(m) + '</div>' : '';
+      return m ? '<div class="oc-d-cell oc-d-is-' + t + '" data-id="' + BoardStrings.esc(m.id) + '" style="color:' + words(m.color || '#ffffff', ground) + ';text-align:' + m.align + '">' + partHtml(m) + '</div>' : '';
     }).join('') + '</div>';
     if (el._ocDesign === html && el.querySelector(':scope > .oc-d-card')) return;
     el._ocDesign = html;
@@ -588,7 +691,7 @@
     el.innerHTML = html;
     cardFit(el);
     if (doc.fonts && doc.fonts.ready) doc.fonts.ready.then(function () { cardFit(el); });
-    Array.prototype.forEach.call(el.querySelectorAll('img'), function (i) { i.onerror = function () { i.style.visibility = 'hidden'; tell(i.parentNode.getAttribute('data-id') || 'image', 'missing'); }; });
+    watchPictures(el);
   }
   function cardFit(el) {
     var c = el.querySelector(':scope > .oc-d-card'); if (!c) return;
@@ -611,9 +714,11 @@
 
   // ── THE COLOURS OF THE BELT SIGN ─────────────────────────────────────────
   // The sign draws itself from its own variables (css/baggage-display.css).
-  // Each ground gets inks that read on it: the two row colours are judged on
-  // their own, and the airline lettering is the white or the dark one by the
-  // row it stands on, not by the hour.
+  // Each ground gets inks that read on it (4.5 to 1): the two row colours, the
+  // panels (the cards beside the list, the page bar, the sign of an empty hall)
+  // and the plan of belts are each judged on their own, and the airline
+  // lettering is the white or the dark one by the row it stands on, not by the
+  // hour.
   function beltRule(sel, light, keep) {
     // one rule of the sign, as its own stylesheet says it by day or by night
     var want = (light ? 'html.fids-day ' : '') + '#baggageView .b5' + sel, out = {};
@@ -631,11 +736,11 @@
     var c = here() && FAMILY === 'bids' ? D.changes.customColors : null;
     if (!c) return '';
     var S = 'html body:not(#_) #baggageView .b5';
-    var dark = function (g) { return contrast('#ffffff', g) >= contrast('#0d2440', g); };
+    var dark = darkGround;
     var tone = function (a, b, g) { return ink(contrast(a, g) >= contrast(b, g) ? a : b, g); };
     var inks = function (g) {
       var i = words(c.text, g);
-      return '--b5-ink:' + i + ';--b5-ink-2:' + ink(mix(i, g, .25), g) + ';--b5-ink-3:' + mix(i, g, .42)
+      return '--b5-ink:' + i + ';--b5-ink-2:' + ink(mix(i, g, .25), g) + ';--b5-ink-3:' + ink(mix(i, g, .42), g)
         + ';--b5-amber:' + tone('#FFC23D', '#9A5800', g) + ';--b5-red:' + tone('#FF6E6E', '#C11B2C', g) + ';--b5-green:' + tone('#41D392', '#08744A', g)
         + ';--b5-tba-ink:' + ink(mix(i, g, .15), g) + ';--b5-tba-line:' + mix(i, g, .5) + ';color:' + i + ';';
     };
@@ -645,12 +750,14 @@
         + S + ' ' + sel + ' .b5-wm .b5-wm-n{opacity:' + lit[0] + ' !important}' + S + ' ' + sel + ' .b5-wm .b5-wm-d{opacity:' + lit[1] + ' !important}';
     };
     var light = !dark(c.bg), panel = light ? mix(c.bg, '#ffffff', .65) : mix(c.bg, words(c.text, c.bg), .05), cols = words(c.hdrText, c.hdr);
-    if (cols.toLowerCase() !== c.hdrText.toLowerCase()) note('customColors.hdrText', 'contrast', cols);
-    [c.rowOdd, c.rowEven].forEach(function (g, i) { var t = words(c.text, g); if (t.toLowerCase() !== c.text.toLowerCase()) note('customColors.text', 'contrast', t); });
+    inkSaid('customColors.hdrText', c.hdrText, cols);
+    [c.rowOdd, c.rowEven].forEach(function (g) { inkSaid('customColors.text', c.text, words(c.text, g)); });
+    var hall = beltRule('', light, /^--b5-(map|floor|wall|belt|halo|disc)/), plan = /--b5-map-bg:\s*(#[0-9a-f]{6})/i.exec(hall);
     // the plan of the hall and the cards beside the list follow the ground
     // chosen, not the hour: the dark look on a dark one, the light on a light
-    return S + '{' + beltRule('', light, /^--b5-(map|floor|wall|belt|halo|disc)/) + '--b5-card:' + panel + ';--b5-card-line:' + mix(panel, words(c.text, panel), .12) + ';--b5-ground:' + c.bg + ';--b5-panel:' + panel + ';--b5-strip-bg:' + panel + ';--b5-cut:' + panel + ';' + inks(c.bg) + '--b5-cols-bg:' + c.hdr + ';--b5-cols-ink:' + cols + ';--b5-cols-sep:' + mix(cols, c.hdr, .5) + ';--b5-row-line:' + mix(c.rowOdd, words(c.text, c.rowOdd), .12) + '}'
+    return S + '{' + hall + '--b5-card:' + panel + ';--b5-card-line:' + mix(panel, words(c.text, panel), .12) + ';--b5-ground:' + c.bg + ';--b5-panel:' + panel + ';--b5-strip-bg:' + panel + ';--b5-cut:' + panel + ';' + inks(c.bg) + '--b5-cols-bg:' + c.hdr + ';--b5-cols-ink:' + cols + ';--b5-cols-sep:' + mix(cols, c.hdr, .5) + ';--b5-row-line:' + mix(c.rowOdd, words(c.text, c.rowOdd), .12) + '}'
       + S + ' .b5-hdot{' + beltRule(' .b5-hdot', light, /^(background-color|box-shadow)$/) + '}' + S + ' .b5-htag{' + beltRule(' .b5-htag', light, /^(background-color|color)$/) + '}'
+      + S + ' :is(.b5-krow,.b5-strip,.b5-empty){' + inks(panel) + '}' + (plan ? S + ' .b5-schem{' + inks(plan[1]) + '}' : '')
       + row('.b5-row', c.rowOdd) + row('.b5-row.b5-alt', c.rowEven);
   }
   function beltPaint() {
@@ -663,11 +770,10 @@
   function listNotes() {
     var c = D && FAMILY === 'fids' && live(AP) ? D.changes : null;
     if (!c) return;
-    if (c.customColors && root._fidsInk) {
-      // the rule of the board itself (applyAirportConfigToBoard: _fidsInk)
-      ['rowOdd', 'rowEven'].forEach(function (g) { var t = cssOf(root._fidsInk(c.customColors.text, c.customColors[g])); if (t.toLowerCase() !== c.customColors.text.toLowerCase()) note('customColors.text', 'contrast', t); });
-      var h = cssOf(root._fidsInk(c.customColors.hdrText, c.customColors.bg));
-      if (h.toLowerCase() !== c.customColors.hdrText.toLowerCase()) note('customColors.hdrText', 'contrast', h);
+    var own = c.customColors;
+    if (own) {
+      ['rowOdd', 'rowEven'].forEach(function (g) { inkSaid('customColors.text', own.text, words(own.text, own[g])); });
+      inkSaid('customColors.hdrText', own.hdrText, columnWords(own.hdrText));
     }
     if (c.logo && c.logo.url && logoSeen[c.logo.url] && logoSeen[c.logo.url] !== 'ok') note('logo', logoSeen[c.logo.url] === 'light' ? 'light' : 'missing');
   }
@@ -696,12 +802,32 @@
     if (AP && String(iata || '').toUpperCase() !== AP) { footOff(); floorOff(); beltPaint(); return; }
     css();
     relight();
+    bandOff();
     floorPaint();
     beltPaint();
     footPaint();
     var card = cardMods(), under = card && card.filter(function (m) { return m.type === 'box'; })[0];
     if (card) card.forEach(function (m) { inkNote(m, under ? under.fill : CARD_GROUND); });
-    if (here()) listNotes();
+    if (here()) {
+      listNotes();
+      D.modules.forEach(function (m) {
+        if (m.type !== 'image') return;
+        if (lost[m.src]) note(m.id, 'missing');
+        // a card waits for its turn: its picture is had, or known to be missing, before it
+        else if (FAMILY === 'gids' && !STUDIO) look(m.src, function () { lose(m.id, m.src); });
+      });
+    }
+  }
+  // The band took its colours from the design, or from its logo. Taken off, at
+  // an airport with no logo the board looks for one for nine seconds before it
+  // gives its usual band back (_autoBandPalette): its record is here, so now.
+  var banded = false;
+  function bandOff() {
+    if (FAMILY !== 'fids') return;
+    var was = banded, c = here() ? D.changes : {};
+    banded = !!(c.band || c.logo);
+    if (!was || c.band) return;
+    try { if (_airportConfigCache[AP] && !_fidsAirportLogoUrl(AP)) _clearBandPalette(); } catch (e) {}
   }
   function backgroundMode() {
     if (FAMILY !== 'gids') return;
@@ -756,24 +882,33 @@
     try { root.localStorage.removeItem(keepKey()); } catch (e) {}
     take(null);
   }
+  // Questions are numbered: an answer that comes in after a later one was used
+  // is an old one and is left aside, and a question with no answer is given up.
+  var asked = 0, heard = 0;
   function ask() {
     var base;
+    picturesAgain();
     try { base = FIDS_API_BASE; } catch (e) { return Promise.resolve(); }
     var u = base + '/api/studio/live/' + encodeURIComponent(AP) + '/' + encodeURIComponent(ID) + '?' + (version && D ? 'have=' + version + '&' : '') + '_oc=' + Date.now();
-    return root.fetch(u, { cache: 'no-store' }).then(function (r) {
+    var n = ++asked, how = { cache: 'no-store' }, stop = null, timer = 0;
+    try { stop = new root.AbortController(); how.signal = stop.signal; timer = setTimeout(function () { stop.abort(); }, GIVE_UP_MS); } catch (e) {}
+    var late = function () { if (n < heard) return true; heard = n; return false; };
+    return root.fetch(u, how).then(function (r) {
       // gone, or an address the server cannot read: the normal board. A
       // server that cannot answer just now is no reason to change a screen.
-      if (r.status === 404 || r.status === 400) { drop(); return null; }
+      if (r.status === 404 || r.status === 400) { if (!late()) drop(); return null; }
       return r.ok ? r.json() : null;
     }).then(function (a) {
-      if (!a || a.same) return;
+      if (!a || late() || a.same) return;
       var r = check(FAMILY, a.document);
       if (!r.design) { drop(); return; }
       version = Number(a.version) || 1;
       try { root.localStorage.setItem(keepKey(), JSON.stringify({ version: version, document: { family: a.document.family, base: a.document.base, changes: a.document.changes, modules: a.document.modules } })); } catch (e) {}
       take(r.design);
-    }).catch(function () {});
+    }).catch(function () {}).then(function () { clearTimeout(timer); });
   }
+  // the pictures that were missing, asked for again
+  function picturesAgain() { Object.keys(lost).forEach(function (src) { look(src); }); floorAgain(); }
 
   // ── THE STUDIO ───────────────────────────────────────────────────────────
   // The preview is this same page in a frame of the Studio, drawn at the size
@@ -1007,17 +1142,21 @@
       '.oc-d-words,.oc-d-clock{position:absolute;inset:8% 4.5%;display:flex;flex-direction:column;justify-content:center;font-weight:650;line-height:1.14;text-wrap:balance}',
       '.oc-d-words .bs-h{display:block}',
       '.oc-d-words .oc-d-l2{font-weight:480}',
-      '.oc-d-words[data-way="line"]{flex-direction:row;align-items:center;justify-content:center;white-space:nowrap;text-wrap:nowrap}',
-      '.oc-d-cell[style*="text-align:left"] .oc-d-words[data-way="line"]{justify-content:flex-start}',
-      '.oc-d-cell[style*="text-align:right"] .oc-d-words[data-way="line"]{justify-content:flex-end}',
+      '.oc-d-words[data-way="line"],.oc-d-clock[data-way="clock-side"]{flex-direction:row;align-items:center;justify-content:center;white-space:nowrap;text-wrap:nowrap}',
+      '.oc-d-cell[style*="text-align:left"] :is([data-way="line"],[data-way="clock-side"]){justify-content:flex-start}',
+      '.oc-d-cell[style*="text-align:right"] :is([data-way="line"],[data-way="clock-side"]){justify-content:flex-end}',
       '.oc-d-words[data-way="line"] .oc-d-bar{display:inline;margin:0 .42em;opacity:.55;font-weight:300}',
       '.oc-d-words[data-way="stack"] .oc-d-bar{display:none}',
       '.oc-d-clock{white-space:nowrap;text-wrap:nowrap;font-variant-numeric:tabular-nums}',
       '.oc-d-time{display:block;font-weight:700;line-height:1.05;letter-spacing:-.01em}',
-      '.oc-d-date{display:block;font-size:.46em;font-weight:520;margin-top:.18em;opacity:.92}',
+      // (--oc-d-min: the smallest a date may be, set by fit)
+      '.oc-d-date{display:block;font-size:max(' + DATE + 'em,var(--oc-d-min,0px));font-weight:520;margin-top:.18em;opacity:.92}',
+      '.oc-d-clock:is([data-way="clock-two"],[data-way="clock-side"]) .fx-unit{display:block}',
+      '.oc-d-clock:is([data-way="clock-two"],[data-way="clock-side"]) .fx-brk{display:none}',
+      '.oc-d-clock[data-way="clock-side"] .oc-d-date{margin:0 0 0 1em;text-align:start}',
       '.oc-d-card{position:absolute;inset:0;display:flex;flex-direction:column;overflow:hidden}',
       '.oc-d-card .oc-d-cell{flex:1 1 0}',
-      '.oc-d-card .oc-d-image{flex:2.2 1 0}',
+      '.oc-d-card .oc-d-is-image{flex:2.2 1 0}',
       '.oc-d-card .oc-d-contain{inset:5%;width:90%;height:90%;object-fit:contain}',
       '.oc-d-card .oc-d-words,.oc-d-card .oc-d-clock{inset:7% 6%}'
     ].join('\n');
@@ -1038,7 +1177,15 @@
         if (!D) return;
         D.modules.forEach(function (m) {
           if (m.type !== 'clock') return;
-          Array.prototype.forEach.call(doc.querySelectorAll('.oc-d-clock'), function (c) { var h = clockHtml(m); if (c._h !== h) { if (c._h !== undefined) c.innerHTML = h; c._h = h; } });
+          Array.prototype.forEach.call(doc.querySelectorAll('.oc-d-clock'), function (c) {
+            if (c.parentNode.getAttribute('data-id') !== m.id) return;
+            var h = clockHtml(m), was = c._h;
+            if (was === h) return;
+            c._h = h;
+            if (was === undefined) return;
+            c.innerHTML = h;              // a longer time or date is measured again
+            if (FAMILY === 'gids') cardFit(doc.getElementById('gateAdCarousel')); else footFit();
+          });
         });
       }, 1000);
     });
@@ -1049,7 +1196,7 @@
 
   root.boardDesign = {
     on: ON, studio: STUDIO, id: ID,
-    cfg: cfg, langs: langsOf, blocks: blocks, bg: bg, band: band, footEl: footEl, applied: applied,
+    cfg: cfg, langs: langsOf, blocks: blocks, bg: bg, band: band, inks: inks, rowArt: rowArt, footEl: footEl, applied: applied,
     check: check, parts: partsNow, places: placesNow, notes: function () { return notes.slice(); }, changes: function (f) { return KEYS[f || FAMILY].slice(1); }
   };
 })(window);
