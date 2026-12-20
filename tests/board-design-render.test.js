@@ -736,13 +736,26 @@ test('the preview of a gate: a still picture stands where the map is until its s
   const pic = await w.till('the still picture', () => s.inside(look), 15000);
   assert.ok(pic.off <= 1, 'it covers the box: ' + JSON.stringify(pic)); assert.ok(pic.colours > 200 && pic.black < 0.2 && pic.white > 200, 'the ground, the line and the names: ' + JSON.stringify(pic));
   // the board draws its gate again: the picture is still there; the streets come in: it goes; they are lost: it is back
-  await s.inside("window._lastGateKey='';dedicatedRenderKey='';renderDedicatedScreen();1"); await w.till('after the gate is drawn again', () => s.inside("!!document.getElementById('ocDesignMap')&&document.getElementById('ocDesignMap').parentNode===document.getElementById('gateMapBox').parentNode"), 8000);
+  // (at once, and already drawn: a black box is not seen for a moment)
+  const again = await s.inside("(function(){var was=document.getElementById('ocDesignMap'),box=document.getElementById('gateMapBox');window._lastGateKey='';dedicatedRenderKey='';renderDedicatedScreen();return Promise.resolve().then(function(){var now=document.getElementById('ocDesignMap'),b=document.getElementById('gateMapBox');return {other:b!==box,same:now===was,there:!!now&&now.parentNode===b.parentNode,ready:!!now&&now.getAttribute('data-ready')};});})()");
+  assert.deepEqual(again, { other: true, same: true, there: true, ready: '1' });
+  await w.till('after the gate is drawn again', () => s.inside("!!document.getElementById('ocDesignMap')&&document.getElementById('ocDesignMap').parentNode===document.getElementById('gateMapBox').parentNode"), 8000);
   await s.inside("(function(){var b=document.getElementById('gateMapBox');for(var i=0;i<4;i++){var m=document.createElement('img');m.className='leaflet-tile'+(i<2?' leaflet-tile-loaded':'');m.alt='';b.appendChild(m);}})()"); await w.till('the streets', () => s.inside("!document.getElementById('ocDesignMap')"), 5000);
   await s.inside("[].forEach.call(document.querySelectorAll('#gateMapBox .leaflet-tile'),function(e){e.remove();});1"); await w.till('back', () => s.inside("!!document.getElementById('ocDesignMap')"), 5000);
   // nothing goes out for a flight, an aircraft or a position, even when the board asks
   const said = await s.inside("Promise.all(['/flights/number/AC1960/2026-12-20?withLocation=true','/adsb?x=1','/oskypos?a=1','/fltrack/1','/acinfo?f=AC1960'].map(function(p){return fetch('https://fids-proxy.n-leblanc1984.workers.dev'+p).then(function(r){return r.status;});}).concat([fetch('https://fids-proxy.n-leblanc1984.workers.dev/api/screens/HALL',{method:'PUT',body:'{}'}).then(function(r){return r.status;}),fetch('/logos/none.json').then(function(r){return r.status;})])).then(function(r){return r.join();})");
   assert.equal(said, '404,404,404,404,404,404,404'); assert.deepEqual(w.asked.filter((x) => LOOKUP.test(x) || /^(PUT|POST|DELETE)/.test(x)), []);
   assert.ok(w.asked.includes('GET /api/airport-config/YQM'), 'the settings of the airport are still read'); assert.deepEqual(w.errors, []);
+});
+
+test('the preview of a gate with no map to be had, no streets and no ground: the box is made, never black', { timeout: 120000 * PACE }, async (t) => {
+  const w = await open(t); if (!w) return;
+  await w.cdp.send('Network.enable'); await w.cdp.send('Network.setBlockedURLs', { urls: ['*/earth/v1/*', '*/tiles/*'] });
+  const s = await studio(w, 'gids', '&gate=4&scene=ad');
+  const now = await w.till('the picture', () => s.inside(`(function(){var c=document.getElementById('ocDesignMap');if(!c||c.getAttribute('data-ready')!=='1')return null;var x=c.getContext('2d').getImageData(0,0,c.width,c.height).data,black=0,white=0,blue=0,i;for(i=0;i<x.length;i+=4){if(x[i]+x[i+1]+x[i+2]<40)black++;if(x[i]>250&&x[i+1]>250&&x[i+2]>250)white++;if(x[i]===18&&x[i+1]===48&&x[i+2]===74)blue++;}return {black:black/(x.length/4),blue:blue/(x.length/4),white:white};})()`), 15000);
+  await s.inside("(function(){var s=document.createElement('style');s.textContent='.v2-rc-shelf,.v2-rc-shelf *{visibility:visible !important}';document.head.appendChild(s);})();1"); w.keep('gids-no-map', await w.grab());
+  assert.ok(now.black < .05 && now.blue > .6 && now.white > 200, 'a ground of one colour, the line and the two places: ' + JSON.stringify(now));
+  assert.deepEqual(w.errors, []);
 });
 
 // ── THE EXAMPLE FLIGHTS ────────────────────────────────────────────────────

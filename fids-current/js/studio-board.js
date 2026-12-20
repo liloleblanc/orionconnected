@@ -1329,7 +1329,7 @@
     // when the board has had the time to draw the last change (the Earth is the
     // slowest); if not, it is taken there
     function leave() {
-      if (frame && ready && Date.now() - shownAt > 5000 && !upright && !night && !empty && !arrivals && isBoard(doc()) && sent === JSON.stringify([shownDocument(doc(), false).changes, shownDocument(doc(), false).modules])) {
+      if (frame && ready && Date.now() - shownAt > 5000 && !upright && !night && !empty && !arrivals && isBoard(doc()) && mapIs(frame.contentDocument) && sent === JSON.stringify([shownDocument(doc(), false).changes, shownDocument(doc(), false).modules])) {
         try { shots[lookKey(doc())] = frozen(frame.contentWindow); } catch (error) {}
       }
       close();
@@ -1411,6 +1411,13 @@
       window.removeEventListener('message', worker.heard);
       worker = null;
     }
+    // the box of the map: its streets, or the still map that stands in for them.
+    // The board draws its gate anew now and then, and for a moment has neither.
+    function mapIs(page) {
+      const box = page && page.getElementById('gateMapBox'), still = page && page.getElementById('ocDesignMap');
+      if (!box || box.offsetWidth < 40 || box.offsetHeight < 40) return true;
+      return still ? still.dataset.ready === '1' : !!box.querySelector('img.leaflet-tile-loaded');
+    }
     function bottomIs(page, design) {
       const earth = (design.changes.floor || usualOf('fids', iata, usualConfig, window.BoardStrings).floor) === 'earth';
       return design.family !== 'fids' || !!OWN_FLOOR[iata] || !page || (page.documentElement.getAttribute('data-fids-floor') === 'earth') === earth;
@@ -1430,11 +1437,12 @@
         end = setTimeout(function () { if (worker.ready) snap(); else { finish(''); rest(); } }, WAIT_MS);
         // the board goes on saying where its parts are while it draws: the
         // picture is taken once it has been quiet for a moment, and once the
-        // Earth has come or gone (the board looks at that once a second)
+        // Earth has come or gone (the board looks at that once a second) and
+        // the map of a gate is there
         const settle = function () {
           clearTimeout(quiet);
           const spent = Date.now() - started;
-          quiet = setTimeout(function () { if (spent < 8000 && !bottomIs(worker.frame.contentDocument, design)) settle(); else snap(); }, spent > 4000 ? 50 : 700);
+          quiet = setTimeout(function () { const page = worker.frame.contentDocument; if (spent < 8000 && !(bottomIs(page, design) && mapIs(page))) settle(); else snap(); }, spent > 4000 ? 50 : 700);
         };
         const ask = function () { worker.rev += 1; worker.frame.contentWindow.postMessage({ type: MSG, v: 1, action: 'show', rev: worker.rev, document: shownDocument(design, false) }, location.origin); };
         if (!worker) {

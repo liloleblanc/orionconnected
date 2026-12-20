@@ -675,6 +675,15 @@ test('the editor of the real boards, in a browser', { timeout: 600000 * PACE }, 
     await s.home();
   });
 
+  await t.test('the small picture of a gate has its map, on the first card and on the card of a design', async () => {
+    const map = (card) => s.js(`(function(){var f=document.querySelector('${card} .board-thumb iframe.is-there');if(!f)return null;var d=f.contentDocument,b=d.getElementById('gateMapBox'),m=d.querySelector('img#ocDesignMap');if(!m)return {map:false};return m.decode().then(function(){var c=document.createElement('canvas');c.width=m.naturalWidth;c.height=m.naturalHeight;var g=c.getContext('2d');g.drawImage(m,0,0);var x=g.getImageData(0,0,c.width,c.height).data,n={},black=0,i;for(i=0;i<x.length;i+=4){n[(x[i]>>3)+','+(x[i+1]>>3)+','+(x[i+2]>>3)]=1;if(x[i]+x[i+1]+x[i+2]<12)black++;}return {map:true,wide:Math.abs(m.offsetWidth-b.offsetWidth)<2&&Math.abs(m.offsetHeight-b.offsetHeight)<2,colours:Object.keys(n).length,black:black/(x.length/4)};});})()`);
+    const good = async (card) => { const now = await s.till('the picture of ' + card, () => map(card), 40000); assert.ok(now.map && now.wide && now.colours > 100 && now.black < 0.2, card + ' ' + JSON.stringify(now)); };
+    await s.fresh(); await good('[data-make="gids"]');
+    await s.make('gids'); await s.part('Letters'); await s.press('AC Nord Text'); const id = (await s.now()).id; await s.home();
+    await good('[data-picture="' + id + '"]');
+    await s.go(); await good('[data-picture="' + id + '"]');
+  });
+
   await t.test('a place is given up with Esc or Cancel, and nothing was added', async () => {
     await s.fresh(); await s.make('bids');
     for (const way of [() => s.key('Escape'), () => s.press('Cancel')]) {
