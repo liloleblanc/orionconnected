@@ -1262,6 +1262,37 @@ test('signed out on a wide screen, the top edge brings the visitor bar: Display,
   assert.equal(body.classList.contains('mbar-hidden'), true, 'then it folds');
 });
 
+// The Studio card stood under everything else in Customize: the bottom of the
+// dropdown cut it, and a person who looked for the Studio did not find it.
+test('Customize begins with the Display Studio card, for Managers and Admins only, and the rest of the panel is seen by whom it was', () => {
+  const seen = (token) => {
+    const p = boardPage({ local: token ? { fids_token: token } : {} });
+    p.run(ROLES);
+    p.ctx.EditorRoles.apply();
+    const panel = p.dom.document.getElementById('smTab_customize');
+    const out = cssHides(1200);
+    const shown = panel.children.filter((e) => e.getAttribute('data-er-hidden') !== '1' && !out(e));
+    return { first: panel.children[0], has: (id) => shown.some((e) => e.id === id), labels: shown.filter((e) => e.classList.contains('sm-label')).map((e) => e.textContent.split(/ \(/)[0].trim()) };
+  };
+  const nobody = seen(''), viewer = seen(jwt('viewer', 3600)), manager = seen(OPERATOR), admin = seen(ADMIN);
+  for (const who of [nobody, viewer, manager, admin]) assert.equal(who.first.id, 'cuStudioLink', 'the card is first in the panel');
+  assert.equal(nobody.has('cuStudioLink'), false, 'a visitor');
+  assert.equal(viewer.has('cuStudioLink'), false, 'a viewer');
+  assert.equal(manager.has('cuStudioLink'), true, 'a Manager');
+  assert.equal(admin.has('cuStudioLink'), true, 'an Admin');
+  // what stands under it has kept its own rule
+  assert.deepEqual(nobody.labels, []);
+  assert.deepEqual(viewer.labels, ['Theme and colours']);
+  assert.deepEqual(manager.labels.slice(0, 3), ['Theme and colours', 'Font', 'Row size']);
+  assert.ok(admin.labels.length >= manager.labels.length);
+  // one line that says what it does
+  const line = /class="studio-menu-card-sub">([^<]*)</.exec(MENU_HTML)[1];
+  assert.equal(line, 'Change a screen, then put it on a TV.');
+  // on a light board the menu bar turns every word navy: not on the blue of the card
+  assert.match(MENUBAR, /body\.fids-light-board \.mbar-panel \.sm-tab-content \*\{color:#16283C !important;\}/);
+  assert.match(MENU_CSS, /body\.fids-light-board \.mbar-panel #cuStudioLink \* \{ color: #ffffff !important; \}/);
+});
+
 test('when the session ends every dropdown shuts and the bar folds, and no staff dropdown outlives it', () => {
   const p = boardPage({ local: { fids_token: ADMIN } });
   const d = p.dom.document, body = p.dom.body;
