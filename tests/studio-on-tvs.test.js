@@ -723,6 +723,24 @@ test('a TV goes from the player straight to the board for a design made on the r
   assert.deepEqual((await playerTv('?ap=YQM&screen=GATE44&design=gate-look', answer)).went, ['/gids.html?ap=YQM&screen=GATE44&gate=4']);
 });
 
+test('a TV whose line cannot be read still goes to its board for a design made on one, and the player draws nothing of it', async () => {
+  const live = { status: 200, body: { version: 3, document: { ...design('sea-look', 'gids'), base: 'board', changes: { v: 1, theme: 'mist' }, modules: [], scenes: [] } } };
+  const answer = (family) => (u) => (u === API + '/api/studio/live/YQM/sea-look' ? { ...live, body: { ...live.body, document: { ...live.body.document, family } } } : null);   // everything else: no answer
+  const open = async (search, family) => {
+    const storage = mem(); storage.setItem('oc_screen_choices', '{"id":"GATE44","choices":{"langs":["fr","en"]}}');
+    const tv = await playerTv(search, answer(family), { storage });
+    assert.ok(!tv.nodes.playerFrame || !tv.nodes.playerFrame.innerHTML, 'nothing is drawn: ' + search);
+    assert.equal(storage.getItem('oc_screen_design_off'), null, 'it is no failure');
+    assert.match(storage.getItem('oc_screen_choices'), /"fr","en"/, 'the TV keeps its own choices');
+    return tv.went;
+  };
+  assert.deepEqual(await open('?ap=YQM&screen=GATE44&design=sea-look&board=gids&gate=4', 'gids'), ['/gids.html?ap=YQM&screen=GATE44&gate=4&design=sea-look']);
+  assert.deepEqual(await open('?ap=YQM&screen=GATE44&design=sea-look&board=bids&belt=2', 'bids'), ['/bids.html?ap=YQM&screen=GATE44&belt=2&design=sea-look']);
+  assert.deepEqual(await open('?ap=YQM&screen=GATE44&design=sea-look', 'fids'), ['/fids.html?ap=YQM&screen=GATE44&design=sea-look'], 'an address that names no board');
+  // and somebody on a computer, with a player address from before
+  assert.deepEqual(await open('?ap=YQM&design=sea-look', 'fids'), ['/fids.html?ap=YQM&design=sea-look']);
+});
+
 test('a design missing, broken, for another kind of screen or failing to draw: the TV shows its normal board, and the board does not send it straight back', async () => {
   const w = await publishedWorld();
   const line = (designId, extra) => ({ claimed: true, id: 'GATE44', name: 'Gate 4', airport: 'YQM', board: 'gids', gate: '4', belt: '', choices: {}, design: designId, ...extra });

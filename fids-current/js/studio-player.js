@@ -475,6 +475,16 @@
       if (!answer) return false;                                    // offline: keep what is on screen
       if (answer.same && documentModel && answer.version === documentVersion) return false;
       if (answer.missing || !answer.document) { if (tvMode) toBoard(tvLine, true); return false; }
+      // v24278: a design made on a real board is played by that board, and
+      // nothing of it is drawn here. A TV whose line could not be read goes
+      // there by what the design says.
+      const family = answer.document.base === 'board' && /^(fids|gids|bids)$/.test(answer.document.family) ? answer.document.family : '';
+      if (family) {
+        if (!tvMode) location.replace('/' + family + '.html?ap=' + encodeURIComponent(airport.iata) + '&design=' + encodeURIComponent(liveDesign));
+        else if (tvLine && tvLine.board && tvLine.board !== family) toBoard(tvLine, true);
+        else toBoard(Object.assign({ provisional: true, claimed: true, airport: airport.iata, board: family }, tvLine, { design: liveDesign, designBase: 'board' }), false);
+        return false;
+      }
       let next = null, validation = { valid: false };
       try {
         next = Schema.normalizeDocument(answer.document);
