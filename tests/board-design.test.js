@@ -441,6 +441,22 @@ test('with no design in the address the hooks change nothing: the same record, n
   const rec = {}; assert.equal(box.f('YQM', rec), rec); box.window.boardDesign = { cfg() { throw new Error('x'); } }; assert.equal(box.f('YQM', rec), rec);
 });
 
+test('a design with colours of its own, or a night look, takes the row colours picked for the airport off its boards', () => {
+  const src = read('fids-current', 'js', 'board-design.js'), at = src.indexOf('  function cfg(norm, base) {');
+  assert.ok(at > 0);
+  const cfg = (changes, base, family = 'fids') => new Function('D', 'STUDIO', 'FAMILY', 'live', 'copy', 'logoReads', 'plain', 'kept', src.slice(at, src.indexOf('\n  }\n', at) + 4) + '\nreturn cfg;')(
+    { changes }, false, family, () => true, (x) => JSON.parse(JSON.stringify(x)), () => true, (x) => !!x && typeof x === 'object' && !Array.isArray(x), () => null)('YQM', base);
+  const picked = Object.freeze({ way: 'own', option: 'own' }), rec = Object.freeze({ theme: '', rowPalette: '', rowColours: picked, font: 'bricolage' });
+  const paint = { bg: '#101010', rowOdd: '#202020', rowEven: '#303030', text: '#ffffff', hdrText: '#ffffff' };
+  for (const [what, changes] of Object.entries({ 'a ready look': { theme: 'mist' }, 'the usual look by name': { theme: 'tus-teal' }, 'own colours': { theme: 'custom', customColors: paint }, 'colours alone': { customColors: paint }, 'day and night': { dayNight: NIGHT } })) {
+    const out = cfg(changes, rec);
+    assert.equal(out.rowColours, null, what);
+    assert.equal(rec.rowColours, picked, 'the record of the airport itself stays');
+  }
+  // a design that says nothing of the colours has those of the airport
+  for (const changes of [{}, { font: 'inter' }, { rowSize: 'large', hideWeather: true }, { floor: 'classic' }]) assert.equal(cfg(changes, rec).rowColours, picked, JSON.stringify(changes));
+});
+
 test('the three boards load the file before the engine, with the same stamp, and the preview never asks for live flights', () => {
   for (const p of ['fids.html', 'gids.html', 'bids.html']) {
     const html = read('fids-current', p), a = /<script[^>]*src="js\/board-design\.js\?v=(\d+)"/.exec(html), b = /<script[^>]*src="js\/fids-core\.js\?v=(\d+)"/.exec(html);

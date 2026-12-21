@@ -1217,3 +1217,45 @@ test('the tracker\'s copies are the boards\' code: the map plane art, the Moncto
   assert.match(CORE, /\/\^Y\[A-Z0-9\]\{2\}\$\/i\.test\(locIata\)/);
   assert.match(fnOf('yqmBeltKind'), /\/\^Y\[A-Z0-9\]\{2\}\$\/i\.test\(loc\)/);
 });
+
+// ── v24280 — THE BAND OF THE AIRPORT'S OWN COLOURS ───────────────────────
+// The boards wear the header colour of the airport's own colours only while
+// the look they resolve is custom (applyAirportConfigToBoard): a look of none
+// ('' or no theme) is the usual one there, and the record keeps those colours
+// for later. A Colours save of the settings page stores theme '' with them
+// kept, so the app read the old band on, where every board had dropped it.
+// The boards' resolution of the look is run here as it stands, beside the
+// app's brandOf, over records of every kind.
+test('the app wears the band of the airport\'s own colours exactly when the boards do', () => {
+  const A = topFn(CORE, 'function applyAirportConfigToBoard(iata) {');
+  // the header colour is read from the own colours under theme custom alone
+  assert.match(A, /\n  if \(_theme === 'custom'\) \{\n    var _cc = _adminCfg && _adminCfg\.customColors;\n    if \(_cc\) \{\n      var st = document\.body\.style;\n      if \(_cc\.hdr\)\s+st\.setProperty\('--fids-banner-bg',\s+_cc\.hdr,\s+'important'\);/);
+  assert.equal(A.split('--fids-banner-bg').length, 3, 'set there, and taken off for every other look');
+  const look = new Function('V2_AIRPORT_THEME', 'fidsDayNight', '_fidsDayNightTheme', '_fidsRowSetUrl', 'document', 'location', 'URLSearchParams',
+    'return function (iata, _adminCfg) { var _userCfg = null;\n' + between(A, '  function _pref(field) {', '\n  // Board languages per airport') + '\n'
+    + between(A, '  const _builtin = V2_AIRPORT_THEME[iata]', '  document.body.dataset.fidsLayout') + '\nreturn _theme; };')(
+    new Function(block(CORE, 'const V2_AIRPORT_THEME = {', '\n};') + '\nreturn V2_AIRPORT_THEME;')(),
+    () => null, () => '', () => null, { body: { dataset: {} } }, { search: '?ap=YQM' }, URLSearchParams);
+  const ctx = {};
+  vm.runInNewContext(block(APP, 'const BAND_OWN=', ';\n') + block(APP, 'const BAND_SEASON=', ';\n') + fnOf('adbFmt') + fnOf('bandSeasonOn')
+    + fnOf('_wcr') + fnOf('bandOk') + fnOf('brandOf') + ';this.brandOf=brandOf;', ctx);
+  const OWN = { rowOdd: '#004880', rowEven: '#8abcea', bg: '#474747', text: '#e1e1f9', hdr: '#5a1f7a', hdrText: '#ffffff', accent: '#2cb8d3' };
+  const SET = { way: 'complement', option: 'strong', from: '#004880', logo: 'https://x/l.svg', odd: '#0b3a66', even: '#0e4a80', head: '#0b3a66', words: '#ffffff', touch: '#f28c00', touch2: '#f28c00', line: ['#f28c00'] };
+  const records = [
+    { theme: 'custom', customColors: OWN },
+    { theme: '', customColors: OWN, rowColours: SET, rowPalette: '' },   // a Colours save
+    { theme: '', customColors: OWN }, { customColors: OWN }, { theme: null, customColors: OWN },
+    { theme: 'mist', customColors: OWN }, { theme: 'tus-teal-deep', customColors: OWN }, { theme: 'navy', customColors: OWN },
+    { theme: 'custom' }, { theme: 'custom', customColors: { ...OWN, hdr: '' } }, { theme: '', rowColours: SET }, {},
+  ];
+  const winter = new Date('2026-12-20T16:00:00Z');   // (no Acadian red in Moncton)
+  let worn = 0;
+  for (const code of ['YQM', 'YUL', 'SYD']) {
+    for (const rec of records) {
+      const theme = look(code, rec), band = theme === 'custom' ? ((rec.customColors && rec.customColors.hdr) || '') : '';
+      assert.equal(ctx.brandOf(code, rec, winter).band, band, code + ' ' + JSON.stringify(rec).slice(0, 90) + ': the boards resolve ' + theme);
+      if (band) worn++;
+    }
+  }
+  assert.equal(worn, 3, 'the own band, where the boards wear it');
+});

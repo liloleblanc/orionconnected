@@ -1552,7 +1552,8 @@ function settingsDockLists() {
     for (; j < S.length; j++) { if (S[j] === '{') d++; else if (S[j] === '}' && --d === 0) break; }
     return S.slice(i, j + 1);
   };
-  return new Function(fn('function tidy(text)') + '\n' + fn('function when(value)') + '\n' + fn('function plainObject(v)') + '\n'
+  // the page in English: a sentence is its own words, with the {values} in it
+  return new Function("var pageLang = 'en', say = function (s, v) { return s.replace(/\\{(\\w+)\\}/g, function (a, k) { return v[k]; }); };\n" + fn('function tidy(text)') + '\n' + fn('function when(value)') + '\n' + fn('function plainObject(v)') + '\n'
     + fn('function dockLists(d)') + '\nreturn { dockLists, when };')();
 }
 function oldMenuHasNoDock() {

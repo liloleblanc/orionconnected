@@ -341,16 +341,16 @@
 /* the flights: the head and the rows of the departures list */
 .ck-flights{--ck-gap:calc(28 * var(--dp));height:100%;display:flex;flex-direction:column;overflow:hidden;border-radius:calc(14 * var(--dp));background:var(--ck-back);font-weight:700}
 .ck-cols,.ck-row{display:grid;grid-template-columns:var(--ck-tracks);column-gap:var(--ck-gap);align-items:center;padding:0 calc(24 * var(--dp))}
-.ck-cols{flex:0 0 calc(50 * var(--dp));background:var(--ck-cols,linear-gradient(180deg,#9AA2AC 0%,#7C848E 22%,#626A74 62%,#565E68 100%));border-bottom:calc(3 * var(--dp)) solid #FAC120;color:#fff}
+.ck-cols{flex:0 0 calc(50 * var(--dp));background:var(--ck-cols,linear-gradient(180deg,#9AA2AC 0%,#7C848E 22%,#626A74 62%,#565E68 100%));border-bottom:calc(3 * var(--dp)) solid var(--ck-cols-line,#FAC120);color:var(--ck-cols-ink,#fff)}
 .ck-h{min-width:0;font-size:3em;font-weight:800;line-height:1.1;white-space:nowrap}
 /* the lines between the heads, as on the list */
 .ck-cols{position:relative}
 .ck-cell{position:relative;align-self:stretch;min-width:0;display:flex;align-items:center}
-.ck-cell+.ck-cell::before{content:"";position:absolute;top:0;bottom:0;inset-inline-start:calc(var(--ck-gap) * -.5);width:calc(1.5 * var(--dp));background:rgba(13,36,64,.8)}
+.ck-cell+.ck-cell::before{content:"";position:absolute;top:0;bottom:0;inset-inline-start:calc(var(--ck-gap) * -.5);width:calc(1.5 * var(--dp));background:var(--ck-cols-line,rgba(13,36,64,.8))}
 .ck-cell .ck-h{flex:1 1 auto}
 .ck-h-end,.ck-status{text-align:end}
-.ck-row{position:relative;flex:1 1 0;min-height:0;background:var(--ck-odd);color:var(--ck-odd-ink);--ck-code:var(--ck-odd-code);font-size:calc(var(--ck-px) * var(--dp));line-height:1.12}
-.ck-row.is-even{background:var(--ck-even);color:var(--ck-even-ink);--ck-code:var(--ck-even-code)}
+.ck-row{position:relative;flex:1 1 0;min-height:0;background:var(--ck-odd);color:var(--ck-odd-ink);--ck-code:var(--ck-odd-code);--ck-gate:var(--ck-odd-gate);box-shadow:inset calc(6 * var(--dp)) 0 0 var(--ck-edge,transparent);font-size:calc(var(--ck-px) * var(--dp));line-height:1.12}
+.ck-row.is-even{background:var(--ck-even);color:var(--ck-even-ink);--ck-code:var(--ck-even-code);--ck-gate:var(--ck-even-gate)}
 /* the metal line under a row, and its shade */
 .ck-row::after{content:"";position:absolute;inset-inline:0;bottom:0;height:calc(3 * var(--dp));background:linear-gradient(90deg,#707C89 0%,#B4BEC8 18%,#8A95A1 38%,#C9D1D8 55%,#95A0AB 75%,#707C89 100%);opacity:.8}
 .ck-row:last-child::after{display:none}
@@ -374,7 +374,9 @@
 [data-direction="rtl"] .ck-sub.is-under{text-align:right}
 .ck-sub i,.ck-code i{font-style:normal;font-weight:400;opacity:.6}
 .ck-code{margin-inline-start:.22em;color:var(--ck-code);font-weight:800}
-.ck-row:is(.is-final,.is-late,.is-shut,.is-off,.is-away) .ck-code{color:inherit}
+.ck-row .ck-gate{color:var(--ck-gate)}
+.ck-row:is(.is-final,.is-late,.is-shut,.is-off,.is-away) :is(.ck-code,.ck-gate){color:inherit}
+.ck-row:is(.is-final,.is-late,.is-shut,.is-off,.is-away){box-shadow:none}
 .ck-time,.ck-gate{min-width:0;white-space:nowrap}
 .ck-time small{margin-inline-start:.16em;font-size:max(.6em,calc(30 * var(--dp)));font-weight:700}
 .ck-gate.is-none{opacity:.55}

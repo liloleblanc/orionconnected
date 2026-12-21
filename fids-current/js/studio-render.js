@@ -1019,24 +1019,30 @@
   }
   // The rows of an airport as its departures list has them: the look of its
   // schedule for this time of day, else its own look: its palette, the board's
-  // blue, or the light one; over it the colours of its logo, where the airport
-  // chose them for its rows. A record still on its way says nothing: the quiet
-  // dark rows stand until it is in.
+  // blue, or the light one; over it the row colours picked for the airport
+  // (rowColours, v24280), unless the schedule names a look for now, else the
+  // colours of its logo, where the airport chose them for its rows. A record
+  // still on its way says nothing: the quiet dark rows stand until it is in.
   function ckRows(iata, context) {
     const record = airportRecord(iata);
     const own = record.customColors || {};
     if (!Object.keys(record).length && !ckKnown(iata)) return { odd: '#0B0236', even: '#00285C', back: '#0054A3', text: '#FFFFFF' };
-    const theme = ckScheduledLook(record, context) || record.theme;
-    const look = ckLook(theme, own);
+    const scheduled = ckScheduledLook(record, context);
+    const look = ckLook(scheduled || record.theme, own);
+    const set = Colours && !scheduled ? Colours.set(record.rowColours) : null;
+    if (set) return Object.assign(look, { odd: set.odd, even: set.even, head: set.head, set: Colours.painted(set) });
     const palette = record.rowPalette === 'airport' ? ckPalette(iata) : null;
     const plan = palette && Colours.rows(palette);
     if (!plan) return look;
     // a logo whose colours read as a status gives the column titles alone
     return Object.assign(look, { head: plan.head }, plan.rows ? { odd: plan.odd, even: plan.even, text: '#FFFFFF', own: true } : {});
   }
-  // The rows its flight list has from the logo, for the small drawing of its
-  // usual look in the Studio: null where they are its own colours.
+  // The rows its flight list has from the colours picked for them, or from the
+  // logo, for the small drawing of its usual look in the Studio: null where
+  // they are those of its theme.
   function logoRows(iata) {
+    const set = Colours ? Colours.set(airportRecord(iata).rowColours) : null;
+    if (set) return { rowOdd: set.odd, rowEven: set.even, text: Colours.painted(set).on[0].words };
     const palette = airportRecord(iata).rowPalette === 'airport' ? ckPalette(iata) : null;
     const plan = palette && Colours.rows(palette);
     return plan && plan.rows ? { rowOdd: plan.odd.toLowerCase(), rowEven: plan.even.toLowerCase(), text: '#ffffff' } : null;
@@ -1080,11 +1086,16 @@
       });
     }
     const rows = ckRows(iata, context);
-    const codes = ckCodeInks(rows.odd, rows.even);
+    const set = rows.set;
+    const codes = set ? [set.on[0].code, set.on[1].code] : ckCodeInks(rows.odd, rows.even);
+    const inks = set ? [set.on[0].words, set.on[1].words] : [ckInk(rows.text, rows.odd), ckInk(rows.text, rows.even)];
     // the cards beside them: in the colours of the logo too, where the rows are
-    const accent = rows.own ? rows.head : '#1D4C86', dark = rows.own ? rows.odd : '#071B3C';
-    return { cols: rows.head || '', accent: accent, accentInk: '#FFFFFF', dark: dark, bandTop: '#FFFFFF', band: '#FFFFFF',
-      odd: rows.odd, even: rows.even, back: rows.back, oddInk: ckInk(rows.text, rows.odd), evenInk: ckInk(rows.text, rows.even), oddCode: codes[0], evenCode: codes[1],
+    // (picked colours may be light: the first of the set white words stand on)
+    const white = function (c) { return ckContrast('#FFFFFF', c) >= 4.5; };
+    const accent = rows.own ? rows.head : set && [set.head, set.odd, set.even].concat(codes).find(white) || '#1D4C86';
+    const dark = rows.own ? rows.odd : set ? [set.odd, set.even].find(white) || ckMix(accent, '#000000', 0.5) : '#071B3C';
+    return { cols: rows.head || '', flat: set && set.titles, edge: set && set.edge, gates: set && [set.on[0].gate, set.on[1].gate], accent: accent, accentInk: '#FFFFFF', dark: dark, bandTop: '#FFFFFF', band: '#FFFFFF',
+      odd: rows.odd, even: rows.even, back: rows.back, oddInk: inks[0], evenInk: inks[1], oddCode: codes[0], evenCode: codes[1],
       ground: ckMix(dark, '#000000', 0.45),
       plate: '/textures/ac-lines-plate.jpg?v=22904', base: ckMix(accent, '#0B0E14', 0.66), blend: 'screen', ink: '#FFFFFF', good: '#34D399', warn: '#FBBF24', bad: '#F87171',
       disc: accent, discInk: '#FFFFFF', how: '', art: '', label: accent, labelEnd: accent, labelInk: '#FFFFFF', line: '#9FC4E8' };
@@ -1100,7 +1111,10 @@
     return 'font-family:' + escapeHTML(ckFont(context)) + ';--ck-accent:' + p.accent + ';--ck-accent-ink:' + p.accentInk + ';--ck-dark:' + p.dark + ';--ck-band-top:' + p.bandTop + ';--ck-band:' + p.band +
       ';--ck-odd:' + p.odd + ';--ck-even:' + p.even + ';--ck-odd-ink:' + p.oddInk + ';--ck-even-ink:' + p.evenInk + ';--ck-odd-code:' + p.oddCode + ';--ck-even-code:' + p.evenCode + ';--ck-back:' + p.back +
       // the column titles in the colour of the logo, under the gloss of the bar
-      (p.cols ? ';--ck-cols:linear-gradient(180deg,rgba(255,255,255,.14) 0%,rgba(255,255,255,0) 45%,rgba(0,0,0,.16) 100%),' + p.cols : '') +
+      // (picked row colours have them flat, in an ink of their own, and may
+      // have a colour for the gate number and the bar at the edge of a row)
+      (p.flat ? ';--ck-cols:' + p.cols + ';--ck-cols-ink:' + p.flat + ';--ck-cols-line:' + p.cols + ';--ck-odd-gate:' + p.gates[0] + ';--ck-even-gate:' + p.gates[1] + (p.edge ? ';--ck-edge:' + p.edge : '') :
+        p.cols ? ';--ck-cols:linear-gradient(180deg,rgba(255,255,255,.14) 0%,rgba(255,255,255,0) 45%,rgba(0,0,0,.16) 100%),' + p.cols : '') +
       ';--ck-plate:url(' + p.plate + ');--ck-base:' + p.base + ';--ck-blend:' + p.blend + ';--ck-ink:' + p.ink + ';--ck-ink-shade:' + (ckLum(p.ink) < 120 ? '0 .02em 0 rgba(255,255,255,.55)' : '0 .03em .05em rgba(0,0,0,.6)') +
       ';--ck-good:' + p.good + ';--ck-warn:' + p.warn + ';--ck-bad:' + p.bad + ';--ck-disc:' + p.disc + ';--ck-disc-ink:' + p.discInk + ';--ck-label:' + p.label + ';--ck-label-end:' + p.labelEnd + ';--ck-label-ink:' + p.labelInk + ';--ck-label-line:' + p.line + ';';
   }

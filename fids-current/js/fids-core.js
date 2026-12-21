@@ -7034,7 +7034,9 @@ function applyCodeAccents(root) {
       // fresh element after every rebuild, so a status row normally carries
       // no paint to undo; the undo covers a row whose class changed in place.
       var onList = !!(el.closest && el.closest('#fidsTable, .bidsv2-flight-row'));
-      if (onList && _fidsOnStatusRow(el)) {
+      // v24280 - nor on the rows in picked colours: the set has an ink for the
+      // codes of each row, and the stylesheet paints it
+      if (onList && (_fidsOnStatusRow(el) || (typeof _fidsRowSetOn !== 'undefined' && _fidsRowSetOn && el.closest('#fidsTable')))) {
         if (el.hasAttribute('data-ca')) {
           el.style.removeProperty('color');
           el.removeAttribute('data-ca');
@@ -30873,6 +30875,167 @@ function _fidsRowPalPaint() {
   try { window.dispatchEvent(new CustomEvent('fids-row-palette', { detail: { state: state, ap: ap } })); } catch (e2) {}
   return true;
 }
+// ── THE ROW COLOURS PICKED FOR AN AIRPORT (settings: Look, Colours) ─────────
+// v24280 - rowColours in the airport config: a finished set of colours for the
+// departures and arrivals, kept as its sample on the settings page showed it.
+// The boards paint what is kept and work out no colour of a set themselves, so
+// the sample and every board are the same. The server takes exactly this shape
+// (rowColoursOf, workers/fids-proxy.js), and a record of any other shape is
+// left alone here too: the theme rows stand (_fidsRowSetOf).
+//   way, option, from, logo   how the set was found, for the settings page
+//   odd, even                 the two rows
+//   head                      the ground of the column titles, flat
+//   words                     every word of a row
+//   touch                     the airport codes and the words of the titles
+//   touch2                    the gate or belt number, and the bar at the left
+//                             edge of each row
+//   line                      the thin line under the band, 0 to 4 colours
+// WHERE IT STANDS. Over the older rowPalette and over the rows of the theme.
+// It is the own look of the airport: while the day and night schedule names
+// another look for the hour, that look is drawn without it. Departures and
+// arrivals only: a gate or a belt shown by the same page drops it.
+// ?rowlook=odd.even.head.words.touch.touch2.line (six-letter hex, a dash for
+// none, the line colours joined by _) paints a set for one load, for review,
+// and keeps nothing; ?rowpal= still shows the older choice, on or off.
+// THE INKS. Every word reads at 4.5 to 1 or better on the row it stands on
+// (_fidsRowSetPlan): the words of the set where they do, else white or near
+// black; a touch keeps its hue and moves in lightness until it reads, and is
+// never the red of Cancelled; Boarding, Early and the revised time take their
+// bright or their deep colour, whichever reads better there. The two rows are
+// judged apart, so one light and one dark row can stand in one list, and each
+// row asks for the airline lettering made for its ground.
+var FIDS_ROWSET_WAYS = ['match', 'complement', 'accent', 'one', 'own'];
+var FIDS_ROWSET_DARK = '#0b1b2c';
+function _fidsRowSetOf(v) {
+  if (!v || typeof v !== 'object' || Array.isArray(v) || FIDS_ROWSET_WAYS.indexOf(v.way) < 0) return null;
+  var own = v.way === 'own', logo = !own && v.way !== 'one';
+  var names = ['way', 'option'].concat(own ? [] : ['from'], logo ? ['logo'] : [], ['odd', 'even', 'head', 'words', 'touch', 'touch2', 'line']);
+  var colour = function (c) { return typeof c === 'string' && /^#[0-9a-f]{6}$/.test(c); };
+  if (!Object.keys(v).every(function (k) { return names.indexOf(k) >= 0; })) return null;
+  if (typeof v.option !== 'string' || !/^[a-z-]{1,24}$/.test(v.option)) return null;
+  if (!own && !colour(v.from)) return null;
+  if (logo && !(typeof v.logo === 'string' && v.logo.length <= 500 && /^[^\s\x22\x27<>\\]+$/.test(v.logo))) return null;
+  if (![v.odd, v.even, v.head, v.words].every(colour)) return null;
+  if (![v.touch, v.touch2].every(function (c) { return c === '' || colour(c); })) return null;
+  if (!Array.isArray(v.line) || v.line.length > 4 || !v.line.every(colour)) return null;
+  return v;
+}
+// a colour as OKLCH (lightness, chroma, hue in radians), where equal steps
+// look equal, and back to the nearest colour a screen can show
+function _fidsOkOf(hex) {
+  var c = _rc2Rgb(hex).map(_rc2Lin);
+  var l = Math.cbrt(0.4122214708 * c[0] + 0.5363325363 * c[1] + 0.0514459929 * c[2]);
+  var m = Math.cbrt(0.2119034982 * c[0] + 0.6806995451 * c[1] + 0.1073969566 * c[2]);
+  var s = Math.cbrt(0.0883024619 * c[0] + 0.2817188376 * c[1] + 0.6299787005 * c[2]);
+  var a = 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, b = 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s;
+  return [0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s, Math.sqrt(a * a + b * b), Math.atan2(b, a)];
+}
+function _fidsOkHex(L, C, h) {
+  var at = function (k) {
+    var a = k * Math.cos(h), b = k * Math.sin(h);
+    var l = Math.pow(L + 0.3963377774 * a + 0.2158037573 * b, 3), m = Math.pow(L - 0.1055613458 * a - 0.0638541728 * b, 3), s = Math.pow(L - 0.0894841775 * a - 1.291485548 * b, 3);
+    return [4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s, -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s, -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s];
+  };
+  var c = at(C);
+  while (C > 0 && c.some(function (v) { return v < -0.0005 || v > 1.0005; })) { C -= 0.004; c = at(Math.max(C, 0)); }
+  c = c.map(function (v) { v = Math.min(1, Math.max(0, v)); return 255 * (v <= 0.0031308 ? v * 12.92 : 1.055 * Math.pow(v, 1 / 2.4) - 0.055); });
+  return _hex(c[0], c[1], c[2]);
+}
+// the words of a row or of the titles: the ones chosen where they read, else
+// white, else near black
+function _fidsRowSetInk(words, ground) {
+  if (words && _fidsContrast(words, ground) >= 4.5) return words;
+  var w = _fidsContrast('#ffffff', ground);
+  return _fidsStatusInk(w >= 4.5 || w > _fidsContrast(FIDS_ROWSET_DARK, ground) ? '#ffffff' : FIDS_ROWSET_DARK, ground);
+}
+// an airport code with no touch colour: a light or a deep tint of its own row
+function _fidsRowSetCode(ground) {
+  var o = _fidsOkOf(ground), w = _fidsContrast('#ffffff', ground);
+  var light = w >= 4.5 || w > _fidsContrast(FIDS_ROWSET_DARK, ground);
+  return _fidsStatusInk(_fidsOkHex(light ? 0.87 : 0.36, Math.min(o[1] + 0.03, 0.09), o[2]), ground);
+}
+// a touch colour on its ground: its own hue, moved in lightness until it reads
+// at 4.6 to 1; a strong red (Cancelled, on a flight board) is washed out first
+function _fidsRowSetTouch(colour, ground) {
+  var o = _fidsOkOf(colour), L = Math.min(0.98, Math.max(0.06, o[0])), C = o[1], up = _fidsRelLum(ground) < 0.2;
+  for (;;) {
+    var l = L, h = _fidsOkHex(l, C, o[2]);
+    while (_fidsContrast(h, ground) < 4.6 && l > 0.05 && l < 0.99) { l += up ? 0.01 : -0.01; h = _fidsOkHex(l, C, o[2]); }
+    var c = _rc2Rgb(h), hue = _rgbToHsl(c[0], c[1], c[2])[0];
+    if (C < 0.03 || !(_fidsOkOf(h)[1] > 0.13 && (hue > 342 || hue < 14))) return _fidsStatusInk(h, ground);
+    C -= 0.01;
+  }
+}
+// What a set paints: the grounds, and for the odd rows (on[0]) and the even
+// rows (on[1]) each ink and the airline lettering (dark letters or light).
+function _fidsRowSetPlan(set) {
+  var on = [set.odd, set.even].map(function (g) {
+    var words = _fidsRowSetInk(set.words, g);
+    var toward = function (t) { var a = _rc2Rgb(words), b = _rc2Rgb(g); return _hex(a[0] * t + b[0] * (1 - t), a[1] * t + b[1] * (1 - t), a[2] * t + b[2] * (1 - t)); };
+    var pick = function (bright, deep) { return _fidsStatusInk(_fidsContrast(bright, g) >= _fidsContrast(deep, g) ? bright : deep, g); };
+    return {
+      words: words, old: _fidsStatusInk(toward(0.75), g), dash: toward(0.45),
+      code: set.touch ? _fidsRowSetTouch(set.touch, g) : _fidsRowSetCode(g),
+      gate: set.touch2 ? _fidsRowSetTouch(set.touch2, g) : words,
+      amber: pick('#FFB000', '#A66F00'), green: pick('#2FD467', '#0C7337'), rev: pick('#ffae42', '#A66F00'),
+      art: _fidsRelLum(_fidsRowSetInk('', g)) > _fidsRelLum(g) ? 'light' : 'dark'
+    };
+  });
+  return { odd: set.odd, even: set.even, head: set.head, titles: set.touch ? _fidsRowSetTouch(set.touch, set.head) : _fidsRowSetInk('', set.head), edge: set.touch2, line: set.line, on: on };
+}
+// the set an airport has (the cloud copy alone, like its other look choices),
+// and the one in the address
+function _fidsAirportRowSet(code) {
+  var norm = _normAirportCode(code);
+  var cfg = norm ? (typeof _fidsDesignCfg === 'function' ? _fidsDesignCfg(norm, _airportConfigCache[norm]) : _airportConfigCache[norm]) : null;
+  return _fidsRowSetOf(cfg && cfg.rowColours);
+}
+function _fidsRowSetUrl() {
+  try {
+    var v = String(new URLSearchParams(location.search).get('rowlook') || '').toLowerCase();
+    if (!/^([0-9a-f]{6}\.){4}((-|[0-9a-f]{6})\.){2}(-|[0-9a-f]{6}(_[0-9a-f]{6}){0,3})$/.test(v)) return null;
+    var p = v.split('.'), hex = function (c) { return c === '-' ? '' : '#' + c; };
+    return { odd: hex(p[0]), even: hex(p[1]), head: hex(p[2]), words: hex(p[3]), touch: hex(p[4]), touch2: hex(p[5]), line: p[6] === '-' ? [] : p[6].split('_').map(hex) };
+  } catch (e) { return null; }
+}
+// The set this board wears now, or null. look is the one the day and night
+// schedule names for the hour, empty when it names none. Called by
+// applyAirportConfigToBoard; the render at its end paints it.
+var _fidsRowSetNow = null;
+function _fidsRowSetChoose(code, look) {
+  _fidsRowSetNow = _fidsRowSetUrl() || ((look || _fidsRowPalUrl()) ? null : _fidsAirportRowSet(code));
+  return _fidsRowSetNow;
+}
+// Writes it on the body: data-fids-row-set (and -row-edge, -row-line where the
+// set has them) with the colours as variables, read by display-overrides.css
+// (THE ROW COLOURS PICKED FOR AN AIRPORT). render() runs it before anything is
+// measured off the rows. On a change the rows are rebuilt in that same pass.
+// Returns true when it changed anything. _fidsRowSetOn is the plan on screen.
+var _fidsRowSetOn = null;
+var _fidsRowSetLast = '';
+function _fidsRowSetPaint() {
+  var b = document.body, set = (typeof screenType === 'undefined' || screenType === 'main') ? _fidsRowSetNow : null;
+  if (!b) return false;
+  var key = set ? [set.odd, set.even, set.head, set.words, set.touch, set.touch2, set.line.join('_')].join('.') : '';
+  if (key === _fidsRowSetLast) return false;
+  _fidsRowSetLast = key;
+  var plan = _fidsRowSetOn = set ? _fidsRowSetPlan(set) : null, vars = {}, n = plan ? plan.line.length : 0;
+  ['odd', 'even', 'head', 'titles', 'edge'].forEach(function (k) { vars[k] = plan ? plan[k] : ''; });
+  ['odd', 'even'].forEach(function (row, i) {
+    ['words', 'old', 'dash', 'code', 'gate', 'amber', 'green', 'rev'].forEach(function (k) { vars[row + '-' + k] = plan ? plan.on[i][k] : ''; });
+  });
+  vars.line = n ? 'linear-gradient(90deg, ' + plan.line.map(function (c, i) { return c + ' ' + (100 * i / n) + '% ' + (100 * (i + 1) / n) + '%'; }).join(', ') + ')' : '';
+  for (var k in vars) {
+    if (vars[k]) b.style.setProperty('--fids-rowset-' + k, vars[k]);
+    else b.style.removeProperty('--fids-rowset-' + k);
+  }
+  [['set', !!plan], ['edge', !!(plan && plan.edge)], ['line', n > 0]].forEach(function (a) {
+    if (a[1]) b.setAttribute('data-fids-row-' + a[0], '1');
+    else b.removeAttribute('data-fids-row-' + a[0]);
+  });
+  try { _lastTbodyHtml = ''; } catch (e) {}
+  return true;
+}
 // v24041 — A HOLIDAY LOOK, ON THE AIRPORT'S OWN HOLIDAY. Canadian
 // Thanksgiving (the second Monday of October) gives Canadian airports'
 // boards body[data-fids-holiday="thanksgiving-ca"] for that day in the
@@ -39047,6 +39210,11 @@ function wordmarkVariant() {
   return _wordmarkKept;
 }
 function _wordmarkMeasured() {
+  // v24280 - picked row colours answer for themselves: on the first paint
+  // there is no row to read yet
+  try {
+    if (_fidsRowSetOn) return [_fidsRowSetOn.odd, _fidsRowSetOn.even].reduce(function (a, g) { var c = _rc2Rgb(g); return a + 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; }, 0) / 2 > 150 ? 'dark' : 'light';
+  } catch (eRs) {}
   // Rule: EVERY theme (built-in, custom, future) must adapt automatically —
   // light backgrounds get the colored wordmark artwork, dark backgrounds get
   // the white variant. Measure the actual row background luminance instead
@@ -40021,6 +40189,8 @@ function _hexLum(hex) {
 // set), else the ground of the table stands for that stripe.
 // Returns [] only where nothing can be read at all.
 function _boardRowGrounds() {
+  // the picked row colours, also before the first row is drawn
+  try { if (_fidsRowSetOn) return [_fidsRowSetOn.odd, _fidsRowSetOn.even]; } catch (eRs) {}
   var solid = function (el) {
     var layers = [];
     for (; el && el.nodeType === 1; el = el.parentElement) {
@@ -43170,7 +43340,7 @@ try { if (typeof window !== 'undefined') { window._gateLbl = _gateLbl; window._G
 
 // On-screen BUILD TAG (bottom-left, faint) — ends the 'which build am I
 // looking at' guessing during preview reviews. Bump with the cache token.
-var FIDS_BUILD_TAG = 'v24279';
+var FIDS_BUILD_TAG = 'v24280';
 // v23333 — THE SECOND STREAM MOVES TO THE AIRPORT TOUR. The stream box loads
 // rotate.html?ap=MIA&stream=2 once and keeps that page for weeks; only the
 // boards inside it reload on a build-tag change (this line). Miami has had
@@ -43967,6 +44137,9 @@ function render() {
   // The air traffic screen (traffic.html, js/traffic.js) draws its own view:
   // the board table is never built there.
   if (screenType === 'traffic') return;
+  // v24280 - the row colours picked for the airport, on the departures and
+  // arrivals; a gate or a belt of this page drops them
+  try { _fidsRowSetPaint(); } catch (eRs) {}
   // Reset diagnostic flag so we get fresh hidePrefix log each render
   window._fidsLoggedHidePrefix = false;
   window._fidsLogCount = 0;
@@ -44450,6 +44623,8 @@ function render() {
     // a past flight have a ground of their own, and keep the one of the board).
     const _rowWmVariant = (isDelayed || stKey === 'final-call') ? 'dark'
       : (isCanc || isDiv) ? 'light'
+      // picked row colours: each plain row has the lettering made for its ground
+      : (_fidsRowSetOn && stKey !== 'departed' && stKey !== 'arrived' && stKey !== 'gate-closed') ? _fidsRowSetOn.on[pageFlights.indexOf(f) % 2].art
       : (window.boardDesign && typeof window.boardDesign.rowArt === 'function' && stKey !== 'departed' && stKey !== 'arrived' && stKey !== 'gate-closed')
         ? (function () { try { return window.boardDesign.rowArt(pageFlights.indexOf(f)) || undefined; } catch (e) { return undefined; } })() : undefined;
     // v23348 — a carrier with no light/dark pair may still have one of the
@@ -51858,7 +52033,14 @@ function applyAirportConfigToBoard(iata) {
 
   // Theme + layout — admin KV > built-in defaults
   const _builtin = V2_AIRPORT_THEME[iata] || { theme: 'tus-teal', layout: 'left' };
-  let _theme  = _pref('theme') || _builtin.theme;
+  // v24280 - a set in the address (?rowlook=) is a pick of the settings page
+  // not saved yet. Its save stores no look (theme empty), so for this load
+  // the stored look counts as none: the page, the table and the ticker around
+  // the rows are the ones the save gives, not the older look. Gate and belt
+  // pages wear no set, and keep their look.
+  var _rowLookDraft = false;
+  try { _rowLookDraft = !/^(gids|bids)$/.test(document.body.dataset.page || '') && !!_fidsRowSetUrl(); } catch (eRl) {}
+  let _theme  = (_rowLookDraft ? '' : _pref('theme')) || _builtin.theme;
   // Day/night scheduling (the settings page, Look, Night look) overrides the single
   // theme when enabled. '' from the schedule = "airport default" → keep the
   // normal resolution chain.
@@ -51887,7 +52069,7 @@ function applyAirportConfigToBoard(iata) {
     // pin won there over the cloud palette of YQM (theme:"custom" +
     // customColors, confirmed live in KV), which never reached the screen.
     var _urlTheme = new URLSearchParams(location.search).get('theme');
-    var _savedThemeChoice = _adminCfg && _adminCfg.theme;
+    var _savedThemeChoice = !_rowLookDraft && _adminCfg && _adminCfg.theme;
     // v24234 — and so does the look the night look schedule names for the
     // period now (the stream screens pin a theme on the URL, and every board
     // of the airport follows the schedule chosen for it). A period set to the
@@ -52211,6 +52393,9 @@ function applyAirportConfigToBoard(iata) {
   // the render below). THE AIRPORT CHOICE ONLY (_fidsAirportRowPal), like the
   // bottom of the board. ?rowpal=on or off decides it for one load, for review.
   try { _fidsRowPalSetting(_fidsAirportRowPal(iata)); } catch (eRp) {}
+  // v24280 - and the set of colours picked there (rowColours), which stands
+  // over it, unless the night look schedule names a look for now
+  try { if (_fidsRowSetChoose(iata, _dnT)) document.body.removeAttribute('data-fids-row-palette'); } catch (eRs) {}
   var _aStyle = _pref('airlineStyle');
   if (_aStyle && _aStyle !== 'full') {
     document.body.dataset.fidsAirlineStyle = _aStyle;

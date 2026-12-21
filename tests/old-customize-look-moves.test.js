@@ -100,24 +100,33 @@ const COPIES = [
     said: line('The theme, your own colours and the colour sets: the ', ' \\(Look, Colours\\), for every screen of the airport\\.'),
     // the old select: the airport default (Teal), Teal, Deep teal, Mist, the own colours
     values: (page) => assert.deepEqual(offered(page, 'THEMES'), ['tus-teal', 'tus-teal-deep', 'mist', 'custom']),
-    card: [/saveLook\('colours', \['theme', 'customColors', 'rowPalette'\], TABLE_BOARDS, body\)/]
+    card: [/saveLook\('colours', \['theme', 'customColors', 'rowPalette'\], TABLE_BOARDS, body\)/],
+    // v24280 — the ready-made looks gave way to the five ways of the Colours
+    // card (tests/settings-colours.test.js): one save, which empties the theme
+    here: [/saveLook\('colours', \['rowColours'\], TABLE_BOARDS, body\)/, /body\.theme = ''/, /'Back to the usual colours'/]
   },
   {
     what: 'the Custom Colors editor', field: 'customColors',
     html: /cuCol[A-Z]|cuCustomPanel|type="color"/, js: ['cuColHdrText', '_cuReadColorsFromEditor', '_cuContrastAudit'],
     said: line('The theme, your own colours and the colour sets: the ', ' \\(Look, Colours\\)'),
-    values: (page) => {
+    values: (page, here) => {
       const at = page.indexOf('  var COLOUR_PARTS = [');
-      assert.deepEqual([...page.slice(at, page.indexOf('\n  ];', at)).matchAll(/key: '(\w+)'/g)].map((m) => m[1]).sort(), ['bg', 'hdrText', 'rowEven', 'rowOdd', 'text'], 'the five colours the old editor had');
+      const keys = [...page.slice(at, page.indexOf('\n  ];', at)).matchAll(here ? /kept: '(\w+)'/g : /key: '(\w+)'/g)].map((m) => m[1]).sort();
+      // v24280 — four of the five: the words of the titles are worked out to
+      // read on them, and the colour of the titles is the one once called bg
+      assert.deepEqual(keys, here ? ['bg', 'rowEven', 'rowOdd', 'text'] : ['bg', 'hdrText', 'rowEven', 'rowOdd', 'text'], 'the colours the old editor had');
     },
-    card: [/type: 'color', id: id, value: colours\[part\.key\], disabled: !admin/]
+    card: [/type: 'color', id: id, value: colours\[part\.key\], disabled: !admin/],
+    here: [/type: 'color', id: id, value: own\[part\.key\]/, /COLOUR_PARTS\.map\(function \(part\) \{ return colourField\(part, own\); \}\)/]
   },
   {
     what: 'Save as preset and Delete preset', field: 'presets',
     html: /cuPresetName|cuSavePreset|cuDeletePreset|sm-color-row/, js: ['cuSavePreset', 'cuDeletePreset', '_cuPresetsPush', '_cuPresetsPull', 'smActivatePreset', '_cuMergePresets'],
     said: line('The theme, your own colours and the colour sets: the ', ' \\(Look, Colours\\)'),
     values: () => {},
-    card: [/button\('Keep these as a set', \{ id: 'keep-set'/, /admin \? button\('Remove a set', \{ id: 'remove-sets'/, /body: \{ presets: edit\(Array\.isArray\(cfg\.presets\) \? cfg\.presets : \[\]\) \}/]
+    card: [/button\('Keep these as a set', \{ id: 'keep-set'/, /admin \? button\('Remove a set', \{ id: 'remove-sets'/, /body: \{ presets: edit\(Array\.isArray\(cfg\.presets\) \? cfg\.presets : \[\]\) \}/],
+    // (the whole of "My own colours" is only for who may change it)
+    here: [/button\('Keep these as a set', \{ id: 'keep-set'/, /button\('Remove a set', \{ id: 'remove-sets'/, /!may \? presentRows\(\)/, /body: \{ presets: edit\(Array\.isArray\(cfg\.presets\) \? cfg\.presets : \[\]\) \}/]
   },
   {
     what: 'Font', field: 'font',
@@ -169,9 +178,10 @@ test('each copy is gone from Customize, and one line with a link says where it i
 
 for (const [name, page] of [['this tree', PAGE_HERE], ['the page that is online', PAGE_ONLINE]]) {
   test('the settings page has every copy, with the same choices, for the same people: ' + name, { skip: page ? false : 'git does not hold ' + ONLINE }, () => {
+    const here = page === PAGE_HERE;
     for (const c of COPIES) {
-      c.values(page);
-      for (const re of c.card) assert.match(page, re, c.what);
+      c.values(page, here);
+      for (const re of (here && c.here) || c.card) assert.match(page, re, c.what);
     }
     assert.match(page, /\{ id: 'look', label: 'Look'/, 'the Look section the links open');
     // the old panel saved for the airport for an Admin and for a Manager of it
@@ -399,7 +409,7 @@ test('the list says only what it knows: a set of another airport, or one taken o
 });
 
 test('a name the airport has already gets a number: one name, one set, as on the settings page', async () => {
-  assert.match(PAGE_HERE, /if \(taken\) \{ say\('sets', 'bad', 'There is a set called "'/, 'the settings page refuses a second set of one name');
+  assert.match(PAGE_HERE, /if \(taken\) \{ note\('sets', 'bad', later\('There is a set called "\{name\}" already\. /, 'the settings page refuses a second set of one name');
   const other = (id, name) => ({ id, name, colors: { bg: '#101010', text: '#ffffff' }, savedAt: 1 });
   const p = setsPage({ store: { fids_presets: [NIGHT] }, cfg: { presets: [other('p_1', 'NIGHT'), other('p_2', 'Night 2')] } });
   await p.ctx.add('p_9_a');

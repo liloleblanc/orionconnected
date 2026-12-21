@@ -1218,6 +1218,42 @@ function dayNightOf(v) {
   return { value: { enabled: v.enabled, day, night, dayStart: v.dayStart, nightStart: v.nightStart } };
 }
 __name(dayNightOf, "dayNightOf");
+// v24280 — THE ROW COLOURS PICKED ON THE SETTINGS PAGE (rowColours): one
+// finished set of colours, as its sample showed it and as every board paints
+// it (_fidsRowSetOf in fids-core.js takes the same shape and nothing else;
+// tests/rows-airport-colours.test.js holds the two equal).
+//   way       how it was found: match, complement, accent, one or own
+//   option    which of its choices, a short id
+//   from      the colour it was worked out from (not for own)
+//   logo      the logo it was read from (match, complement and accent only)
+//   odd, even, head, words   the two rows, the column titles, the words
+//   touch     the airport codes and the titles' words, or ''
+//   touch2    the gate number and the bar at the left of each row, or ''
+//   line      the thin line under the band, 0 to 4 colours
+// Colours are #rrggbb in lower case. null removes the pick. The record as
+// kept, or a plain reason it is refused ({ error }).
+const ROW_COLOURS_WAYS = ["match", "complement", "accent", "one", "own"];
+function rowColoursOf(v) {
+  const no = (why) => ({ error: "The row colours were not saved: " + why });
+  if (v === null) return { value: null };
+  if (typeof v !== "object" || Array.isArray(v)) return no("they must be one set of colours, or null for none");
+  if (!ROW_COLOURS_WAYS.includes(v.way)) return no("the way must be match, complement, accent, one or own");
+  const own = v.way === "own", logo = !own && v.way !== "one";
+  const names = ["way", "option", ...(own ? [] : ["from"]), ...(logo ? ["logo"] : []), "odd", "even", "head", "words", "touch", "touch2", "line"];
+  const extra = Object.keys(v).find((k) => !names.includes(k));
+  if (extra !== undefined) return no('"' + String(extra).slice(0, 24) + '" is not a part of "' + v.way + '"');
+  const colour = (c) => typeof c === "string" && /^#[0-9a-f]{6}$/.test(c);
+  if (typeof v.option !== "string" || !/^[a-z-]{1,24}$/.test(v.option)) return no("the option must be a short name in small letters");
+  if (!own && !colour(v.from)) return no("from must be a colour like #1a2b3c, in small letters");
+  if (logo && !(typeof v.logo === "string" && v.logo.length <= 500 && /^[^\s"'<>\\]+$/.test(v.logo))) return no("the address of the logo is missing or is not a plain address");
+  for (const k of ["odd", "even", "head", "words"]) if (!colour(v[k])) return no(k + " must be a colour like #1a2b3c, in small letters");
+  for (const k of ["touch", "touch2"]) if (v[k] !== "" && !colour(v[k])) return no(k + " must be a colour like #1a2b3c, in small letters, or empty");
+  if (!Array.isArray(v.line) || v.line.length > 4 || !v.line.every(colour)) return no("the line must be a list of at most four colours like #1a2b3c, in small letters");
+  const value = {};
+  for (const k of names) value[k] = k === "line" ? v.line.slice() : v[k];
+  return { value };
+}
+__name(rowColoursOf, "rowColoursOf");
 // v24242 — THE BOARD LANGUAGES OF THE WHOLE AIRPORT (langs), chosen on the
 // settings page: one or two of the nine board languages, each once, the
 // first the main one. Every board of the airport reads them (resolveLangs in
@@ -1287,6 +1323,12 @@ async function handlePutAirport(request, env, payload, origin, code) {
       const dn = dayNightOf(body.dayNight);
       if (dn.error) return jsonResponse({ error: dn.error }, 400, origin);
       body.dayNight = dn.value;
+    }
+    // v24280 — the row colours: a finished set in exactly its shape, or null
+    if (body.rowColours !== undefined) {
+      const rc = rowColoursOf(body.rowColours);
+      if (rc.error) return jsonResponse({ error: rc.error }, 400, origin);
+      body.rowColours = rc.value;
     }
     // v24242 — the board languages: one or two known ones, French kept at a
     // Québec airport; null or [] removes them
@@ -1359,7 +1401,8 @@ async function handlePutAirport(request, env, payload, origin, code) {
     "displayMode",    // auto | light | dark
     "wxIcons",        // v24035 — weather icons: '' nothing chosen (Day & night) | classic | daynight | colour | solid
     "floor",          // the bottom of the departures and arrivals: '' nothing chosen (Earth, now) | earth | classic
-    "rowPalette",     // the rows of the departures and arrivals: '' nothing chosen (the theme) | airport (the airport logo colours)
+    "rowPalette",     // the older row choice: '' nothing chosen (the theme) | airport (the airport logo colours); a rowColours wins over it
+    "rowColours",     // v24280 — the rows of the departures and arrivals, a finished set of colours (checked above); null removes it
     // v24236 — gateBlocks is no longer taken: nothing sends it and no board
     // reads it (each gate screen keeps its own blocks, gids-layout.js)
     // v24234 — the ready-made messages of the scrolling bar, by id (checked
@@ -1381,6 +1424,9 @@ async function handlePutAirport(request, env, payload, origin, code) {
   if (cfg.logoSize !== undefined && !["", "small", "medium", "large"].includes(cfg.logoSize)) delete cfg.logoSize;
   // only a row look the boards know is stored
   if (cfg.rowPalette !== undefined && !["", "airport"].includes(cfg.rowPalette)) delete cfg.rowPalette;
+  // v24280 — one pick, one record: a saved set of row colours ends the older choice
+  if (body.rowColours) cfg.rowPalette = "";
+  else if (cfg.rowColours === null) delete cfg.rowColours;
   // v24221 — the size of the airport logo in the band of the boards
   // (logo.size, not the row size above): only a size the boards know is
   // stored; nothing stored is large, the whole fit. The other logo fields are

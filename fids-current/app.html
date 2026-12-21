@@ -6,7 +6,7 @@
 <!-- v24145 — host-airport.js first: the desktop request below builds its
      board link with fidsBoardUrl, and the note above the title says why the
      app loads this file at all. -->
-<script src="js/host-airport.js?v=24279"></script>
+<script src="js/host-airport.js?v=24280"></script>
 <script>
 /* v24139 — A PHONE THAT ASKS ITS BROWSER FOR THE DESKTOP SITE GETS THE BOARD.
    Request desktop site on the app only reloaded the app: the browser asks
@@ -52,7 +52,7 @@
      before the app resolves its airport, hence the head. -->
 <title>Airport Companion</title>
 <!-- the two faces of the hotel lists (Playfair Display, Montserrat: SIL OFL), shared with the cards of the gates -->
-<link rel="stylesheet" href="css/hotel-list-card.css?v=24279">
+<link rel="stylesheet" href="css/hotel-list-card.css?v=24280">
 <style>
   /* v24030 — the boards' own face, Bricolage Grotesque (SIL OFL), from this
      site's own files (the boards' font.css faces), not Inter from Google */
@@ -922,15 +922,15 @@
 </div>
 
 <!-- v24030 — the boards' store: the clock rule (boardTime) and their words -->
-<script src="js/board-strings.js?v=24279"></script>
-<script src="js/shared-names.js?v=24279"></script>
+<script src="js/board-strings.js?v=24280"></script>
+<script src="js/shared-names.js?v=24280"></script>
 <!-- the names of the places, anywhere, that the shared names do not have (placeOf) -->
-<script src="js/earth-places.js?v=24279"></script>
-<script src="data/airline-colors.js?v=24279"></script>
-<script src="js/feed-router.js?v=24279"></script>
+<script src="js/earth-places.js?v=24280"></script>
+<script src="data/airline-colors.js?v=24280"></script>
+<script src="js/feed-router.js?v=24280"></script>
 <!-- the hotel lists: the lists of a city and their rules (season, areas), shared with the
      cards of the gates -->
-<script src="js/hotel-list-card.js?v=24279"></script>
+<script src="js/hotel-list-card.js?v=24280"></script>
 <script>
 const PROXY='https://fids-proxy.n-leblanc1984.workers.dev';
 const SVG={
@@ -2374,7 +2374,7 @@ function wxHtml(code){if(!WX_ON||!code)return '';const t=wxTemp(code);return '<s
 function _coords(){
   if(window.AIRPORT_COORDS)return Promise.resolve(window.AIRPORT_COORDS);
   if(!_coordsP)_coordsP=new Promise(function(ok){
-    const sc=document.createElement('script');sc.src='js/airport-coords.js?v=24279';
+    const sc=document.createElement('script');sc.src='js/airport-coords.js?v=24280';
     sc.onload=function(){ok(window.AIRPORT_COORDS||{});};sc.onerror=function(){_coordsP=null;ok({});};
     document.head.appendChild(sc);
   });
@@ -4098,9 +4098,12 @@ function bandOk(h){
   const n=parseInt(m[1],16), c=[(n>>16)&255,(n>>8)&255,n&255];
   return _wcr(c.map(function(v){return Math.round(v*.9+25.5);}))>=4.5;
 }
+// The band of the airport's own colours only while its look is them (theme
+// custom), as the boards wear it: a look of none ('' or no theme) is the usual
+// one there, whatever colours the record keeps (tests/phone-same-as-boards)
 function brandOf(code,c,now){
   c=c||{}; const cc=c.customColors||{};
-  let band=(BAND_OWN[code]&&bandSeasonOn(code,now)&&BAND_OWN[code])||((!c.theme||c.theme==='custom')&&cc.hdr)||'';
+  let band=(BAND_OWN[code]&&bandSeasonOn(code,now)&&BAND_OWN[code])||(c.theme==='custom'&&cc.hdr)||'';
   if(!bandOk(band))band='';
   return {u:String((c.logo&&c.logo.url)||''),font:String(c.font||'').toLowerCase(),band:band,hw:!!c.hideWeather};
 }

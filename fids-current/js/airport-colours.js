@@ -2,7 +2,8 @@
 //
 // The flight list wears the colours of the airport's logo: its band, and the
 // rows where the airport chose so (settings: Row colours), with a light middle
-// as wide as the logo. The check-in screens (js/studio-render.js) wear the
+// as wide as the logo. A finished set of row colours picked there is read and
+// painted by the same code too. The check-in screens (js/studio-render.js) wear the
 // same. They do not load fids-core.js, which is far too big for that, so the
 // functions that decide it are here, COPIED LETTER FOR LETTER from
 // fids-core.js, where their reasons are written. Change them there, then here:
@@ -476,6 +477,76 @@ function _fidsRowPalPlan(pal) {
     rev: _fidsStatusInk('#ffae42', g, FIDS_ROWPAL_INK)
   };
 }
+var FIDS_ROWSET_WAYS = ['match', 'complement', 'accent', 'one', 'own'];
+var FIDS_ROWSET_DARK = '#0b1b2c';
+function _fidsRowSetOf(v) {
+  if (!v || typeof v !== 'object' || Array.isArray(v) || FIDS_ROWSET_WAYS.indexOf(v.way) < 0) return null;
+  var own = v.way === 'own', logo = !own && v.way !== 'one';
+  var names = ['way', 'option'].concat(own ? [] : ['from'], logo ? ['logo'] : [], ['odd', 'even', 'head', 'words', 'touch', 'touch2', 'line']);
+  var colour = function (c) { return typeof c === 'string' && /^#[0-9a-f]{6}$/.test(c); };
+  if (!Object.keys(v).every(function (k) { return names.indexOf(k) >= 0; })) return null;
+  if (typeof v.option !== 'string' || !/^[a-z-]{1,24}$/.test(v.option)) return null;
+  if (!own && !colour(v.from)) return null;
+  if (logo && !(typeof v.logo === 'string' && v.logo.length <= 500 && /^[^\s\x22\x27<>\\]+$/.test(v.logo))) return null;
+  if (![v.odd, v.even, v.head, v.words].every(colour)) return null;
+  if (![v.touch, v.touch2].every(function (c) { return c === '' || colour(c); })) return null;
+  if (!Array.isArray(v.line) || v.line.length > 4 || !v.line.every(colour)) return null;
+  return v;
+}
+function _fidsOkOf(hex) {
+  var c = _rc2Rgb(hex).map(_rc2Lin);
+  var l = Math.cbrt(0.4122214708 * c[0] + 0.5363325363 * c[1] + 0.0514459929 * c[2]);
+  var m = Math.cbrt(0.2119034982 * c[0] + 0.6806995451 * c[1] + 0.1073969566 * c[2]);
+  var s = Math.cbrt(0.0883024619 * c[0] + 0.2817188376 * c[1] + 0.6299787005 * c[2]);
+  var a = 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, b = 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s;
+  return [0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s, Math.sqrt(a * a + b * b), Math.atan2(b, a)];
+}
+function _fidsOkHex(L, C, h) {
+  var at = function (k) {
+    var a = k * Math.cos(h), b = k * Math.sin(h);
+    var l = Math.pow(L + 0.3963377774 * a + 0.2158037573 * b, 3), m = Math.pow(L - 0.1055613458 * a - 0.0638541728 * b, 3), s = Math.pow(L - 0.0894841775 * a - 1.291485548 * b, 3);
+    return [4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s, -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s, -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s];
+  };
+  var c = at(C);
+  while (C > 0 && c.some(function (v) { return v < -0.0005 || v > 1.0005; })) { C -= 0.004; c = at(Math.max(C, 0)); }
+  c = c.map(function (v) { v = Math.min(1, Math.max(0, v)); return 255 * (v <= 0.0031308 ? v * 12.92 : 1.055 * Math.pow(v, 1 / 2.4) - 0.055); });
+  return _hex(c[0], c[1], c[2]);
+}
+function _fidsRowSetInk(words, ground) {
+  if (words && _fidsContrast(words, ground) >= 4.5) return words;
+  var w = _fidsContrast('#ffffff', ground);
+  return _fidsStatusInk(w >= 4.5 || w > _fidsContrast(FIDS_ROWSET_DARK, ground) ? '#ffffff' : FIDS_ROWSET_DARK, ground);
+}
+function _fidsRowSetCode(ground) {
+  var o = _fidsOkOf(ground), w = _fidsContrast('#ffffff', ground);
+  var light = w >= 4.5 || w > _fidsContrast(FIDS_ROWSET_DARK, ground);
+  return _fidsStatusInk(_fidsOkHex(light ? 0.87 : 0.36, Math.min(o[1] + 0.03, 0.09), o[2]), ground);
+}
+function _fidsRowSetTouch(colour, ground) {
+  var o = _fidsOkOf(colour), L = Math.min(0.98, Math.max(0.06, o[0])), C = o[1], up = _fidsRelLum(ground) < 0.2;
+  for (;;) {
+    var l = L, h = _fidsOkHex(l, C, o[2]);
+    while (_fidsContrast(h, ground) < 4.6 && l > 0.05 && l < 0.99) { l += up ? 0.01 : -0.01; h = _fidsOkHex(l, C, o[2]); }
+    var c = _rc2Rgb(h), hue = _rgbToHsl(c[0], c[1], c[2])[0];
+    if (C < 0.03 || !(_fidsOkOf(h)[1] > 0.13 && (hue > 342 || hue < 14))) return _fidsStatusInk(h, ground);
+    C -= 0.01;
+  }
+}
+function _fidsRowSetPlan(set) {
+  var on = [set.odd, set.even].map(function (g) {
+    var words = _fidsRowSetInk(set.words, g);
+    var toward = function (t) { var a = _rc2Rgb(words), b = _rc2Rgb(g); return _hex(a[0] * t + b[0] * (1 - t), a[1] * t + b[1] * (1 - t), a[2] * t + b[2] * (1 - t)); };
+    var pick = function (bright, deep) { return _fidsStatusInk(_fidsContrast(bright, g) >= _fidsContrast(deep, g) ? bright : deep, g); };
+    return {
+      words: words, old: _fidsStatusInk(toward(0.75), g), dash: toward(0.45),
+      code: set.touch ? _fidsRowSetTouch(set.touch, g) : _fidsRowSetCode(g),
+      gate: set.touch2 ? _fidsRowSetTouch(set.touch2, g) : words,
+      amber: pick('#FFB000', '#A66F00'), green: pick('#2FD467', '#0C7337'), rev: pick('#ffae42', '#A66F00'),
+      art: _fidsRelLum(_fidsRowSetInk('', g)) > _fidsRelLum(g) ? 'light' : 'dark'
+    };
+  });
+  return { odd: set.odd, even: set.even, head: set.head, titles: set.touch ? _fidsRowSetTouch(set.touch, set.head) : _fidsRowSetInk('', set.head), edge: set.touch2, line: set.line, on: on };
+}
 // ── end of the copy ─────────────────────────────────────────────────────────
 
   return {
@@ -487,6 +558,10 @@ function _fidsRowPalPlan(pal) {
     band: function (palette) { return [_fidsBandEnd(palette[0]), palette[1], palette[2], _fidsBandEnd(palette[3])]; },
     // the colours of the rows and of the column titles
     rows: _fidsRowPalPlan,
+    // the finished set of colours an airport picked for its rows: the record
+    // when it is of the right shape, else null; and what it paints
+    set: _fidsRowSetOf,
+    painted: _fidsRowSetPlan,
     // where the band is dark, where it turns and where it is light, in percent
     stops: _fidsBandStops
   };
