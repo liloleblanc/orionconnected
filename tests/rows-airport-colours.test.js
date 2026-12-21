@@ -866,6 +866,41 @@ test('?rowlook= paints a set for one load, strictly read, and ?rowpal= still sho
   assert.deepEqual([Object.keys(off.attrs), off.vars], [[], {}]);
 });
 
+// The look the board resolves around the rows (applyAirportConfigToBoard, from
+// the airport record to body[data-fids-theme]), run as it stands: page is the
+// data-page of the body (gids, bids), named the look the schedule names now.
+function lookOf({ rec = {}, search = '?ap=YQM', page = '', named = '' } = {}) {
+  const A = fn('applyAirportConfigToBoard');
+  const at = (a, b) => { const i = A.indexOf(a), j = A.indexOf(b, i); assert.ok(i > 0 && j > i, a); return A.slice(i, j); };
+  const dataset = page ? { page } : {};
+  return new Function('V2_AIRPORT_THEME', 'fidsDayNight', '_fidsDayNightTheme', 'document', 'location', 'URLSearchParams',
+    'var iata = "YQM", _adminCfg = ' + JSON.stringify(rec) + ', _userCfg = null;\n' + at('  function _pref(field) {', '\n  // Board languages per airport')
+    + '\n' + fn('_fidsRowSetUrl') + '\n' + at('  const _builtin = V2_AIRPORT_THEME[iata]', '  document.body.dataset.fidsLayout') + '\nreturn _theme;')(
+    new Function(/const V2_AIRPORT_THEME = \{[\s\S]*?\n\};/.exec(CORE)[0] + '\nreturn V2_AIRPORT_THEME;')(),
+    () => null, () => named, { body: { dataset } }, { search }, URLSearchParams);
+}
+
+test('the board opened before Save is the one Save gives: under ?rowlook= the stored look counts as none', () => {
+  const draft = '?ap=YQM&rowlook=f5f8fb.e2eaf2.ffffff.0b1b2c.1e7eb8.1e7eb8.1e7eb8_2da4c4';
+  const OWN = { rowOdd: '#004880', rowEven: '#8abcea', bg: '#474747', text: '#e1e1f9', hdr: '#5a1f7a', hdrText: '#ffffff', accent: '#2cb8d3' };
+  for (const older of [{ theme: 'mist' }, { theme: 'tus-teal-deep' }, { theme: 'custom', customColors: OWN, rowPalette: 'airport' }, { theme: '' }, {}]) {
+    // the Colours card saves theme '' (settings.js), the older colours kept
+    const saved = { ...older, theme: '', rowColours: PICK, rowPalette: '' }, at = JSON.stringify(older).slice(0, 40);
+    assert.equal(lookOf({ rec: older, search: draft }), lookOf({ rec: saved }), at);
+    assert.equal(lookOf({ rec: older, search: draft }), 'tus-teal', at);
+    // the stand pin of a look decides where nothing is stored, the same on both
+    assert.equal(lookOf({ rec: older, search: draft + '&theme=mist' }), lookOf({ rec: saved, search: '?ap=YQM&theme=mist' }), at + ' pinned');
+    // and the look the schedule names for the hour stands over both
+    assert.equal(lookOf({ rec: older, search: draft, named: 'tus-teal-deep' }), lookOf({ rec: saved, named: 'tus-teal-deep' }), at + ' by night');
+  }
+  // without the address, or with one that is not a set, the stored look stands
+  assert.equal(lookOf({ rec: { theme: 'mist' } }), 'mist');
+  assert.equal(lookOf({ rec: { theme: 'custom', customColors: OWN } }), 'custom');
+  for (const bad of ['?ap=YQM&rowlook=on', '?ap=YQM&rowlook=f5f8fb.e2eaf2.ffffff', '?ap=YQM&rowpal=off']) assert.equal(lookOf({ rec: { theme: 'mist' }, search: bad }), 'mist', bad);
+  // a gate or a belt wears no set, and keeps its look
+  for (const page of ['gids', 'bids']) assert.equal(lookOf({ rec: { theme: 'mist' }, search: draft, page }), 'mist', page);
+});
+
 function pickedBlock() {
   const at = CSS.indexOf('/* ── THE ROW COLOURS PICKED FOR AN AIRPORT (settings: Look, Colours)'), end = CSS.indexOf('\n/* ── ', at + 10);
   assert.ok(at > 0 && end > at, 'display-overrides.css must carry the block of the picked row colours');

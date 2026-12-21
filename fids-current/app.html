@@ -4098,9 +4098,12 @@ function bandOk(h){
   const n=parseInt(m[1],16), c=[(n>>16)&255,(n>>8)&255,n&255];
   return _wcr(c.map(function(v){return Math.round(v*.9+25.5);}))>=4.5;
 }
+// The band of the airport's own colours only while its look is them (theme
+// custom), as the boards wear it: a look of none ('' or no theme) is the usual
+// one there, whatever colours the record keeps (tests/phone-same-as-boards)
 function brandOf(code,c,now){
   c=c||{}; const cc=c.customColors||{};
-  let band=(BAND_OWN[code]&&bandSeasonOn(code,now)&&BAND_OWN[code])||((!c.theme||c.theme==='custom')&&cc.hdr)||'';
+  let band=(BAND_OWN[code]&&bandSeasonOn(code,now)&&BAND_OWN[code])||(c.theme==='custom'&&cc.hdr)||'';
   if(!bandOk(band))band='';
   return {u:String((c.logo&&c.logo.url)||''),font:String(c.font||'').toLowerCase(),band:band,hw:!!c.hideWeather};
 }

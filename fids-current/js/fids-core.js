@@ -52033,7 +52033,14 @@ function applyAirportConfigToBoard(iata) {
 
   // Theme + layout — admin KV > built-in defaults
   const _builtin = V2_AIRPORT_THEME[iata] || { theme: 'tus-teal', layout: 'left' };
-  let _theme  = _pref('theme') || _builtin.theme;
+  // v24279 - a set in the address (?rowlook=) is a pick of the settings page
+  // not saved yet. Its save stores no look (theme empty), so for this load
+  // the stored look counts as none: the page, the table and the ticker around
+  // the rows are the ones the save gives, not the older look. Gate and belt
+  // pages wear no set, and keep their look.
+  var _rowLookDraft = false;
+  try { _rowLookDraft = !/^(gids|bids)$/.test(document.body.dataset.page || '') && !!_fidsRowSetUrl(); } catch (eRl) {}
+  let _theme  = (_rowLookDraft ? '' : _pref('theme')) || _builtin.theme;
   // Day/night scheduling (the settings page, Look, Night look) overrides the single
   // theme when enabled. '' from the schedule = "airport default" → keep the
   // normal resolution chain.
@@ -52062,7 +52069,7 @@ function applyAirportConfigToBoard(iata) {
     // pin won there over the cloud palette of YQM (theme:"custom" +
     // customColors, confirmed live in KV), which never reached the screen.
     var _urlTheme = new URLSearchParams(location.search).get('theme');
-    var _savedThemeChoice = _adminCfg && _adminCfg.theme;
+    var _savedThemeChoice = !_rowLookDraft && _adminCfg && _adminCfg.theme;
     // v24234 — and so does the look the night look schedule names for the
     // period now (the stream screens pin a theme on the URL, and every board
     // of the airport follows the schedule chosen for it). A period set to the

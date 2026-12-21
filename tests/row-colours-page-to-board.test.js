@@ -178,3 +178,56 @@ test('what is picked on the settings page is what the sample shows, what the ser
     assert.deepEqual([p.errors, p.refused], [[], []], 'nothing broke the rules of the page, and nothing was asked from outside');
   } finally { p.close(); }
 });
+
+// THE BOARD OPENED BEFORE SAVE, OVER AN OLDER LOOK. The card's link shows a
+// pick not saved yet (?rowlook=) and Save stores no look of its own (theme
+// empty), so over a look the record keeps from before (Mist at Sydney, own
+// colours with the rows of the logo at Moncton) the board behind the link is
+// the board after Save: its look, the page and the table behind the rows, the
+// band, the ticker, the titles and where each column and its words stand.
+const AROUND = `(() => {
+  const cs = (s) => getComputedStyle(document.querySelector(s)), x = (n) => Math.round(n.getBoundingClientRect().left * 10) / 10;
+  const ticker = document.querySelector('.ticker'), row = document.querySelector('#fidsTable tbody tr:nth-child(4)');
+  return {
+    theme: document.body.getAttribute('data-fids-theme'), light: document.body.classList.contains('fids-light-board'), set: document.body.hasAttribute('data-fids-row-set'),
+    page: cs('body').backgroundColor + ' ' + cs('body').backgroundImage.slice(0, 300), table: cs('#fidsTable').backgroundColor + ' ' + cs('#fidsTable').backgroundImage.slice(0, 300),
+    band: cs('body').getPropertyValue('--fids-banner-bg').trim(),
+    ticker: ticker ? [getComputedStyle(ticker).color, getComputedStyle(ticker).backgroundColor] : null,
+    titles: [...document.querySelectorAll('#fidsTable thead th')].map((n) => x(n) + ' ' + getComputedStyle(n).backgroundColor + ' ' + getComputedStyle(n).webkitTextFillColor),
+    columns: [...row.cells].map((td) => x(td) + (td.firstElementChild ? ' ' + x(td.firstElementChild) : '')),
+    rows: [...document.querySelectorAll('#fidsTable tbody tr')].slice(0, 12).map((r) => r.className.replace(/\\s*fids-row-clickable/, '') + ' ' + getComputedStyle(r).backgroundColor)
+  };
+})()`;
+
+test('the board opened before Save is the board Save gives, over an older look of the airport', { timeout: 10 * 60 * 1000 }, async (t) => {
+  if (!process.env.CI && process.env.PHONE_RENDER !== '1') { t.skip('CI only (PHONE_RENDER=1 runs it here)'); return; }
+  const { open, logo, CHROME } = await import(pathToFileURL(path.join(__dirname, 'render', 'settings-page.mjs')).href);
+  if (!CHROME) { t.skip('no Chrome or Chromium installed'); return; }
+  const airports = {
+    SYD: { displayName: 'Sydney', logo: logo('syd'), theme: 'mist' },
+    YQM: { displayName: 'Moncton', logo: logo('yqm'), rowPalette: 'airport', theme: 'custom', customColors: { rowOdd: '#004880', rowEven: '#8abcea', bg: '#474747', text: '#e1e1f9', hdr: '#5a1f7a', hdrText: '#ffffff', accent: '#2cb8d3' } }
+  };
+  const p = await open({ airports, airport: 'SYD', alarm: 540 });
+  const board = async (address) => {
+    const b = await p.board(address);
+    try { await b.still(); const seen = await b.js(AROUND); assert.deepEqual(b.errors, [], address); return seen; } finally { await b.close(); }
+  };
+  try {
+    for (const [code, way, option, older] of [['SYD', 'accent', 'light-rows', 'mist'], ['YQM', 'complement', 'strong', 'custom']]) {
+      const before = await board('fids?ap=' + code + '&holiday=off');
+      assert.deepEqual([before.theme, before.set], [older, false], code + ': the older look, before');
+      await p.load(code, 'en');
+      if (await p.js(`!!document.getElementById('other-ways')`)) await p.press('other-ways');
+      await p.press('way-' + way); await p.press('option-' + option); await p.still();
+      const link = new URL(await p.js(`document.getElementById('open-board').href`));
+      assert.match(link.search, /[?&]rowlook=[0-9a-f._-]+/, code + ': the link names the pick');
+      const draft = await board(link.pathname.slice(1) + link.search + '&holiday=off');
+      await p.press('save-colours'); await p.until(`!document.getElementById('save-colours')`, 'the save');
+      assert.equal(p.api.kept(code).theme || '', '', code + ': Save keeps no look of its own');
+      const saved = await board('fids?ap=' + code + '&holiday=off');
+      assert.deepEqual([saved.theme, saved.set], ['tus-teal', true], code);
+      assert.deepEqual(draft, saved, code + ' over ' + older + ': the board before Save is the board after it');
+    }
+    assert.deepEqual([p.errors, p.refused], [[], []], 'nothing broke the rules of the page, and nothing was asked from outside');
+  } finally { p.close(); }
+});
