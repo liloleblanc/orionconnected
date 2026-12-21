@@ -855,7 +855,7 @@ test('?rowlook= paints a set for one load, strictly read, and ?rowpal= still sho
   const bare = picked({ search: '?rowlook=003b69.005089.00284a.ffffff.-.-.-' });
   assert.deepEqual([isSet(bare), bare.attrs['data-fids-row-edge'], bare.attrs['data-fids-row-line']], [true, undefined, undefined]);
   for (const bad of ['', '1', 'on', '003b69.005089.00284a.ffffff', '003b69.005089.00284a.ffffff.-.-', '003b69.005089.00284a.-.-.-.-', '#003b69.005089.00284a.ffffff.-.-.-', '003b69.005089.00284a.ffffff.-.-.-.-', '003b6.005089.00284a.ffffff.-.-.-', '003b69.005089.00284a.ffffff.-.-.0060a9_', '003b69.005089.00284a.ffffff.-.-.0060a9_0060a9_0060a9_0060a9_0060a9', '003b69.005089.00284a.ffffff.red.-.-', '003b69.005089.00284a.ffffff.-.-.-%0A', '003b69;x.005089.00284a.ffffff.-.-.-']) {
-    const search = '?rowlook=' + bad.replace('#', '%23');
+    const search = '?rowlook=' + bad.replace(/#/g, '%23');
     assert.equal(isSet(picked({ search })), false, bad + ' is ignored');
     assert.equal(picked({ rec: { rowColours: PICK }, search }).vars['--fids-rowset-odd'], PICK.odd, bad + ': the airport choice stands');
   }

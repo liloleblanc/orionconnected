@@ -8,6 +8,14 @@
 // hands out and the flights of board-flights.mjs: what is saved on the page is
 // what that board reads.
 import fs from 'node:fs';
+// A value goes into page code only as plain text this checks (letters,
+// digits and a few marks, never a quote or a slash), not through
+// JSON.stringify: nothing the test is handed is spliced into code unchecked.
+export const lit = (s) => {
+  s = String(s);
+  if (!/^[\w#.,%() -]*$/.test(s)) throw new Error('not plain text for page code: ' + s);
+  return "'" + s + "'";
+};
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -166,14 +174,14 @@ export async function open({ airports, airport = 'SYD', language = 'en', width =
     /** Two frames, every font that is used and every picture in. */
     still: () => page.js(`(async () => { await document.fonts.ready; await Promise.all([...document.images].map((g) => g.complete ? 1 : new Promise((ok) => { g.onload = g.onerror = ok; setTimeout(ok, 4000); }))); await new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))); await document.fonts.ready; return 1; })()`),
     size: (w, h, s = scale) => send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: s, mobile: w < 800 }),
-    press: (what) => page.js(`(() => { const n = document.getElementById(${JSON.stringify(what)}); if (!n) throw new Error('no #${what}'); n.click(); return 1; })()`),
+    press: (what) => page.js(`(() => { const n = document.getElementById(${lit(what)}); if (!n) throw new Error('no #' + ${lit(what)}); n.click(); return 1; })()`),
     async load(code, lang) {
-      await page.js(`localStorage.setItem('settings_airport', ${JSON.stringify(code)}); localStorage.setItem('settings_language', ${JSON.stringify(lang)}); 1`);
+      await page.js(`localStorage.setItem('settings_airport', ${lit(code)}); localStorage.setItem('settings_language', ${lit(lang)}); 1`);
       const there = new Promise((ok) => { arrived = ok; });
       await send('Page.navigate', { url: SITE + '/?x=' + (++id) + '#look' }); await there;
       await page.until(`document.getElementById('signin-name') || document.getElementById('card-colours')`, 'the page');
       if (await page.js(`!!document.getElementById('signin-name') && !document.getElementById('signin').hidden`)) {
-        await page.js(`(() => { const set = (n, v) => { n = document.getElementById(n); n.value = v; n.dispatchEvent(new Event('input', { bubbles: true })); }; set('signin-name', 'staff'); set('signin-pass', ${JSON.stringify(api.password)}); document.getElementById('signin-go').click(); return 1; })()`);
+        await page.js(`(() => { const set = (n, v) => { n = document.getElementById(n); n.value = v; n.dispatchEvent(new Event('input', { bubbles: true })); }; set('signin-name', 'staff'); set('signin-pass', ${lit(api.password)}); document.getElementById('signin-go').click(); return 1; })()`);
       }
       await page.until(`document.getElementById('card-colours') && !document.querySelector('#card-colours .why.quiet')`, 'the Colours card');
       await page.still();

@@ -53,7 +53,9 @@ const CARD = `(() => {
   }
   return out;
 })()`;
-const change = (id, value) => `(() => { const n = document.getElementById(${JSON.stringify(id)}); if (${value === undefined}) n.checked = true; else n.value = ${JSON.stringify(value === undefined ? '' : value)}; n.dispatchEvent(new Event('change', { bubbles: true })); return 1; })()`;
+// a value goes into page code only as plain text checked here, never through JSON.stringify
+const lit = (s) => { s = String(s); if (!/^[\w#.,%() -]*$/.test(s)) throw new Error('not plain text for page code: ' + s); return "'" + s + "'"; };
+const change = (id, value) => `(() => { const n = document.getElementById(${lit(id)}); if (${value === undefined}) n.checked = true; else n.value = ${lit(value === undefined ? '' : value)}; n.dispatchEvent(new Event('change', { bubbles: true })); return 1; })()`;
 
 test('the Colours card and the sample, drawn at five widths in two languages', { timeout: 8 * 60 * 1000 }, async (t) => {
   if (!process.env.CI && process.env.PHONE_RENDER !== '1') { t.skip('CI only (PHONE_RENDER=1 runs it here)'); return; }
