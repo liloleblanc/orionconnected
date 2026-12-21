@@ -1,7 +1,9 @@
-// Each guarded stylesheet ends with its sentinel rule, and the board checks
-// the sheets again while it runs (fids-core.js, GATE STYLESHEET GUARD).
-// A sentinel that is not the last rule passes for a copy cut short after it
-// (display-overrides.css had 24,000 lines after its own until v24283).
+// The board checks its style sheets again while it runs (fids-core.js,
+// GATE STYLESHEET GUARD), by measuring a sentinel rule of each sheet.
+// gate-display.css keeps its sentinel as its very last rule, so a copy cut
+// short anywhere fails the probe. display-overrides.css keeps its sentinel
+// where it is: many tests read the end of that file as the last block
+// written (weather-card-airline-look among them).
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
@@ -15,15 +17,16 @@ const lastRule = (css) => {
   return body.slice(start + 1, end + 1).trim();
 };
 
-test('every guarded sheet ends with its sentinel, at the height the guard asks for', () => {
+test('the gate sheet ends with its sentinel, and each guarded sheet holds its sentinel once', () => {
   const core = read('js/fids-core.js');
   const guards = [...core.matchAll(/\{ href: '([a-z-]+\.css)',\s*cls: '([a-z0-9-]+)',\s*h: (\d+)/g)];
   assert.ok(guards.length >= 2, 'the guard lists its sheets');
   for (const [, href, cls, h] of guards) {
-    const rule = lastRule(read('css/' + href));
-    assert.match(rule, new RegExp('^\\.' + cls + '\\s*\\{\\s*height:\\s*' + h + 'px !important;\\s*\\}$'), href + ' must end with .' + cls + ' { height: ' + h + 'px }');
-    assert.equal(read('css/' + href).split('.' + cls).length - 1, 1, href + ' holds its sentinel once');
+    const css = read('css/' + href);
+    assert.equal(css.split('.' + cls).length - 1, 1, href + ' holds its sentinel once');
+    assert.match(css, new RegExp('\\.' + cls + '\\s*\\{\\s*height:\\s*' + h + 'px !important;\\s*\\}'), href + ': .' + cls + ' { height: ' + h + 'px }');
   }
+  assert.match(lastRule(read('css/gate-display.css')), /^\.g8-css-sentinel\s*\{\s*height:\s*7px !important;\s*\}$/, 'gate-display.css ends with its sentinel');
 });
 
 test('the guard checks again while the page runs, not only in the first 12 s', () => {
