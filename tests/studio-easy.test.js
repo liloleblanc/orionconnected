@@ -73,7 +73,7 @@ function constant(name) {
 function studio(names, constants, given) {
   const box = Object.assign({ NINE, Schema, Render, Boards, JSON, Promise, URLSearchParams, setTimeout, clearTimeout, console,
     // a design on a real board has an editor of its own (studio-board-editor.test.js); nothing here is one
-    typedHere: '', boardEditor: null, freshOne: null, onHistory() {}, onBoard: () => Boards.isBoard(box.documentModel), untouched: () => false, keepFresh() {}, nothingIn: () => false, dropUnchanged() {}, tvsBehind: () => [], keepCopy() {} }, given);
+    typedHere: '', boardEditor: null, freshOne: null, onHistory() {}, onBoard: () => Boards.isBoard(box.documentModel), untouched: () => false, keepFresh() {}, nothingIn: () => false, dropUnchanged() {}, tvsBehind: () => [], siteBehind: () => false, onWebsite: () => false, siteKnown: () => Promise.resolve(), sendWaitingSave: () => Promise.resolve(true), keepCopy() {} }, given);
   vm.createContext(box);
   vm.runInContext((constants || []).map(constant).join('').replace(/\n  const /g, '\n  var ') + names.map((n) => lift(STUDIO, n)).join('\n'), box);
   return box;
@@ -130,11 +130,12 @@ function page() {
 // that answers as told and a store that counts what is kept
 const TV_STEP = ['tvSend', 'behindLine', 'sendWords', 'easyWindow', 'easyClose', 'easyBusy', 'errorLine', 'plainRefusal', 'tvNext', 'tvWords', 'tvWhich', 'tvAdd', 'newTvProblem', 'putItOn', 'publishOnce', 'publishedNow', 'notPublished', 'tvDone', 'offDone', 'askOff', 'offWhich', 'tvsWith', 'screensHere',
   'putNormalBack', 'normalLine', 'normalWords', 'tvLine', 'showsNow', 'loadScreensList', 'wordHome', 'wordFields', 'languageNames', 'wordsLine', 'languagesLeft', 'wordIn', 'mainLanguage', 'languageOf', 'missingWords', 'keepSoon', 'keepNow', 'playAddress', 'lookAddress', 'wireEasyWay', 'signInWindow', 'showHere', 'typedInWindow',
-  'neverChosen', 'tvAsk', 'tvBack', 'inDesign', 'airlineNow', 'setAirline', 'sayAllAirlines', 'allAirlinesSaid', 'airlineOptions', 'airlinesOf', 'airlineKey', 'noFlightsLine', 'airlineChoices', 'countersOf', 'counterRange', 'commitProp', 'overrideTargetScene', 'overrideEntry'];
+  'neverChosen', 'tvAsk', 'tvBack', 'inDesign', 'airlineNow', 'setAirline', 'sayAllAirlines', 'allAirlinesSaid', 'airlineOptions', 'airlinesOf', 'airlineKey', 'noFlightsLine', 'airlineChoices', 'countersOf', 'counterRange', 'commitProp', 'overrideTargetScene', 'overrideEntry',
+  'siteKept', 'onWebsite', 'siteName', 'siteCan', 'siteAddress', 'siteSet', 'putOnSite', 'answerEnded', 'siteDone', 'askSiteOff', 'siteOffDone', 'siteKnown', 'siteBehind', 'changedSince', 'copyOf', 'keepCopy', 'asDrawn', 'wordsToMaps'];
 const store = (kept) => ({ getItem: (k) => (k in kept ? kept[k] : null), setItem(k, v) { kept[k] = String(v); }, removeItem(k) { delete kept[k]; } });
 function tvStep(doc, screens, given) {
   const p = page(), sent = [], saves = [];
-  const box = studio(TV_STEP, ['publishedAs', 'BOARD_WORDS', 'SHOWS', 'COUNTERS_MOST', 'MAIN_CODES', 'ALL_AIRLINES_KEY'], Object.assign({
+  const box = studio(TV_STEP, ['publishedAs', 'BOARD_WORDS', 'SHOWS', 'COUNTERS_MOST', 'MAIN_CODES', 'ALL_AIRLINES_KEY', 'SITE_OLDER', 'SITE_UPDATE', 'copiesKept'], Object.assign({
     selectedScene: 'default', localStorage: store({}),
     $: p.$, $$: p.$$, escapeHTML: Render.escapeHTML, documentModel: doc, airportContext: AIR, Sign: { token: 't' }, view: 'simple', selectedModuleId: null, keepTimer: null, hushed: false, window: { addEventListener() {} }, document: { addEventListener() {} },
     tv: { asks: null, asked: 0, words: null, at: 0, code: '', change: null, added: '', error: '' }, cloud: { loaded: true, signedIn: true, canChange: true, docs: {}, refused: {}, error: '', screens: null },
@@ -259,7 +260,7 @@ test('a design changed since it was put on a TV: the TV shows the earlier versio
   const changed = plain(then); changed.canvas.background = '#123456';
   const renamed = plain(then); renamed.name = 'Hall, left'; renamed.updatedAt = 'later';
   const run = async (now, saved, screens, given) => {
-    const box = studio(['tvsBehind', 'copyOf', 'keepCopy', 'asDrawn', 'tvsWith', 'screensHere', 'behindLine', 'sendWords', 'wordsToMaps', 'wordsToMap', 'wordProps'].filter((n) => new RegExp('function ' + n + '\\(').test(STUDIO)), ['copiesKept'], Object.assign({ airportContext: AIR, view: 'start', drawn: 0, renderStart() { box.drawn += 1; },
+    const box = studio(['tvsBehind', 'changedSince', 'copyOf', 'keepCopy', 'asDrawn', 'tvsWith', 'screensHere', 'behindLine', 'sendWords', 'wordsToMaps', 'wordsToMap', 'wordProps'].filter((n) => new RegExp('function ' + n + '\\(').test(STUDIO)), ['copiesKept'], Object.assign({ airportContext: AIR, view: 'start', drawn: 0, renderStart() { box.drawn += 1; },
       cloud: { canChange: true, docs: { hall: Object.assign({ id: 'hall', published: { version: 3, publishedAt: 100 }, updatedAt: 200 }, saved) }, screens },
       api: (method, address) => { calls.push(address); return Promise.resolve({ status: 200, data: /live/.test(address) ? { version: 3, document: Object.assign(plain(then), { status: 'published' }) } : { document: plain(now) } }); } }, given));
     calls.length = 0;
@@ -279,7 +280,7 @@ test('a design changed since it was put on a TV: the TV shows the earlier versio
   assert.deepEqual((await run(changed, {}, one, { cloud: { canChange: false, docs: {}, screens: null } }))[1], []);
   // a copy that could not be read is asked for again, after a pause
   let answers = 503, time = 1000; const asks = [];
-  const late = studio(['tvsBehind', 'copyOf', 'keepCopy', 'asDrawn', 'tvsWith', 'screensHere', 'wordsToMaps', 'wordsToMap', 'wordProps'].filter((n) => new RegExp('function ' + n + '\\(').test(STUDIO)), ['copiesKept'], { airportContext: AIR, view: 'start', renderStart() {}, Date: { now: () => time }, COPY_AGAIN_MS: 30000,
+  const late = studio(['tvsBehind', 'changedSince', 'copyOf', 'keepCopy', 'asDrawn', 'tvsWith', 'screensHere', 'wordsToMaps', 'wordsToMap', 'wordProps'].filter((n) => new RegExp('function ' + n + '\\(').test(STUDIO)), ['copiesKept'], { airportContext: AIR, view: 'start', renderStart() {}, Date: { now: () => time }, COPY_AGAIN_MS: 30000,
     cloud: { canChange: true, docs: { hall: { id: 'hall', published: { version: 3, publishedAt: 100 }, updatedAt: 200 } }, screens: one },
     api: (method, address) => { asks.push(address); return Promise.resolve(answers === 503 ? { status: 503, data: {} } : { status: 200, data: /live/.test(address) ? { version: 3, document: plain(then) } : { document: plain(changed) } }); } });
   late.tvsBehind('hall'); await soon(); late.tvsBehind('hall'); await soon();
@@ -300,6 +301,9 @@ test('a design says where it is in one plain line', () => {
   assert.equal(designStatus('c', {}, tvs), 'Saved, not on a TV');
   assert.equal(designStatus('c', {}, null), 'Saved', 'the list of TVs was not read: nothing is claimed of them');
   assert.equal(designStatus('d', undefined, tvs), 'Only on this computer');
+  // v24282 — on the website, with a tag that says so: every TV with no design of its own shows it
+  const site = studio(['designStatus'], [], { onWebsite: (id) => id === 'c' || id === 'b' });
+  assert.equal(site.designStatus('c', {}, tvs), 'Saved'); assert.equal(site.designStatus('b', {}, tvs), 'On TV: Gate 1'); assert.equal(site.designStatus('e', {}, tvs), 'Saved, not on a TV');
 });
 
 test('a new screen has a name nothing else has', () => {
@@ -936,7 +940,7 @@ test('one question at a time: the sign-in, then the words that lack a language, 
     const calls = [];
     const box = studio(['tvNext'], [], Object.assign({
       Sign: null, airportContext: AIR, escapeHTML: String, documentModel: { family: 'checkin' }, neverChosen: () => [], tvAsk: () => calls.push('ask'), tv: { asks: null, asked: 0, words: null, at: 0 }, cloud: { signedIn: true, canChange: true, screens: [], docs: {} }, missingWords: () => [],
-      signInWindow: (t) => calls.push(t), tvWords: () => calls.push('words'), tvWhich: (e) => calls.push('which' + (e ? ': ' + e : '')), tvOnlyHere: () => calls.push('here'), easyWindow: (t) => calls.push(t), easyClose() {},
+      signInWindow: (t) => calls.push(t), siteCan: () => false, tvWords: () => calls.push('words'), tvWhich: (e) => calls.push('which' + (e ? ': ' + e : '')), tvOnlyHere: () => calls.push('here'), easyWindow: (t) => calls.push(t), easyClose() {},
       $: () => ({ open: true }), loadScreensList: () => Promise.resolve()
     }, given));
     box.tvNext();
@@ -945,12 +949,14 @@ test('one question at a time: the sign-in, then the words that lack a language, 
   };
   assert.deepEqual(await run({ cloud: { signedIn: false } }), ['Sign in first']);
   assert.deepEqual(await run({ cloud: { signedIn: false, ended: true } }), ['Your sign-in has ended'], 'said, not asked as if for the first time');
-  assert.deepEqual(await run({ Sign: { token: 't' }, cloud: { signedIn: false, loaded: false }, refreshCloud: () => new Promise(() => {}) }), ['Put it on a TV'], 'signed in, not answered yet: no second sign-in');
+  assert.deepEqual(await run({ Sign: { token: 't' }, cloud: { signedIn: false, loaded: false }, refreshCloud: () => new Promise(() => {}) }), ['Put it on the board'], 'signed in, not answered yet: no second sign-in');
   assert.deepEqual(await run({ cloud: { signedIn: true, failed: 'no' } }), ['The server did not answer']);
   assert.deepEqual(await run({ cloud: { signedIn: true, canChange: false, docs: {} } }), ['You can look, not change']);
   assert.deepEqual(await run({ neverChosen: () => ['counters'], missingWords: () => [{ module: 'a', prop: 'text', missing: ['fr'] }] }), ['ask'], 'what a check-in screen is for, before its words');
   assert.deepEqual(await run({ missingWords: () => [{ module: 'a', prop: 'text', missing: ['fr'] }] }), ['words']);
   assert.deepEqual(await run({}), ['Which TV?', 'which']);
+  // v24282 — a design on the real board, opened by somebody who may change the airport: the website first
+  assert.deepEqual(await run({ siteCan: () => true }), ['Where should it show?', 'which']);
   assert.match((await run({ cloud: { signedIn: true, canChange: true, screens: null, docs: {} } }))[1], /^which: The list of TVs could not be read\./);
   assert.deepEqual(await run({ documentModel: { family: 'baggage' } }), ['here'], 'a baggage office screen has no TV');
 });
@@ -1041,7 +1047,7 @@ test('the server has other languages of the airport than the page: its words are
 });
 
 test('the green button names the TV; after it: Look at it, and the normal board back', () => {
-  assert.match(HTML, /class="easy-button easy-go" id="easyPutOn">Put it on a TV</);
+  assert.match(HTML, /class="easy-button easy-go" id="easyPutOn">Put it on the board</);
   const which = lift(STUDIO, 'tvWhich');
   assert.match(which, /'Put it on ' \+ \(picked \? picked\.name : 'a TV'\)/);
   assert.match(which, /Add a new TV/);
@@ -1258,11 +1264,178 @@ test('"Send the change" names the TVs that show it now, not those of when the pa
   assert.match(step.says(), /Porter desk shows the change within about a minute\./);
   step = await send(shows(['GATE44']), TVS());
   assert.deepEqual([step.title(), step.sent.length], ['No TV shows it now', 0]);
-  step.button('Put it on a TV').click(); for (let i = 0; i < 6; i++) await soon();
+  step.button('Put it on the board').click(); for (let i = 0; i < 6; i++) await soon();
   assert.equal(step.title(), 'Which TV?');
   // the list cannot be read just now: the change goes out all the same, to the TVs the page knows of
   step = await send(shows(['GATE44']), shows(['GATE44']), { cloudRefusal: () => 'not read', api: () => soon().then(() => ({ status: 503, data: {} })) });
   assert.equal(step.title(), 'Done'); assert.match(step.says(), /Gate 4 shows the change/);
+});
+
+// ═══ THE BOARD OF THE AIRPORT ON THE WEBSITE (v24282) ═══════════════════════
+// A design made on the real board: the website is the first choice of the
+// window, published once and then set (POST .../main); Done names the website
+// and the TVs with no design of their own; taken off the same way.
+const boardDoc = (family, name, id) => Object.assign(whole(family, name, id), { base: 'board', changes: { v: 1 }, modules: [] });
+function siteStep(answers) {
+  const step = tvStep(boardDoc('fids', 'Flight list', 'flight-list'), TVS(), { updateSaveState() { step.box.stateDrawn = (step.box.stateDrawn || 0) + 1; } });
+  const screensApi = step.box.api;
+  step.box.api = function (method, url, body) {
+    if (!/\/main$/.test(url)) return screensApi(method, url, body);
+    step.sent.push([method + ' ' + url, plain(body)]);
+    const a = answers.shift() || { status: 200, data: { boardDesigns: body.on ? { fids: 'flight-list' } : {} } };
+    return soon().then(() => a);
+  };
+  return step;
+}
+
+test('a design on the real board: the website is picked first, published once, then set; Done names the website and the TVs with no design', async () => {
+  const step = siteStep([]);
+  step.box.tvNext(); await soon();
+  assert.equal(step.title(), 'Where should it show?');
+  assert.match(step.says(), /^Where should it show\? The YQM board on the website and every TV that has no design of its own Or on one TV: /);
+  assert.equal(step.$('#easyDialogBody [data-tv-site]').attrs['aria-pressed'], 'true', 'the website is the one picked');
+  assert.match(step.says(), /Departures hall Shows the flight list now/);
+  // a TV picked instead, and the website again
+  step.$('#easyDialogBody [data-tv-code="HALL22"]').click();
+  assert.ok(step.has('Put it on Departures hall'));
+  step.$('#easyDialogBody [data-tv-site]').click();
+  const go = step.button('Put it on the website');
+  go.click(); go.click();
+  for (let i = 0; i < 6; i++) await soon();
+  assert.deepEqual(step.sent, ['publish', ['POST /api/studio/designs/YQM/flight-list/main', { on: true }]], 'published, then put on the website, once');
+  assert.equal(step.title(), 'Done');
+  assert.match(step.says(), /The YQM board on the website shows it within about a minute\. So does every TV of YQM without its own design\./);
+  assert.ok(step.box.stateDrawn >= 1, 'the start page and the line under the name are drawn again');
+  assert.equal(step.$('#easyDialogBody a').attrs.href, '../fids?ap=YQM', 'Look at it: the website board, as anyone sees it');
+  // the next time: it is there; a TV with no design shows it from the website
+  step.box.tvWhich('');
+  assert.equal(step.$('#easyDialogBody [data-tv-site]').disabled, true);
+  assert.match(step.says(), /The YQM board on the website On the website now/);
+  assert.match(step.says(), /Departures hall Shows this design now, from the website/);
+  step.button('Take it off the website').click();
+  assert.equal(step.title(), 'Take it off the website?');
+  assert.match(step.says(), /The YQM board on the website goes back to its usual look\. Your design is kept\./);
+  step.button('Take it off the website').click();
+  for (let i = 0; i < 4; i++) await soon();
+  assert.deepEqual(step.sent.slice(2), [['POST /api/studio/designs/YQM/flight-list/main', { on: false }]]);
+  assert.equal(step.title(), 'Done');
+  assert.match(step.says(), /shows its usual look within about a minute\. Your design is kept\./);
+  assert.deepEqual(plain(step.box.cloud.boardDesigns), {});
+});
+
+// A design that is on the website, opened from the list of the airport: the
+// working copy and the published one are read from the server, as they are.
+function onSite(change) {
+  const step = siteStep([]), doc = step.box.documentModel, then = plain(doc), rest = step.box.api;
+  change(doc);
+  step.box.cloud.docs[doc.id] = { id: doc.id, name: doc.name, family: doc.family, updatedAt: 100, published: { version: 3, publishedAt: 100 } };
+  step.box.cloud.boardDesigns = { fids: doc.id };
+  // what was changed a moment ago waits to be saved
+  step.box.sendWaitingSave = () => { step.sent.push('save'); return soon().then(() => { step.box.cloud.docs[doc.id].updatedAt = 200; return true; }); };
+  step.box.api = (method, url, body) => (method === 'GET' && /\/api\/studio\/(designs|live)\//.test(url)
+    ? soon().then(() => ({ status: 200, data: /live/.test(url) ? { version: 3, document: Object.assign(plain(then), { status: 'published' }) } : { document: plain(doc) } })) : rest(method, url, body));
+  return step;
+}
+const wait = async (n) => { for (let i = 0; i < n; i++) await soon(); };
+
+test('on the website already and changed since: the green button sends the change to the website; the same as there, the website is no choice', async () => {
+  const step = onSite((doc) => { doc.changes.band = '#1a5c8a'; });
+  step.box.tvNext(); await wait(6);
+  assert.equal(step.title(), 'Where should it show?');
+  assert.match(step.says(), /The YQM board on the website The website shows the older version\. Or on one TV:/);
+  assert.doesNotMatch(step.says(), /On the website now/);
+  const row = () => step.$('#easyDialogBody [data-tv-site]');
+  assert.deepEqual([row().disabled, row().attrs['aria-pressed']], [false, 'true'], 'picked, and it can be');
+  assert.ok(step.has('Take it off the website'), 'it can still be taken off');
+  // a TV picked instead, and the website again
+  step.$('#easyDialogBody [data-tv-code="HALL22"]').click();
+  assert.ok(step.has('Put it on Departures hall')); assert.equal(row().attrs['aria-pressed'], 'false');
+  row().click();
+  step.button('Update the website').click();
+  assert.ok(step.$$('button').every((b) => b.disabled), 'a second press while it is sent does nothing');
+  await wait(8);
+  assert.deepEqual(step.sent, ['save', 'publish'], 'the change was saved before the window said anything, then published once; it is not put there a second time');
+  assert.equal(step.title(), 'Done');
+  assert.match(step.says(), /The website shows the change within about a minute\./);
+  // no change since: nothing to send, so a TV is what is left to pick
+  const same = onSite(() => {});
+  same.box.tvNext(); await wait(6);
+  assert.match(same.says(), /The YQM board on the website On the website now/);
+  assert.equal(same.$('#easyDialogBody [data-tv-site]').disabled, true);
+  assert.equal(same.button('Put it on a TV').disabled, true);
+  // a new name alone is no change of the board; a copy that cannot be read claims nothing
+  const named = onSite((doc) => { doc.name = 'Winter list'; });
+  named.box.tvNext(); await wait(6); assert.match(named.says(), /On the website now/);
+  const unread = onSite((doc) => { doc.changes.band = '#1a5c8a'; }), api = unread.box.api;
+  unread.box.api = (method, url, body) => (/\/live\//.test(url) ? Promise.resolve({ status: 503, data: {} }) : api(method, url, body));
+  unread.box.tvNext(); await wait(6); assert.match(unread.says(), /On the website now/);
+  // put on one TV, the change is on the website too: there is one published copy
+  const tv = onSite((doc) => { doc.changes.band = '#1a5c8a'; });
+  tv.box.tvNext(); await wait(6);
+  tv.$('#easyDialogBody [data-tv-code="HALL22"]').click(); tv.button('Put it on Departures hall').click(); await wait(8);
+  assert.equal(tv.title(), 'Done');
+  assert.match(tv.says(), /Departures hall shows it within about a minute\. So does the website\./);
+  tv.box.cloud.boardDesigns = {}; tv.box.tvDone({ code: 'HALL22', name: 'Departures hall', board: 'fids', gate: '' }, 'Departures hall');
+  assert.doesNotMatch(tv.says(), /website/, 'a design that is only on TVs says nothing of it');
+});
+
+test('Delete says that the website shows the design, and after it the page knows that it does not any more', async () => {
+  const step = onSite(() => {}), id = 'flight-list';
+  Object.assign(step.box, { yourDesigns: () => [{ id, name: 'Flight list' }], createdHere: {}, writeDocuments() {}, loadDocuments: () => [], toast() {} });
+  vm.runInContext(['askDelete', 'removeDesign'].map((n) => lift(STUDIO, n)).join('\n'), step.box);
+  const HALL = { code: 'HALL22', name: 'Departures hall', airport: 'YQM', board: 'fids', gate: '', design: '' };
+  step.box.cloud.screens = [HALL];
+  step.box.askDelete(id);
+  assert.match(step.says(), /^Delete “Flight list”\? The YQM board on the website shows it now\. It goes back to its usual look\. The design is gone for good\. Keep it Delete$/);
+  step.box.cloud.screens = [Object.assign({}, HALL, { design: id })];
+  step.box.askDelete(id);
+  assert.match(step.says(), /usual look\. Departures hall shows it now and goes back to the flight list\. The design is gone for good\./, 'the website first, then the TVs');
+  step.box.cloud.screens = [HALL]; step.box.cloud.boardDesigns = { fids: id, gids: 'gate-look' };
+  assert.equal(step.box.showsNow(HALL, 'another'), 'Shows “Flight list” now, from the website');
+  step.box.documentModel = Object.assign({}, step.box.documentModel, { id: 'another' });
+  step.box.api = (method, url) => { assert.equal(method + ' ' + url, 'DELETE /api/studio/designs/YQM/flight-list'); return Promise.resolve({ status: 200, data: { success: true } }); };
+  assert.equal(await step.box.removeDesign(id), '');
+  assert.deepEqual(plain(step.box.cloud.boardDesigns), { gids: 'gate-look' }, 'the other kinds of board stay');
+  assert.equal(step.box.showsNow(HALL, 'another'), 'Shows the flight list now');
+  // one that is not on the website says nothing of it
+  step.box.cloud.docs.other = {}; step.box.yourDesigns = () => [{ id: 'other', name: 'Other' }];
+  step.box.askDelete('other'); assert.doesNotMatch(step.says(), /website/);
+});
+
+test('the website says no: the reason in one sentence, the design kept; an ended sign-in is asked again; a design drawn on a blank screen gets the TVs only', async () => {
+  const no = siteStep([{ status: 409, data: { error: 'Publish the design first' } }]);
+  no.box.tvNext(); await soon();
+  no.button('Put it on the website').click();
+  for (let i = 0; i < 6; i++) await soon();
+  assert.equal(no.title(), 'Where should it show?');
+  assert.match(no.says(), /The design is saved\. It was not put on the website: Publish the design first\./);
+  const ended = siteStep([{ status: 401, data: {} }]);
+  let again = 0; ended.box.refreshCloud = () => { again++; return Promise.resolve(); };
+  ended.box.tvNext(); await soon();
+  ended.button('Put it on the website').click();
+  for (let i = 0; i < 6; i++) await soon();
+  assert.equal(again, 1, 'the sign-in is read again, and the window goes on from there');
+  // a design drawn on a blank screen is not a board: the TVs, as before
+  const canvas = tvStep(whole('fids', 'Hall', 'hall'), TVS());
+  canvas.box.tvNext(); await soon();
+  assert.equal(canvas.title(), 'Which TV?');
+  assert.equal(canvas.$('#easyDialogBody [data-tv-site]'), null);
+});
+
+test('the start page tags the design on the website, and says when the website shows an older version', () => {
+  const start = lift(STUDIO, 'renderStart');
+  assert.match(start, /const site = !checking && onWebsite\(entry\.id\), siteOld = site && siteBehind\(entry\.id\);/);
+  assert.match(start, /<small class="easy-site">On the website<\/small>/);
+  assert.match(start, /SITE_OLDER/); assert.match(start, /SITE_UPDATE/);
+  // the line under the name: the website first, the TVs after
+  const doc = boardDoc('fids', 'Flight list', 'flight-list');
+  const s = saver(doc, { siteBehind: () => true, tvsBehind: () => [] });
+  s.box.updateSaveState();
+  assert.equal(s.$('#easyBehind').hidden, false);
+  assert.deepEqual([s.$('#easyBehindText').textContent, s.$('#easyBehindGo').textContent], ['The website shows the older version.', 'Update the website']);
+  const none = saver(doc, { siteBehind: () => false, tvsBehind: () => [] });
+  none.box.updateSaveState();
+  assert.equal(none.$('#easyBehind').hidden, true);
 });
 
 // ═══ NOTHING IS LOST ══════════════════════════════════════════════════════
@@ -1272,7 +1445,7 @@ function saver(doc, given) {
   const p = page(), store = {}, said = [], sent = [];
   const local = { list: given && given.local || [] };
   const box = studio(['saveDraft', 'captureHistory', 'documentSnapshot', 'lookOnly', 'ownCopy', 'newId', 'freshName', 'yourDesigns', 'copyHereIsNewest', 'syncedTimes', 'markSynced', 'changedHere', 'noteChange', 'settleOpenDocument', 'updateSaveState',
-    'notKept', 'refusedSave', 'nowKept', 'notKeptLine', 'cloudSave', 'readyForCloud', 'scheduleCloudSave', 'sendWaitingSave', 'keepNow'], ['HISTORY_LIMIT', 'SYNCED_KEY', 'CHANGED_KEY', 'SAVE_DELAY_MS', 'SAVE_AGAIN_MS', 'KEPT_HERE'], Object.assign({
+    'notKept', 'refusedSave', 'nowKept', 'notKeptLine', 'cloudSave', 'readyForCloud', 'scheduleCloudSave', 'sendWaitingSave', 'keepNow'], ['HISTORY_LIMIT', 'SYNCED_KEY', 'CHANGED_KEY', 'SAVE_DELAY_MS', 'SAVE_AGAIN_MS', 'KEPT_HERE', 'SITE_OLDER', 'SITE_UPDATE'], Object.assign({
     $: p.$, documentModel: doc, view: 'simple', historyUndo: [], historyRedo: [], historySnapshot: null, keepTimer: null, cloudTimer: null, createdHere: {}, hushed: false,
     localStorage: { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); } },
     cloud: { signedIn: true, canChange: true, docs: {}, refused: {}, error: '', saving: false },

@@ -159,7 +159,7 @@
     const namesReady = new Promise(function (done) {
       if (window.FIDS_SHARED_OFF_BOARD) { done(); return; }
       const names = document.createElement('script');
-      names.src = '../js/shared-names.js?v=24281';
+      names.src = '../js/shared-names.js?v=24282';
       names.async = true;
       names.addEventListener('load', function () { done(); });
       names.addEventListener('error', function () { done(); });
@@ -167,7 +167,7 @@
     });
     pilotRouterPromise = new Promise(function (resolve, reject) {
       const script = document.createElement('script');
-      script.src = '../js/feed-router.js?v=24281';
+      script.src = '../js/feed-router.js?v=24282';
       script.async = true;
       script.addEventListener('load', function () {
         if (typeof window.adbFetch === 'function') namesReady.then(function () { resolve(window.adbFetch); });
@@ -1878,6 +1878,47 @@
     return libraryAsked;
   }
 
+  // v24282 — the videos of the media library (MP4 or WebM), for the bottom of
+  // the flight list: read again each time they are asked for, so one sent a
+  // moment ago is there
+  function readVideos() {
+    return api('GET', '/api/media-library').then(function (answer) {
+      return (Array.isArray(answer.data && answer.data.items) ? answer.data.items : []).filter(function (item) {
+        return item && item.type === 'video' && typeof item.url === 'string' && /^https:\/\/[^?#]+\.(mp4|webm)$/i.test(item.url);
+      });
+    }, function () { return []; });
+  }
+  // a video of this computer, put in the media library (an Admin) the way an
+  // advert is (no route of its own): `then` gets its address
+  const VIDEO_MB = 100;
+  function videoFromHere(then) {
+    if (!cloud.signedIn) { toast('Sign in first. Then you can add a video.'); return; }
+    if (cloud.role !== 'admin') { toast('Only an Admin can add a video. Ask an Admin, then pick it here.'); return; }
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = 'video/mp4,video/webm';
+    input.hidden = true;
+    input.id = 'studioVideoFile';
+    const old = $('#studioVideoFile');
+    if (old) old.remove();
+    document.body.appendChild(input);
+    input.addEventListener('change', function () {
+      const file = input.files && input.files[0];
+      input.remove();
+      if (!file) return;
+      const type = file.type || '';
+      if (!/^video\/(mp4|webm)$/.test(type)) { toast('A video is an MP4 or WebM file.'); return; }
+      if (file.size > VIDEO_MB * 1024 * 1024) { toast('A video can be ' + VIDEO_MB + ' MB at most.'); return; }
+      toast('Sending the video… A large one takes a few minutes.');
+      api('POST', '/api/media-library/upload?category=ads&label=' + encodeURIComponent(file.name.replace(/\.[a-z0-9]+$/i, '').slice(0, 80)), file, type).then(function (answer) {
+        if (answer.status !== 200 || !answer.data.item || !answer.data.item.url) { toast(cloudRefusal(answer, 'Not uploaded')); return; }
+        toast('The video is in the library.');
+        then(answer.data.item.url);
+      });
+    });
+    input.click();
+  }
+
   // a picture of this computer, put in the media library (an Admin): `then`
   // gets its address. Anyone else is told what to do (uploadPicture).
   function pictureFromHere(kind, then) {
@@ -1962,7 +2003,9 @@
   const NINE = ['en', 'fr', 'es', 'de', 'it', 'pt', 'ja', 'zh', 'ar'];
   // the sign-in of the boards (js/auth.js declares it as a page-wide const)
   const Sign = (function () { try { return typeof Auth === 'object' && Auth ? Auth : null; } catch (error) { return null; } })();
-  const cloud = { signedIn: false, who: '', role: '', canChange: false, loaded: false, failed: '', ended: false, docs: {}, saving: false, error: '', refused: {}, screens: null, screensError: '' };
+  // (boardDesigns, v24282: the design of each kind of board that is the board
+  // of the airport on the website, by id, as the list of designs says)
+  const cloud = { signedIn: false, who: '', role: '', canChange: false, loaded: false, failed: '', ended: false, docs: {}, boardDesigns: {}, saving: false, error: '', refused: {}, screens: null, screensError: '' };
   const SAVE_AGAIN_MS = 20000;
   const createdHere = {};
   let cloudTimer = null;
@@ -2262,7 +2305,7 @@
   function refreshCloud() {
     cloud.signedIn = !!(Sign && Sign.token);
     if (!cloud.signedIn) {
-      cloud.loaded = true; cloud.canChange = false; cloud.docs = {}; cloud.refused = {}; cloud.who = ''; cloud.role = ''; cloud.screens = null;
+      cloud.loaded = true; cloud.canChange = false; cloud.docs = {}; cloud.boardDesigns = {}; cloud.refused = {}; cloud.who = ''; cloud.role = ''; cloud.screens = null;
       updateSaveState(); renderCloudChip();
       return Promise.resolve();
     }
@@ -2280,6 +2323,7 @@
         cloud.who = me.data.displayName || me.data.username || '';
         cloud.role = me.data.role || '';
         cloud.docs = list.data.docs || {};
+        cloud.boardDesigns = siteKept(list.data.boardDesigns);
         cloud.canChange = !!list.data.canChange;
         // the TVs of the airport, for what plays where (Publish, Displays)
         if (cloud.canChange) loadScreensList().then(function () { if (view === 'start') renderStart(); });
@@ -2619,8 +2663,12 @@
     $('#easyProblemGo').hidden = !refused || !refused.next;
     $('#easyProblemGo').textContent = refused && refused.next === 'signin' ? 'Sign in' : 'Try now';
     const behind = refused ? [] : tvsBehind(documentModel.id);
-    $('#easyBehind').hidden = !behind.length;
-    if (behind.length) { node.textContent += ' · ' + behindLine(behind); $('#easyBehindText').textContent = behindLine(behind); $('#easyBehindGo').textContent = sendWords(behind); }
+    // v24282 — the board of the airport on the website first: the update
+    // reaches the TVs that show the design too
+    const site = !refused && siteBehind(documentModel.id);
+    $('#easyBehind').hidden = !behind.length && !site;
+    if (site) { node.textContent += ' · ' + SITE_OLDER; $('#easyBehindText').textContent = SITE_OLDER; $('#easyBehindGo').textContent = SITE_UPDATE; }
+    else if (behind.length) { node.textContent += ' · ' + behindLine(behind); $('#easyBehindText').textContent = behindLine(behind); $('#easyBehindGo').textContent = sendWords(behind); }
   }
 
   // A copy of the published version in this browser, so the player opened
@@ -2684,7 +2732,7 @@
 
   function designOptions(screen) {
     const board = screen.board, current = screen.design;
-    const options = [['', screen.before || board === 'checkin' ? 'Normal board (' + normalWords(screen) + ')' : 'Normal board']];
+    const options = [['', screen.before || board === 'checkin' ? 'Board of the airport (' + normalWords(screen) + ')' : 'Board of the airport']];
     Object.keys(cloud.docs).forEach(function (id) {
       const entry = cloud.docs[id];
       if (entry.family === board && entry.published) options.push([id, entry.name + ' (v' + entry.published.version + ')']);
@@ -2708,17 +2756,17 @@
         return '<div class="display-row"><div><h3>' + escapeHTML(screen.name) + '</h3><small>Code ' + escapeHTML(screen.code) + ' · ' + escapeHTML(where) + '</small></div>' +
           '<span class="display-meta">' + (screen.design ? 'Plays ' + escapeHTML(chosen ? chosen.name : screen.design) : screen.board === 'checkin' ? 'The flight list' : 'Its normal board') + '</span>' +
           '<span class="family-chip">' + escapeHTML((Schema.DISPLAY_FAMILIES[screen.board] || { label: screen.board }).label) + '</span>' +
-          (screen.design ? '<span class="status-chip is-online"><i></i>Studio design</span>' : '<span class="status-chip is-legacy"><i></i>Normal board</span>') +
+          (screen.design ? '<span class="status-chip is-online"><i></i>Studio design</span>' : '<span class="status-chip is-legacy"><i></i>Board of the airport</span>') +
           '<span class="display-actions"><label class="design-pick">Design ' + select + '</label>' +
           (screen.design ? '<a class="player-link" href="' + escapeHTML(playAddress(screen.design, chosen ? chosen.family : screen.board, chosen ? chosen.base : screen.designBase, screen.gate)) + '" target="_blank" rel="noopener">▶ Look</a>' : '') +
           '</span></div>';
       }).join('');
       view.innerHTML = sectionShell('Displays', 'The TVs of ' + iata + ' in the Screens list, and what each one plays. A TV takes a new Design within about a minute.', '<button class="section-button" id="displaysRefresh">↻ Refresh</button>') +
         cloudNotice() +
-        '<div class="section-stats"><div class="section-stat"><small>TVs at ' + escapeHTML(iata) + '</small><strong>' + screens.length + '</strong></div><div class="section-stat"><small>Playing a Studio design</small><strong>' + playing + '</strong></div><div class="section-stat"><small>Normal board</small><strong>' + (screens.length - playing) + '</strong></div><div class="section-stat"><small>Published designs</small><strong>' + Object.keys(cloud.docs).filter(function (id) { return cloud.docs[id].published; }).length + '</strong></div></div>' +
+        '<div class="section-stats"><div class="section-stat"><small>TVs at ' + escapeHTML(iata) + '</small><strong>' + screens.length + '</strong></div><div class="section-stat"><small>Playing a Studio design</small><strong>' + playing + '</strong></div><div class="section-stat"><small>Board of the airport</small><strong>' + (screens.length - playing) + '</strong></div><div class="section-stat"><small>Published designs</small><strong>' + Object.keys(cloud.docs).filter(function (id) { return cloud.docs[id].published; }).length + '</strong></div></div>' +
         (note ? '<div class="section-empty">' + escapeHTML(note) + '</div>' : screens.length ? '<div class="display-table">' + rows + '</div>' :
           '<div class="section-empty">No TV of ' + escapeHTML(iata) + ' is in the Screens list yet. A TV is added on the settings page, Screens, with the code it shows.</div>') +
-        '<div class="section-note">● A TV whose Design is a Studio design plays its published version and follows any new one. Normal board sends it back. TVs are added, named and removed on the settings page (Screens), where the same Design choice is.</div>';
+        '<div class="section-note">● A TV whose Design is a Studio design plays its published version and follows any new one. Board of the airport sends it back. TVs are added, named and removed on the settings page (Screens), where the same Design choice is.</div>';
       showSection();
       $('#sectionBack').addEventListener('click', closeSection);
       bindCloudNotice(renderDisplaysWorkspace);
@@ -2759,7 +2807,7 @@
       (dataHealth.reason ? '<div><span>Last error</span><strong>' + escapeHTML(dataHealth.reason) + '</strong></div>' : '') +
       '</div><p style="margin:12px 0 0;color:#667085;font-size:11px;line-height:1.5">' + escapeHTML(dataView.detail) + '</p></section>' +
       '<section class="live-panel"><h2>TVs</h2><div class="live-list">' + (screens.length ? screens.map(function (screen) {
-        return '<div><span>' + escapeHTML(screen.name) + '</span><strong>' + (screen.design ? 'Design: ' + escapeHTML((cloud.docs[screen.design] || { name: screen.design }).name) : 'Normal board') + '</strong></div>';
+        return '<div><span>' + escapeHTML(screen.name) + '</span><strong>' + (screen.design ? 'Design: ' + escapeHTML((cloud.docs[screen.design] || { name: screen.design }).name) : 'Board of the airport') + '</strong></div>';
       }).join('') : '<div><span>' + escapeHTML(!cloud.signedIn ? 'Sign in to see the TVs' : cloud.screens ? 'No TV in the Screens list' : cloud.screensError || 'Reading the TVs…') + '</span><strong></strong></div>') + '</div></section></div>';
     showSection();
     $('#sectionBack').addEventListener('click', closeSection);
@@ -3141,7 +3189,8 @@
     const on = (screens || []).filter(function (screen) { return screen.design === id; }).map(function (screen) { return screen.name; });
     if (on.length) return 'On TV: ' + on.slice(0, 2).join(', ') + (on.length > 2 ? ' and ' + (on.length - 2) + ' more' : '');
     if (!saved) return 'Only on this computer';
-    return screens ? 'Saved, not on a TV' : 'Saved';
+    // on the website (its tag says so), the TVs with no design of their own show it too
+    return screens && !onWebsite(id) ? 'Saved, not on a TV' : 'Saved';
   }
 
   function screensHere() {
@@ -3195,16 +3244,19 @@
     const cards = list.map(function (entry) {
       const status = checking ? 'Checking…' : designStatus(entry.id, cloud.docs[entry.id], screens);
       const behind = checking ? [] : tvsBehind(entry.id);
+      const site = !checking && onWebsite(entry.id), siteOld = site && siteBehind(entry.id);
       const doc = entry.local ? wordsToMaps(Schema.normalizeDocument(entry.local)) : copiesRead[entry.id + '|' + entry.at];
       return {
         picture: '<button type="button" class="easy-picture" data-open="' + escapeHTML(entry.id) + '" data-picture="' + escapeHTML(entry.id) + '" tabindex="-1" aria-hidden="true">' +
           (doc && doc !== 'none' ? pictureOf(doc) : '<span class="scene-thumb" style="aspect-ratio:16 / 9"></span>') + '</button>',
         about: '<h3>' + escapeHTML(entry.name || 'No name') + '</h3><p class="easy-status' + (/^On TV/.test(status) ? ' is-on' : '') + '">' + escapeHTML(status) +
+          (site ? '<small class="easy-site">On the website</small>' : '') +
           '<small class="easy-older" data-older="' + escapeHTML(entry.id) + '"' + (olderKind(doc) ? '' : ' hidden') + '>Older kind</small></p>' +
           (cloud.refused[entry.id] ? '<p class="easy-why">' + escapeHTML(iata + ' did not keep it: ' + cloud.refused[entry.id].why) + '.</p>'
+            : siteOld ? '<p class="easy-line easy-under">' + SITE_OLDER + ' <button type="button" class="easy-link" data-send="' + escapeHTML(entry.id) + '">' + SITE_UPDATE + '</button></p>'
             : behind.length ? '<p class="easy-line easy-under">' + behindLine(behind) + ' <button type="button" class="easy-link" data-send="' + escapeHTML(entry.id) + '">' + escapeHTML(sendWords(behind)) + '</button></p>' : '') +
           '<div class="easy-row"><button type="button" class="easy-button" data-open="' + escapeHTML(entry.id) + '">Open</button>' +
-          '<button type="button" class="easy-button easy-go" data-put="' + escapeHTML(entry.id) + '">' + (entry.family === 'baggage' ? 'Show it' : 'Put it on a TV') + '</button>' +
+          '<button type="button" class="easy-button easy-go" data-put="' + escapeHTML(entry.id) + '">' + (entry.family === 'baggage' ? 'Show it' : 'Put it on the board') + '</button>' +
           '<span class="easy-menu-at"><button type="button" class="easy-button easy-dots" data-menu="' + escapeHTML(entry.id) + '" aria-label="More for ' + escapeHTML(entry.name || 'No name') + '" aria-haspopup="true" aria-expanded="false">⋯</button></span></div>'
       };
     });
@@ -3314,7 +3366,7 @@
     const key = which + '|' + id, have = copiesKept[key];
     if (have && have.mark === mark && !(have.failed && Date.now() - have.failed > COPY_AGAIN_MS)) return have.doc;
     copiesKept[key] = { mark: mark, doc: null };
-    api('GET', '/api/studio/' + which + '/' + encodeURIComponent(airportContext.iata) + '/' + encodeURIComponent(id)).then(function (answer) {
+    copiesKept[key].read = api('GET', '/api/studio/' + which + '/' + encodeURIComponent(airportContext.iata) + '/' + encodeURIComponent(id)).then(function (answer) {
       if (copiesKept[key].mark !== mark) return;
       if (answer.status !== 200 || !answer.data.document || (which === 'live' && answer.data.version !== mark)) { copiesKept[key].failed = Date.now(); return; }
       keepCopy(which, id, mark, answer.data.document);
@@ -3324,10 +3376,28 @@
   }
   function asDrawn(doc) { return JSON.stringify(Object.assign(wordsToMaps(Schema.normalizeDocument(JSON.parse(JSON.stringify(doc)))), { updatedAt: '', status: '', name: '' })); }
   function tvsBehind(id) {
-    const saved = cloud.docs[id], live = saved && saved.published, on = live && cloud.canChange ? tvsWith(id) : [];
-    if (!on.length || !(saved.updatedAt > live.publishedAt)) return [];
+    const on = cloud.canChange ? tvsWith(id) : [];
+    return on.length && changedSince(id) ? on : [];
+  }
+  // what is saved differs from what was published (both copies read first)
+  function changedSince(id) {
+    const saved = cloud.docs[id], live = saved && saved.published;
+    if (!live || !(saved.updatedAt > live.publishedAt)) return false;
     const now = copyOf('designs', id, saved.updatedAt), then = copyOf('live', id, live.version);
-    return now && then && asDrawn(now) !== asDrawn(then) ? on : [];
+    return !!(now && then && asDrawn(now) !== asDrawn(then));
+  }
+  // v24282 — the same for the board of the airport on the website
+  function siteBehind(id) { return !!cloud.canChange && onWebsite(id) && changedSince(id); }
+  // Before the window of the green button says what the website shows: a change
+  // that waits is saved now, and the two copies are read (siteBehind). Nothing
+  // to do for a design that is not on the website.
+  function siteKnown() {
+    const id = documentModel.id;
+    if (!siteCan() || !onWebsite(id)) return Promise.resolve();
+    return sendWaitingSave().then(function () {
+      siteBehind(id);
+      return Promise.all(['designs', 'live'].map(function (which) { return (copiesKept[which + '|' + id] || {}).read; }));
+    }).catch(function () {});
   }
   function behindLine(on) { return on.length === 1 ? 'The TV still shows the earlier version.' : 'The TVs still show the earlier version.'; }
   function sendWords(on) { return 'Send the change to ' + (on.length === 1 ? on[0].name : 'the TVs'); }
@@ -3343,21 +3413,21 @@
       easyBusy('Sending…');
       loadScreensList().then(function () {
         if (!cloud.screens) cloud.screens = known;
-        const on = tvsWith(id);
-        if (cloud.screens && !on.length) {
+        const on = tvsWith(id), site = onWebsite(id);
+        if (cloud.screens && !on.length && !site) {
           if (view === 'start') renderStart(); else updateSaveState();
-          easyWindow('No TV shows it now', '<p>It was taken off since you opened this page. Your design is kept.</p>', [['Close', easyClose], ['Put it on a TV', function () { putOnTv(); }, 'go']]);
+          easyWindow('No TV shows it now', '<p>It was taken off since you opened this page. Your design is kept.</p>', [['Close', easyClose], ['Put it on the board', function () { putOnTv(); }, 'go']]);
           return;
         }
         publishOnce().then(function (ok) {
           if (!ok) { notPublished(tvSend); return; }
-          if (view === 'start') renderStart();
-          const who = on.length === 1 ? on[0].name + ' shows' : 'The TVs show';
+          if (view === 'start') renderStart(); else updateSaveState();
+          const who = site ? 'The website' + (on.length ? ' and ' + (on.length === 1 ? on[0].name : 'the TVs') + ' show' : ' shows') : on.length === 1 ? on[0].name + ' shows' : 'The TVs show';
           easyWindow('Done', '<p class="easy-done">' + escapeHTML(who) + ' the change within about a minute.</p>', [['Close', easyClose, 'go']]);
         });
       });
     };
-    easyWindow('Send the change', error ? errorLine(error) : '<p>One moment…</p>', [['Cancel', easyClose], [error ? 'Try again' : sendWords(tvsWith(id)), send, 'go']]);
+    easyWindow(onWebsite(id) ? SITE_UPDATE : 'Send the change', error ? errorLine(error) : '<p>One moment…</p>', [['Cancel', easyClose], [error ? 'Try again' : onWebsite(id) ? SITE_UPDATE : sendWords(tvsWith(id)), send, 'go']]);
     if (!error) send();
   }
 
@@ -3403,14 +3473,16 @@
   function askDelete(id) {
     const entry = yourDesigns().find(function (item) { return item.id === id; });
     if (!entry) return;
-    const on = tvsWith(id);
+    const on = tvsWith(id), site = onWebsite(id);
     const saved = !!cloud.docs[id];
     if (saved && !cloud.canChange) {
       easyWindow('You cannot delete this one', '<p>Only an Admin or a Manager of ' + escapeHTML(airportContext.iata) + ' can.</p>', [['Close', easyClose, 'go']]);
       return;
     }
+    const goesBack = (site ? escapeHTML(siteName()) + ' shows it now. It goes back to its usual look. ' : '') +
+      on.map(function (screen) { return escapeHTML(screen.name + ' shows it now and goes back to ' + normalWords(screen)) + '. '; }).join('');
     const draw = function (error) {
-      easyWindow('Delete “' + (entry.name || 'No name') + '”?', '<p>' + on.map(function (screen) { return escapeHTML(screen.name + ' shows it now and goes back to ' + normalWords(screen)) + '. '; }).join('') + 'The design is gone for good.</p>' + errorLine(error),
+      easyWindow('Delete “' + (entry.name || 'No name') + '”?', '<p>' + goesBack + 'The design is gone for good.</p>' + errorLine(error),
         [['Keep it', easyClose], ['Delete', function () {
           easyBusy('Deleting…');
           removeDesign(id).then(function (problem) {
@@ -3434,6 +3506,8 @@
       delete cloud.docs[id];
       delete createdHere[id];
       delete cloud.refused[id];
+      // and it is the board of the airport on the website no more, as the server has it
+      Object.keys(cloud.boardDesigns || {}).forEach(function (family) { if (cloud.boardDesigns[family] === id) delete cloud.boardDesigns[family]; });
       (cloud.screens || []).forEach(function (screen) { if (screen.design === id) Object.assign(screen, screen.before, { design: '', before: null }); });
       writeDocuments(loadDocuments().filter(function (item) { return item.id !== id; }));
       const published = readPublished();
@@ -4289,19 +4363,19 @@
 
   function putOnTv(send) {
     saveDraft();
-    tv = { asks: null, asked: 0, words: null, at: 0, code: '', change: null, added: '', error: '', send: send === true };
+    tv = { asks: null, asked: 0, words: null, at: 0, code: '', change: null, added: '', error: '', send: send === true, site: undefined };
     tvNext();
   }
 
   function tvNext() {
     if (Sign && Sign.token && !cloud.loaded) {
       // signed in, and the server has not answered yet: not a reason to ask again
-      easyWindow('Put it on a TV', '<p class="easy-line">One moment…</p>', [['Cancel', easyClose]]);
+      easyWindow('Put it on the board', '<p class="easy-line">One moment…</p>', [['Cancel', easyClose]]);
       refreshCloud().then(function () { if ($('#easyDialog').open) tvNext(); });
       return;
     }
     if (!cloud.signedIn) {
-      signInWindow(cloud.ended ? 'Your sign-in has ended' : 'Sign in first', cloud.ended ? 'Your design is kept. Sign in again to go on.' : 'Then you can put it on a TV.', tvNext);
+      signInWindow(cloud.ended ? 'Your sign-in has ended' : 'Sign in first', cloud.ended ? 'Your design is kept. Sign in again to go on.' : 'Then you can put it on the board.', tvNext);
       return;
     }
     if (cloud.failed) {
@@ -4320,8 +4394,8 @@
     if (left.length) { tv.words = left; tv.at = 0; tvWords(''); return; }
     if (tv.send) { tvSend(''); return; }
     if (documentModel.family === 'baggage') { tvOnlyHere(''); return; }
-    easyWindow('Which TV?', '<p class="easy-line">Looking for the TVs of ' + escapeHTML(airportContext.iata) + '…</p>', [['Cancel', easyClose]]);
-    loadScreensList().then(function () { if ($('#easyDialog').open) tvWhich(cloud.screens ? '' : 'The list of TVs could not be read. Check the internet, then press Try again.'); });
+    easyWindow(siteCan() ? 'Where should it show?' : 'Which TV?', '<p class="easy-line">Looking for the TVs of ' + escapeHTML(airportContext.iata) + '…</p>', [['Cancel', easyClose]]);
+    Promise.all([loadScreensList(), siteKnown()]).then(function () { if ($('#easyDialog').open) tvWhich(cloud.screens ? '' : 'The list of TVs could not be read. Check the internet, then press Try again.'); });
   }
 
   // WHAT A CHECK-IN SCREEN HAS TO KNOW FIRST: whose counters, and which ones.
@@ -4437,7 +4511,11 @@
     if (screen.design === id) return 'Shows this design now';
     if (screen.design) return 'Shows “' + (cloud.docs[screen.design] || { name: 'another design' }).name + '” now';
     // a check-in TV has no board of its own, and a TV added a moment ago still shows its code
-    return screen.board === 'checkin' || tv && tv.added === screen.code ? 'Nothing on it yet' : 'Shows ' + normalWords(screen) + ' now';
+    if (screen.board === 'checkin' || tv && tv.added === screen.code) return 'Nothing on it yet';
+    // v24282 — with no design of its own, the board of the airport on the website
+    const site = (cloud.boardDesigns || {})[screen.board];
+    if (site) return site === id ? 'Shows this design now, from the website' : 'Shows “' + (cloud.docs[site] || { name: 'the website board' }).name + '” now, from the website';
+    return 'Shows ' + normalWords(screen) + ' now';
   }
 
   function tvWhich(error) {
@@ -4446,20 +4524,35 @@
     const all = screensHere() || [];
     const mine = all.filter(function (screen) { return screen.board === family; });
     const others = all.filter(function (screen) { return screen.board !== family; });
-    const picked = all.find(function (screen) { return screen.code === tv.code; });
+    // v24282 — a design of the real board can be the board of the airport on
+    // the website: the first choice, picked until a TV is. There already, it is
+    // no choice any more, unless the design has changed since: then the green
+    // button sends the change (siteBehind)
+    const site = siteCan(), there = site && onWebsite(id), older = there && siteBehind(id), choice = site && (!there || older);
+    if (choice && tv.site === undefined) tv.site = !tv.code;
+    if (!choice) tv.site = false;
+    const picked = tv.site ? null : all.find(function (screen) { return screen.code === tv.code; });
     const row = function (screen) {
-      return '<button type="button" class="easy-choice" data-tv-code="' + escapeHTML(screen.code) + '" aria-pressed="' + (screen.code === tv.code) + '"><strong>' + escapeHTML(screen.name) + '</strong><small>' + escapeHTML(showsNow(screen, id)) + '</small></button>';
+      return '<button type="button" class="easy-choice" data-tv-code="' + escapeHTML(screen.code) + '" aria-pressed="' + (!tv.site && screen.code === tv.code) + '"><strong>' + escapeHTML(screen.name) + '</strong><small>' + escapeHTML(showsNow(screen, id)) + '</small></button>';
     };
+    const siteRow = site ? '<div class="easy-list"><button type="button" class="easy-choice" data-tv-site aria-pressed="' + !!tv.site + '"' + (choice ? '' : ' disabled') + '><strong>' + escapeHTML(siteName()) + '</strong><small>' +
+      (older ? SITE_OLDER : there ? 'On the website now' : 'and every TV that has no design of its own') + '</small></button></div>' : '';
     const also = all.filter(function (screen) { return screen.design === id && screen.code !== tv.code; }).map(function (screen) { return screen.name; });
     const notes = (picked && picked.board !== family ? '<p class="easy-line">' + escapeHTML(picked.name + ' ' + showsNow(picked, id).replace(/^S/, 's').replace(/^N/, 'has n')) + '. It changes to this design.</p>' : '') +
       (picked && also.length ? '<p class="easy-line">' + escapeHTML(also.join(', ')) + (also.length === 1 ? ' shows' : ' show') + ' this design too, and ' + (also.length === 1 ? 'changes' : 'change') + ' with it.</p>' : '');
-    easyWindow('Which TV?', (mine.length ? '<div class="easy-list">' + mine.map(row).join('') + '</div>' : cloud.screens ? '<p class="easy-line">No TV of ' + escapeHTML(airportContext.iata) + ' shows ' + (family === 'checkin' ? 'check-in' : SHOWS[family] || 'this') + ' yet.</p>' : '') +
+    easyWindow(site ? 'Where should it show?' : 'Which TV?', siteRow + (site && (mine.length || cloud.screens) ? '<p class="easy-line">Or on one TV:</p>' : '') +
+      (mine.length ? '<div class="easy-list">' + mine.map(row).join('') + '</div>' : cloud.screens ? '<p class="easy-line">No TV of ' + escapeHTML(airportContext.iata) + ' shows ' + (family === 'checkin' ? 'check-in' : SHOWS[family] || 'this') + ' yet.</p>' : '') +
       (others.length ? '<details class="easy-others"' + (picked && picked.board !== family ? ' open' : '') + '><summary>Use a TV that shows something else</summary><div class="easy-list">' + others.map(row).join('') + '</div></details>' : '') +
       '<div class="easy-row"><button type="button" class="easy-button" data-tv="add">＋ Add a new TV</button><button type="button" class="easy-button" data-tv="here">Just show it on this computer</button>' +
+      (there ? '<button type="button" class="easy-button" data-tv="site-off">Take it off the website</button>' : '') +
       (picked && picked.design === id ? '<button type="button" class="easy-button" data-tv="off">Take it off ' + escapeHTML(picked.name) + '</button>' : '') + '</div>' + notes + errorLine(tv.error),
       [['Back', tvBack],
-        cloud.screens ? ['Put it on ' + (picked ? picked.name : 'a TV'), function () { putItOn(picked); }, 'go', !picked] : ['Try again', tvNext, 'go']]);
+        tv.site ? (older ? [SITE_UPDATE, function () { tvSend(''); }, 'go'] : ['Put it on the website', putOnSite, 'go'])
+          : cloud.screens ? ['Put it on ' + (picked ? picked.name : 'a TV'), function () { putItOn(picked); }, 'go', !picked] : ['Try again', tvNext, 'go']]);
+    if (choice) $('#easyDialogBody [data-tv-site]').addEventListener('click', function () { tv.site = true; tv.code = ''; tv.change = null; tvWhich(''); });
+    if (there) $('#easyDialogBody [data-tv="site-off"]').addEventListener('click', function () { askSiteOff(function () { tvWhich(''); }); });
     $$('#easyDialogBody [data-tv-code]').forEach(function (button) { button.addEventListener('click', function () {
+      tv.site = false;
       tv.code = button.dataset.tvCode;
       const screen = all.find(function (item) { return item.code === tv.code; });
       tv.change = null;
@@ -4472,6 +4565,79 @@
     $('#easyDialogBody [data-tv="add"]').addEventListener('click', function () { tvAdd({ code: '', name: '', gate: '', belt: '' }, ''); });
     $('#easyDialogBody [data-tv="here"]').addEventListener('click', showHere);
     if (picked && picked.design === id) $('#easyDialogBody [data-tv="off"]').addEventListener('click', function () { askOff(picked, function () { tvWhich(''); }); });
+  }
+
+  // ── THE BOARD OF THE AIRPORT ON THE WEBSITE (v24282) ─────────────────────
+  // A design made on the real board of a flight list, a gate or a belt can be
+  // the board of its airport: every board of it on the website, and every TV
+  // with no design of its own on its line, shows it. The server keeps which,
+  // in the record of the airport (POST /api/studio/designs/{AP}/{id}/main);
+  // the list of designs says it (cloud.boardDesigns). It is published first,
+  // and a change made after is sent with Update the website (#easyBehind):
+  // nothing goes to the website at each change.
+  const SITE_OLDER = 'The website shows the older version.';
+  const SITE_UPDATE = 'Update the website';
+  // as the server answers it: an id for each kind of board, and nothing else
+  function siteKept(value) {
+    const kept = {};
+    if (value && typeof value === 'object' && !Array.isArray(value)) ['fids', 'gids', 'bids'].forEach(function (family) { if (typeof value[family] === 'string' && value[family]) kept[family] = value[family]; });
+    return kept;
+  }
+  function onWebsite(id) { const kept = cloud.boardDesigns || {}; return !!id && Object.keys(kept).some(function (family) { return kept[family] === id; }); }
+  function siteName() { return 'The ' + airportContext.iata + ' board on the website'; }
+  // a design that can be it, opened by somebody who may change the airport
+  function siteCan() { return !!cloud.canChange && onBoard(); }
+  // the board of the airport, as anyone sees it
+  function siteAddress() { return '../' + documentModel.family + '?ap=' + encodeURIComponent(airportContext.iata); }
+  // on: true puts the design that is open there, false takes it off; the
+  // problem in one sentence, or ''
+  function siteSet(id, on) {
+    return api('POST', '/api/studio/designs/' + encodeURIComponent(airportContext.iata) + '/' + encodeURIComponent(id) + '/main', { on: on }).then(function (answer) {
+      if (answer.status !== 200) return plainRefusal(answer, on ? 'It was not put on the website' : 'It was not taken off the website');
+      cloud.boardDesigns = siteKept(answer.data.boardDesigns);
+      return '';
+    });
+  }
+  function putOnSite() {
+    const id = documentModel.id;
+    easyBusy('Putting it on the website…');
+    publishOnce().then(function (ok) {
+      if (!ok) { notPublished(tvWhich); return; }
+      return siteSet(id, true).then(function (problem) {
+        if (answerEnded(problem)) return;
+        if (problem) { tvWhich('The design is saved. ' + problem); return; }
+        tv.site = false;
+        updateSaveState();
+        siteDone();
+      });
+    });
+  }
+  function answerEnded(problem) { if (!/sign in again/i.test(problem || '')) return false; refreshCloud().then(tvNext); return true; }
+  function siteDone() {
+    const close = function () { easyClose(); if (view === 'start') renderStart(); };
+    const draw = function (error) {
+      easyWindow('Done', '<p class="easy-done">' + escapeHTML(siteName()) + ' shows it within about a minute.</p><p class="easy-line">So does every TV of ' + escapeHTML(airportContext.iata) + ' without its own design.</p>' + errorLine(error) +
+        '<div class="easy-row"><a class="easy-button" href="' + escapeHTML(siteAddress()) + '" target="_blank" rel="noopener">Look at it</a><button type="button" class="easy-button" data-tv="site-off">Take it off the website</button></div>', [['Close', close, 'go']]);
+      $('#easyDialogBody [data-tv="site-off"]').addEventListener('click', function () {
+        easyBusy('Taking it off…');
+        siteSet(documentModel.id, false).then(function (problem) { if (!answerEnded(problem)) { if (problem) draw(problem); else siteOffDone(); } });
+      });
+    };
+    draw('');
+  }
+  function askSiteOff(back) {
+    const draw = function (error) {
+      easyWindow('Take it off the website?', '<p>' + escapeHTML(siteName()) + ' goes back to its usual look. Your design is kept.</p>' + errorLine(error),
+        [[back ? 'Back' : 'Cancel', back || easyClose], ['Take it off the website', function () {
+          easyBusy('Taking it off…');
+          siteSet(documentModel.id, false).then(function (problem) { if (!answerEnded(problem)) { if (problem) draw(problem); else siteOffDone(); } });
+        }, 'go']]);
+    };
+    draw('');
+  }
+  function siteOffDone() {
+    updateSaveState();
+    easyWindow('Done', '<p class="easy-done">' + escapeHTML(siteName()) + ' shows its usual look within about a minute. Your design is kept.</p>', [['Close', function () { easyClose(); if (view === 'start') renderStart(); }, 'go']]);
   }
 
   // The checks of the settings page (screenProblem), in the same words.
@@ -4611,6 +4777,8 @@
     const close = function () { easyClose(); if (view === 'start') renderStart(); };
     const draw = function (error) {
       easyWindow('Done', '<p class="easy-done">' + escapeHTML(screen.name) + ' shows it within about a minute.</p>' +
+        // v24282 — there is one published copy: the website shows it as it is now, too
+        (onWebsite(documentModel.id) ? '<p class="easy-line">So does the website.</p>' : '') +
         (tv.added === screen.code ? '<p class="easy-line">If the TV still shows a code, it must be ' + escapeHTML(screen.code) + '.</p>' : '') + errorLine(error) +
         '<div class="easy-row"><a class="easy-button" href="' + escapeHTML(lookAddress(screen.gate)) + '" target="_blank" rel="noopener">Look at it</a><button type="button" class="easy-button" data-tv="back">' +
         ((screen.before || screen).board === 'checkin' ? 'Show the flight list instead' : 'Put the normal board back') + '</button></div>', [['Close', close, 'go']]);
@@ -4706,7 +4874,8 @@
       readyWords: function (key) { return readyWords(key, airportContext.iata, window.BoardStrings, window.FIDS_SHARED_CITY); },
       pickPicture: function (then, allowed) { openAssetPicker(then, '', allowed); },
       library: function (then) { readLibrary().then(then); },
-      upload: pictureFromHere, mayUpload: function () { return cloud.role === 'admin'; },
+      videos: function (then) { readVideos().then(then); },
+      upload: pictureFromHere, uploadVideo: videoFromHere, mayUpload: function () { return cloud.role === 'admin'; },
       logoRows: function () { return Render.logoRows(airportContext.iata); },
       config: function () { return api('GET', '/api/airport-config/' + encodeURIComponent(airportContext.iata)).then(function (answer) { return answer.status === 200 ? answer.data : null; }); }
     });

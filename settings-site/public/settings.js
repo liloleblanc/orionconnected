@@ -2425,7 +2425,7 @@
       el('div', { class: 'cards single' },
         card('Display Studio', null, [
           el('p', {}, say('Make a flight list, a gate screen, a baggage belt screen or a check-in screen for {airport}, and put it on a TV. Your designs are kept there.', { airport: place(code) })),
-          el('p', {}, say('To change which TV shows a design, or to go back to the normal board, open Screens here and press Choices beside the TV.')),
+          el('p', {}, say('To change which TV shows a design, or to go back to the board of the airport, open Screens here and press Choices beside the TV.')),
           el('p', { class: 'hint' }, el('a', { id: 'open-studio', href: studioAddress(code), target: '_blank', rel: 'noopener noreferrer' }, say('Open the Display Studio in a new tab')))
         ], 'card-open-studio'))];
   }
@@ -2693,7 +2693,7 @@
         el('span', { class: 'row-words' }, el('b', {}, spoken(s.called)),
           el('span', {}, say(s.airport === state.airport ? '{shows}. Code {code}.' : '{shows}, {airport}. Code {code}.', { shows: showsWords(s), airport: place(s.airport), code: s.code })),
           own ? el('span', { id: 'own-' + s.code }, own) : null,
-          s.design ? el('span', { id: 'design-' + s.code }, say('Plays the Studio design {design} instead of the normal board.', { design: designName(s.airport, s.design) })) : null,
+          s.design ? el('span', { id: 'design-' + s.code }, say('Plays the Studio design {design} instead of the board of the airport.', { design: designName(s.airport, s.design) })) : null,
           isDocked(s.airport) ? el('span', { class: 'warn-words' }, say('{airport} is in dry dock, so this TV shows other airports.', { airport: place(s.airport) })) : null),
         el('span', { class: 'actions' },
           button('Choices', { id: 'choices-' + s.code, 'aria-expanded': open ? 'true' : 'false', 'aria-controls': 'choices-area-' + s.code, 'aria-label': say('Choices of {name}', { name: s.called }),
@@ -2867,6 +2867,9 @@
   // A TV can play a design made and published in the Display Studio
   // instead of its normal board: one of the published designs of its airport
   // made for its kind of screen. Cleared, it goes back to its normal board.
+  // v24282 — which is the board of the airport, as the website shows it: its
+  // usual board, or the design put on it in the Studio (boardDesigns), so the
+  // choice is called Board of the airport.
   /** The name of a design of an airport, as the list of designs has it. */
   function designName(code, id) {
     var list = ready(state.designs[code]) ? state.designs[code].data : {};
@@ -2879,7 +2882,7 @@
     var b = plainObject(plainObject(s.stored).before);
     return labelOf(SCREEN_BOARDS, b.board) ? { board: b.board, gate: String(b.gate || ''), belt: String(b.belt || ''), choices: b.choices || null } : null;
   }
-  /** The Design choice of a TV: Normal board, or a published design that fits. */
+  /** The Design choice of a TV: Board of the airport, or a published design that fits. */
   function designChoice(s, draft, may, keep) {
     if (!labelOf(SCREEN_BOARDS, s.board)) return null;
     var id = 'design-of-' + s.code, box = state.designs[s.airport];
@@ -2892,7 +2895,7 @@
     var list = plainObject(box.data);
     // v24278 — a check-in TV has no board of its own without a design
     var before = s.design ? lineBefore(s) : null, desk = s.board === 'checkin' && !before;
-    var usual = desk ? say('No design (the departures board)') : before ? say('Normal board ({shows})', { shows: showsWords(before) }) : say('Normal board');
+    var usual = desk ? say('No design (the departures board)') : before ? say('Board of the airport ({shows})', { shows: showsWords(before) }) : say('Board of the airport');
     var options = [{ value: '', label: usual }];   // said already: the names of designs are among them
     Object.keys(list).forEach(function (k) {
       var d = plainObject(list[k]), live = plainObject(d.published);
@@ -2905,8 +2908,8 @@
     return el('div', { class: 'ask' }, el('label', { for: id }, say('Design')), pick,
       el('p', { class: 'hint' }, say(options.length > 1
         ? (desk ? 'Pick the check-in design this TV shows. With none, or one it cannot play, it shows the departures of {airport}.'
-          : before ? 'Normal board puts back what this TV showed before the design.'
-          : 'Normal board is the usual board. A design is made and published in the Display Studio; a TV that cannot play it shows its normal board.')
+          : before ? 'Board of the airport puts back what this TV showed before the design.'
+          : 'Board of the airport is what the website shows for {airport}: its usual board, or the design put on it in the Display Studio. A TV that cannot play its own design shows it too.')
         : desk ? 'No check-in design is published at {airport} yet, so this TV shows the departures. Make one in the Display Studio (Design, in the list of sections).'
         : 'No design for this kind of screen is published at {airport} yet. Designs are made and published in the Display Studio.', { airport: place(s.airport) })));
   }
