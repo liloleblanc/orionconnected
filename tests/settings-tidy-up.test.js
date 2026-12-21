@@ -216,7 +216,7 @@ test('the Accent swatch is gone; a palette keeps its accent when the other colou
   assert.doesNotMatch(noComments(MENU_HTML), /id="cuColAccent"|id="cuColAccentHex"|<label>Accent<\/label>/);
   assert.doesNotMatch(noComments(MENU), /cuColAccent/);
   // v24260 — the colours are edited on the settings page only (the old editor
-  // is gone). v24279 — four are offered, saved as a set of their own
+  // is gone). v24280 — four are offered, saved as a set of their own
   // (rowColours): the older own colours stay stored as they were. A set that
   // is kept under a name still has the seven colours it always had
   assert.match(PAGE, /var COLOUR_KEYS = \['accent', 'hdr', 'hdrText', 'bg', 'rowOdd', 'rowEven', 'text'\];/);

@@ -212,7 +212,7 @@ select.field { padding-right: 8px; }
 .mini .mini-top { display: flex; background: none; }
 .mini .mini-top i { flex: 1; }
 .mini .edged { box-shadow: inset 9px 0 0 var(--edge); }
-/* v24279 — the five ways, one big button each; then one way alone */
+/* v24280 — the five ways, one big button each; then one way alone */
 .ask-ways { margin-top: 4px; font-weight: 600; }
 .ways { display: grid; gap: 10px; margin-top: 12px; }
 .way { display: grid; grid-template-columns: 84px minmax(0, 1fr) 14px; gap: 14px; align-items: center; width: 100%; padding: 12px; border: 1px solid var(--rule); border-radius: 12px; background: var(--paper); text-align: left; }

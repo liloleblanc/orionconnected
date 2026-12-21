@@ -1218,7 +1218,7 @@ function dayNightOf(v) {
   return { value: { enabled: v.enabled, day, night, dayStart: v.dayStart, nightStart: v.nightStart } };
 }
 __name(dayNightOf, "dayNightOf");
-// v24279 — THE ROW COLOURS PICKED ON THE SETTINGS PAGE (rowColours): one
+// v24280 — THE ROW COLOURS PICKED ON THE SETTINGS PAGE (rowColours): one
 // finished set of colours, as its sample showed it and as every board paints
 // it (_fidsRowSetOf in fids-core.js takes the same shape and nothing else;
 // tests/rows-airport-colours.test.js holds the two equal).
@@ -1324,7 +1324,7 @@ async function handlePutAirport(request, env, payload, origin, code) {
       if (dn.error) return jsonResponse({ error: dn.error }, 400, origin);
       body.dayNight = dn.value;
     }
-    // v24279 — the row colours: a finished set in exactly its shape, or null
+    // v24280 — the row colours: a finished set in exactly its shape, or null
     if (body.rowColours !== undefined) {
       const rc = rowColoursOf(body.rowColours);
       if (rc.error) return jsonResponse({ error: rc.error }, 400, origin);
@@ -1402,7 +1402,7 @@ async function handlePutAirport(request, env, payload, origin, code) {
     "wxIcons",        // v24035 — weather icons: '' nothing chosen (Day & night) | classic | daynight | colour | solid
     "floor",          // the bottom of the departures and arrivals: '' nothing chosen (Earth, now) | earth | classic
     "rowPalette",     // the older row choice: '' nothing chosen (the theme) | airport (the airport logo colours); a rowColours wins over it
-    "rowColours",     // v24279 — the rows of the departures and arrivals, a finished set of colours (checked above); null removes it
+    "rowColours",     // v24280 — the rows of the departures and arrivals, a finished set of colours (checked above); null removes it
     // v24236 — gateBlocks is no longer taken: nothing sends it and no board
     // reads it (each gate screen keeps its own blocks, gids-layout.js)
     // v24234 — the ready-made messages of the scrolling bar, by id (checked
@@ -1424,7 +1424,7 @@ async function handlePutAirport(request, env, payload, origin, code) {
   if (cfg.logoSize !== undefined && !["", "small", "medium", "large"].includes(cfg.logoSize)) delete cfg.logoSize;
   // only a row look the boards know is stored
   if (cfg.rowPalette !== undefined && !["", "airport"].includes(cfg.rowPalette)) delete cfg.rowPalette;
-  // v24279 — one pick, one record: a saved set of row colours ends the older choice
+  // v24280 — one pick, one record: a saved set of row colours ends the older choice
   if (body.rowColours) cfg.rowPalette = "";
   else if (cfg.rowColours === null) delete cfg.rowColours;
   // v24221 — the size of the airport logo in the band of the boards

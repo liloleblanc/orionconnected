@@ -1,7 +1,7 @@
 'use strict';
 
 // ═════════════════════════════════════════════════════════════════════════
-// THE COLOURS CARD (settings page, Look) AND ITS RULES (v24279)
+// THE COLOURS CARD (settings page, Look) AND ITS RULES (v24280)
 //
 // How the rows get their colours is one question with five answers, and what
 // is saved is one finished set (rowColours). Held here:

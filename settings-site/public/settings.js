@@ -32,7 +32,7 @@
   var API = 'https://fids-proxy.n-leblanc1984.workers.dev';
   var PICTURES = 'https://pub-e392224bda1a4096843ed05df504ca91.r2.dev/';
   var BOARDS = 'https://fids.orionconnected.com/';
-  // v24279 — how the rows get their colours: colours.js, loaded before this file
+  // v24280 — how the rows get their colours: colours.js, loaded before this file
   var COLOURS = root.SETTINGS_COLOURS;
 
   // The old staff menu lives on the boards. While settings move here, staff
@@ -146,7 +146,7 @@
 
   // The looks the boards accept (_ALLOWED_THEMES, fids-core.js). `paint` is
   // what flight-display.css and display-overrides.css give each one. Since
-  // v24279 none is offered in Colours (a pick there is a set of colours of its
+  // v24280 none is offered in Colours (a pick there is a set of colours of its
   // own): an airport that has one keeps it until a pick replaces it, and the
   // night look still names them.
   var THEMES = [
@@ -155,7 +155,7 @@
     { value: 'mist', label: 'Mist (light)', paint: { bg: '#c7d2dd', rowOdd: '#e7e3dd', rowEven: '#ddd7d0', text: '#16283c', hdrText: '#ffffff' } },
     { value: 'custom', label: 'Your own colours', paint: null }
   ];
-  // v24279 — the four colours picked by hand in Colours (My own colours), and
+  // v24280 — the four colours picked by hand in Colours (My own colours), and
   // where a kept colour set has each. The sets are older than the card: each
   // has seven colours (COLOUR_KEYS), of which the boards stopped drawing
   // `accent` and `hdr` long ago.
@@ -756,7 +756,7 @@
   function screensAllowed() { return isAdmin() || (isManager() && myAirports().length > 0); }
 
   // ── STATE ─────────────────────────────────────────────────────────────────
-  // v24279 — the Colours card: the way that is open ('' is the list of them,
+  // v24280 — the Colours card: the way that is open ('' is the list of them,
   // undefined the one that is stored), and what was picked in each so far
   function freshRows() { return { way: undefined, option: {}, pick: {}, own: null }; }
   function fresh() {
@@ -1558,7 +1558,7 @@
     return THEMES[0].value;
   }
   var LOOK = {
-    // v24279 — a finished set of row colours, or null
+    // v24280 — a finished set of row colours, or null
     rowColours: function (cfg) { return COLOURS.kept(cfg.rowColours); },
     font: function (cfg) { return cfg.font ? String(cfg.font) : 'bricolage'; },
     logoSize: function (cfg) { return pick(ROW_SIZES, cfg.logoSize || ''); },
@@ -1807,7 +1807,7 @@
     ], 'card-langs');
   }
 
-  // ── COLOURS (v24279) ──────────────────────────────────────────────────────
+  // ── COLOURS (v24280) ──────────────────────────────────────────────────────
   // One question, how the rows get their colours, and five ways to answer it.
   // Once one is picked the others go, and "Other ways" brings them back. The
   // rules are in colours.js; what is saved is one finished set of colours

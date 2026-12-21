@@ -1,6 +1,6 @@
 'use strict';
 // ═════════════════════════════════════════════════════════════════════════
-// THE COLOURS CARD AND THE SAMPLE, DRAWN (v24279)
+// THE COLOURS CARD AND THE SAMPLE, DRAWN (v24280)
 //
 // The real settings page in Chrome (tests/render/settings-page.mjs: its own
 // address, its own rules, the real server code, nothing from outside), read

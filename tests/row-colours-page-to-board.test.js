@@ -1,6 +1,6 @@
 'use strict';
 // ═════════════════════════════════════════════════════════════════════════
-// THE ROW COLOURS, ALL THE WAY: THE PAGE, THE SERVER, THE BOARD (v24279)
+// THE ROW COLOURS, ALL THE WAY: THE PAGE, THE SERVER, THE BOARD (v24280)
 //
 // A way is picked by pressing it on the real settings page, the real server
 // code stores it, and the real board in Chrome reads that record and paints it

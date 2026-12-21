@@ -187,7 +187,7 @@ async function server(password, more) {
   const sent = [];
   const waits = [];   // what the server does after its answer (ctx.waitUntil)
   let fault = null;
-  // v24279 — a logo comes from the boards' own address, for its colours: the SVG
+  // v24280 — a logo comes from the boards' own address, for its colours: the SVG
   // a test put here by the logo's address (logos), else none. Never counted as sent.
   const logos = new Map();
   const answer = async (url, o = {}) => {
@@ -311,7 +311,7 @@ test('every Look control sends its own field and no other', async () => {
   await one('', 'langs', { langs: ['de', 'en'] }, () => {
     for (const [id, v] of [['langs-main', 'de'], ['langs-second', 'en']]) { const f = ui.$(id); f.value = v; send(f, 'change'); }
   });
-  // v24279 — the row colours: one finished set, and the two older choices it
+  // v24280 — the row colours: one finished set, and the two older choices it
   // replaces emptied with it (every way: tests/settings-colours.test.js)
   await one('', 'colours', { rowColours: { way: 'own', option: 'by-hand', odd: '#123456', even: '#1a4fb5', head: '#002b7f', words: '#ffffff', touch: '', touch2: '', line: [] }, rowPalette: '', theme: '' }, () => {
     const f = ui.$('colour-odd'); f.value = '#123456'; send(f, 'change');
@@ -2518,7 +2518,7 @@ test('fonts, row sizes, icons and bottoms are the server\'s own lists', () => {
   const ve = CORE.indexOf('function fidsVideoEvery(');
   const every = new Function(/\nvar FIDS_VIDEO_USUAL = \d+;/.exec(CORE)[0] + CORE.slice(ve, CORE.indexOf('\n}\n', ve) + 2) + 'return fidsVideoEvery;')();
   assert.deepEqual(lists.VIDEO_EVERY.map((o) => [every(o.value), o.label]), [[0, 'Every round'], [10, 'One every 10 minutes'], [15, 'One every 15 minutes (usual)'], [30, 'One every 30 minutes'], [60, 'One an hour'], [-1, 'No videos']]);
-  // v24279 — the row colours are a set of colours now (rowColours). Of the older
+  // v24280 — the row colours are a set of colours now (rowColours). Of the older
   // choice the page still reads that one word, and empties it with a pick.
   assert.deepEqual([...field('rowPalette')].sort(), ['', 'airport']);
   assert.match(PAGE, /stored\(\)\.rowPalette === 'airport'/);
@@ -2608,7 +2608,7 @@ test('the headers: no inline script, one server to talk to, never framed, kept o
   assert.equal(csp['script-src'], "'self'");
   assert.equal(csp['style-src'], "'self'");
   assert.doesNotMatch(HEADERS, /unsafe-|\*\.|data:|blob:/);
-  // v24279 — two addresses of the boards too, and nothing else of theirs: the
+  // v24280 — two addresses of the boards too, and nothing else of theirs: the
   // one that hands out a logo (its colours are read there) and the folder of
   // the airlines' pictures the sample shows
   const boards = addresses.BOARDS.replace(/\/$/, '');
@@ -2633,7 +2633,7 @@ test('the headers: no inline script, one server to talk to, never framed, kept o
 
 test('nothing on the page is under 14 pixels, and every font file it names is there', () => {
   for (const m of CSS.matchAll(/font(?:-size)?:[^;{}]*?([\d.]+)px/g)) assert.ok(Number(m[1]) >= 14, m[0]);
-  // v24279 — the sample is a picture of a board that keeps its shape: 14 pixels
+  // v24280 — the sample is a picture of a board that keeps its shape: 14 pixels
   // or more beside the cards, and smaller only with a narrower picture
   const sample = [...CSS.matchAll(/--text: ([^;]+);/g)].map((m) => m[1]);
   assert.equal(sample.length, 3, 'one size of words for each row size');

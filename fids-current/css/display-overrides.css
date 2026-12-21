@@ -7808,7 +7808,7 @@ html:not(#_):not(#_):not(#_) body[data-fids-row-palette="airport"][data-fids-row
 
 
 /* ── THE ROW COLOURS PICKED FOR AN AIRPORT (settings: Look, Colours) ═══════
-   v24279 - a finished set of colours (rowColours in the airport config),
+   v24280 - a finished set of colours (rowColours in the airport config),
    painted by fids-core (_fidsRowSetPaint) as body[data-fids-row-set] and
    these variables on the body:
      --fids-rowset-odd, -even            the two rows

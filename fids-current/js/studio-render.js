@@ -1020,7 +1020,7 @@
   // The rows of an airport as its departures list has them: the look of its
   // schedule for this time of day, else its own look: its palette, the board's
   // blue, or the light one; over it the row colours picked for the airport
-  // (rowColours, v24279), unless the schedule names a look for now, else the
+  // (rowColours, v24280), unless the schedule names a look for now, else the
   // colours of its logo, where the airport chose them for its rows. A record
   // still on its way says nothing: the quiet dark rows stand until it is in.
   function ckRows(iata, context) {

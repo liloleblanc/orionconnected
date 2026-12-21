@@ -1218,7 +1218,7 @@ test('the tracker\'s copies are the boards\' code: the map plane art, the Moncto
   assert.match(fnOf('yqmBeltKind'), /\/\^Y\[A-Z0-9\]\{2\}\$\/i\.test\(loc\)/);
 });
 
-// ── v24279 — THE BAND OF THE AIRPORT'S OWN COLOURS ───────────────────────
+// ── v24280 — THE BAND OF THE AIRPORT'S OWN COLOURS ───────────────────────
 // The boards wear the header colour of the airport's own colours only while
 // the look they resolve is custom (applyAirportConfigToBoard): a look of none
 // ('' or no theme) is the usual one there, and the record keeps those colours

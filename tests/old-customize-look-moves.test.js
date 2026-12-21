@@ -101,7 +101,7 @@ const COPIES = [
     // the old select: the airport default (Teal), Teal, Deep teal, Mist, the own colours
     values: (page) => assert.deepEqual(offered(page, 'THEMES'), ['tus-teal', 'tus-teal-deep', 'mist', 'custom']),
     card: [/saveLook\('colours', \['theme', 'customColors', 'rowPalette'\], TABLE_BOARDS, body\)/],
-    // v24279 — the ready-made looks gave way to the five ways of the Colours
+    // v24280 — the ready-made looks gave way to the five ways of the Colours
     // card (tests/settings-colours.test.js): one save, which empties the theme
     here: [/saveLook\('colours', \['rowColours'\], TABLE_BOARDS, body\)/, /body\.theme = ''/, /'Back to the usual colours'/]
   },
@@ -112,7 +112,7 @@ const COPIES = [
     values: (page, here) => {
       const at = page.indexOf('  var COLOUR_PARTS = [');
       const keys = [...page.slice(at, page.indexOf('\n  ];', at)).matchAll(here ? /kept: '(\w+)'/g : /key: '(\w+)'/g)].map((m) => m[1]).sort();
-      // v24279 — four of the five: the words of the titles are worked out to
+      // v24280 — four of the five: the words of the titles are worked out to
       // read on them, and the colour of the titles is the one once called bg
       assert.deepEqual(keys, here ? ['bg', 'rowEven', 'rowOdd', 'text'] : ['bg', 'hdrText', 'rowEven', 'rowOdd', 'text'], 'the colours the old editor had');
     },

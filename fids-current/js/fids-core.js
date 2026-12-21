@@ -7034,7 +7034,7 @@ function applyCodeAccents(root) {
       // fresh element after every rebuild, so a status row normally carries
       // no paint to undo; the undo covers a row whose class changed in place.
       var onList = !!(el.closest && el.closest('#fidsTable, .bidsv2-flight-row'));
-      // v24279 - nor on the rows in picked colours: the set has an ink for the
+      // v24280 - nor on the rows in picked colours: the set has an ink for the
       // codes of each row, and the stylesheet paints it
       if (onList && (_fidsOnStatusRow(el) || (typeof _fidsRowSetOn !== 'undefined' && _fidsRowSetOn && el.closest('#fidsTable')))) {
         if (el.hasAttribute('data-ca')) {
@@ -30876,7 +30876,7 @@ function _fidsRowPalPaint() {
   return true;
 }
 // ── THE ROW COLOURS PICKED FOR AN AIRPORT (settings: Look, Colours) ─────────
-// v24279 - rowColours in the airport config: a finished set of colours for the
+// v24280 - rowColours in the airport config: a finished set of colours for the
 // departures and arrivals, kept as its sample on the settings page showed it.
 // The boards paint what is kept and work out no colour of a set themselves, so
 // the sample and every board are the same. The server takes exactly this shape
@@ -39210,7 +39210,7 @@ function wordmarkVariant() {
   return _wordmarkKept;
 }
 function _wordmarkMeasured() {
-  // v24279 - picked row colours answer for themselves: on the first paint
+  // v24280 - picked row colours answer for themselves: on the first paint
   // there is no row to read yet
   try {
     if (_fidsRowSetOn) return [_fidsRowSetOn.odd, _fidsRowSetOn.even].reduce(function (a, g) { var c = _rc2Rgb(g); return a + 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; }, 0) / 2 > 150 ? 'dark' : 'light';
@@ -43340,7 +43340,7 @@ try { if (typeof window !== 'undefined') { window._gateLbl = _gateLbl; window._G
 
 // On-screen BUILD TAG (bottom-left, faint) — ends the 'which build am I
 // looking at' guessing during preview reviews. Bump with the cache token.
-var FIDS_BUILD_TAG = 'v24279';
+var FIDS_BUILD_TAG = 'v24280';
 // v23333 — THE SECOND STREAM MOVES TO THE AIRPORT TOUR. The stream box loads
 // rotate.html?ap=MIA&stream=2 once and keeps that page for weeks; only the
 // boards inside it reload on a build-tag change (this line). Miami has had
@@ -44137,7 +44137,7 @@ function render() {
   // The air traffic screen (traffic.html, js/traffic.js) draws its own view:
   // the board table is never built there.
   if (screenType === 'traffic') return;
-  // v24279 - the row colours picked for the airport, on the departures and
+  // v24280 - the row colours picked for the airport, on the departures and
   // arrivals; a gate or a belt of this page drops them
   try { _fidsRowSetPaint(); } catch (eRs) {}
   // Reset diagnostic flag so we get fresh hidePrefix log each render
@@ -52033,7 +52033,7 @@ function applyAirportConfigToBoard(iata) {
 
   // Theme + layout — admin KV > built-in defaults
   const _builtin = V2_AIRPORT_THEME[iata] || { theme: 'tus-teal', layout: 'left' };
-  // v24279 - a set in the address (?rowlook=) is a pick of the settings page
+  // v24280 - a set in the address (?rowlook=) is a pick of the settings page
   // not saved yet. Its save stores no look (theme empty), so for this load
   // the stored look counts as none: the page, the table and the ticker around
   // the rows are the ones the save gives, not the older look. Gate and belt
@@ -52393,7 +52393,7 @@ function applyAirportConfigToBoard(iata) {
   // the render below). THE AIRPORT CHOICE ONLY (_fidsAirportRowPal), like the
   // bottom of the board. ?rowpal=on or off decides it for one load, for review.
   try { _fidsRowPalSetting(_fidsAirportRowPal(iata)); } catch (eRp) {}
-  // v24279 - and the set of colours picked there (rowColours), which stands
+  // v24280 - and the set of colours picked there (rowColours), which stands
   // over it, unless the night look schedule names a look for now
   try { if (_fidsRowSetChoose(iata, _dnT)) document.body.removeAttribute('data-fids-row-palette'); } catch (eRs) {}
   var _aStyle = _pref('airlineStyle');

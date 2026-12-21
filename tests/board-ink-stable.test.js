@@ -35,7 +35,7 @@
 // every cell across the unit toggle, the language toggle, a forced rebuild
 // and the painters' own heartbeats, and the contrast of every word. A last pass
 // paints the sets of colours an airport can pick for its rows (rowColours,
-// v24279): dark rows, light rows, the colours of a logo, one light and one dark
+// v24280): dark rows, light rows, the colours of a logo, one light and one dark
 // row, and two mid tones.
 // It skips when no Chrome or Chromium is installed.
 // ═══════════════════════════════════════════════════════════════════════════

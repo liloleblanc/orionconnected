@@ -22,7 +22,7 @@
 // column titles take the logo colour; a logo with no palette at all changes
 // nothing.
 //
-// v24279 - A FINISHED SET OF COLOURS PICKED FOR THE ROWS (rowColours) stands
+// v24280 - A FINISHED SET OF COLOURS PICKED FOR THE ROWS (rowColours) stands
 // over all that: the last part of this file. The sample of the settings page
 // is kept as it was shown, and the boards paint what is kept.
 //
@@ -636,7 +636,7 @@ test('?rowpal=on and ?rowpal=off decide it for one load, for review', () => {
   }
 });
 
-// ═══ A FINISHED SET PICKED FOR THE ROWS (rowColours, v24279) ════════════════
+// ═══ A FINISHED SET PICKED FOR THE ROWS (rowColours, v24280) ════════════════
 
 const PICK = { way: 'match', option: 'brighter', from: '#0060a9', logo: LOGO, odd: '#003b69', even: '#005089', head: '#00284a', words: '#ffffff', touch: '#8fd0ff', touch2: '#f5a623', line: ['#0060a9', '#78be20'] };
 const OWN_PICK = { way: 'own', option: 'own', odd: '#f2f2ea', even: '#12324f', head: '#8fb7d9', words: '#1a2b3c', touch: '', touch2: '', line: [] };
