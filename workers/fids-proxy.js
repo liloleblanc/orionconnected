@@ -4584,12 +4584,19 @@ __name(yhzStatus, "yhzStatus");
 // Each flight carries `_yhzTs` (home-side scheduled epoch ms) for the
 // window filter — the same private-field convention as `_mcoVia`.
 function yhzParseBoard(html, wantDep, nowMs) {
-  const out = [];
   const rows = String(html || "").match(/<tr[^>]*class="table-row[^"]*"[\s\S]*?<\/tr>/g) || [];
   // "Today" in Halifax, not in UTC — at 23:30 ADT those differ by a day.
   const dp = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Halifax", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date(nowMs));
   const g = (t) => Number((dp.find((p) => p.type === t) || {}).value);
-  let y = g("year"), mo = g("month"), d = g("day");
+  // The page has times and no dates: the walk starts on the day the board
+  // reads best from (authorityBestDay), then moves on at each midnight.
+  return authorityBestDay((offset) => yhzWalk(rows, wantDep, g("year"), g("month"), g("day") + offset), nowMs, (f) => f._yhzTs);
+}
+__name(yhzParseBoard, "yhzParseBoard");
+function yhzWalk(rows, wantDep, y0, mo0, d0) {
+  const out = [];
+  const start = new Date(Date.UTC(y0, mo0 - 1, d0, 12));
+  let y = start.getUTCFullYear(), mo = start.getUTCMonth() + 1, d = start.getUTCDate();
   let prevMin = null;
   for (const row of rows) {
     if (row.indexOf("<th") !== -1) continue;   // column-header row
@@ -4657,7 +4664,31 @@ function yhzParseBoard(html, wantDep, nowMs) {
   }
   return out;
 }
-__name(yhzParseBoard, "yhzParseBoard");
+__name(yhzWalk, "yhzWalk");
+
+// THE DAY A DATELESS AUTHORITY BOARD STARTS ON (Halifax, Fredericton).
+// These pages print times with no dates: what is still to come, and what is
+// late. Walking from "today" alone went wrong at both ends of the night:
+//   - once the day's last departure has gone (22:05 at Halifax), the page
+//     lists only TOMORROW's flights. Dated today they were all in the past,
+//     so the board showed no departures and the gate screens no flights,
+//     until midnight;
+//   - just after midnight, last night's late arrivals stay at the top
+//     (23:50, delayed to 01:16). Dated today they were 24 hours ahead, and
+//     every row after them was pushed into the day after.
+// So the board is walked from yesterday, today and tomorrow, and the walk
+// that puts the most flights between 8 hours ago and 20 hours ahead is
+// kept (a tie keeps today). A live board is mostly what is coming.
+function authorityBestDay(build, nowMs, tsOf) {
+  let best = [], bestN = -1;
+  for (const offset of [0, 1, -1]) {
+    const out = build(offset);
+    const n = out.filter((f) => { const t = tsOf(f); return t >= nowMs - 8 * 3600e3 && t < nowMs + 20 * 3600e3; }).length;
+    if (n > bestN) { best = out; bestN = n; }
+  }
+  return best;
+}
+__name(authorityBestDay, "authorityBestDay");
 // The board asks in Halifax-local "YYYY-MM-DDTHH:MM" (fmt12) — epoch it
 // with that day's offset so the window filter compares like with like.
 function yhzWindowTs(s) {
@@ -8283,12 +8314,10 @@ function yfcParseBoard(html, dir, nowMs) {
   if (!parsed.length) return [];
   const dp = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Halifax", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date(nowMs));
   const g = (t) => Number((dp.find((p) => p.type === t) || {}).value);
-  // Two passes over the dateless times. Pass one: the usual midnight
-  // walk from "today". But late at night this page lists ONLY tomorrow's
-  // flights (today's are done and gone), and the walk would then date the
-  // whole board into the past — a live departures board can never be
-  // entirely behind us, so if it comes out that way, redo the walk from
-  // tomorrow (baseOffset 1).
+  // The dateless times are walked from a starting day, moving on at each
+  // midnight. Late at night this page lists ONLY tomorrow's flights, and
+  // just after midnight last night's late ones stay at the top: the day to
+  // start from is chosen by authorityBestDay (beside the Halifax parser).
   const build = (baseOffset) => {
     const base = new Date(Date.UTC(g("year"), g("month") - 1, g("day"), 12) + baseOffset * 864e5);
     let y = base.getUTCFullYear(), mo = base.getUTCMonth() + 1, d = base.getUTCDate();
@@ -8325,9 +8354,7 @@ function yfcParseBoard(html, dir, nowMs) {
     }
     return out;
   };
-  let out = build(0);
-  if (out.length && Math.max(...out.map((f) => f._authTs)) < nowMs - 2 * 3600e3) out = build(1);
-  return out;
+  return authorityBestDay(build, nowMs, (f) => f._authTs);
 }
 __name(yfcParseBoard, "yfcParseBoard");
 
