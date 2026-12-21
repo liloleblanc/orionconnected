@@ -235,6 +235,7 @@ test('a screen put back as it was made leaves the list and the airport; one with
     assert.deepEqual(await run(() => {}, { updatedAt: 9 }), [1, '', 1], 'changed on another computer since');
     assert.deepEqual(await run(() => {}, {}, { Sign: { token: 't' }, cloud: { loaded: false, docs: {} } }), [1, '', 1], 'before the airport has answered nothing goes');
     assert.deepEqual(await run(() => {}, {}, { anyWindowOpen: () => true }), [0, '', 1], 'not while a window is open: it may be about this one');
+    assert.deepEqual(await run(() => {}, {}, { cloud: { loaded: true, signedIn: true, canChange: true, saving: 1, docs: { [id]: { name: made[id].name, family: made[id].family, updatedAt: 5, published: null } } } }), [0, '', 1], 'not while a save of it is on its way');
   }
   assert.match(lift(STUDIO, 'keepFresh'), /rememberMade\(documentModel\.id, freshOne\.was\)/);
 });
@@ -301,7 +302,7 @@ test('a design says where it is in one plain line', () => {
   assert.equal(designStatus('c', {}, tvs), 'Saved, not on a TV');
   assert.equal(designStatus('c', {}, null), 'Saved', 'the list of TVs was not read: nothing is claimed of them');
   assert.equal(designStatus('d', undefined, tvs), 'Only on this computer');
-  // v24282 — on the website, with a tag that says so: every TV with no design of its own shows it
+  // v24283 — on the website, with a tag that says so: every TV with no design of its own shows it
   const site = studio(['designStatus'], [], { onWebsite: (id) => id === 'c' || id === 'b' });
   assert.equal(site.designStatus('c', {}, tvs), 'Saved'); assert.equal(site.designStatus('b', {}, tvs), 'On TV: Gate 1'); assert.equal(site.designStatus('e', {}, tvs), 'Saved, not on a TV');
 });
@@ -955,7 +956,7 @@ test('one question at a time: the sign-in, then the words that lack a language, 
   assert.deepEqual(await run({ neverChosen: () => ['counters'], missingWords: () => [{ module: 'a', prop: 'text', missing: ['fr'] }] }), ['ask'], 'what a check-in screen is for, before its words');
   assert.deepEqual(await run({ missingWords: () => [{ module: 'a', prop: 'text', missing: ['fr'] }] }), ['words']);
   assert.deepEqual(await run({}), ['Which TV?', 'which']);
-  // v24282 — a design on the real board, opened by somebody who may change the airport: the website first
+  // v24283 — a design on the real board, opened by somebody who may change the airport: the website first
   assert.deepEqual(await run({ siteCan: () => true }), ['Where should it show?', 'which']);
   assert.match((await run({ cloud: { signedIn: true, canChange: true, screens: null, docs: {} } }))[1], /^which: The list of TVs could not be read\./);
   assert.deepEqual(await run({ documentModel: { family: 'baggage' } }), ['here'], 'a baggage office screen has no TV');
@@ -1271,7 +1272,7 @@ test('"Send the change" names the TVs that show it now, not those of when the pa
   assert.equal(step.title(), 'Done'); assert.match(step.says(), /Gate 4 shows the change/);
 });
 
-// ═══ THE BOARD OF THE AIRPORT ON THE WEBSITE (v24282) ═══════════════════════
+// ═══ THE BOARD OF THE AIRPORT ON THE WEBSITE (v24283) ═══════════════════════
 // A design made on the real board: the website is the first choice of the
 // window, published once and then set (POST .../main); Done names the website
 // and the TVs with no design of their own; taken off the same way.
@@ -1462,6 +1463,22 @@ function saver(doc, given) {
   p.$('#studioName').value = p.$('#easyName').value = doc.name;
   return Object.assign(p, { box, said, sent, local, store });
 }
+
+test('two saves on their way at once: nothing is called saved, and nothing is cleared away, before the second is answered', async () => {
+  const doc = design('fids', 'Hall left', 'a'), waits = [], asked = [];
+  const s = saver(doc, { view: 'start', dropUnchanged() { asked.push(s.box.cloud.saving); } });
+  s.box.cloud.saving = 0;
+  s.box.answer = () => new Promise((go) => waits.push(go));
+  const both = [s.box.cloudSave(doc), s.box.cloudSave(doc)];
+  await soon(); await soon();
+  assert.deepEqual([waits.length, s.box.cloud.saving], [2, 2]);
+  waits[0]({ status: 200, data: { updatedAt: 5 } }); await both[0];
+  assert.equal(s.box.cloud.saving, 1, 'the second is still on its way');
+  s.box.updateSaveState(); assert.equal(s.$('#easySaved').textContent, 'Saving…');
+  waits[1]({ status: 503, data: {} }); await both[1];
+  assert.equal(s.box.cloud.saving, 0, 'a save that was refused is over too');
+  assert.deepEqual(asked, [1], 'asked after the first, while one is on its way (dropUnchanged waits)');
+});
 
 test('a design opened on a TV from the start page keeps its name: the name field has it only while it is on screen', () => {
   assert.match(HTML, /<input id="studioName" aria-label=/, 'no name of its own');

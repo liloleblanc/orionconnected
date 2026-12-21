@@ -1,5 +1,5 @@
 // ═══════════════════════════════════════════════════════════════════════════
-// v24282 — A DESIGN OF THE STUDIO IS THE BOARD OF ITS AIRPORT, ON THE WEBSITE
+// v24283 — A DESIGN OF THE STUDIO IS THE BOARD OF ITS AIRPORT, ON THE WEBSITE
 //
 //   the record   the airport record (GET /api/airport-config/{AP}, public)
 //                names a design for each kind of board: boardDesigns
@@ -454,7 +454,7 @@ test('the design is read from the record of the server only: never from a copy t
   assert.deepEqual(b.live(), []);
   assert.equal(b.design.id, '');
   // and the file names no copy of one browser
-  const main = BOARD.slice(BOARD.indexOf('// ── THE BOARD OF THE AIRPORT (v24282)'), BOARD.indexOf('// ── THE STUDIO ──'));
+  const main = BOARD.slice(BOARD.indexOf('// ── THE BOARD OF THE AIRPORT (v24283)'), BOARD.indexOf('// ── THE STUDIO ──'));
   assert.doesNotMatch(main, /getItem\(['"]fids_(airport_override|customize)_/);
   assert.match(main, /_airportConfigCache/);
 });

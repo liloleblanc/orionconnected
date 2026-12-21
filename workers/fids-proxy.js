@@ -441,7 +441,7 @@ __name(passwordProblem, "passwordProblem");
 //                             PUT, DELETE /api/screens/{id}
 //   the Studio designs of an  PUT, DELETE /api/studio/designs/{code}/{id}
 //   airport (v24237)          POST .../publish, POST .../rollback,
-//                             POST .../main (v24282: the board of the
+//                             POST .../main (v24283: the board of the
 //                             airport on the website)
 //                             (a User and a Manager of another airport
 //                             open and look: GET /api/studio/designs/...)
@@ -1347,7 +1347,7 @@ async function handlePutAirport(request, env, payload, origin, code) {
   }
   const existing = await env.FIDS_USERS.get(`airport:${norm}`);
   let cfg = existing ? JSON.parse(existing) : {};
-  // v24282 — the design of the board of the airport on the website
+  // v24283 — the design of the board of the airport on the website
   // (boardDesigns) is set by the Studio alone (handleStudioMain): what is
   // stored is kept, whatever this save sends, so a settings page open since
   // before never takes it off and a request never names one of its own.
@@ -3227,7 +3227,7 @@ const STUDIO_PLACED_MAX = 12;
 // strip it takes; the last is the turn in the advert box of a gate
 const STUDIO_PLACED_LETTERS = { 1: 60, 2: 120, 3: 180, card: 160 };
 const STUDIO_HEX6_RE = /^#[0-9a-fA-F]{6}$/;
-// v24282 — a day of the year, MM-DD (the 29th of February too): the days a
+// v24283 — a day of the year, MM-DD (the 29th of February too): the days a
 // video at the bottom of the flight list shows. The board has the same rule
 // (monthDay in js/board-design.js).
 const STUDIO_MONTH_DAYS = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
@@ -3285,7 +3285,7 @@ function studioChanges(raw, family, ap) {
     out.floorPics = g.choices.bg.pics;
   }
   if ((out.floor === "pictures") !== !!out.floorPics) studioRefuse("Pictures at the bottom of the board need the pictures chosen, and only then");
-  // v24282 — a video of the library at the bottom (its id, as the pictures),
+  // v24283 — a video of the library at the bottom (its id, as the pictures),
   // on all days or only from one day of the year to another: 12-20 to 01-02
   // runs over the new year. The library is read when the design is kept.
   if (set("floorVideo")) {
@@ -3405,7 +3405,7 @@ async function studioPicsRefused(env, origin, doc) {
 }
 __name(studioPicsRefused, "studioPicsRefused");
 
-/** v24282 — true when `id` is not an MP4 or WebM video of the library, false
+/** v24283 — true when `id` is not an MP4 or WebM video of the library, false
  *  when it is one, null when the library cannot be read. */
 async function studioVideoMissing(env, id) {
   let lib;
@@ -3681,7 +3681,7 @@ async function handleStudioList(env, payload, origin, code) {
   if (!ap) return jsonResponse({ error: "Bad airport code" }, 400, origin);
   const index = await studioIndex(env, ap);
   if (!index) return jsonResponse({ error: "The list of designs is unreadable" }, 500, origin);
-  // v24282 — and which of them is the board of the airport on the website
+  // v24283 — and which of them is the board of the airport on the website
   let cfg = null;
   try { cfg = JSON.parse((await env.FIDS_USERS.get("airport:" + ap)) || "null"); } catch (e) { cfg = null; }
   return jsonResponse({ airport: ap, canChange: canChangeAirport(payload, ap), docs: withoutNames(index.docs), boardDesigns: boardDesignsOf(cfg && cfg.boardDesigns) || {} }, 200, origin);
@@ -3850,7 +3850,7 @@ async function handleStudioRollback(request, env, payload, origin, code, id) {
 }
 __name(handleStudioRollback, "handleStudioRollback");
 
-// v24282 — A DESIGN CAN BE THE BOARD OF ITS AIRPORT, ON THE WEBSITE. The
+// v24283 — A DESIGN CAN BE THE BOARD OF ITS AIRPORT, ON THE WEBSITE. The
 // record of the airport (airport:{AP}, the one GET /api/airport-config/{AP}
 // gives anyone) names it for its kind of board:
 //   boardDesigns: { fids?: id, gids?: id, bids?: id }
@@ -3974,7 +3974,7 @@ async function handleStudioDelete(env, payload, origin, code, id, as) {
   if (!index) return jsonResponse({ error: "The list of designs is unreadable, refusing to overwrite it" }, 500, origin);
   const now = index.docs[id];
   if (as && now && (now.published || String(now.updatedAt) !== as)) return jsonResponse({ error: "The design has changed since", doc: now }, 409, origin);
-  // v24282 — the board of the airport on the website goes back to its usual
+  // v24283 — the board of the airport on the website goes back to its usual
   // look when this design was it (handleStudioMain). A record that does not
   // read is left as it is and stops nothing: no board reads a design from it.
   // First: when this write is refused, nothing has been changed yet
@@ -17857,7 +17857,7 @@ var fids_proxy_default = {
         if (sd && !sd[3] && request.method === "DELETE") return studioSafe(origin, () => handleStudioDelete(env, payload, origin, sd[1], sd[2], url.searchParams.get("as")));
         if (sd && sd[3] === "/publish" && request.method === "POST") return studioSafe(origin, () => handleStudioPublish(request, env, payload, origin, sd[1], sd[2]));
         if (sd && sd[3] === "/rollback" && request.method === "POST") return studioSafe(origin, () => handleStudioRollback(request, env, payload, origin, sd[1], sd[2]));
-        // v24282 — the board of the airport on the website (handleStudioMain)
+        // v24283 — the board of the airport on the website (handleStudioMain)
         if (sd && sd[3] === "/main" && request.method === "POST") return studioSafe(origin, () => handleStudioMain(request, env, payload, origin, sd[1], sd[2]));
       }
       if (path === "/api/media-assignments" && request.method === "PUT") {

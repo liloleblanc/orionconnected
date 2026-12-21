@@ -2867,7 +2867,7 @@
   // A TV can play a design made and published in the Display Studio
   // instead of its normal board: one of the published designs of its airport
   // made for its kind of screen. Cleared, it goes back to its normal board.
-  // v24282 — which is the board of the airport, as the website shows it: its
+  // v24283 — which is the board of the airport, as the website shows it: its
   // usual board, or the design put on it in the Studio (boardDesigns), so the
   // choice is called Board of the airport.
   /** The name of a design of an airport, as the list of designs has it. */

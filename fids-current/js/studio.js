@@ -159,7 +159,7 @@
     const namesReady = new Promise(function (done) {
       if (window.FIDS_SHARED_OFF_BOARD) { done(); return; }
       const names = document.createElement('script');
-      names.src = '../js/shared-names.js?v=24282';
+      names.src = '../js/shared-names.js?v=24283';
       names.async = true;
       names.addEventListener('load', function () { done(); });
       names.addEventListener('error', function () { done(); });
@@ -167,7 +167,7 @@
     });
     pilotRouterPromise = new Promise(function (resolve, reject) {
       const script = document.createElement('script');
-      script.src = '../js/feed-router.js?v=24282';
+      script.src = '../js/feed-router.js?v=24283';
       script.async = true;
       script.addEventListener('load', function () {
         if (typeof window.adbFetch === 'function') namesReady.then(function () { resolve(window.adbFetch); });
@@ -1878,7 +1878,7 @@
     return libraryAsked;
   }
 
-  // v24282 — the videos of the media library (MP4 or WebM), for the bottom of
+  // v24283 — the videos of the media library (MP4 or WebM), for the bottom of
   // the flight list: read again each time they are asked for, so one sent a
   // moment ago is there
   function readVideos() {
@@ -2003,9 +2003,13 @@
   const NINE = ['en', 'fr', 'es', 'de', 'it', 'pt', 'ja', 'zh', 'ar'];
   // the sign-in of the boards (js/auth.js declares it as a page-wide const)
   const Sign = (function () { try { return typeof Auth === 'object' && Auth ? Auth : null; } catch (error) { return null; } })();
-  // (boardDesigns, v24282: the design of each kind of board that is the board
+  // (saving, v24283: how many saves are on their way. Two can be: the one that
+  // was sent, and the one that leaves with the page. It was a yes or a no, so
+  // the first answer said that nothing was being saved, and a design put back
+  // as it was, asked away in between, was refused and stayed at the airport)
+  // (boardDesigns, v24283: the design of each kind of board that is the board
   // of the airport on the website, by id, as the list of designs says)
-  const cloud = { signedIn: false, who: '', role: '', canChange: false, loaded: false, failed: '', ended: false, docs: {}, boardDesigns: {}, saving: false, error: '', refused: {}, screens: null, screensError: '' };
+  const cloud = { signedIn: false, who: '', role: '', canChange: false, loaded: false, failed: '', ended: false, docs: {}, boardDesigns: {}, saving: 0, error: '', refused: {}, screens: null, screensError: '' };
   const SAVE_AGAIN_MS = 20000;
   const createdHere = {};
   let cloudTimer = null;
@@ -2242,9 +2246,9 @@
     if (!cloud.canChange) return Promise.resolve(false);
     return readyForCloud(model).then(function (ready) {
       if (!ready) return false;
-      cloud.saving = true; renderCloudChip();
+      cloud.saving += 1; renderCloudChip();
       return api('PUT', '/api/studio/designs/' + encodeURIComponent(iata) + '/' + encodeURIComponent(model.id), { document: model }).then(function (answer) {
-        cloud.saving = false;
+        cloud.saving -= 1;
         if (answer.status !== 200) {
           refusedSave(model, answer);
           updateSaveState(); renderCloudChip();
@@ -2588,9 +2592,9 @@
     if (!cloud.canChange) return Promise.resolve(false);
     return readyForCloud(model).then(function (ready) {
       if (!ready) { toast(cloud.error || 'Not saved for ' + iata + '.'); return false; }
-      cloud.saving = true; renderCloudChip();
+      cloud.saving += 1; renderCloudChip();
       return api('POST', '/api/studio/designs/' + encodeURIComponent(iata) + '/' + encodeURIComponent(id) + '/publish', { document: model }).then(function (answer) {
-        cloud.saving = false;
+        cloud.saving -= 1;
         const taken = answer.status === 200 || answer.status === 422;
         if (taken) {
           // the working copy is saved for the airport either way
@@ -2663,7 +2667,7 @@
     $('#easyProblemGo').hidden = !refused || !refused.next;
     $('#easyProblemGo').textContent = refused && refused.next === 'signin' ? 'Sign in' : 'Try now';
     const behind = refused ? [] : tvsBehind(documentModel.id);
-    // v24282 — the board of the airport on the website first: the update
+    // v24283 — the board of the airport on the website first: the update
     // reaches the TVs that show the design too
     const site = !refused && siteBehind(documentModel.id);
     $('#easyBehind').hidden = !behind.length && !site;
@@ -3386,7 +3390,7 @@
     const now = copyOf('designs', id, saved.updatedAt), then = copyOf('live', id, live.version);
     return !!(now && then && asDrawn(now) !== asDrawn(then));
   }
-  // v24282 — the same for the board of the airport on the website
+  // v24283 — the same for the board of the airport on the website
   function siteBehind(id) { return !!cloud.canChange && onWebsite(id) && changedSince(id); }
   // Before the window of the green button says what the website shows: a change
   // that waits is saved now, and the two copies are read (siteBehind). Nothing
@@ -4512,7 +4516,7 @@
     if (screen.design) return 'Shows “' + (cloud.docs[screen.design] || { name: 'another design' }).name + '” now';
     // a check-in TV has no board of its own, and a TV added a moment ago still shows its code
     if (screen.board === 'checkin' || tv && tv.added === screen.code) return 'Nothing on it yet';
-    // v24282 — with no design of its own, the board of the airport on the website
+    // v24283 — with no design of its own, the board of the airport on the website
     const site = (cloud.boardDesigns || {})[screen.board];
     if (site) return site === id ? 'Shows this design now, from the website' : 'Shows “' + (cloud.docs[site] || { name: 'the website board' }).name + '” now, from the website';
     return 'Shows ' + normalWords(screen) + ' now';
@@ -4524,7 +4528,7 @@
     const all = screensHere() || [];
     const mine = all.filter(function (screen) { return screen.board === family; });
     const others = all.filter(function (screen) { return screen.board !== family; });
-    // v24282 — a design of the real board can be the board of the airport on
+    // v24283 — a design of the real board can be the board of the airport on
     // the website: the first choice, picked until a TV is. There already, it is
     // no choice any more, unless the design has changed since: then the green
     // button sends the change (siteBehind)
@@ -4567,7 +4571,7 @@
     if (picked && picked.design === id) $('#easyDialogBody [data-tv="off"]').addEventListener('click', function () { askOff(picked, function () { tvWhich(''); }); });
   }
 
-  // ── THE BOARD OF THE AIRPORT ON THE WEBSITE (v24282) ─────────────────────
+  // ── THE BOARD OF THE AIRPORT ON THE WEBSITE (v24283) ─────────────────────
   // A design made on the real board of a flight list, a gate or a belt can be
   // the board of its airport: every board of it on the website, and every TV
   // with no design of its own on its line, shows it. The server keeps which,
@@ -4777,7 +4781,7 @@
     const close = function () { easyClose(); if (view === 'start') renderStart(); };
     const draw = function (error) {
       easyWindow('Done', '<p class="easy-done">' + escapeHTML(screen.name) + ' shows it within about a minute.</p>' +
-        // v24282 — there is one published copy: the website shows it as it is now, too
+        // v24283 — there is one published copy: the website shows it as it is now, too
         (onWebsite(documentModel.id) ? '<p class="easy-line">So does the website.</p>' : '') +
         (tv.added === screen.code ? '<p class="easy-line">If the TV still shows a code, it must be ' + escapeHTML(screen.code) + '.</p>' : '') + errorLine(error) +
         '<div class="easy-row"><a class="easy-button" href="' + escapeHTML(lookAddress(screen.gate)) + '" target="_blank" rel="noopener">Look at it</a><button type="button" class="easy-button" data-tv="back">' +

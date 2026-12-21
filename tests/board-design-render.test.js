@@ -485,7 +485,7 @@ test('on a TV: a published design plays, follows a new version without a reload,
   assert.deepEqual(w.errors, []);
 });
 
-// v24282 — THE BOARD OF THE AIRPORT ON THE WEBSITE: a board with no design in
+// v24283 — THE BOARD OF THE AIRPORT ON THE WEBSITE: a board with no design in
 // its address plays the one its airport record names (boardDesigns), read the
 // way a TV reads its own; the record read again (every 10 s, fids-core.js)
 // takes it off as soon as it no longer names it. Not on a phone.
@@ -766,7 +766,7 @@ test('on a TV: a late answer changes nothing, a picture that is missing leaves n
   assert.deepEqual(w.errors, []);
 });
 
-// v24282 — A VIDEO AT THE BOTTOM OF THE FLIGHT LIST, ON ITS DAYS. The clip is
+// v24283 — A VIDEO AT THE BOTTOM OF THE FLIGHT LIST, ON ITS DAYS. The clip is
 // made here by this Chrome (a canvas recorded as WebM, two seconds of one
 // colour with a white edge left and right), never a file of the site.
 async function makeClip(w, hex) {
@@ -917,8 +917,10 @@ test('an upright belt sign: the weather stays in its card and no column name run
       assert.ok(o.small >= 14, pair + ' is read from afar: ' + JSON.stringify(o));
     }
     // [is the dot drawn, are the pairs on its two sides on one line]: a dot between them, none beside the break
-    const { dots } = await w.js(LOOK); assert.equal(dots.length, 2); assert.ok(dots.every(([drawn, oneLine]) => drawn === oneLine), pair + ' ' + JSON.stringify(dots));
-    assert.equal(dots.filter(([, oneLine]) => !oneLine).length, pair === 'en,fr' ? 0 : 1, pair + ' ' + JSON.stringify(dots));
+    // the words are fitted a moment after they are drawn: it is asked until it stands, then held to the same rule
+    let dots = [];
+    const twoLines = pair === 'en,fr' ? 0 : 1, stands = () => dots.length === 2 && dots.every(([drawn, oneLine]) => drawn === oneLine) && dots.filter(([, oneLine]) => !oneLine).length === twoLines;
+    await w.till('the dots', async () => { ({ dots } = await w.js(LOOK)); return stands(); }, 3000).catch(() => assert.fail(pair + ' ' + JSON.stringify(dots)));
     if (process.env.PICS) w.keep('belt-' + pair, await w.grab());
   }
   assert.deepEqual(w.errors, []);

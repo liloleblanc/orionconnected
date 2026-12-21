@@ -25,7 +25,7 @@
 //      languages, its gate boxes, the background of its empty gate)
 //   2. the own design of the TV (?design=<id>, from its line)
 //   3. the design of the board of the airport (boardDesigns in its record,
-//      v24282): every board of the airport on the website, and every TV with
+//      v24283): every board of the airport on the website, and every TV with
 //      no design of its own
 //   4. the settings of the airport
 //   5. the usual board
@@ -500,7 +500,7 @@
   // the bottom the airport chose, when the design cannot give its own
   function usualBottom() { try { HTML.setAttribute('data-fids-floor-pref', root._fidsAirportFloor(APT) === 'classic' ? 'classic' : 'earth'); } catch (e) {} }
 
-  // ── A VIDEO AT THE BOTTOM OF THE LIST, ON ITS DAYS (v24282) ──────────────
+  // ── A VIDEO AT THE BOTTOM OF THE LIST, ON ITS DAYS (v24283) ──────────────
   // In the place of the pictures: under the rows, above the bar, gone when the
   // rows leave no room. The whole picture of the video, never cut: as high as
   // that place, in its middle. Beside it the same picture again, blurred and
@@ -1104,7 +1104,7 @@
   // the pictures that were missing, asked for again
   function picturesAgain() { Object.keys(lost).forEach(function (src) { look(src); }); floorAgain(); filmAgain(); }
 
-  // ── THE BOARD OF THE AIRPORT (v24282) ────────────────────────────────────
+  // ── THE BOARD OF THE AIRPORT (v24283) ────────────────────────────────────
   // With no design in its address, and not in the Studio, a board shows the
   // design its airport chose for this kind of board ("Put it on the board" in
   // the Studio): the record of the airport names it (boardDesigns, which only
