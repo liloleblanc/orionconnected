@@ -1969,7 +1969,10 @@ test('the words about another look are the page\'s own, never "state", also when
   // what the script puts on the screen: the text between tags and in its sentences
   const words = [...STUDIO.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|\s)\/\/[^\n]*/g, '').matchAll(/'((?:[^'\\\n]|\\.)*)'/g)].map((m) => m[1].replace(/<[^>]*>/g, ' '));
   assert.deepEqual(words.filter((s) => /\bstates?\b/i.test(s) && /\s/.test(s.trim())), []);
-  assert.doesNotMatch(HTML.replace(/<!--[\s\S]*?-->/g, '').replace(/<[^>]*>/g, ' '), /\bstates?\b/i);
+  // the words of the page: what lies outside its comments and its tags (cut
+  // apart, never replaced: CodeQL js/incomplete-multi-character-sanitization)
+  const outside = (text, open, close) => text.split(open).map((part, i) => i ? part.slice(part.indexOf(close) + close.length) : part).join(' ');
+  assert.doesNotMatch(outside(outside(HTML, '<!--', '-->'), '<', '>'), /\bstates?\b/i);
 });
 
 test('earlier versions: the list, what is lost, and back to one, for a check-in screen and for one on a real board', async () => {

@@ -299,7 +299,7 @@
     const badge = $('#playerBadge');
     badge.hidden = tvMode;
     badge.innerHTML = '<i></i><b>' + Render.escapeHTML(documentModel.name) + '</b> ' +
-      Render.escapeHTML('v' + documentVersion + ' · Read-only flights · ' + documentModel.airport.iata); // i18n-ok: operator
+      Render.escapeHTML('v' + documentVersion + ' · ' + documentModel.airport.iata);
   }
 
   function ensurePilotRouter() {

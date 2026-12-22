@@ -26,7 +26,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const Strings = require('../fids-current/js/board-strings.js');
 const Schema = require('../fids-current/js/studio-schema.js');
-const { open, PACE } = require('./render/studio-browser.js');
+const { open, PACE, pageText } = require('./render/studio-browser.js');
 
 const NINE = ['en', 'fr', 'es', 'de', 'it', 'pt', 'ja', 'zh', 'ar'];
 const nine = (word) => Object.fromEntries(NINE.map((l) => [l, word + ' ' + l]));
@@ -40,6 +40,13 @@ test('the one editor of the Studio, with a TV', { timeout: 600000 * PACE }, asyn
   if (!s) return;
   const p = s.studio;
   const under = () => p.says('#easyUnder');
+  // a card is opened by its own button: the cards move when the list of the
+  // airport arrives, so a press at where one was can land on another
+  const openCard = async (id) => {
+    await p.until('its card', `!!document.querySelector('#easyDesigns .easy-button[data-open="${id}"]')`);
+    await p.js(`document.querySelector('#easyDesigns .easy-button[data-open="${id}"]').click();1`);
+    await p.editor();
+  };
   const on = (name) => p.js(`document.querySelector('[data-onoff="${name}"]').getAttribute('aria-checked')`);
   const fold = async (name) => { if (!await p.js(`document.querySelector('details[data-fold="${name}"]').open`)) await p.click(`details[data-fold="${name}"] > summary`); };
   // on a TV that nothing is asked for first; a design of the real board has
@@ -50,7 +57,7 @@ test('the one editor of the Studio, with a TV', { timeout: 600000 * PACE }, asyn
     await p.click('[data-tv-code]', name); await p.click('#easyDialog .easy-go', 'Put it on ' + name); await p.title('Done');
     await p.click('#easyDialog .easy-foot button'); await p.closed();
   };
-  const tvSays = (wall, words, ms) => wall.until('the TV says ' + words, `location.pathname==='/studio/player.html'&&!!document.querySelector('#playerFrame')&&document.querySelector('#playerFrame').innerText.replace(/\\s+/g,' ').toLowerCase().indexOf(${JSON.stringify(words.toLowerCase())})!==-1`, ms || 40000);
+  const tvSays = (wall, words, ms) => wall.until('the TV says ' + words, `location.pathname==='/studio/player.html'&&!!document.querySelector('#playerFrame')&&document.querySelector('#playerFrame').innerText.replace(/\\s+/g,' ').toLowerCase().indexOf(${pageText(words.toLowerCase())})!==-1`, ms || 40000);
 
   await t.test('the view that was chosen never comes back: the start page, then the one editor', async () => {
     await p.goto('/studio/index.html?ap=YQM'); await p.start();
@@ -261,7 +268,7 @@ test('the one editor of the Studio, with a TV', { timeout: 600000 * PACE }, asyn
       { id: 'delay', label: 'Delay emphasis', priority: 30, rule: { kind: 'data', condition: 'any-delayed' }, overrides: {} }, { id: 'emergency', label: 'Emergency override', priority: 100, rule: { kind: 'none' }, overrides: {} });
     assert.equal((await s.staff('PUT', '/api/studio/designs/YQM/from-before', { document: doc })).status, 200);
     await p.reload(); await p.start();
-    await p.click('[data-open="from-before"]'); await p.editor();
+    await openCard('from-before');
     // the late one changes nothing itself, but wins over Boarding when a flight is late
     assert.match(await under(), /You are changing: The usual look Boarding Late flights$/);
     await p.click('#easyUnder button', 'Boarding'); await p.until('its words', `/Boarding now/i.test(document.querySelector('#studioCanvas').innerText)`);
@@ -322,7 +329,7 @@ test('the one editor of the Studio, with a TV', { timeout: 600000 * PACE }, asyn
       assert.match(await p.says('#easyDialogBody'), site ? new RegExp(name + ' and the YQM board on the website change within about a minute\\. So does every TV of YQM without its own design\\.') : new RegExp(name + ' changes within about a minute\\. Back Go back to this one$'));
       await p.click('#easyDialog .easy-go'); await p.title('Done'); await p.click('#easyDialog .easy-foot button'); await p.closed();
       const now = await s.live(id); assert.deepEqual([now.version, look(now.document)], [3, first], family);
-      await p.reload(); await p.start(); await p.click(`[data-open="${id}"]`); await p.editor();
+      await p.reload(); await p.start(); await openCard(id);
       assert.equal(look(await p.doc()), first, 'and the design goes on from it');
       if (family === 'fids') await p.until('the board in its frame', `(function(n){return !!n&&n.hidden;})(document.querySelector('.board-wait'))`, 60000);
       await s.sleep(1500); assert.equal(look((await s.design(id)).document), first, 'no late save puts the other one back');
@@ -339,7 +346,7 @@ test('the one editor of the Studio, with a TV', { timeout: 600000 * PACE }, asyn
       await s.sleep(1100);
     }
     assert.equal((await s.staff('PUT', '/api/screens/HALL22', { name: 'Departures hall', airport: 'YQM', board: 'fids', gate: '', design: 'hall-words' })).status, 200);
-    await p.reload(); await p.start(); await p.click('[data-open="hall-words"]'); await p.editor();
+    await p.reload(); await p.start(); await openCard('hall-words');
     await p.js(`window.__tabs=[];window.open=function(){var tab={location:{},close:function(){}};window.__tabs.push(tab);return tab;};1`);
     await p.click('#easyPutOn'); await p.title('Which TV?'); await p.click('#easyDialog button', 'Just show it on this computer'); await p.title('It is in the new tab');
     assert.deepEqual([(await s.live('hall-words')).version, await p.js('window.__tabs.length')], [2, 1], 'no question, and not one more version of the same');
@@ -367,7 +374,7 @@ test('the one editor of the Studio, with a TV', { timeout: 600000 * PACE }, asyn
     const back = () => p.js('history.back()');
     const ways = [['Esc', () => p.key('Escape')], ['Back', back]];
     for (const [way, go] of ways) {
-      await p.click(`[data-open="${lobby}"]`); await p.editor();
+      await openCard(lobby);
       // a window over the picture: closed, and the picture stays as it was
       const windows = [
         ['another look', async () => { await fold('looks'); await p.click('[data-look-do="add"]'); await p.title('Another look at certain times'); }],

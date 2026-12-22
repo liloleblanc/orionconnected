@@ -177,7 +177,7 @@ test('a TV never has the examples: no page of a board or of the player loads the
   assert.deepEqual(look.scripts, []);
   assert.equal(look.nodes.playerFrame.hidden, false); assert.match(look.nodes.playerFrame.innerHTML, /fx-empty/);
   assert.doesNotMatch(look.nodes.playerFrame.innerHTML, /ZZ 1|Nowhere|fx-row/, 'nor a flight that somebody typed');
-  assert.match(look.nodes.playerBadge.innerHTML, /v2 · Read-only flights · YQM/); assert.equal(look.nodes.playerBadge.hidden, false);
+  assert.match(look.nodes.playerBadge.innerHTML, /v2 · YQM$/); assert.equal(look.nodes.playerBadge.hidden, false);
   assert.equal(look.win.OrionStudioData.PREVIEW_FLIGHTS.departures.length, 0, 'there is no example to show');
   // no design in the address: one line and the way to the Studio, whatever an older page had there
   for (const [search, link] of [['', 'index.html'], ['?ap=YHZ', 'index.html?ap=YHZ'], ['?ap=YQM&doc=old-look', 'index.html?ap=YQM'], ['?ap=YQM&data=pilot', 'index.html?ap=YQM'], ['?ap=YQM&screen=GATE44', 'index.html?ap=YQM']]) {

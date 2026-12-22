@@ -69,11 +69,17 @@ async function server() {
 
 // What a TV asks for its flights, and the clock on its wall: a time of day in
 // Moncton from which it goes on. Flights are so many minutes from that moment.
+// A value of the test written into code the page runs goes in as base64 and
+// is read back there: JSON.stringify is no escape for code (CodeQL
+// js/bad-code-sanitization), and base64 holds only letters, digits, + / and =
+const pageText = (v) => "new TextDecoder().decode(Uint8Array.from(atob('" + Buffer.from(String(v), 'utf8').toString('base64') + "'),function(c){return c.charCodeAt(0);}))";
+const pageNumber = (n) => { if (typeof n !== 'number' || !Number.isFinite(n)) throw new Error('not a number for page code: ' + n); return String(n); };
 const FLIGHTS = [['AC 7995', 'Montréal', 'YUL', '4', 40], ['PD 2294', 'Toronto', 'YTZ', '3', 55], ['WS 813', 'Calgary', 'YYC', '1', 80]];
+const FLIGHTS_JS = '[' + FLIGHTS.map((row) => '[' + row.map((x) => typeof x === 'number' ? pageNumber(x) : pageText(x)).join(',') + ']').join(',') + ']';
 const onTheWall = (start) => `(function(){var Real=Date;window.__start=${start};window.__real=Real.now();
 window.Date=class extends Real{constructor(){if(arguments.length)super(...arguments);else super(Date.now());}static now(){return window.__start+(Real.now()-window.__real);}};
 window.adbFetch=async function(){var near=function(min){return new Date(Date.now()+min*60000-4*3600000).toISOString().slice(0,16).replace('T',' ')+'-04:00';};
-return {departures:${JSON.stringify(FLIGHTS)}.map(function(x){var air={iata:x[0].slice(0,2)};return {number:x[0],status:window.__status||'OnTime',airline:air,departure:{airport:{iata:'YQM'},scheduledTime:{local:near(x[4])},gate:x[3],airline:air},arrival:{airport:{iata:x[2],name:x[1]}}};}),arrivals:[]};};})();`;
+return {departures:${FLIGHTS_JS}.map(function(x){var air={iata:x[0].slice(0,2)};return {number:x[0],status:window.__status||'OnTime',airline:air,departure:{airport:{iata:'YQM'},scheduledTime:{local:near(x[4])},gate:x[3],airline:air},arrival:{airport:{iata:x[2],name:x[1]}}};}),arrivals:[]};};})();`;
 // when it is so many hours and minutes in Moncton today
 function moncton(clock) {
   const now = new Date(), parts = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Moncton', hourCycle: 'h23', hour: '2-digit', minute: '2-digit', second: '2-digit' }).formatToParts(now).map((p) => [p.type, Number(p.value)]));
@@ -160,13 +166,13 @@ async function open(t, options) {
       return r.result.value;
     };
     one.until = (what, expression, ms) => till(what, () => one.js(expression), ms);
-    one.says = (selector) => one.js(`(function(n){return n?n.innerText.replace(/\\s+/g,' ').trim():'';})(document.querySelector(${JSON.stringify(selector || 'body')}))`);
-    one.value = (selector) => one.js(`(document.querySelector(${JSON.stringify(selector)})||{}).value`);
+    one.says = (selector) => one.js(`(function(n){return n?n.innerText.replace(/\\s+/g,' ').trim():'';})(document.querySelector(${pageText(selector || 'body')}))`);
+    one.value = (selector) => one.js(`(document.querySelector(${pageText(selector)})||{}).value`);
     one.size = (w2, h2) => S('Emulation.setDeviceMetricsOverride', { width: w2, height: h2, deviceScaleFactor: 1, mobile: false });
     // the middle of what is seen of it; what lies over it is said, never pressed through
     one.at = (selector, words) => { let last = null; return till((words ? '“' + words + '” in ' : '') + selector + ' can be pressed', async () => {
-      const spot = await one.js(`(function(){var t=${JSON.stringify(words || '')},say=function(n){return n.textContent.trim().replace(/\\s+/g,' ');};
-var all=[].filter.call(document.querySelectorAll(${JSON.stringify(selector)}),function(n){return n.getClientRects().length&&!n.disabled;});
+      const spot = await one.js(`(function(){var t=${pageText(words || '')},say=function(n){return n.textContent.trim().replace(/\\s+/g,' ');};
+var all=[].filter.call(document.querySelectorAll(${pageText(selector)}),function(n){return n.getClientRects().length&&!n.disabled;});
 var n=!t?all[0]:all.filter(function(x){return say(x)===t;})[0]||all.filter(function(x){return x.getAttribute('aria-label')===t;})[0]||all.filter(function(x){return say(x).indexOf(t)!==-1;})[0];
 if(!n)return 'not there';n.scrollIntoView({block:'nearest',inline:'nearest'});var r=n.getBoundingClientRect(),x=(Math.max(0,r.left)+Math.min(innerWidth,r.right))/2,y=(Math.max(0,r.top)+Math.min(innerHeight,r.bottom))/2,top=document.elementFromPoint(x,y);
 return top&&(n===top||n.contains(top)||(top.closest('label')&&top.closest('label').contains(n)))?[x,y]:'under '+(top?top.tagName+'.'+top.className:'nothing');})()`);
@@ -197,11 +203,11 @@ return top&&(n===top||n.contains(top)||(top.closest('label')&&top.closest('label
   };
   const first = (await send('Target.getTargets')).targetInfos.find((x) => x.type === 'page').targetId;
   const studio = s.studio = await tab(first, size.width, size.height);
-  await studio.before(`try{if(window===top&&!localStorage.getItem('made')){localStorage.setItem('made','1');localStorage.setItem('fids_token',${JSON.stringify(w.token)});localStorage.setItem('fids_user','{"username":"staff","role":"admin"}');${given.kept || ''}}}catch(e){}`);
+  await studio.before(`try{if(window===top&&!localStorage.getItem('made')){localStorage.setItem('made','1');localStorage.setItem('fids_token',${pageText(w.token)});localStorage.setItem('fids_user','{"username":"staff","role":"admin"}');${given.kept || ''}}}catch(e){}`);
   studio.start = () => studio.until('the start page', `!document.querySelector('#easyStart').hidden&&!!document.querySelector('#easyKinds button')&&!!document.querySelector('#easyEmergency strong')`);
   studio.editor = () => studio.until('the editor', `!document.querySelector('#studioApp').hidden&&!!document.querySelector('#easyPanel .easy-panel-main,#easyPanel .board-list')`);
   studio.home = async () => { await studio.click('#easyHome'); await studio.start(); };
-  studio.title = (words) => studio.until('the window “' + words + '”', `(function(d){return d.open&&document.querySelector('#easyDialogTitle').textContent===${JSON.stringify(words)};})(document.querySelector('#easyDialog'))`);
+  studio.title = (words) => studio.until('the window “' + words + '”', `(function(d){return d.open&&document.querySelector('#easyDialogTitle').textContent===${pageText(words)};})(document.querySelector('#easyDialog'))`);
   studio.closed = () => studio.until('no window', `!document.querySelector('#easyDialog').open&&!document.querySelector('#studioDialog').open&&!document.querySelector('.studio-preview-overlay')`);
   // the design on screen as this browser keeps it, once what was changed is kept
   // (the designs of the airport are kept by id; the open one is the draft too)
@@ -217,4 +223,4 @@ return top&&(n===top||n.contains(top)||(top.closest('label')&&top.closest('label
   return s;
 }
 
-module.exports = { open, PACE, findChrome, moncton };
+module.exports = { open, PACE, findChrome, moncton, pageText };
