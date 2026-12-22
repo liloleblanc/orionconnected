@@ -149,7 +149,7 @@ test('the choice travels: the settings page, the airport record, and the board',
   // menu had the same choice, which is gone
   const page = rd('settings-site/public/settings.js'), proxy = rd('workers/fids-proxy.js');
   assert.match(page, /var FLOORS = \[\s*\{ value: '', label: 'Earth, now', same: \['earth'\] \},\s*\{ value: 'classic', label: 'Classic' \}\s*\];/);
-  assert.match(page, /simpleCard\(\{ key: 'floor', title: 'Bottom of the board', boards: 'departures and arrivals', field: 'floor', options: FLOORS/);
+  assert.match(page, /simpleCard\(\{ key: 'floor', title: 'Bottom of the board', field: 'floor', options: FLOORS/);
   assert.doesNotMatch(rd('fids-current/js/menu.js'), /cuFloor|floorDropped/);
   // the record stores it, and only a value the boards know
   assert.match(proxy, /\n\s*"floor",/);

@@ -2147,13 +2147,46 @@ function mediaPlaybackProblem(pb) {
 }
 __name(mediaPlaybackProblem, "mediaPlaybackProblem");
 
+// v24285 — WHAT IT IS FOR, AND HOW AN AD SITS IN ITS PLACE.
+//   category  ads, airport-logo, airline-logo or background; anything else is
+//             refused (it was dropped without a word before)
+//   fit       "contain" shows all of it (the usual), "cover" fills the place
+//             of the ad at the gate and cuts off what does not fit
+//   posY      with cover only: what stays in view, 0 the top, 50 the middle,
+//             100 the bottom. Kept on the item as the gate reads it
+//             (renderGateAd in fids-core.js reads fit, posX and posY of an
+//             item); null takes it off (the middle)
+// fit and posY are for an ad that is a picture or a video file: a YouTube
+// video plays whole in its own player and takes neither.
+const MEDIA_CATEGORIES = ["ads", "airport-logo", "airline-logo", "background"];
+const MEDIA_FITS = ["contain", "cover"];
+const MEDIA_POS_Y = [0, 50, 100];
+function mediaFrameProblem(body, item, category) {
+  const fit = body.fit, posY = body.posY;
+  if (fit === undefined && posY === undefined) return "";
+  if (fit !== undefined && fit !== null && MEDIA_FITS.indexOf(fit) === -1) return "fit must be contain or cover";
+  if (posY !== undefined && posY !== null && MEDIA_POS_Y.indexOf(posY) === -1) return "posY must be 0 (top), 50 (middle) or 100 (bottom)";
+  if (category !== "ads") return "only an ad has a fit and a place in view";
+  if (item.source === "youtube") return "a YouTube video plays whole: it has no fit";
+  const willFit = fit === undefined ? item.fit : fit;
+  if (posY !== undefined && posY !== null && willFit !== "cover") return "posY goes with fit cover only";
+  return "";
+}
+__name(mediaFrameProblem, "mediaFrameProblem");
+
 // Admin-only — update a library item's editable fields (label, playback
-// settings). Body keys: { label?, playback?: { loop, duration, to } }; a key
-// of playback that is not sent stays as it is.
+// settings). Body keys: { label?, category?, fit?, posY?, playback?: { loop,
+// duration, to } }; a key that is not sent stays as it is. Anything that is
+// not right is refused with the reason and nothing is changed.
 // Source/type/id can't be changed; delete + re-add for that.
 async function handlePatchLibraryItem(request, env, payload, origin, itemId) {
   if (!isAdmin(payload)) return jsonResponse({ error: "Admin access required" }, 403, origin);
-  const body = await request.json();
+  const body = await request.json().catch(() => null);
+  if (!body || typeof body !== "object" || Array.isArray(body)) return jsonResponse({ error: "Body must be an object" }, 400, origin);
+  if (body.category !== undefined && MEDIA_CATEGORIES.indexOf(body.category) === -1) {
+    return jsonResponse({ error: "category must be ads, airport-logo, airline-logo or background" }, 400, origin);
+  }
+  if (body.label !== undefined && typeof body.label !== "string") return jsonResponse({ error: "label must be text" }, 400, origin);
   const existing = await env.FIDS_USERS.get("media-library");
   if (!existing) return jsonResponse({ error: "Library is empty" }, 404, origin);
   let lib;
@@ -2162,18 +2195,37 @@ async function handlePatchLibraryItem(request, env, payload, origin, itemId) {
   const idx = lib.items.findIndex(x => x.id === itemId);
   if (idx < 0) return jsonResponse({ error: "Item not found" }, 404, origin);
   const item = lib.items[idx];
-  // Update only known fields; ignore everything else
-  if (typeof body.label === "string") item.label = body.label.trim();
-  // v218.99.14 — allow category changes via PATCH
-  if (typeof body.category === "string") {
-    const ALLOWED = ["ads", "airport-logo", "airline-logo", "background"];
-    if (ALLOWED.includes(body.category)) item.category = body.category;
+  // v24285 — a video is an ad, and an SVG a logo, whatever is sent
+  if (body.category !== undefined && body.category !== "ads" && (item.type === "video" || item.source === "youtube")) {
+    return jsonResponse({ error: "a video can only be an ad" }, 400, origin);
   }
+  if (body.category !== undefined && !/logo$/.test(body.category) && /svg/i.test(String(item.mimeType || ""))) {
+    return jsonResponse({ error: "an SVG can only be a logo" }, 400, origin);
+  }
+  const frame = mediaFrameProblem(body, item, body.category !== undefined ? body.category : item.category);
+  if (frame) return jsonResponse({ error: frame }, 400, origin);
   if (body.playback && typeof body.playback === "object") {
     // v24225 — the gate screens play these now (time on screen, loop), so
     // only what they can read is kept: see mediaPlaybackProblem.
     const problem = mediaPlaybackProblem(body.playback);
     if (problem) return jsonResponse({ error: problem }, 400, origin);
+  }
+  // Update only known fields; ignore everything else
+  if (typeof body.label === "string") item.label = body.label.trim();
+  // v218.99.14 — allow category changes via PATCH (v24285: checked above)
+  if (body.category !== undefined) item.category = body.category;
+  // only an ad sits in its place one way or the other
+  if ((item.category || "ads") !== "ads") { delete item.fit; delete item.posY; }
+  // v24285 — how an ad sits in its place; contain (the usual) keeps neither
+  if (body.fit !== undefined) {
+    if (body.fit === "cover") item.fit = "cover";
+    else { delete item.fit; delete item.posY; }
+  }
+  if (body.posY !== undefined) {
+    if (body.posY === null || body.posY === 50) delete item.posY;
+    else item.posY = body.posY;
+  }
+  if (body.playback && typeof body.playback === "object") {
     if (!item.playback || typeof item.playback !== "object") item.playback = {};
     if (typeof body.playback.loop === "boolean") item.playback.loop = body.playback.loop;
     else if (body.playback.loop === null) delete item.playback.loop;
@@ -2348,7 +2400,7 @@ async function handleDeleteLibraryItem(env, payload, origin, itemId) {
   if (usedBy) {
     const said = [];
     if (uses.airports.length) said.push("the logo of " + uses.airports.join(", "));
-    if (uses.airlines.length) said.push("the airline logo of " + uses.airlines.map((u) => (u.airline || "an airline") + " at " + u.airport).join(", ") + " in the old staff menu");
+    if (uses.airlines.length) said.push("the airline logo of " + uses.airlines.map((u) => (u.airline || "an airline") + " at " + u.airport).join(", "));
     return jsonResponse({
       error: "It is " + said.join(", and ") + ": give " + (usedBy > 1 ? "them" : "it") + " another logo, or take the logo off, first",
       airports: uses.airports,
@@ -2367,21 +2419,52 @@ async function handleDeleteLibraryItem(env, payload, origin, itemId) {
   if (assignRaw) {
     try {
       const assign = JSON.parse(assignRaw);
+      const strip = (ent) => {
+        if (!ent || typeof ent !== "object") return;
+        ["videos", "images"].forEach(slot => {
+          if (ent[slot] && Array.isArray(ent[slot].itemIds)) {
+            ent[slot].itemIds = ent[slot].itemIds.filter(x => x !== itemId);
+            if (ent[slot].primaryId === itemId) ent[slot].primaryId = ent[slot].itemIds[0] || null;
+          }
+        });
+      };
       if (assign.airlines) {
-        for (const code of Object.keys(assign.airlines)) {
-          const ent = assign.airlines[code];
-          ["videos", "images"].forEach(slot => {
-            if (ent[slot] && Array.isArray(ent[slot].itemIds)) {
-              ent[slot].itemIds = ent[slot].itemIds.filter(x => x !== itemId);
-              if (ent[slot].primaryId === itemId) ent[slot].primaryId = ent[slot].itemIds[0] || null;
-            }
-          });
-        }
+        for (const code of Object.keys(assign.airlines)) strip(assign.airlines[code]);
       }
+      // v24285 — and from the list for every airline
+      strip(assign.every);
       assign.updatedAt = Date.now();
       await env.FIDS_USERS.put("media-assignments", JSON.stringify(assign));
     } catch (e) {}
   }
+  // v24285 — and from the background of the TVs that showed it (the settings
+  // page names them before it asks): one with no picture left shows the city
+  // photo again
+  try {
+    const doc = await _screensDoc(env);
+    let changed = false;
+    const off = (c) => {
+      if (!c || !c.bg || c.bg.mode !== "custom" || !Array.isArray(c.bg.pics) || c.bg.pics.indexOf(itemId) === -1) return c;
+      changed = true;
+      const pics = c.bg.pics.filter((x) => x !== itemId);
+      const rest = { ...c };
+      if (pics.length) rest.bg = { mode: "custom", pics };
+      else delete rest.bg;
+      return Object.keys(rest).length ? rest : null;
+    };
+    if (doc) {
+      for (const id of Object.keys(doc.screens)) {
+        const scr = doc.screens[id];
+        if (!scr || typeof scr !== "object") continue;
+        if (scr.choices) { const c = off(scr.choices); if (c) scr.choices = c; else delete scr.choices; }
+        if (scr.before && scr.before.choices) { const c = off(scr.before.choices); if (c) scr.before.choices = c; else delete scr.before.choices; }
+      }
+      if (changed) {
+        doc.updatedAt = Date.now();
+        await studioPut(env, "screens", JSON.stringify(screensEach(doc, screenKept)));
+      }
+    }
+  } catch (e) {}
   return jsonResponse({ success: true, library: lib }, 200, origin);
 }
 __name(handleDeleteLibraryItem, "handleDeleteLibraryItem");
@@ -2476,6 +2559,18 @@ const SCREEN_ID_RE = /^[A-HJ-NP-Z2-9]{6}$/;   // no I/O/0/1 — they are read wr
 //                    offers no control for it yet: the belt sign of today
 //                    (bidsv3) sizes its rows by the width of the list, not
 //                    by this size, so it would change nothing on the TV.
+//            flights v24285 — which flights a departures and arrivals board
+//                    shows, the Show only of the board, one of:
+//                    { terminal: "3" } one terminal (a T before it is
+//                    dropped: the board reads 3 and T3 alike), { airline:
+//                    "AC" } one airline (its two- or three-letter code), or
+//                    { region: "dom" | "trans" | "intl" | "dom,trans" } one
+//                    kind of flight; none: all flights. The board reads it
+//                    as it reads ?terminal=, ?airline= and ?region= in its
+//                    address, and an address that names one of those wins.
+// v24285 — an air traffic TV (board "traffic") shows the planes map of its
+// airport (traffic.html), at an airport that has one (SCREEN_TRAFFIC_AIRPORTS),
+// and has one choice only: how it stands (turned).
 // Each value is one the boards read (fidsScreenChoices in host-airport.js,
 // resolveLangs in board-strings.js, fids-core.js and gids-layout.js), and
 // anything else is refused with a 400. A choice at its usual value is not
@@ -2486,7 +2581,11 @@ const SCREEN_ID_RE = /^[A-HJ-NP-Z2-9]{6}$/;   // no I/O/0/1 — they are read wr
 // Studio of the check-in kind. It has no page of its own, so with no design,
 // or one that cannot play, the TV shows the departures of its airport
 // (fids.html, departures only: handleGetScreen).
-const SCREEN_BOARDS = ["fids", "gids", "bids", "checkin"];
+const SCREEN_BOARDS = ["fids", "gids", "bids", "checkin", "traffic"];
+// v24285 — the airports with an air traffic screen: the same list as
+// _TRAFFIC_AIRPORTS in fids-core.js, RX_TRAFFIC in workers/home-planes.js and
+// TRAFFIC_AIRPORTS in settings-site/public/settings.js (tests keep them equal)
+const SCREEN_TRAFFIC_AIRPORTS = ["YQM"];
 const SCREEN_LANGS = ["en", "fr", "es", "de", "it", "pt", "ja", "zh", "ar"];   // BoardStrings.LANGS
 const SCREEN_VIEWS = ["dep", "arr"];
 const SCREEN_TURNS = ["up", "90", "270"];
@@ -2495,7 +2594,10 @@ const SCREEN_BG_MODES = ["photo", "airline", "custom"];
 const SCREEN_BG_PICS_MAX = 12;
 const SCREEN_BG_PIC_ID_RE = /^[A-Za-z0-9-]{1,64}$/;   // a library item id (handleDeleteLibraryItem)
 const SCREEN_BAG_SIZES = ["small", "medium", "large"];   // data-fids-logo-size of a baggage board (not followed by the bidsv3 belt sign yet)
-const SCREEN_CHOICE_KEYS = ["langs", "view", "turned", "blocks", "bg", "bagSize"];
+const SCREEN_CHOICE_KEYS = ["langs", "view", "turned", "blocks", "bg", "bagSize", "flights"];
+const SCREEN_FLIGHT_REGIONS = ["dom", "trans", "intl", "dom,trans"];   // domestic, transborder, international, the first two
+const SCREEN_TERMINAL_RE = /^[A-Z0-9]{1,3}$/;
+const SCREEN_AIRLINE_RE = /^[A-Z0-9]{2,3}$/;
 // The airports of Québec, where the boards put French first (FR_FIRST in
 // board-strings.js; tests/screen-own-choices.test.js keeps the two equal).
 // A TV there keeps French among its languages: the law and the boards both
@@ -2518,7 +2620,7 @@ function screenChoicesOf(raw, board) {
   if (raw === null) return { choices: null };
   if (typeof raw !== "object" || Array.isArray(raw)) return { error: "choices must be an object" };
   for (const k of Object.keys(raw)) {
-    if (SCREEN_CHOICE_KEYS.indexOf(k) === -1) return { error: "choices can only be langs, view, turned, blocks, bg and bagSize" };
+    if (SCREEN_CHOICE_KEYS.indexOf(k) === -1) return { error: "choices can only be langs, view, turned, blocks, bg, bagSize and flights" };
   }
   const out = {};
   if (raw.langs !== undefined && raw.langs !== null) {
@@ -2613,6 +2715,39 @@ function screenChoicesOf(raw, board) {
     if (board !== "bids") return { error: "only a baggage board has a bag row size" };
     out.bagSize = raw.bagSize;
   }
+  // v24285 — which flights a departures and arrivals TV shows: one terminal,
+  // one airline or one kind; {} or null is all of them
+  if (raw.flights !== undefined && raw.flights !== null) {
+    const f = raw.flights;
+    if (typeof f !== "object" || Array.isArray(f)) return { error: "flights must be an object" };
+    const keys = Object.keys(f);
+    for (const k of keys) {
+      if (k !== "terminal" && k !== "airline" && k !== "region") return { error: "flights can only be one terminal, one airline or one region" };
+    }
+    if (keys.length > 1) return { error: "flights is one terminal, one airline or one region, not two of them" };
+    if (keys.length) {
+      const k = keys[0], v = typeof f[k] === "string" ? f[k].trim() : null;
+      if (v === null) return { error: "flights." + k + " must be text" };
+      let kept = "";
+      if (k === "terminal") {
+        kept = v.toUpperCase();
+        if (kept.length > 1 && kept[0] === "T") kept = kept.slice(1);
+        if (!SCREEN_TERMINAL_RE.test(kept)) return { error: "a terminal should look like 1, 3 or B" };
+      } else if (k === "airline") {
+        kept = v.toUpperCase();
+        if (!SCREEN_AIRLINE_RE.test(kept)) return { error: "an airline is its two- or three-letter code, like AC" };
+      } else {
+        kept = v.toLowerCase().replace(/\s+/g, "");
+        if (SCREEN_FLIGHT_REGIONS.indexOf(kept) === -1) return { error: "region must be dom, trans, intl or dom,trans" };
+      }
+      if (board !== "fids") return { error: "only a departures and arrivals board picks its flights" };
+      out.flights = { [k]: kept };
+    }
+  }
+  // v24285 — an air traffic TV has the way it stands, and nothing else
+  if (board === "traffic" && Object.keys(out).some((k) => k !== "turned")) {
+    return { error: "an air traffic TV has only the way it stands" };
+  }
   return { choices: Object.keys(out).length ? out : null };
 }
 __name(screenChoicesOf, "screenChoicesOf");
@@ -2636,9 +2771,10 @@ function screenChoicesFor(choices, board) {
   if (!choices || typeof choices !== "object") return null;
   const out = {};
   for (const k of SCREEN_CHOICE_KEYS) if (choices[k] !== undefined) out[k] = choices[k];
-  if (board !== "fids") delete out.view;
+  if (board !== "fids") { delete out.view; delete out.flights; }
   if (board !== "gids") { delete out.blocks; delete out.bg; }
   if (board !== "bids") delete out.bagSize;
+  if (board === "traffic") delete out.langs;
   return Object.keys(out).length ? out : null;
 }
 __name(screenChoicesFor, "screenChoicesFor");
@@ -2764,7 +2900,10 @@ async function handlePutScreen(request, env, payload, origin, id) {
   const name = String(body.name || "").trim().slice(0, 48);
   if (!/^[A-Z0-9]{3,4}$/.test(airport)) return jsonResponse({ error: "airport must be an IATA code" }, 400, origin);
   if (SCREEN_BOARDS.indexOf(board) === -1) {
-    return jsonResponse({ error: "board must be fids, gids, bids or checkin" }, 400, origin);
+    return jsonResponse({ error: "board must be fids, gids, bids, checkin or traffic" }, 400, origin);
+  }
+  if (board === "traffic" && SCREEN_TRAFFIC_AIRPORTS.indexOf(airport) === -1) {
+    return jsonResponse({ error: "Only " + SCREEN_TRAFFIC_AIRPORTS.join(", ") + " has an air traffic screen" }, 400, origin);
   }
   if (!name) return jsonResponse({ error: "name is required" }, 400, origin);
   // v23799 — WHICH gate. A gate board with no gate picks one itself, which is
@@ -4027,11 +4166,72 @@ async function handlePutDryDock(request, env, payload, origin) {
 }
 __name(handlePutDryDock, "handlePutDryDock");
 
+// v24285 — THE LIST FOR EVERY AIRLINE (`every`, beside `airlines`): the ads a
+// gate plays when the airline of its flight has no list of its own (no ad in
+// its videos or its pictures), and when no flight is at the gate
+// (_resolveAssignedItems in fids-core.js). The same shape as the list of one
+// airline: { videos, images }, each { mode: "single" | "rotate", itemIds:
+// [library ids], primaryId: an id of itemIds or null }. Anything else is
+// refused with the reason. A request that leaves `every` out keeps the one
+// stored; null takes it off.
+const MEDIA_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+function mediaEveryOf(raw) {
+  if (raw === null) return { every: null };
+  if (typeof raw !== "object" || Array.isArray(raw)) return { error: "every must be an object" };
+  const out = {};
+  for (const slot of Object.keys(raw)) {
+    if (slot !== "videos" && slot !== "images") return { error: "every can only have videos and images" };
+    const s = raw[slot];
+    if (s === null) continue;
+    if (typeof s !== "object" || Array.isArray(s)) return { error: "every." + slot + " must be an object" };
+    for (const k of Object.keys(s)) {
+      if (k !== "mode" && k !== "itemIds" && k !== "primaryId") return { error: "every." + slot + " can only have mode, itemIds and primaryId" };
+    }
+    if (s.mode !== undefined && s.mode !== "single" && s.mode !== "rotate") return { error: "mode must be single or rotate" };
+    if (!Array.isArray(s.itemIds)) return { error: "every." + slot + ".itemIds must be a list of library ids" };
+    const ids = [];
+    for (const id of s.itemIds) {
+      if (typeof id !== "string" || !MEDIA_ID_RE.test(id)) return { error: "every." + slot + ".itemIds must be a list of library ids" };
+      if (ids.indexOf(id) !== -1) return { error: "every." + slot + " has the same ad twice" };
+      ids.push(id);
+    }
+    if (s.primaryId !== undefined && s.primaryId !== null && (typeof s.primaryId !== "string" || ids.indexOf(s.primaryId) === -1)) {
+      return { error: "primaryId must be one of the ads of the list" };
+    }
+    if (!ids.length) continue;
+    out[slot] = { mode: s.mode === "single" ? "single" : "rotate", itemIds: ids, primaryId: s.primaryId || null };
+  }
+  return { every: Object.keys(out).length ? out : null };
+}
+__name(mediaEveryOf, "mediaEveryOf");
+
 async function handlePutMediaAssignments(request, env, payload, origin) {
   if (!isAdmin(payload)) return jsonResponse({ error: "Admin access required" }, 403, origin);
-  const body = await request.json();
-  if (typeof body !== "object" || body === null) {
+  const body = await request.json().catch(() => null);
+  if (typeof body !== "object" || body === null || Array.isArray(body)) {
     return jsonResponse({ error: "Body must be an object" }, 400, origin);
+  }
+  let every;
+  if (body.every !== undefined) {
+    const e = mediaEveryOf(body.every);
+    if (e.error) return jsonResponse({ error: e.error }, 400, origin);
+    every = e.every;
+    // the ads of the list are ads of the library
+    const ids = every ? [].concat(every.videos ? every.videos.itemIds : [], every.images ? every.images.itemIds : []) : [];
+    if (ids.length) {
+      let lib;
+      try { const raw = await env.FIDS_USERS.get("media-library"); lib = raw ? JSON.parse(raw) : { items: [] }; }
+      catch (x) { return jsonResponse({ error: "The library could not be read: nothing was changed" }, 500, origin); }
+      const items = lib && Array.isArray(lib.items) ? lib.items : [];
+      const missing = ids.filter((id) => !items.some((i) => i && i.id === id));
+      if (missing.length) return jsonResponse({ error: "Not in the library: " + missing.join(", ") }, 400, origin);
+    }
+  } else {
+    try {
+      const raw = await env.FIDS_USERS.get("media-assignments");
+      const was = raw ? JSON.parse(raw) : null;
+      every = was && was.every && typeof was.every === "object" ? was.every : null;
+    } catch (x) { every = null; }
   }
   const airlines = body.airlines && typeof body.airlines === "object" && !Array.isArray(body.airlines) ? body.airlines : {};
   // v24225 — the gate screens play each list as its way says, so the two
@@ -4055,6 +4255,7 @@ async function handlePutMediaAssignments(request, env, payload, origin) {
     updatedAt: Date.now(),
     updatedBy: payload.sub || "admin"
   };
+  if (every) cfg.every = every;
   await env.FIDS_USERS.put("media-assignments", JSON.stringify(cfg));
   return jsonResponse({ success: true, config: cfg }, 200, origin);
 }
@@ -4200,8 +4401,13 @@ async function handleVecteezyImport(request, env, payload, origin) {
   const resId = body && /^\d+$/.test(String(body.id || "")) ? String(body.id) : "";
   if (!resId) return jsonResponse({ error: "Numeric Vecteezy resource id required" }, 400, origin);
   const label = String((body && body.label) || "").trim();
-  const ALLOWED_CATEGORIES = ["ads", "airport-logo", "airline-logo", "background"];
-  const category = ALLOWED_CATEGORIES.includes(body && body.category) ? body.category : "ads";
+  // v24285 — what it is for: ads when none is sent; one that is not known is
+  // refused, never kept as an ad without a word
+  const sentCategory = body ? body.category : undefined;
+  if (sentCategory !== undefined && sentCategory !== null && sentCategory !== "" && MEDIA_CATEGORIES.indexOf(sentCategory) === -1) {
+    return jsonResponse({ error: "category must be ads, airport-logo, airline-logo or background" }, 400, origin);
+  }
+  const category = sentCategory ? sentCategory : "ads";
   try {
     const dl = await vecteezyFetch(env, `/resources/${resId}/download`);
     if (!dl.r) {
@@ -4391,17 +4597,42 @@ async function handleListAirlineOverrides(env, origin, airport) {
 }
 __name(handleListAirlineOverrides, "handleListAirlineOverrides");
 
+// v24285 — A LOGO OF THE LIBRARY STANDS FOR AN AIRLINE AT THE GATES OF ONE
+// AIRPORT (overrides:<AP>, { <airline code>: { url, library_id, ... } }; the
+// gates read url, getAirlineLogoOverride in fids-core.js). The settings page
+// picks it in the window of a library logo, the old menu from its Airport
+// tab. Body: { library_id } (a url sent with it, as the old menu does, is not
+// needed: the address is the one of the library item). The airport is an
+// airport code, the airline its two- or three-letter code, and the item a
+// picture of the library: anything else is refused with the reason.
 async function handlePutAirlineOverride(request, env, payload, origin, airport, airline) {
   if (!isAdmin(payload)) return jsonResponse({ error: "Admin access required" }, 403, origin);
   const ap = normIata(airport);
   const al = normIata(airline);
-  const body = await request.json();
+  if (!/^[A-Z0-9]{3,4}$/.test(ap)) return jsonResponse({ error: "airport must be an IATA code" }, 400, origin);
+  if (!/^[A-Z0-9]{2,3}$/.test(al)) return jsonResponse({ error: "airline must be a two- or three-letter code, like AC" }, 400, origin);
+  const body = await request.json().catch(() => null);
+  if (!body || typeof body !== "object" || Array.isArray(body)) return jsonResponse({ error: "Body must be an object" }, 400, origin);
+  const libId = typeof body.library_id === "string" ? body.library_id.trim() : "";
+  if (!libId) return jsonResponse({ error: "library_id must name a picture of the library" }, 400, origin);
+  let lib;
+  try { const raw = await env.FIDS_USERS.get("media-library"); lib = raw ? JSON.parse(raw) : { items: [] }; }
+  catch (e) { return jsonResponse({ error: "The library could not be read: nothing was changed" }, 500, origin); }
+  const pic = (lib && Array.isArray(lib.items) ? lib.items : []).find((i) => i && i.id === libId);
+  if (!pic || pic.type !== "image" || typeof pic.url !== "string" || !/^https:\/\//.test(pic.url)) {
+    return jsonResponse({ error: "Not a picture in the library: " + libId }, 400, origin);
+  }
   const existing = await env.FIDS_USERS.get(`overrides:${ap}`);
-  let overrides = existing ? JSON.parse(existing) : {};
+  let overrides = {};
+  try { overrides = existing ? JSON.parse(existing) : {}; } catch (e) { return jsonResponse({ error: "The logos of " + ap + " could not be read: nothing was changed" }, 500, origin); }
+  if (!overrides || typeof overrides !== "object" || Array.isArray(overrides)) overrides = {};
+  // a logo uploaded for this airline alone (the old way, r2Key) goes with it
+  const old = overrides[al];
+  if (old && old.r2Key && old.r2Key !== pic.r2Key) { try { await env.FIDS_ASSETS.delete(old.r2Key); } catch (e) {} }
   overrides[al] = {
-    url: body.url || null,
-    r2Key: body.r2Key || null,
-    library_id: body.library_id || null,
+    url: pic.url,
+    r2Key: null,
+    library_id: libId,
     updatedAt: Date.now(),
     updatedBy: payload.sub
   };

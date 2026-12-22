@@ -65,7 +65,7 @@ const PAGES = [['this tree', read('settings-site', 'public', 'settings.js')], ['
 // page that writes the same one.
 const MOVED = [
   { what: 'the airline list and the custom code box', gone: /mlAssignAirline|mlAssignCustom/,
-    there: [/finder\(\{ id: 'ads-airline', label: 'Airline'[^\n]*free: \/\^\[A-Z0-9\]\{2\}\$\//, /id: 'ads-' \+ c, class: 'pill'/] },
+    there: [/finder\(\{ id: 'ads-airline', label: 'Airline'[^\n]*free: \/\^\[A-Z0-9\]\{2\}\$\//, /id: 'ads-' \+ c, class: 'pill'|pill\(c, 'ads-' \+ c\)/] },
   { what: 'adding an item to an airline (itemIds)', gone: /mlPickerModal|mediaAssignPickItem|mediaPickerConfirm/,
     there: [/button\('Add from the library', \{ id: 'add-ads'/] },
   { what: 'the order (itemIds)', gone: /mediaAssignMove/,
@@ -80,9 +80,9 @@ const MOVED = [
     there: [/button\('Add a YouTube video or playlist', \{ id: 'add-youtube'/, /method: 'POST', path: '\/api\/media-library\/youtube', body: \{ ytType: ref\.ytType, ytId: id, label: label \}/] },
   { what: 'Upload, with a label', gone: /mlUpload|mediaLibUpload/,
     there: [/button\('Add a file', \{ id: 'add-file'/, /path: '\/api\/media-library\/upload\?label=' \+ encodeURIComponent\(label\) \+ '&category=' \+ forWhat/] },
-  { what: 'the name of an item (label)', gone: /mlEditLabel|mediaLibEdit/, there: [/id: 'item-name'/, /body: \{ label: label \}/] },
+  { what: 'the name of an item (label)', gone: /mlEditLabel|mediaLibEdit/, there: [/id: 'item-name'/, /body: \{ label: label \}|body\.label = label;/] },
   { what: 'the time on screen and the loop of an item (playback)', gone: /mlEditDuration|mlEditLoop/,
-    there: [/id: 'item-seconds'/, /id: 'item-loop'/, /body: \{ playback: body \}/] },
+    there: [/id: 'item-seconds'/, /id: 'item-loop'/, /body: \{ playback: body \}|body\.playback = play;/] },
   { what: 'Delete, with its in-use check', gone: /mediaLibDelete|deleteLibraryItem/,
     there: [/button\('Delete it', \{ id: 'delete-item'/, /method: 'DELETE', path: '\/api\/media-library\/'/, /a\.status === 409 && a\.data \? codesOf\(a\.data\.airports\)/] }
 ];

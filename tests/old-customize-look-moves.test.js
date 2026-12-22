@@ -137,14 +137,18 @@ const COPIES = [
       const at = page.indexOf('  var FONTS = [');
       assert.deepEqual([...page.slice(at, page.indexOf('\n  ];', at)).matchAll(/\{ value: '([^']+)'/g)].map((m) => m[1]).sort(), keys.sort(), 'every approved font');
     },
-    card: [/fontMenu\('font', font, !canHere\(\), function \(v\) \{ pickLook\('font', v, 'font'\); \}\)/]
+    card: [/fontMenu\('font', font, !canHere\(\), function \(v\) \{ pickLook\('font', v, 'font'\); \}\)/],
+    // v24285 — two lists: the font, then its width or weight
+    here: [/pickLook\('font', g\.items\[0\]\.value, 'font'\)/, /pickLook\('font', e\.target\.value, 'font'\)/]
   },
   {
     what: 'the row size of the departures and arrivals', field: 'logoSize',
     html: /Row size <span/, js: ['_cuFormSize', '_cuSizePush'],
     said: line('The departures and arrivals boards: the ', ' \\(Look, Row size\\), for every screen of the airport\\.'),
     values: (page) => assert.deepEqual(offered(page, 'ROW_SIZES'), ['small', 'medium', 'large']),
-    card: [/simpleCard\(\{ key: 'size', title: 'Row size', boards: 'departures and arrivals', field: 'logoSize', options: ROW_SIZES/]
+    card: [/simpleCard\(\{ key: 'size', title: 'Row size', boards: 'departures and arrivals', field: 'logoSize', options: ROW_SIZES/],
+    // v24285 — one card for the rows, with one Save: the size is a part of it
+    here: [/part\('size', 'Row size', 'logoSize', ROW_SIZES/]
   },
   {
     what: 'Weather icons', field: 'wxIcons',
@@ -158,7 +162,9 @@ const COPIES = [
     html: /cuFloor/, js: ['cuFloor', 'floorDropped'],
     said: line('Flight numbers, the airline column, the weather column, the weather icons and the bottom of the board: the ', ''),
     values: (page) => assert.deepEqual(offered(page, 'FLOORS'), ['', 'classic']),
-    card: [/simpleCard\(\{ key: 'floor', title: 'Bottom of the board', boards: 'departures and arrivals', field: 'floor', options: FLOORS/]
+    card: [/simpleCard\(\{ key: 'floor', title: 'Bottom of the board', boards: 'departures and arrivals', field: 'floor', options: FLOORS/],
+    // v24285 — shorter words: the card says no boards
+    here: [/simpleCard\(\{ key: 'floor', title: 'Bottom of the board', field: 'floor', options: FLOORS/]
   }
 ];
 

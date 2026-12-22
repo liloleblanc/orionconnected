@@ -74,5 +74,5 @@ test('a device copy of the floor is read by nothing, and Customize has no floor 
   assert.doesNotMatch(MENU_HTML, /cuFloor/, 'no control in the old menu');
   assert.doesNotMatch(MENU, /cuFloor|\bfloor\b\s*[:=]/, 'and nothing of it in menu.js');
   const PAGE = fs.readFileSync(path.join(ROOT, 'settings-site', 'public', 'settings.js'), 'utf8');
-  assert.match(PAGE, /simpleCard\(\{ key: 'floor', title: 'Bottom of the board', boards: 'departures and arrivals', field: 'floor', options: FLOORS/);
+  assert.match(PAGE, /simpleCard\(\{ key: 'floor', title: 'Bottom of the board', field: 'floor', options: FLOORS/);
 });

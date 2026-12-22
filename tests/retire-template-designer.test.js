@@ -35,6 +35,8 @@ const { pathToFileURL } = require('node:url');
 const ROOT = path.resolve(__dirname, '..');
 const FC = path.join(ROOT, 'fids-current');
 const read = (...p) => fs.readFileSync(path.join(ROOT, ...p), 'utf8');
+// the stamp of this build: a changed file is asked for again at each build
+const BUILD = /FIDS_BUILD_TAG = 'v(\d+)'/.exec(read('fids-current', 'js', 'fids-core.js'))[1];
 const MENU_HTML = read('fids-current', 'menu.html');
 // what the menu shows and runs (a comment may tell the history)
 const noHtmlComments = (s) => { let prev; do { prev = s; s = s.replace(/<!--[\s\S]*?-->/g, ''); } while (s !== prev); return s; };
@@ -479,7 +481,7 @@ test('designs kept at fids.orionconnected.com/studio/ before move to the airport
     assert.ok(STUDIO.includes('const ' + name + " = '" + value + "';"), name);
   }
   // the changed files are asked for again
-  for (const page of ['index.html', 'player.html']) assert.match(read('fids-current', 'studio', page), /studio-schema\.js\?v=24284"/, page);
+  for (const page of ['index.html', 'player.html']) assert.match(read('fids-current', 'studio', page), new RegExp('studio-schema\\.js\\?v=' + BUILD + '"'), page);
 });
 
 test('the player opens for the airport the Studio opens for, and its link to the Studio keeps it', () => {
@@ -532,7 +534,7 @@ test('the words over an ad\'s picture are as big as a plain ad\'s', () => {
   assert.ok(css.includes('.fx-ad-picture .mod-band b{font-size:1.75em}'), 'the headline as a plain ad\'s (3.2 x 1.75 = 5.6)');
   assert.ok(css.includes('.fx-ad-picture .mod-band span{font-size:.8125em}'), 'the line as a plain ad\'s (3.2 x .8125 = 2.6)');
   assert.match(css, /\.fx-ad-picture \.mod-band\{flex-wrap:wrap;/, 'on two lines rather than cut');
-  for (const page of ['index.html', 'player.html']) assert.match(read('fids-current', 'studio', page), /studio-canvas\.css\?v=24284"/, page);
+  for (const page of ['index.html', 'player.html']) assert.match(read('fids-current', 'studio', page), new RegExp('studio-canvas\\.css\\?v=' + BUILD + '"'), page);
 });
 
 test('the canvas background: a colour and a picture under every module, nothing when unset', () => {

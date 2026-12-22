@@ -1144,8 +1144,10 @@ function _fidsScreenId() {
 // screen.html and studio/player.html pick the same page: if one of them
 // differed, the TV would go back and forth between two pages. The tour,
 // rotate.html, sends such a TV to the same page.
+// v24285 - an air traffic TV (board traffic) shows the planes map of its
+// airport, traffic.html.
 function _fidsScreenBoardPage(board) {
-  return board === 'fids' || board === 'checkin' ? 'fids.html' : board === 'bids' ? 'bids.html' : 'gids.html';
+  return board === 'fids' || board === 'checkin' ? 'fids.html' : board === 'bids' ? 'bids.html' : board === 'traffic' ? 'traffic.html' : 'gids.html';
 }
 
 // v24237 - A STUDIO DESIGN ON THE TV. A line in the Screens list may name a
@@ -1483,10 +1485,19 @@ async function updateLibraryItem(itemId, patch) {
 // the library to return full item objects. Returns [] if anything is
 // unloaded or missing. The consumer code uses these instead of the raw
 // caches so it doesn't have to know about ids.
+// v24285 - THE LIST FOR EVERY AIRLINE (every, beside airlines, set on the
+// settings page: Media, Ads by airline). A gate plays it when the airline of
+// its flight has no list of its own (no ad in its videos or its pictures),
+// and when no flight is at the gate.
 function _resolveAssignedItems(airlineCode, slot) {
   if (!_mediaAssignCache || !_mediaLibCache) return [];
   var al = String(airlineCode || '').toUpperCase();
   var entry = _mediaAssignCache.airlines && _mediaAssignCache.airlines[al];
+  // an airline with an ad in its videos or its pictures has a list of its own
+  var own = !!(entry && typeof entry === 'object') && ['videos', 'images'].some(function (s) {
+    return !!(entry[s] && Array.isArray(entry[s].itemIds) && entry[s].itemIds.length);
+  });
+  if (!own && _mediaAssignCache.every && typeof _mediaAssignCache.every === 'object') entry = _mediaAssignCache.every;
   if (!entry || !entry[slot]) return [];
   var ids = entry[slot].itemIds || [];
   if (!ids.length) return [];
@@ -43340,7 +43351,7 @@ try { if (typeof window !== 'undefined') { window._gateLbl = _gateLbl; window._G
 
 // On-screen BUILD TAG (bottom-left, faint) — ends the 'which build am I
 // looking at' guessing during preview reviews. Bump with the cache token.
-var FIDS_BUILD_TAG = 'v24284';
+var FIDS_BUILD_TAG = 'v24285';
 // v23333 — THE SECOND STREAM MOVES TO THE AIRPORT TOUR. The stream box loads
 // rotate.html?ap=MIA&stream=2 once and keeps that page for weeks; only the
 // boards inside it reload on a build-tag change (this line). Miami has had
@@ -54686,6 +54697,17 @@ try {
   if (_pAir) filterAirline = _pAir;
   var _pReg = (_initParams.get('region') || '').trim().toUpperCase();
   if (_pReg) filterRegion = _pReg;
+  // v24285 - THE FLIGHTS A TV SHOWS, FROM ITS LINE IN THE SCREENS LIST.
+  // The settings page keeps one terminal, one airline or one kind on the line
+  // of a departures and arrivals TV (fidsScreenChoices, host-airport.js), and
+  // the board takes it as it takes the three above. An address that names any
+  // of them wins, as it does for the other choices of a TV.
+  if (!_pTerm && !_pAir && !_pReg && window.fidsScreenChoices && typeof window.fidsScreenChoices.flights === 'function') {
+    var _lf = window.fidsScreenChoices.flights();
+    if (_lf && _lf.terminal) filterTerminal = _lf.terminal;
+    else if (_lf && _lf.airline) filterAirline = _lf.airline;
+    else if (_lf && _lf.region) filterRegion = String(_lf.region).toUpperCase();
+  }
 } catch(e) {}
 
 // v218.38: defer the initial onApChange until window.FIDS_CUSTOMIZE

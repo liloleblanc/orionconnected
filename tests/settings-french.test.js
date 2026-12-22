@@ -127,7 +127,7 @@ test('the French is written as Canadian French is', () => {
     if (en !== 'Signed in as') assert.equal(end(words), end(en), at);
   }
   // a verb for a button: what is pressed is in the infinitive
-  for (const press of ['Save', 'Cancel', 'Close', 'Remove', 'Remove it', 'Delete it', 'Take off', 'Change', 'Up', 'Down', 'Undo', 'Undo it', 'Sign in', 'Sign out', 'Add', 'Add it', 'Add a screen', 'Add a file', 'Add a person', 'Upload', 'Try again', 'Tick all', 'Clear', 'Show', 'Hide', 'Change the font', 'Keep these as a set', 'Save choices', 'Use this code', 'Stay here', 'Leave without saving', 'Back to the board']) {
+  for (const press of ['Save', 'Cancel', 'Close', 'Remove', 'Remove it', 'Delete it', 'Take off', 'Change', 'Up', 'Down', 'Search', 'Undo it', 'Sign in', 'Sign out', 'Add', 'Add it', 'Add a screen', 'Add a file', 'Add a person', 'Upload', 'Try again', 'Tick all', 'Clear', 'Show', 'Hide', 'Change the font', 'Keep these as a set', 'Close without saving', 'Use this code', 'Stay here', 'Leave without saving', 'Back to the board']) {
     assert.match(fr(press), /^(Se |En |Tout )?\S+(er|ir|re)\b/, press);
   }
 });
@@ -148,25 +148,22 @@ test('the French says what the English says, in words that are said here', () =>
     if (!/vidéo|liste|YouTube|jusqu’à la fin|en boucle/i.test(words)) assert.doesNotMatch(words, /(?<!\p{L})joue(nt)?(?!\p{L})/iu, at);
   }
   assert.equal(fr('Off: one look all day'), 'Non\u00A0: la même apparence jour et nuit', 'a board with no day and night, and not a day with one look');
-  assert.match(fr('On a screen you are signed in on, you can still change its gate and the status of a flight.'), /la porte de cet écran/);
   assert.match(fr('You were signed out before something was saved. It is lost if you go back to the board now.'), /avant que tout soit enregistré/);
 });
 
 test('a button, a card or a choice named in a sentence has the name it has on the page', () => {
   const named = [
-    ['Save', /\b(press|presses) Save\b|until you press Save/], ['Choices', /\b(press|its) Choices\b/], ['Change', /\bUse Change\b/], ['Add a screen', /press Add a screen/],
-    ['Up', /\bUp and Down\b/], ['Down', /\bUp and Down\b/], ['Colours', /\bin Colours\b/], ['Airport', /\bUnder Airport\b|\bunder Airport\b/], ['Airport logo', /Airport, Airport logo\./],
-    ['Screens', /\bopen Screens here\b|the Screens list/], ['Design', /\(Design, in the list/], ['Media', /on the Library page/], ['Library', /on the Library page/],
-    ['Every flight of the airline', /choose "Every flight of the airline"/], ['Board of the airport', /^Board of the airport (puts|is)/], ['Classic', /\bClassic\b/], ['Earth, now', /^Earth, now is/],
+    ['Save', /\b(press|presses) Save\b|until you press Save/], ['Change', /\bUse Change\b|press Change\b|Screens, Change,/], ['Add a screen', /press Add a screen/], ['Background', /Change, Background\./],
+    ['Colours', /\bin Colours\b/], ['Airport', /\bUnder Airport\b|\bunder Airport\b/], ['Airport logo', /Airport, Airport logo\./],
+    ['Screens', /\bopen Screens here\b|the Screens list|\bin Screens\b/], ['Media', /\bin Media\./],
+    ['Every flight of the airline', /choose "Every flight of the airline"/], ['Classic', /\bClassic\b/], ['Earth, now', /^Earth, now is/],
     ['Day and night', /^Day and night is/], ['Colour', /is Colour by day/], ['Solid', /Solid at night/], ['Medium', /Medium and Small/], ['Small', /Medium and Small/], ['Large', /^Large fills/],
-    ['Your own colours', /^Your own colours here are/], ['Final call', /\bsay Final call\b|, Final call or\b/], ['Delayed', /\band Delayed\b|\bor Delayed\b/], ['Upright, turned by the TV', /^For a TV hung.*Upright/]
+    ['Your own colours', /^Your own colours here are/], ['Final call', /\bsay Final call\b|, Final call or\b/], ['Delayed', /\band Delayed\b|\bor Delayed\b/], ['Upright', /^Upright when the TV/]
   ];
-  const first = (t) => t.split(',')[0].toLowerCase();
   for (const [name, says] of named) {
     const in_ = Object.keys(FR).filter((en) => en !== name && says.test(en));
     assert.ok(in_.length, 'a sentence that names ' + name);
-    // the first words of a name are enough in a sentence: "À la verticale"
-    for (const en of in_) assert.ok((name === 'Upright, turned by the TV' ? FR[en].toLowerCase().includes(first(fr(name))) : FR[en].toLowerCase().includes(fr(name).toLowerCase())), name + ' is ' + fr(name) + ' on the page: ' + FR[en]);
+    for (const en of in_) assert.ok(FR[en].toLowerCase().includes(fr(name).toLowerCase()), name + ' is ' + fr(name) + ' on the page: ' + FR[en]);
   }
 });
 
@@ -252,6 +249,9 @@ const asked = (ui) => JSON.parse(JSON.stringify(ui.api.writes().map((w) => [w.me
 // what is not ours: airports, airlines, the people, TVs and files of the walks
 const { lists: LISTS } = make({});
 const NAMES = [...LISTS.AIRPORTS, ...LISTS.AIRLINES].flat().concat(LISTS.BOARD_LANGS.map((l) => l.label), [...NOT_SAID], 'fids.orionconnected.com/screen', 'https://www.youtube.com/watch?v=...').sort((a, b) => b.length - a.length);
+/** Every window closed, a TV window with picks not saved too (it asks first). */
+const shut = (ui) => { for (let n = 0; ui.panels() && n < 9; n++) { ui.key('Escape'); if (ui.has('answer-yes')) ui.click('answer-yes'); } assert.equal(ui.panels(), 0, 'every window closed'); };
+
 // longer keys first, so that a sentence is named before a word in it
 const KEYS = Object.keys(FR).filter((k) => FR[k] !== k).sort((a, b) => b.length - a.length);
 
@@ -306,7 +306,7 @@ both('Look, every card and what each says when it is wrong', {
 }, ['Greater Moncton', ...sets(9).map((s) => s.name), 'Evening', 'Set'], async (ui) => {
   await ui.enter('admin', ui.password);
   for (const id of ['size-0', 'size-2', 'numbers-1', 'airline-1', 'weather-1', 'icons-1', 'icons-2', 'icons-3', 'icons-0', 'floor-1']) if (ui.has(id)) ui.choose(id);
-  await ui.press('save-size');
+  await ui.press('save-rows');
   // the colours: a set, one with no name, a bad colour, a name taken, a new set
   ui.click('all-sets'); ui.choose('set-2'); ui.choose('set-10');
   for (const [part, v] of [['head', 'blue'], ['head', '#123456'], ['words', '#8abcea'], ['even', '#8abcea'], ['odd', '#c8102e']]) ui.pick('colour-' + part + '-code', v);
@@ -318,7 +318,7 @@ both('Look, every card and what each says when it is wrong', {
   ui.click('drop-0'); await ui.press('answer-yes');
   ui.click('drop-9'); ui.key('Escape');
   // the fonts, here and at many airports
-  ui.pick('font', 'possibility'); ui.pick('font', 'bricolage'); await ui.press('save-font');
+  ui.pick('font-face', 'Possibility'); ui.pick('font-face', 'AC Nord Text'); ui.pick('font', 'ac-nord-text-light'); ui.pick('font-face', 'Bricolage Grotesque'); ui.pick('font', 'bricolage-cond'); ui.pick('font', 'bricolage'); await ui.press('save-font');
   ui.click('many-fonts'); await ui.rest(); ui.click('tick-all'); ui.click('tick-none'); ui.tick('tick-YQM', true); ui.tick('tick-YHZ', true);
   ui.pick('many-font', 'ac-nord-display-bold'); ui.click('put-fonts'); await ui.press('answer-yes');
   ui.tick('tick-YUL', true); ui.click('put-fonts'); ui.click('answer-no');
@@ -402,11 +402,12 @@ both('Airport, its name and logo, and the dry dock', {
     watch: { YYC: { state: 'blocked', since: t0, noAuto: 'KEF-list' }, YEG: { state: 'error', since: t0 } }, partial: { YOW: { since: t0, dirs: { dep: {} } }, YFC: { since: t0, dirs: { arr: {} } }, YSJ: { since: t0, dirs: { dep: {}, arr: {} } } } } });
   await ui.enter('admin', ui.password);
   ui.breaks(null);
-  ui.type('name', 'Greater Moncton'); await ui.press('save-name');
   ui.choose('logo-size-2'); await ui.rest();
   ui.click('logo-pick'); ui.click('more-logos'); ui.type('logo-words', 'nothing like it'); ui.type('logo-words', 'Wordmark 2'); await ui.press('logo-0');
   ui.file('logo-file', 'notes.pdf', 'application/pdf'); ui.file('logo-file', 'new.png', 'image/png'); await ui.rest();
   ui.click('logo-remove'); ui.click('answer-no'); ui.click('logo-remove'); await ui.press('answer-yes');
+  // with no logo, the name
+  ui.type('name', 'Greater Moncton'); await ui.press('save-name');
   ui.click('dock'); await ui.press('answer-yes'); await ui.press('undock');
   await ui.press('undock-SYD');
 });
@@ -424,29 +425,38 @@ both('Screens, the list and the choices of each kind of TV', {
   }
 }, ['Pier end', 'Main hall', 'Belts', 'Desk one', 'Desk two', 'Away', 'Down under', 'Odd one', 'Blue gate', 'Desk look', '(gone)', 'Film', 'A playlist', 'Moncton', 'New hall', 'ABC234'], async (ui) => {
   await ui.enter('admin', ui.password);
-  for (const c of ['GATE44', 'HALL22', 'BAGS22', 'DESK22', 'DESK33', 'HFX222']) { ui.click('choices-' + c); await ui.rest(); }
+  for (const c of ['GATE44', 'HALL22', 'BAGS22', 'DESK22', 'DESK33', 'HFX222', 'WHAT22']) { ui.click('change-' + c); await ui.rest(); ui.key('Escape'); }
+  const change = async (c) => { ui.click('change-' + c); await ui.rest(); };
   // a gate: languages, how it stands, its blocks, its order, its background
-  ui.pick('langs-main-GATE44', 'fr'); ui.pick('langs-second-GATE44', 'en'); ui.choose('turned-GATE44-2'); await ui.press('save-choices-GATE44');
-  ui.click('block-down-aircraft-GATE44'); ui.click('block-up-map-GATE44'); ui.tick('block-media-GATE44', false); await ui.press('save-choices-GATE44');
-  for (const k of ['aircraft', 'map']) ui.tick('block-' + k + '-GATE44', false);
-  ui.click('save-choices-GATE44'); ui.click('undo-choices-GATE44');
-  ui.choose('bg-GATE44-1'); await ui.press('save-choices-GATE44');
-  ui.choose('bg-GATE44-3'); await ui.rest(); ui.click('save-choices-GATE44');
-  ui.click('bgpic-add-GATE44'); ui.type('bgpick-words', 'zzz'); ui.type('bgpick-words', ''); ui.click('bgpick-0'); await ui.press('save-choices-GATE44');
-  ui.click('bgpic-add-GATE44'); ui.click('bgpick-0'); ui.click('bgpic-up-1-GATE44'); await ui.press('save-choices-GATE44');
-  ui.click('bgpic-add-GATE44'); ui.key('Escape'); ui.click('bgpic-off-0-GATE44');
-  ui.pick('design-of-GATE44', ''); await ui.press('save-choices-GATE44');
-  // the others: arrivals only, a belt, a design
-  ui.choose('view-HALL22-2'); ui.choose('turned-HALL22-1'); await ui.press('save-choices-HALL22');
-  ui.type('belt-BAGS22', 'belt three'); ui.click('save-choices-BAGS22'); ui.type('belt-BAGS22', '3'); await ui.press('save-choices-BAGS22');
-  ui.pick('design-of-DESK22', 'desk'); await ui.press('save-choices-DESK22');
-  ui.pick('design-of-DESK33', ''); await ui.press('save-choices-DESK33');
+  await change('GATE44'); ui.pick('langs-main-GATE44', 'fr'); ui.pick('langs-second-GATE44', 'en'); ui.choose('turned-GATE44'); ui.click('save-screen'); ui.choose('turn-GATE44-2'); await ui.press('save-screen');
+  await change('GATE44'); ui.click('block-down-aircraft-GATE44'); ui.click('block-up-map-GATE44'); ui.tick('block-media-GATE44', false); await ui.press('save-screen');
+  await change('GATE44'); for (const k of ['aircraft', 'map']) ui.tick('block-' + k + '-GATE44', false);
+  // closing with something not saved asks first
+  ui.click('save-screen'); ui.click('cancel-screen'); ui.click('answer-no'); ui.key('Escape'); ui.key('Escape'); ui.key('Escape'); await ui.press('answer-yes');
+  await change('GATE44'); ui.choose('bg-GATE44-1'); await ui.press('save-screen');
+  await change('GATE44'); ui.click('bg-other-GATE44'); ui.choose('bg-GATE44-2'); await ui.rest(); ui.click('save-screen');
+  ui.click('bgpic-add-GATE44'); ui.type('bgpick-words', 'zzz'); ui.type('bgpick-words', ''); ui.click('bgpick-0'); await ui.press('save-screen');
+  await change('GATE44'); ui.click('bgpic-add-GATE44'); ui.click('bgpick-0'); ui.click('bgpic-up-1-GATE44'); await ui.press('save-screen');
+  await change('GATE44'); ui.click('bgpic-add-GATE44'); ui.key('Escape');
+  await change('GATE44'); ui.click('bgpic-off-0-GATE44'); ui.pick('design-of-GATE44', ''); await ui.press('save-screen');
+  // departures and arrivals: arrivals only, which flights, upright
+  await change('HALL22'); ui.choose('view-HALL22-2'); ui.choose('turn-HALL22-0'); await ui.press('save-screen');
+  await change('HALL22'); ui.pick('flights-HALL22', 'terminal'); ui.type('flights-terminal-HALL22', 'one two'); ui.click('save-screen'); ui.type('flights-terminal-HALL22', 'T3'); await ui.press('save-screen');
+  await change('HALL22'); ui.pick('flights-HALL22', 'airline'); ui.click('save-screen'); ui.find('flights-airline-HALL22', 'porter'); await ui.press('save-screen');
+  await change('HALL22'); ui.pick('flights-HALL22', 'region'); ui.pick('flights-region-HALL22', 'dom,trans'); await ui.press('save-screen');
+  await change('HALL22'); ui.pick('flights-HALL22', ''); await ui.press('save-screen');
+  // a belt, a design
+  await change('BAGS22'); ui.type('belt-BAGS22', 'belt three'); ui.click('save-screen'); ui.type('belt-BAGS22', '3'); await ui.press('save-screen');
+  await change('DESK22'); ui.pick('design-of-DESK22', 'desk'); await ui.press('save-screen');
+  await change('DESK33'); ui.pick('design-of-DESK33', ''); await ui.press('save-screen');
   // a new one, with everything that can be wrong
   ui.click('add-screen'); ui.click('save-screen'); ui.type('screen-code', 'gate44'); ui.click('save-screen'); ui.type('screen-code', 'abc234'); ui.click('save-screen'); ui.type('screen-name', 'New hall');
-  for (const n of [1, 2, 3, 1]) ui.choose('screen-board-' + n);
+  for (const n of [1, 2, 3, 4, 1]) ui.choose('screen-board-' + n);
   ui.type('screen-gate', 'one two'); ui.click('save-screen'); ui.type('screen-gate', '');
   ui.type('screen-airport', 'zzzz'); await ui.press('save-screen');
   ui.click('change-ABC234'); ui.type('screen-gate', 'b12'); await ui.press('save-screen');
+  // the air traffic screen, at the one airport that has it
+  ui.click('change-ABC234'); ui.choose('screen-board-4'); ui.choose('turned-ABC234'); ui.choose('turn-ABC234-1'); await ui.press('save-screen');
   ui.click('remove-ABC234'); ui.click('answer-no'); ui.click('remove-ABC234'); await ui.press('answer-yes');
   await ui.airport('YYC');
 });
@@ -455,54 +465,91 @@ both('Media, the library, the ads and the videos at the gates', {
   section: 'media', more: (put) => {
     const of = (id, type, label, more) => ({ id, type, category: 'ads', source: 'upload', r2Key: 'media-library/' + id, url: PICTURES + id + (type === 'video' ? '.mp4' : '.png'), sizeBytes: 5000, label, uploadedAt: 5, ...more });
     put('media-library', { items: [of('pic', 'image', NASTY), of('film', 'video', 'Film', { playback: { loop: false } }), of('town', 'video', 'Town', { playback: { to: ['YYZ'], duration: 30 }, uploadedAt: 0 }),
-      { id: 'list', type: 'video', category: 'ads', source: 'youtube', ytType: 'playlist', ytId: 'PL123', label: 'A playlist', uploadedAt: 3 }, { id: 'once', type: 'video', category: 'ads', source: 'youtube', ytType: 'playlist', ytId: 'PL124', label: 'Second list', playback: { loop: false }, uploadedAt: 3 },
+      { id: 'list', type: 'video', category: 'ads', source: 'youtube', ytType: 'playlist', ytId: 'PL123', label: 'A playlist', uploadedAt: 3 }, { id: 'once', type: 'video', category: 'ads', source: 'youtube', ytType: 'playlist', ytId: 'PL124', label: 'Second list', playback: { loop: false, duration: 20 }, uploadedAt: 3 },
       { id: 'tube', type: 'video', category: 'ads', source: 'youtube', ytType: 'video', ytId: 'abcDEF12345', label: 'One film', uploadedAt: 3 },
       { id: 'bad', type: 'image', category: 'ads', source: 'upload', url: 'javascript:alert(1)', label: 'Elsewhere', uploadedAt: 2 }, of('logo', 'image', 'Moncton', { category: 'airport-logo' }), of('tail', 'image', 'Fin', { category: 'airline-logo' }), of('none', 'image', '', { category: 'background' })] });
     put('airport:YUL', { logo: { url: PICTURES + 'logo.png', library_id: 'logo' } });
-    put('media-assignments', { airlines: { AC: { videos: { mode: 'rotate', itemIds: ['film', 'list', 'gone'], primaryId: 'film' }, images: { mode: 'single', itemIds: ['pic'], primaryId: 'pic' } }, PD: { videos: { mode: 'rotate', itemIds: ['gone'], primaryId: null }, images: { mode: 'rotate', itemIds: ['pic', 'bad'], primaryId: 'pic' } } } });
+    put('screens', { v: 1, screens: { GATE44: { name: 'Blue gate', airport: 'YQM', board: 'gids', gate: '4', choices: { bg: { mode: 'custom', pics: ['pic'] } } } } });
+    put('media-assignments', { airlines: { AC: { videos: { mode: 'rotate', itemIds: ['film', 'list', 'gone'], primaryId: 'film' }, images: { mode: 'single', itemIds: ['pic', 'bad'], primaryId: 'pic' } }, PD: { videos: { mode: 'rotate', itemIds: ['gone'], primaryId: null }, images: { mode: 'rotate', itemIds: ['pic', 'bad'], primaryId: 'pic' } } } });
   }
-}, ['Film', 'Town', 'A playlist', 'Second list', 'One film', 'Elsewhere', 'Moncton', 'Fin', 'Winter sale', 'winter sale', 'winter_sale.png', 'notes.txt', 'notes', 'badge.svg', 'badge', 'Talk', 'CUN', 'fin.svg', 'fin', 'back.png', 'back', 'port.png', 'port'], async (ui) => {
+}, ['Film', 'Town', 'A playlist', 'Second list', 'One film', 'Elsewhere', 'Moncton', 'Fin', 'Winter sale', 'winter sale', 'winter_sale.png', 'notes.txt', 'notes', 'badge.svg', 'badge', 'Talk', 'CUN', 'fin.svg', 'fin', 'back.png', 'back', 'port.png', 'port', 'Harbour at dawn', 'Blue gate', 'Bay view'], async (ui) => {
   await ui.enter('admin', ui.password);
+  // the list of TVs read once, for the pictures they have as a background
+  ui.click('nav-screens'); await ui.rest(); ui.click('nav-media'); await ui.rest();
   ui.choose('videos-3'); await ui.press('save-videos');
   for (const n of [1, 2, 3, 4, 0]) ui.choose('kind-' + n);
   ui.type('library-words', 'zzz'); ui.type('library-words', '');
-  // an item: its name, its time, its loop, its flights, and deleting it
+  // an item: its name, what it is for, how it plays and sits, its flights, and deleting it
+  // (the airline logos of the airport cannot be read the first time)
+  ui.breaks('GET', '/api/airline-override/', { status: 500, error: 'x' });
   for (const id of ['film', 'town', 'list', 'once', 'tube', 'bad', 'logo', 'tail', 'none']) { ui.click('item-' + id); ui.key('Escape'); }
+  await ui.rest(); ui.breaks(null);
   ui.click('item-pic'); ui.type('item-name', ' '); ui.click('save-item'); ui.type('item-name', 'Winter sale'); await ui.press('save-item');
-  ui.type('item-seconds', 'ten'); ui.click('save-playback'); ui.type('item-seconds', '12'); await ui.press('save-playback'); ui.type('item-seconds', ''); await ui.press('save-playback'); ui.key('Escape');
-  ui.click('item-film'); ui.choose('item-loop-0'); await ui.press('save-playback'); ui.choose('item-loop-1'); ui.type('item-seconds', '20'); await ui.press('save-playback');
-  ui.choose('item-flights-1'); ui.click('save-flights'); ui.find('flights-find', 'yqm'); ui.find('flights-find', 'cun'); ui.type('flights-find', 'nowhere'); await ui.press('save-flights');
-  ui.choose('item-flights-0'); await ui.press('save-flights'); ui.key('Escape');
+  ui.type('item-seconds', 'ten'); ui.click('save-item'); ui.type('item-seconds', '12'); await ui.press('save-item'); ui.type('item-seconds', ''); await ui.press('save-item');
+  ui.choose('item-fit-1'); ui.choose('item-pos-0'); await ui.press('save-item'); ui.choose('item-fit-0'); await ui.press('save-item'); ui.key('Escape');
+  ui.click('item-film'); ui.choose('item-loop-0'); ui.type('item-seconds', '20'); await ui.press('save-item'); ui.choose('item-loop-1'); await ui.press('save-item');
+  ui.choose('item-flights-1'); ui.click('save-item'); ui.find('flights-find', 'yqm'); ui.find('flights-find', 'cun'); ui.type('flights-find', 'nowhere'); await ui.press('save-item');
+  ui.choose('item-flights-0'); await ui.press('save-item'); ui.key('Escape');
+  ui.click('item-none'); ui.choose('item-kind-2'); ui.click('save-item'); ui.type('item-name', 'Bay view'); await ui.press('save-item'); ui.choose('item-kind-3'); await ui.press('save-item'); ui.key('Escape');
   ui.click('item-film'); ui.click('delete-item'); ui.key('Escape');
+  ui.click('item-pic'); ui.click('delete-item'); ui.key('Escape');
   ui.click('item-logo'); ui.click('delete-item'); ui.key('Escape');
-  ui.click('item-tail'); ui.click('delete-item'); await ui.press('answer-yes');
+  // an airline logo stands for an airline at the gates of the airport at the top
+  ui.click('item-tail'); await ui.rest(); await ui.press('stands-again');
+  // a change that fails after its window closed is said on the line of the library
+  ui.breaks('PUT', '/api/airline-override/', { status: 500, error: 'x' }); ui.find('stands-find', 'porter'); ui.key('Escape'); await ui.rest(); ui.breaks(null);
+  ui.click('item-tail'); await ui.rest(); ui.find('stands-find', 'porter'); await ui.rest(); await ui.press('stands-off-PD');
+  ui.click('delete-item'); await ui.press('answer-yes');
   // a file of each kind, and what is wrong with it
   ui.click('add-file'); ui.click('upload');
   for (const n of [1, 2, 3, 0]) { ui.choose('file-kind-' + n); ui.file('file', 'notes.txt', 'text/plain'); ui.click('upload'); }
   ui.file('file', 'badge.svg', 'image/svg+xml', SVG); ui.file('file', 'port.png', 'image/png', new Uint8Array(0)); ui.file('file', 'winter_sale.png', 'image/png', new Uint8Array(6 * 1048576 + 40));
   ui.type('file-name', ''); ui.file('file', 'winter_sale.png', 'image/png'); await ui.press('upload');
+  // a logo of each kind, and what to do with it next
+  for (const [n, name, type, bytes] of [[2, 'fin.svg', 'image/svg+xml', SVG], [1, 'back.png', 'image/png', PNG_BYTES]]) {
+    if (ui.panels()) ui.key('Escape');
+    ui.click('add-file'); ui.choose('file-kind-' + n); ui.file('file', name, type, bytes); await ui.press('upload');
+  }
   ui.click('add-youtube'); ui.type('youtube-address', 'here'); ui.click('add-it'); ui.type('youtube-address', 'https://www.youtube.com/watch?list=RDabcDEF12345xyzQQ'); ui.click('add-it');
   ui.type('youtube-address', 'https://youtu.be/abcDEF12345'); ui.click('add-it'); ui.type('youtube-name', 'Talk'); await ui.press('add-it'); if (ui.panels()) ui.key('Escape');
   // the ads of an airline
   ui.click('ads-AC'); ui.choose('ads-mode-videos-1'); await ui.rest(); ui.choose('ads-mode-images-0'); await ui.rest();
-  await ui.press('ad-main-1'); await ui.press('ad-down-0'); await ui.press('ad-up-1'); ui.click('ad-off-0'); await ui.press('answer-yes');
+  // one ad only folds the others away; the order is for ads that take turns
+  ui.click('ads-others-videos'); await ui.press('ad-main-1'); ui.click('ads-others-videos'); ui.choose('ads-mode-videos-0'); await ui.rest();
+  await ui.press('ad-down-0'); await ui.press('ad-up-1'); ui.click('ad-off-0'); await ui.press('answer-yes');
   ui.click('add-ads'); ui.type('ads-words', 'zzz'); ui.type('ads-words', ''); ui.choose('ad-town'); await ui.press('ads-go');
   ui.click('ads-PD'); ui.click('ad-off-0'); await ui.press('answer-yes');
   ui.type('ads-airline', 'zzzz'); ui.key('Escape'); ui.find('ads-airline', 'WS'); await ui.rest();
+  // the list for every airline
+  ui.click('ads-every'); ui.click('add-ads'); ui.choose('ad-town'); ui.choose('ad-once'); ui.choose('ad-list'); await ui.press('ads-go'); ui.click('ad-off-0'); await ui.press('answer-yes');
+  ui.click('item-list'); ui.type('item-seconds', '20'); await ui.press('save-item'); ui.key('Escape');
+  // stock pictures: found, more of them, one added, a video, and the server without them
+  const found = (from) => ({ status: 200, body: { resources: [{ id: from, title: 'Harbour at dawn', thumbnailUrl: 'https://static.vecteezy.com/t/' + from + '.jpg' }, { id: from + 1, title: '', thumbnailUrl: 'https://elsewhere.example/x.jpg' }], lastPage: 2 } });
+  ui.click('add-stock'); ui.click('stock-go');
+  ui.breaks('GET', '/api/vecteezy/search', found(5)); ui.type('stock-words', 'harbour'); await ui.press('stock-go'); ui.breaks('GET', '/api/vecteezy/search', found(7)); await ui.press('stock-more');
+  ui.choose('stock-for-3');
+  const made = { id: 'harbour', type: 'image', category: 'background', source: 'vecteezy', url: PICTURES + 'harbour.jpg', label: 'Harbour at dawn', uploadedAt: 9 };
+  ui.breaks('POST', '/api/vecteezy/import', { status: 200, body: { success: true, item: made, library: { items: [...JSON.parse(JSON.stringify(ui.api.kept('media-library').items)), made] } } }); await ui.press('stock-add-0');
+  ui.breaks('GET', '/api/vecteezy/search', found(9)); ui.choose('stock-kind-2'); await ui.rest();
+  ui.breaks(null); await ui.press('stock-add-1'); await ui.press('stock-go');
+  ui.breaks('GET', '/api/vecteezy/search', { status: 200, body: { resources: [], lastPage: 1 } }); await ui.press('stock-go');
+  ui.breaks('GET', '/api/vecteezy/search', found(11)); await ui.press('stock-go');
+  ui.breaks('GET', '/api/vecteezy/search', { status: 500, error: 'x' }); await ui.press('stock-go');
+  ui.breaks('POST', '/api/vecteezy/import', { status: 500, error: 'x' }); ui.click('stock-add-0'); ui.key('Escape'); await ui.rest(); ui.breaks(null);
 });
 
 both('People, adding, a role, airports, a password, removing', {
   section: 'people', more: (put, person) => put('user:yqm.manager', { ...JSON.parse(person('operator', 'Night shift')), airports: ['YQM'] })
 }, ['Desk', 'Night shift', 'yqm.manager', 'gate.two', 'Gate two'], async (ui) => {
   await ui.enter('admin', ui.password);
-  ui.click('add-person'); ui.type('person-name', 'no spaces here'); ui.click('save-person'); ui.type('person-name', 'desk'); ui.click('save-person');
+  ui.click('add-person'); ui.choose('person-role-1'); ui.choose('person-role-0'); ui.type('person-name', 'no spaces here'); ui.click('save-person'); ui.type('person-name', 'desk'); ui.click('save-person');
   ui.type('person-name', 'gate.two'); ui.type('person-shown', 'Gate two'); ui.click('save-person');
   for (const bad of ['x'.repeat(201), ' ' + SECRET]) { ui.type('pass-1', bad); ui.type('pass-2', bad); ui.click('save-person'); }
   ui.click('pass-show'); ui.click('pass-show');
-  ui.type('pass-1', SECRET); ui.type('pass-2', SECRET + '1'); ui.click('save-person'); ui.type('pass-2', SECRET); ui.choose('person-role-1'); await ui.press('save-person');
-  for (const [id, n] of [['desk', 0], ['desk', 2], ['lobby', 1]]) { ui.choose('role-' + id + '-' + n); await ui.press('save-role-' + id); }
-  ui.click('airports-yqm.manager'); ui.find('airports-find', 'yhz'); await ui.press('save-airports');
-  ui.click('airports-yqm.manager'); ui.click('airport-off-YQM'); ui.click('airport-off-YHZ'); await ui.press('save-airports');
+  ui.type('pass-1', SECRET); ui.type('pass-2', SECRET + '1'); ui.click('save-person'); ui.type('pass-2', SECRET); ui.choose('person-role-1'); ui.find('airports-find', 'yqm'); ui.click('airport-off-YQM'); ui.find('airports-find', 'yhz'); await ui.press('save-person');
+  for (const [id, n] of [['desk', 0], ['desk', 2], ['lobby', 1]]) { ui.click('role-' + id); ui.choose('role-of-' + id + '-' + n); await ui.press('save-role'); }
+  ui.click('role-yqm.manager'); ui.find('airports-find', 'yhz'); await ui.press('save-role');
+  ui.click('role-yqm.manager'); ui.click('airport-off-YQM'); ui.click('airport-off-YHZ'); await ui.press('save-role');
   ui.click('password-desk'); ui.type('pass-1', SECRET + '2'); ui.type('pass-2', SECRET + '2'); await ui.press('save-password');
   ui.click('password-admin'); ui.type('pass-1', SECRET + '3'); ui.type('pass-2', SECRET + '3'); await ui.press('save-password');
   ui.click('remove-person-lobby'); ui.click('answer-no'); ui.click('remove-person-lobby'); await ui.press('answer-yes');
@@ -516,9 +563,9 @@ both('signing in and out, and leaving with something not saved', { section: 'loo
   ui.click('nav-open'); ui.key('Escape');
   ui.choose('size-2'); ui.click('back-to-board'); ui.click('answer-no'); ui.click('sign-out'); ui.click('answer-no');
   // signed out by the server while it saves: the change waits behind the sign-in
-  ui.breaks('PUT', '/api/airport-config/', { status: 401, error: 'x' }); await ui.press('save-size'); ui.breaks(null);
+  ui.breaks('PUT', '/api/airport-config/', { status: 401, error: 'x' }); await ui.press('save-rows'); ui.breaks(null);
   ui.click('signin-back'); ui.click('signin-stay'); await ui.enter('admin', ui.password);
-  ui.choose('numbers-1'); ui.breaks('PUT', '/api/airport-config/', { status: 401, error: 'x' }); ui.click('save-numbers'); await ui.rest(); ui.breaks(null);
+  ui.choose('numbers-1'); ui.breaks('PUT', '/api/airport-config/', { status: 401, error: 'x' }); ui.click('save-rows'); await ui.rest(); ui.breaks(null);
   await ui.enter('desk', ui.password);
   ui.store.set('settings_session', 'null'); ui.fire('storage', { key: 'settings_session' }); ui.look();
   await ui.enter('admin', ui.password); ui.click('sign-out'); ui.look();
@@ -532,19 +579,27 @@ both('what a Manager and a User see', {
   }
 }, ['Greater Moncton', 'Night shift', 'Day shift', 'Away', 'Main hall', 'Film', 'A playlist', 'Elsewhere', 'Moncton'], async (ui) => {
   for (const who of ['yqm.manager', 'nowhere', 'lobby']) {
+    // (a list from the server with a TV of an airport the Manager does not have)
+    if (who === 'yqm.manager') ui.breaks('GET', '/api/screens', { status: 200, body: { screens: { HFX222: { name: 'Away', airport: 'YHZ', board: 'bids', gate: '' }, HALL22: { name: 'Main hall', airport: 'YQM', board: 'fids', gate: '' } } } });
     await ui.enter(who, ui.password);
-    for (const s of ['airport', 'screens', 'media', 'design', 'people', 'look']) { ui.click('nav-' + s); await ui.rest(); }
+    // a Manager with no airport has no screens either
+    assert.ok(!ui.has('nav-people') && ui.has('nav-screens') === (who === 'yqm.manager'), who);
+    for (const s of ['airport', 'screens', 'media', 'look']) if (ui.has('nav-' + s)) { ui.click('nav-' + s); await ui.rest(); }
     if (who === 'yqm.manager') {
+      ui.click('nav-screens'); ui.click('change-HFX222'); await ui.rest(); ui.key('Escape'); ui.breaks(null);
       await ui.airport('YHZ'); for (const s of ['airport', 'screens', 'media']) { ui.click('nav-' + s); await ui.rest(); }
-      ui.click('nav-screens'); ui.click('choices-HALL22'); await ui.airport('YQM');
+      ui.click('nav-screens'); await ui.rest(); ui.click('change-HALL22'); ui.key('Escape'); await ui.airport('YQM');
       // a TV that went to another airport since
       ui.breaks('PUT', '/api/screens/', { status: 403, error: 'x' });
-      if (!ui.has('turned-HALL22-1')) ui.click('choices-HALL22');
-      ui.choose('turned-HALL22-1'); await ui.press('save-choices-HALL22'); ui.click('undo-choices-HALL22');
-      ui.click('change-HALL22'); ui.type('screen-name', 'Away'); await ui.press('save-screen'); ui.key('Escape'); ui.breaks(null);
+      ui.click('change-HALL22'); ui.choose('turned-HALL22'); ui.choose('turn-HALL22-1'); await ui.press('save-screen'); ui.key('Escape'); await ui.press('answer-yes');
+      ui.click('change-HALL22'); ui.type('screen-name', 'Away'); await ui.press('save-screen'); ui.key('Escape'); ui.click('answer-yes'); ui.breaks(null);
     }
     ui.click('sign-out'); if (ui.has('answer-yes')) ui.click('answer-yes');
   }
+});
+
+both('the Design section, at the address an old link has', { section: 'design' }, [], async (ui) => {
+  await ui.enter('admin', ui.password);
 });
 
 both('what the page says when the server does not answer, or does not keep a change', { section: 'look' }, ['Film', 'A playlist', 'Elsewhere', 'Moncton', 'the name is not one we take', 'Max 5MB'], async (ui) => {
@@ -555,12 +610,12 @@ both('what the page says when the server does not answer, or does not keep a cha
   }
   ui.breaks(null); ui.click('nav-airport'); await ui.rest(); ui.click('nav-look'); await ui.rest();
   for (const what of ['offline', { status: 500, error: 'x' }, { status: 403, error: 'x' }, { status: 404, error: 'x' }, { status: 413, error: 'Max 5MB' }, { status: 415, error: 'the name is not one we take' }, { status: 400, error: 'the name is not one we take' }, { status: 400, body: {} }, { status: 200, body: { success: true, config: {} } }]) {
-    ui.breaks('PUT', '/api/airport-config/', what); ui.choose('size-2'); await ui.press('save-size');
+    ui.breaks('PUT', '/api/airport-config/', what); ui.choose('size-2'); await ui.press('save-rows');
   }
-  ui.breaks(null); ui.click('back-size');
+  ui.breaks(null); ui.click('back-rows');
   // the server keeps a change and then cannot be read
-  ui.click('nav-people'); await ui.rest(); ui.breaks('GET', '/auth/users', { status: 500, error: 'x' }); ui.choose('role-desk-0'); await ui.press('save-role-desk');
-  ui.breaks('PUT', '/auth/users/', { status: 409, error: 'x' }); ui.choose('role-desk-1'); if (ui.has('save-role-desk')) await ui.press('save-role-desk'); ui.breaks(null);
+  ui.click('nav-people'); await ui.rest(); ui.breaks('GET', '/auth/users', { status: 500, error: 'x' }); ui.click('role-desk'); ui.choose('role-of-desk-0'); await ui.press('save-role');
+  ui.breaks('PUT', '/auth/users/', { status: 409, error: 'x' }); if (!ui.has('save-role')) ui.click('role-desk'); ui.choose('role-of-desk-1'); await ui.press('save-role'); ui.breaks(null); ui.key('Escape');
   // the fonts: some airports answer, some do not
   ui.click('nav-look'); await ui.rest(); ui.click('many-fonts'); await ui.rest(); ui.tick('tick-YHZ', true);
   ui.breaks('POST', '/api/bulk-font', { status: 200, body: { results: [{ code: 'YQM', ok: true, to: 'bricolage' }], undo: {} } }); ui.pick('many-font', 'bricolage'); ui.click('put-fonts'); await ui.press('answer-yes');
@@ -585,7 +640,7 @@ both('an airport, a library and a list with nothing in them yet', {
   for (const s of ['airport', 'screens', 'media', 'people']) { ui.click('nav-' + s); await ui.rest(); }
   ui.click('nav-airport'); await ui.rest(); ui.click('logo-pick'); ui.key('Escape');
   ui.click('nav-screens'); await ui.rest(); ui.click('add-screen'); ui.type('screen-code', 'desk22'); ui.type('screen-name', 'Desk one'); ui.choose('screen-board-3'); await ui.press('save-screen');
-  ui.click('choices-DESK22'); await ui.rest();
+  ui.click('change-DESK22'); await ui.rest(); ui.key('Escape');
   // the first of its kind in the library, then in use, then gone
   ui.click('nav-media'); await ui.rest(); ui.click('add-youtube'); ui.type('youtube-address', 'https://youtu.be/abcDEF12345'); ui.type('youtube-name', 'One film'); await ui.press('add-it');
 });
@@ -596,11 +651,11 @@ both('a change that waits, or fails out of sight', {
   section: 'media', more: (put) => put('media-library', { items: [{ id: 'film', type: 'video', category: 'ads', source: 'upload', url: PICTURES + 'film.mp4', label: 'Film', uploadedAt: 4 }, { id: 'logo', type: 'image', category: 'airport-logo', source: 'upload', url: PICTURES + 'logo.png', label: 'Moncton', uploadedAt: 1 }] })
 }, ['Film', 'Moncton', 'Other', 'One film', 'A list', 'winter sale', 'winter_sale.png', 'New hall', 'ABC234', 'Desk', 'gate.two', 'Gate two'], async (ui) => {
   await ui.enter('admin', ui.password);
-  const late = async (id, close = true) => { ui.click(id); if (close) while (ui.panels()) ui.key('Escape'); await ui.rest(); };
+  const late = async (id, close = true) => { ui.click(id); if (close) shut(ui); await ui.rest(); };
   ui.breaks('PATCH', '/api/media-library/', 'offline');
   ui.click('item-film'); ui.type('item-name', 'Other'); await late('save-item');
-  ui.click('item-film'); ui.type('item-seconds', '20'); await late('save-playback');
-  ui.click('item-film'); ui.choose('item-flights-1'); ui.find('flights-find', 'yqm'); await late('save-flights');
+  ui.click('item-film'); ui.type('item-seconds', '20'); await late('save-item');
+  ui.click('item-film'); ui.choose('item-flights-1'); ui.find('flights-find', 'yqm'); await late('save-item');
   ui.breaks('POST', '/api/media-library/', { status: 403, error: 'x' });
   ui.click('add-file'); ui.file('file', 'winter_sale.png', 'image/png'); await late('upload');
   for (const [address, name] of [['https://youtu.be/abcDEF12345', 'One film'], ['https://www.youtube.com/playlist?list=PLabcdefghij0123456789', 'A list']]) { ui.click('add-youtube'); ui.type('youtube-address', address); ui.type('youtube-name', name); await late('add-it'); }
@@ -610,19 +665,19 @@ both('a change that waits, or fails out of sight', {
   // people: the server has the last word on a password, a name, the last Admin
   ui.click('nav-people'); await ui.rest();
   for (const problem of ['password-short', 'password-long', 'password-spaces']) { ui.breaks('PUT', '/auth/users/', { status: 400, body: { error: 'x', problem } }); ui.click('password-desk'); ui.type('pass-1', SECRET); ui.type('pass-2', SECRET); await late('save-password', false); ui.key('Escape'); }
-  ui.breaks('PUT', '/auth/users/', { status: 409, error: 'x' }); ui.choose('role-desk-2'); await ui.press('save-role-desk');
+  ui.breaks('PUT', '/auth/users/', { status: 409, error: 'x' }); ui.click('role-desk'); ui.choose('role-of-desk-2'); await ui.press('save-role'); ui.key('Escape');
   ui.breaks('DELETE', '/auth/users/', { status: 409, error: 'x' }); ui.click('remove-person-desk'); await ui.press('answer-yes');
   ui.breaks('POST', '/auth/users', { status: 409, error: 'x' }); ui.click('add-person'); ui.type('person-name', 'gate.two'); ui.type('person-shown', 'Gate two'); ui.type('pass-1', SECRET); ui.type('pass-2', SECRET); await late('save-person');
   // two changes refused while signed out, and a password, which never waits
   ui.breaks('PUT', '/', { status: 401, error: 'x' }); ui.click('password-admin'); ui.type('pass-1', SECRET); ui.type('pass-2', SECRET); await late('save-password'); ui.breaks(null); await ui.enter('admin', ui.password);
   ui.click('nav-screens'); await ui.rest(); ui.click('add-screen'); ui.type('screen-code', 'abc234'); ui.type('screen-name', 'New hall'); ui.breaks('PUT', '/', { status: 500, error: 'x' }); await late('save-screen'); ui.breaks(null);
-  ui.click('nav-look'); await ui.rest(); ui.choose('size-2'); ui.choose('numbers-1'); ui.breaks('PUT', '/', { status: 401, error: 'x' }); ui.click('save-size'); ui.click('save-numbers'); await ui.rest(); ui.breaks(null);
+  ui.click('nav-look'); await ui.rest(); ui.choose('size-2'); ui.choose('icons-1'); ui.breaks('PUT', '/', { status: 401, error: 'x' }); ui.click('save-rows'); ui.click('save-icons'); await ui.rest(); ui.breaks(null);
   await ui.enter('admin', ui.password); await ui.rest();
 });
 
 // The refusals our own server writes, word for word (the next test takes them
 // from its code), and one it does not write, which stays as it came.
-both('a file or an airport refused in the fixed words of our own server', { section: 'airport' }, ['the name is not one we take'], async (ui) => {
+both('a file or an airport refused in the fixed words of our own server', { section: 'airport', more: (put) => put('airport:YQM', {}) }, ['the name is not one we take'], async (ui) => {
   ui.breaks('GET', '/api/dry-dock', { status: 200, body: { docked: [], auto: [], autoInfo: {}, watch: { YQM: { state: 'error', since: '2026-10-05T02:37:00Z', noAuto: LISTS.SERVER_SAYS[0] } }, partial: {} } });
   await ui.enter('admin', ui.password); ui.breaks(null);
   const whole = LISTS.SERVER_SAYS.filter((t) => !t.includes('{what}')), open_ = LISTS.SERVER_SAYS.filter((t) => t.includes('{what}'));
@@ -712,10 +767,10 @@ test('an airport has its French name in French: the one the homepage has, in eve
   ui.type('airport', 'quebec city'); ui.key('Enter', ui.$('airport')); await ui.settled();
   assert.equal(ui.$('airport').value, 'Québec (YQB)');
   assert.equal(ui.doc.title, 'Apparence, Québec (YQB) - Paramètres');
-  ui.choose('size-2'); ui.click('save-size');
-  await ui.line('size', /à Québec \(YQB\)/);
+  ui.choose('size-2'); ui.click('save-rows');
+  await ui.line('rows', /à Québec \(YQB\)/);
   ui.click('speak-en');
-  assert.equal(ui.text('line-size'), 'Saved for the departures and arrivals boards at Québec City (YQB). Screens change within 2 minutes.', 'the name follows the language too');
+  assert.equal(ui.text('line-rows'), 'Saved for the departures and arrivals boards at Québec City (YQB). Screens change within 2 minutes.', 'the name follows the language too');
   send(ui.$('airport'), 'click'); ui.type('airport', 'philadelphie'); assert.equal(options()[0], 'PhiladelphiaPHL'); ui.key('Escape');
   // what is sent for every airport is in one order, whatever the list looks like
   const sent = [];
@@ -788,7 +843,7 @@ test('on the sign-in box, the name, the password, the message and the tick stay'
   assert.deepEqual([ui.$('signin-name').value, ui.$('signin-pass').value], ['admin', SECRET]);
   // a change that waits for the sign-in
   await ui.signIn('admin'); await ui.until(() => ui.has('size-2'), 'the look');
-  ui.choose('size-2'); ui.api.breaks((m) => (m === 'PUT' ? { status: 401, error: 'x' } : null)); ui.click('save-size'); await ui.settled(); ui.api.breaks(null);
+  ui.choose('size-2'); ui.api.breaks((m) => (m === 'PUT' ? { status: 401, error: 'x' } : null)); ui.click('save-rows'); await ui.settled(); ui.api.breaks(null);
   ui.$('signin-again').checked = false;
   ui.click('speak-en');
   assert.equal(ui.$('signin-again').checked, false);
@@ -800,7 +855,7 @@ test('on the sign-in box, the name, the password, the message and the tick stay'
   ui.click('speak-fr'); assert.equal(ui.text('signin-ask'), 'Quitter sans enregistrer?');
   assert.equal(ui.doc.title, 'Connexion - Paramètres', 'the name of the tab follows on that question too');
   ui.click('signin-stay');
-  await ui.signIn('admin'); await ui.line('size', /^Enregistré pour les tableaux des départs et des arrivées à Moncton \(YQM\)\. Les écrans changent en moins de 2 minutes\.$/);
+  await ui.signIn('admin'); await ui.line('rows', /^Enregistré pour les tableaux des départs et des arrivées à Moncton \(YQM\)\. Les écrans changent en moins de 2 minutes\.$/);
   assert.equal(ui.api.kept('airport:YQM').logoSize, 'large', 'sent again, and kept');
 });
 
@@ -812,25 +867,26 @@ test('a change of language loses nothing: the section, the airport, the picks, w
   ui.click('speak-fr');
   assert.equal(lang(ui), 'fr'); assert.equal(ui.doc.title, 'Apparence, Halifax (YHZ) - Paramètres');
   assert.match(ui.words(), /^Apparence\u00A0: tous les tableaux à Halifax/);
-  assert.ok(ui.$('size-2').checked && ui.has('save-size') && ui.text('way-title') === fr('My own colours'));
+  assert.ok(ui.$('size-2').checked && ui.has('save-rows') && ui.text('way-title') === fr('My own colours'));
   assert.equal(ui.$('set-name').value, 'Evening');
   assert.equal(ui.$('airport').value, 'Halifax (YHZ)');
   assert.equal(ui.panels(), 0, 'nothing is lost, so nothing is asked');
   assert.equal(ui.doc.activeElement.id, 'speak-fr');
   assert.equal(ui.api.sent.length, before, 'and the server is not asked again');
-  await ui.settled(); ui.click('save-size');
-  await ui.line('size', /^Enregistré/);
+  await ui.settled(); ui.click('save-rows');
+  await ui.line('rows', /^Enregistré/);
   assert.match(ui.text('announcer'), /^Enregistré/, 'read out when it is saved');
   ui.click('speak-en');
   assert.equal(ui.text('announcer'), '', 'and not left in French for a page that is in English');
-  assert.equal(ui.text('line-size'), 'Saved for the departures and arrivals boards at Halifax (YHZ). Screens change within 2 minutes.', 'a line on the page follows');
+  assert.equal(ui.text('line-rows'), 'Saved for the departures and arrivals boards at Halifax (YHZ). Screens change within 2 minutes.', 'a line on the page follows');
   // a name typed, a role picked, the choices of a TV open
   ui.click('nav-airport'); await ui.until(() => ui.has('name'), 'the name'); ui.type('name', 'Stanfield'); ui.click('speak-fr');
   assert.equal(ui.$('name').value, 'Stanfield'); assert.equal(ui.text('name-not-yet'), 'Pas encore enregistré');
-  ui.click('nav-people'); await ui.until(() => ui.has('role-desk-0'), 'the people'); ui.choose('role-desk-0'); ui.click('speak-en');
-  assert.ok(ui.has('save-role-desk')); assert.equal(ui.text('role-not-yet-desk'), 'Not saved yet');
-  ui.click('nav-screens'); await ui.until(() => ui.has('choices-GATE44'), 'the screens'); ui.click('choices-GATE44'); ui.choose('turned-GATE44-2'); ui.click('speak-fr');
-  assert.ok(ui.$('turned-GATE44-2').checked && ui.has('save-choices-GATE44')); assert.equal(ui.text('save-choices-GATE44'), 'Enregistrer les choix');
+  ui.click('nav-people'); await ui.until(() => ui.has('role-desk'), 'the people'); ui.click('role-desk'); ui.choose('role-of-desk-0'); ui.click('speak-en');
+  assert.ok(ui.$('role-of-desk-0').checked && ui.has('save-role')); assert.equal(ui.text('save-role'), 'Save'); ui.key('Escape');
+  ui.click('nav-screens'); await ui.until(() => ui.has('change-GATE44'), 'the screens'); ui.click('change-GATE44'); ui.choose('turned-GATE44'); ui.choose('turn-GATE44-2'); ui.click('speak-fr');
+  assert.ok(ui.$('turned-GATE44').checked && ui.$('turn-GATE44-2').checked && ui.has('save-screen')); assert.equal(ui.text('save-screen'), 'Enregistrer');
+  ui.key('Escape'); assert.equal(ui.text('answer-yes'), 'Fermer sans enregistrer'); ui.click('answer-yes');
   // a search in the library
   ui.click('nav-media'); await ui.until(() => ui.has('library-words'), 'the library'); ui.type('library-words', 'film'); ui.click('speak-en');
   assert.equal(ui.$('library-words').value, 'film'); assert.ok(ui.has('item-film') && !ui.has('item-pic'));
@@ -893,14 +949,14 @@ test('a name that is also a word of the page is never translated', async () => {
   ui.click('nav-look'); await ui.until(() => ui.has('set-0'), 'the sets'); assert.match(ui.words(), /Remove/);
   ui.click('nav-airport'); await ui.until(() => ui.has('name'), 'the name'); assert.equal(ui.$('name').value, 'Arrivals only');
   ui.click('nav-media'); await ui.until(() => ui.has('item-pic'), 'the library'); assert.match(ui.text('item-pic'), /^Save/);
-  ui.click('nav-people'); await ui.until(() => ui.has('role-desk-0'), 'the people'); assert.match(ui.words(), /Sign out/);
+  ui.click('nav-people'); await ui.until(() => ui.has('role-desk'), 'the people'); assert.match(ui.words(), /Sign out/);
 });
 
 test('a TV with no name is sent with the name it always was', async () => {
   for (const language of ['en-CA', 'fr-CA']) {
     const ui = await open({ language, section: 'screens', more: (put) => put('screens', { v: 1, screens: { GATE44: { name: '', airport: 'YQM', board: 'gids', gate: '4' } } }) });
     assert.match(ui.words(), language === 'fr-CA' ? /Sans nom/ : /No name/);
-    ui.click('choices-GATE44'); ui.choose('turned-GATE44-2'); ui.click('save-choices-GATE44'); await ui.settled();
+    ui.click('change-GATE44'); ui.choose('turned-GATE44'); ui.choose('turn-GATE44-2'); ui.click('save-screen'); await ui.settled();
     assert.equal(ui.api.writes()[0].body.name, 'No name', language);
   }
 });
@@ -911,7 +967,7 @@ test('a TV with no name has an empty field for it, not our words for no name', a
     ui.click('change-GATE44'); assert.equal(ui.$('screen-name').value, '', language);
     ui.type('screen-name', 'Hall'); ui.click('save-screen'); await ui.settled();
     assert.equal(ui.api.writes()[0].body.name, 'Hall', language);
-    while (ui.panels()) ui.key('Escape');
+    shut(ui);
     ui.click('change-GATE55'); assert.equal(ui.$('screen-name').value, 'Pier', 'a name there is stays in it');
   }
 });
@@ -936,9 +992,9 @@ test('who is signed in, the name and the role, is never cut short in the bar', (
 test('a sentence with no French yet is shown in English, never blank and never half of it', async () => {
   const some = { ...FR }; delete some['Row size']; delete some['Saved for {where}. {when}'];
   const ui = await open({ language: 'fr-CA', french: some });
-  assert.match(ui.text('card-size'), /^Row size/);
-  ui.choose('size-2'); ui.click('save-size');
-  assert.equal(await ui.line('size', /^Saved/), 'Saved for les tableaux des départs et des arrivées à Moncton (YQM). Les écrans changent en moins de 2 minutes.');
+  assert.match(ui.text('part-size'), /^Row size/);
+  ui.choose('size-2'); ui.click('save-rows');
+  assert.equal(await ui.line('rows', /^Saved/), 'Saved for les tableaux des départs et des arrivées à Moncton (YQM). Les écrans changent en moins de 2 minutes.');
   // and with no French file at all, the page is there in English
   const none = await open({ language: 'fr-CA', french: {} });
   assert.match(none.words(), /^Look: every board at Moncton/);
