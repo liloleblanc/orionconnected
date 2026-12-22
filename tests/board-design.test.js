@@ -148,6 +148,9 @@ const GOOD = {
   gids: { langs: ['ja'], font: 'cabinet-bold', blocks: { aircraft: true, media: true, map: false, order: ['media', 'aircraft', 'map'] }, bg: { mode: 'custom', pics: ['hills'] } },
   bids: { langs: ['en', 'fr'], font: 'cabinet-bold', customColors: { ...COLOURS, hdr: '#0a5c4a' }, foot: 'small' }
 };
+// the video at the bottom of the flight list, and its days (over the new year):
+// with the pictures it cannot be, so it is tried on its own
+const VIDEO = { floor: 'video', floorVideo: 'clip', floorWhen: { from: '12-20', to: '01-02' } };
 const ADDED = {
   fids: [{ id: 'sky', type: 'box', place: 'left', span: 2, props: { fill: '#102a43' } }, text({ color: '#ffffff', align: 'left' }, { span: 2 }), { id: 'now', type: 'clock', place: 'right', span: 1, props: { showDate: false } }, { id: 'off', type: 'text', enabled: false, place: 'left', span: 3, props: { text: nine('Later') } }],
   gids: [{ id: 'pic', type: 'image', place: 'card', props: { src: R2 + '/media-library/sea.jpg', fit: 'cover' } }, text({}, { place: 'card' })],
@@ -176,7 +179,7 @@ test('the server and the board have the same lists: kinds of board, changes, col
   assert.deepEqual(listOf(WORKER, 'STUDIO_CHANGE_SIZES'), listOf(BOARD, 'SIZES'));
   assert.deepEqual(listOf(WORKER, 'STUDIO_PLACES'), listOf(BOARD, 'PLACES'));
   // the lists here try every change there is
-  for (const f of ['fids', 'gids', 'bids']) assert.deepEqual(Object.keys(GOOD[f]), Array.from(boardDesign().changes(f)), f);
+  for (const f of ['fids', 'gids', 'bids']) assert.deepEqual([...new Set(Object.keys(GOOD[f]).concat(f === 'fids' ? Object.keys(VIDEO) : []))].sort(), Array.from(boardDesign().changes(f)).sort(), f);
 });
 
 for (const f of ['fids', 'gids', 'bids']) {
@@ -197,6 +200,7 @@ for (const f of ['fids', 'gids', 'bids']) {
     // some changes go together
     const pairs = { floor: ['floorPics'], floorPics: ['floor'], dayNight: ['customColors'] };
     for (const k of Object.keys(GOOD[f])) await keep(Object.fromEntries(Object.keys(GOOD[f]).filter((x) => x === k || (pairs[k] || []).includes(x)).map((x) => [x, GOOD[f][x]])));
+    if (f === 'fids') { await keep({ floor: 'video', floorVideo: 'clip' }); await keep(VIDEO); const { floorPics, ...rest } = GOOD.fids; await keep({ ...rest, ...VIDEO }); }
     const d = await keep(GOOD[f], ADDED[f]);
     assert.deepEqual(d.modules.map((m) => [m.id, m.type, m.enabled, m.order, m.place, m.span]), ADDED[f].map((m, i) => [m.id, m.type, m.enabled !== false, i, m.place, m.span || 1]));
     const kept = board.check(f, d).design.modules;
@@ -215,6 +219,11 @@ for (const f of ['fids', 'gids', 'bids']) {
     if (f !== 'gids') bad.push({ customColors: { ...own, text: 'red' } }, { customColors: { ...own, text: undefined } }, { customColors: { ...own, extra: '#000000' } }, { customColors: { ...own, bg: '#000;}' } }, { foot: 'huge' });
     if (f === 'fids') bad.push({ theme: 'navy' }, { theme: 'custom' }, { rowSize: 3 }, { band: 'url(x)' }, { logo: { url: 'https://example.com/a.png' } }, { logo: { url: R2 + '/media-library/a.mp4' } }, { logo: { size: 'xxl' } }, { logo: { link: 1 } }, { floor: 'pictures' }, { floor: 'earth', floorPics: ['sea'] }, { floorPics: ['sea'] }, { hideWeather: 'yes' },
       { dayNight: { ...NIGHT, enabled: false } }, { dayNight: { ...NIGHT } }, { dayNight: { ...NIGHT, night: 'mist', nightStart: '07:00' } }, { dayNight: { ...NIGHT, night: 'mist', dayStart: '7' } }, { dayNight: { ...NIGHT, night: 'mist', more: 1 } });
+    // a video needs its video, and days go with a video only, each a day of the year
+    const days = (from, to, more) => ({ ...VIDEO, floorWhen: { from, to, ...more } });
+    if (f === 'fids') bad.push({ floor: 'video' }, { floorVideo: 'clip' }, { floor: 'earth', floorVideo: 'clip' }, { floor: 'pictures', floorPics: ['sea'], floorVideo: 'clip' }, { floor: 'video', floorVideo: '../clip' }, { floor: 'video', floorVideo: ['clip'] },
+      { floor: 'pictures', floorPics: ['sea'], floorWhen: VIDEO.floorWhen }, { floorWhen: VIDEO.floorWhen }, days('13-01', '01-02'), days('12-20', '02-30'), days('00-10', '01-02'), days('12-1', '01-02'), days('12-20', '01-32'), days(1220, '01-02'),
+      days('12-20', undefined), days('12-20', '01-02', { every: 'year' }), { ...VIDEO, floorWhen: ['12-20', '01-02'] }, { ...VIDEO, floorWhen: '12-20' });
     if (f === 'gids') bad.push({ blocks: { aircraft: false } }, { blocks: { media: false } }, { blocks: { map: 'no' } }, { blocks: { order: ['map', 'map', 'media'] } }, { blocks: { clock: true } }, { bg: { mode: 'video' } }, { bg: { mode: 'custom', pics: [] } }, { bg: { mode: 'custom' } });
     for (const c of bad) {
       const r = await w.put(design(f, c));
@@ -250,9 +259,46 @@ test('a picture named by its id is one of the library, when the design is saved 
   const p = await w.publish(doc); assert.equal(p.status, 400, 'taken out of the library since'); assert.match(p.json.error, /sea/);
 });
 
+test('a video at the bottom is a video of the library (MP4 or WebM), when the design is saved and again when it is published', async () => {
+  const w = await studio(), film = (id) => design('fids', { floor: 'video', floorVideo: id }), more = { id: 'gif', type: 'video', name: 'Not a film', url: R2 + '/media-library/gif.gif' };
+  w.kv.m.set('media-library', JSON.stringify({ ...LIBRARY, items: LIBRARY.items.concat(more, { id: 'web', type: 'video', name: 'W', url: R2 + '/media-library/web.webm' }) }));
+  for (const id of ['gone', 'sea', 'gif']) { const r = await w.put(film(id)); assert.equal(r.status, 400, id); assert.match(r.json.error, /video in the library/); }
+  for (const id of ['clip', 'web']) assert.equal((await w.put(film(id))).status, 200, id);
+  assert.equal((await w.publish(film('clip'))).status, 200);
+  w.kv.m.set('media-library', JSON.stringify(LIBRARY));
+  assert.equal((await w.publish(film('web'))).status, 400, 'taken out of the library since');
+  // a library that cannot be read changes nothing
+  w.kv.m.set('media-library', '{');
+  assert.equal((await w.put(film('clip'))).status, 500);
+});
+
+test('the days of a video: the first and the last are in, over the new year too, by the clock of the airport', () => {
+  const board = boardDesign(), within = board.within;
+  const wrap = { from: '12-20', to: '01-02' }, xmas = { from: '12-01', to: '12-26' }, one = { from: '02-29', to: '02-29' };
+  for (const d of ['12-20', '12-25', '12-31', '01-01', '01-02']) assert.equal(within(wrap, d), true, 'in ' + d);
+  for (const d of ['12-19', '01-03', '06-15', '11-30']) assert.equal(within(wrap, d), false, 'out ' + d);
+  for (const d of ['12-01', '12-21', '12-26']) assert.equal(within(xmas, d), true, d);
+  for (const d of ['11-30', '12-27', '01-01']) assert.equal(within(xmas, d), false, d);
+  assert.deepEqual(['02-28', '02-29', '03-01'].map((d) => within(one, d)), [false, true, false], 'one day');
+  assert.equal(within(undefined, '07-04'), true, 'no days given: every day');
+  // the day at the airport, not where the screen or the server is: 03:59 UTC on
+  // the 21st is still the 20th in Moncton, and the 21st in Tokyo
+  const at = Date.parse('2026-12-21T03:59:00Z');
+  assert.equal(board.dayIn('America/Moncton', at), '12-20'); assert.equal(board.dayIn('Asia/Tokyo', at), '12-21'); assert.equal(board.dayIn('America/Moncton', at + 60000), '12-21');
+  assert.equal(within({ from: '12-21', to: '12-26' }, board.dayIn('America/Moncton', at)), false, 'so a video from the 21st is not on yet in Moncton');
+  assert.equal(board.dayIn('Pacific/Kiritimati', Date.parse('2026-12-31T10:30:00Z')), '01-01', 'a new year first there');
+  assert.match(board.dayIn('', at), /^\d\d-\d\d$/, 'no zone known: the day of this computer');
+  // the Studio says the days as people say them, and keeps a day in its month
+  const Studio = require('../fids-current/js/studio-board.js');
+  assert.equal(Studio.daysLine(xmas), 'Shows only from Dec 1 to Dec 26.'); assert.equal(Studio.daysLine(wrap), 'Shows only from Dec 20 to Jan 2.'); assert.equal(Studio.daysLine(undefined), 'Shows every day.');
+  assert.deepEqual([Studio.dayMoved('01-31', 2, 0), Studio.dayMoved('03-31', 4, 0), Studio.dayMoved('12-20', 0, 5), Studio.dayMoved('02-10', 0, 29)], ['02-29', '04-30', '12-05', '02-29']);
+  const start = Studio.firstDays(new Date(2026, 11, 21, 12).getTime()); assert.deepEqual(start, { from: '12-21', to: '01-03' }, 'today and the 13 days after it');
+  for (const d of [start.from, start.to]) assert.ok(board.check('fids', design('fids', { ...VIDEO, floorWhen: start })).design, d);
+});
+
 test('a board in languages the added words do not have shows them in the ones they have, marked as such, never an empty place', () => {
   const src = read('fids-current', 'js', 'board-design.js'), BS = require('../fids-current/js/board-strings.js');
-  const words = (AP, langs, said) => new Function('BoardStrings', 'AP', 'langs', src.slice(src.indexOf('  function clean(v)'), src.indexOf('  function clockHtml(m)')) + 'return wordsHtml;')(BS, AP, langs)({ text: said });
+  const words = (AP, langs, said) => new Function('BoardStrings', 'APT', 'langs', src.slice(src.indexOf('  function clean(v)'), src.indexOf('  function clockHtml(m)')) + 'return wordsHtml;')(BS, AP, langs)({ text: said });
   const shown = (...given) => [...words(...given).matchAll(/lang="(\w+)"( dir="rtl")?>([^<]*)</g)].map((m) => [m[1], m[2] ? 'rtl' : '', m[3]]);
   const both = { en: 'Welcome', fr: 'Bienvenue' };
   assert.deepEqual(shown('YQM', ['en', 'fr'], both), [['en', '', 'Welcome'], ['fr', '', 'Bienvenue']]);

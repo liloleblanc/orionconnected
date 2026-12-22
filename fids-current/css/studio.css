@@ -188,6 +188,8 @@ button,input,select,textarea{font:inherit}
 .easy-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr));gap:18px}
 #easyDesigns .easy-note .easy-line{margin-bottom:14px}
 .easy-older{margin-left:8px;padding-left:8px;border-left:1px solid var(--line-strong);color:var(--muted);font-size:12px;font-weight:500}
+/* v24283 — the design that is the board of the airport on the website */
+.easy-site{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:999px;background:#e3f4ea;color:#157a43;font-size:12px;font-weight:650;vertical-align:1px}
 .easy-design{min-width:0;border:1px solid var(--line);border-radius:12px;background:var(--panel)}
 .easy-picture{display:block;width:100%;padding:10px 10px 0;border:0;background:transparent;cursor:pointer}
 .easy-about{padding:12px 14px 14px}
@@ -283,6 +285,8 @@ button,input,select,textarea{font:inherit}
 .easy-choice{display:block;width:100%;padding:12px 14px;border:2px solid var(--line);border-radius:10px;background:var(--panel);color:var(--text);text-align:left;cursor:pointer}
 .easy-choice:hover{border-color:var(--line-strong);background:var(--panel-2)}
 .easy-choice[aria-pressed="true"]{border-color:#157a43;background:#edf9f2}
+.easy-choice:disabled{border-color:#157a43;background:#edf9f2;cursor:default}
+.easy-choice:disabled small{color:#157a43;font-weight:650}
 .easy-choice strong{display:block;font-size:17px;line-height:1.3;overflow-wrap:anywhere}
 .easy-choice small{display:block;margin-top:2px;color:var(--muted);font-size:14px;line-height:1.35}
 .easy-others{margin-bottom:12px}
@@ -458,6 +462,16 @@ button,input,select,textarea{font:inherit}
 .board-library small{display:block;margin-top:5px;overflow:hidden;font-size:13px;text-overflow:ellipsis;white-space:nowrap}
 .board-library button[aria-pressed="true"]{border-color:#157a43;background:#edf9f2}
 .board-library button[aria-pressed="true"]:after{content:"✓";position:absolute;right:10px;top:10px;width:26px;height:26px;border-radius:50%;background:#157a43;color:#fff;font-size:16px;font-weight:800;line-height:26px;text-align:center}
+/* v24283 — a video at the bottom of the flight list: the videos of the library, and its days */
+.board-library video{display:block;width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:5px;background:#12293f;pointer-events:none}
+.board-floor.is-video{background:linear-gradient(90deg,#15283f 0 22%,transparent 22% 78%,#15283f 78%),linear-gradient(#b42b2b,#6e1414)}
+.board-floor.is-video:after{content:"";position:absolute;left:50%;top:50%;width:0;height:0;margin:-9px 0 0 -6px;border-style:solid;border-width:9px 0 9px 15px;border-color:transparent transparent transparent #fff}
+.board-video-name{font-weight:650;overflow-wrap:anywhere}
+.board-days{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:12px 0 4px;font-size:15px;font-weight:650}
+.board-day{display:inline-flex;gap:4px}
+.board-day select{min-height:40px;padding:6px 8px;border:1px solid var(--line-strong);border-radius:8px;background:var(--field-bg);color:var(--text);font-size:16px}
+.board-day select:focus{outline:none;border-color:var(--blue);box-shadow:0 0 0 3px rgba(47,141,244,.18)}
+.board-days-line{margin-top:8px}
 
 /* the small still pictures of the real boards, on the start page */
 .easy-start .board-thumb{display:block;position:relative;width:100%;aspect-ratio:16/9;overflow:hidden;background:#dde4ee}

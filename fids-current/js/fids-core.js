@@ -43340,7 +43340,7 @@ try { if (typeof window !== 'undefined') { window._gateLbl = _gateLbl; window._G
 
 // On-screen BUILD TAG (bottom-left, faint) — ends the 'which build am I
 // looking at' guessing during preview reviews. Bump with the cache token.
-var FIDS_BUILD_TAG = 'v24282';
+var FIDS_BUILD_TAG = 'v24283';
 // v23333 — THE SECOND STREAM MOVES TO THE AIRPORT TOUR. The stream box loads
 // rotate.html?ap=MIA&stream=2 once and keeps that page for weeks; only the
 // boards inside it reload on a build-tag change (this line). Miami has had
@@ -43837,7 +43837,21 @@ function _fidsHiddenLoadShouldReload(loadedHidden, lastMark, nowMs) {
       p.parentNode.removeChild(p);
       return h === g.h;
     }
+    // v24283 — a page that is not being drawn (inside a frame set to
+    // display none, for one) measures every probe as 0 and would re-fetch
+    // blind, now that the check also runs while the page is open. A plain
+    // 5 px box measured first tells the two apart: no 5, no verdict.
+    function _canProbe() {
+      if (!document.body) return false;
+      var c = document.createElement('div');
+      c.style.cssText = 'position:absolute;visibility:hidden;pointer-events:none;height:5px !important;';
+      document.body.appendChild(c);
+      var ok = c.offsetHeight === 5;
+      c.parentNode.removeChild(c);
+      return ok;
+    }
     function _check() {
+      if (!_canProbe()) return;
       GUARDS.forEach(function (g) {
         var link = document.querySelector('link[href*="' + g.href + '"]');
         if (!link) return;            // page doesn't use this stylesheet
@@ -43856,6 +43870,23 @@ function _fidsHiddenLoadShouldReload(loadedHidden, lastMark, nowMs) {
     if (document.readyState === 'complete') setTimeout(_check, 3000);
     else window.addEventListener('load', function () { setTimeout(_check, 3000); });
     setTimeout(_check, 12000); // fallback in case the load event never fires
+    // v24283 — AND AGAIN WHILE THE PAGE RUNS. The two checks above end 12 s
+    // after the load, and a board stays open for days. On Dec 21 a main
+    // board in Safari, opened at 16:14 and switched to a gate from the
+    // Display menu a minute later, drew every gate as if gate-display.css
+    // were not there (the rail 537 px wide, each orb on a line of its own,
+    // On TimeA l heure on one line, Gate/Porte in navy beside a plain
+    // number), while the same steps in a clean copy of the engine drew the
+    // gate right and the cache held the right file. No code here takes a
+    // sheet away, so the loss was the browser; and no request for a
+    // cssguard copy was ever made, because the sentinel had been live at
+    // the two checks. So the sheets are checked again on every change of
+    // screen, when a hidden tab is shown again and once a minute: one probe
+    // element per sheet, no request unless a sentinel is missing, and still
+    // three new copies at most per page.
+    try { window.addEventListener('fids-screen-type-change', function () { setTimeout(_check, 1500); }); } catch (e) {}
+    try { document.addEventListener('visibilitychange', function () { if (!document.hidden) setTimeout(_check, 1500); }); } catch (e) {}
+    setInterval(_check, 60000);
   } catch (e) {}
 })();
 

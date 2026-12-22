@@ -157,7 +157,7 @@ test('a button, a card or a choice named in a sentence has the name it has on th
     ['Save', /\b(press|presses) Save\b|until you press Save/], ['Choices', /\b(press|its) Choices\b/], ['Change', /\bUse Change\b/], ['Add a screen', /press Add a screen/],
     ['Up', /\bUp and Down\b/], ['Down', /\bUp and Down\b/], ['Colours', /\bin Colours\b/], ['Airport', /\bUnder Airport\b|\bunder Airport\b/], ['Airport logo', /Airport, Airport logo\./],
     ['Screens', /\bopen Screens here\b|the Screens list/], ['Design', /\(Design, in the list/], ['Media', /on the Library page/], ['Library', /on the Library page/],
-    ['Every flight of the airline', /choose "Every flight of the airline"/], ['Normal board', /^Normal board (puts|is)/], ['Classic', /\bClassic\b/], ['Earth, now', /^Earth, now is/],
+    ['Every flight of the airline', /choose "Every flight of the airline"/], ['Board of the airport', /^Board of the airport (puts|is)/], ['Classic', /\bClassic\b/], ['Earth, now', /^Earth, now is/],
     ['Day and night', /^Day and night is/], ['Colour', /is Colour by day/], ['Solid', /Solid at night/], ['Medium', /Medium and Small/], ['Small', /Medium and Small/], ['Large', /^Large fills/],
     ['Your own colours', /^Your own colours here are/], ['Final call', /\bsay Final call\b|, Final call or\b/], ['Delayed', /\band Delayed\b|\bor Delayed\b/], ['Upright, turned by the TV', /^For a TV hung.*Upright/]
   ];

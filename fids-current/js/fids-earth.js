@@ -156,7 +156,7 @@
   var BLOB_BUDGET = 8e6;            // compressed pictures kept at hand, bytes
   var RETRY_MS = 600000;            // a floor with no picture is tried again after this
   var WAIT_MS = 60000;              // a planet not up by then: the old backdrop meanwhile
-  var PLACES_URL = '/js/earth-places.js?v=24282';   // every other place's position and zone (loadPlaces)
+  var PLACES_URL = '/js/earth-places.js?v=24283';   // every other place's position and zone (loadPlaces)
   var PLACES_WAIT_MS = 6000;        // the most a floor waits for them before it is drawn without
   var HALO = '#020a1c';
 
@@ -1804,8 +1804,8 @@
   try { var _fq = new URLSearchParams(root.location.search).get('floor'); if (_fq === 'classic' || _fq === 'earth') urlFloor = _fq; } catch (e) {}
   function wanted() {
     if (urlFloor) return urlFloor === 'earth';
-    // (pictures: the bottom shows the pictures of a design, js/board-design.js)
-    return HTML.getAttribute('data-fids-floor-pref') !== 'classic' && HTML.getAttribute('data-fids-floor-pref') !== 'pictures';
+    // (pictures, video: the bottom shows the pictures or the video of a design, js/board-design.js)
+    return HTML.getAttribute('data-fids-floor-pref') !== 'classic' && HTML.getAttribute('data-fids-floor-pref') !== 'pictures' && HTML.getAttribute('data-fids-floor-pref') !== 'video';
   }
 
   // ── work in slices: never hold the page more than SLICE_MS at a time ──────
