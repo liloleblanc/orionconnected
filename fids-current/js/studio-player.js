@@ -73,13 +73,17 @@
 
   // Nothing to play: no design in the address, or one that cannot be had. One
   // line for whoever opened the page, and the way to the Studio.
+  // v24284 — in the words of the Studio, which has no Publish: why (setupWhy,
+  // loadLiveDesign) and what to do
+  let setupWhy = '';
   function renderSetup() {
     $('#playerFrame').hidden = true;
     $('#playerBadge').hidden = true;
     $('#playerSetup').hidden = false;
-    $('#playerSetupCopy').textContent = liveDesign
-      ? 'The design “' + liveDesign + '” is not published for ' + airport.iata + '. Publish it in the Studio, then reload.'
-      : 'Nothing to show yet. Pick a design in the Studio.';
+    $('#playerSetupCopy').textContent = !liveDesign ? 'Nothing to show yet. Pick a design in the Studio.'
+      : setupWhy === 'offline' ? 'The design could not be read. Check the internet, then reload.'
+      : setupWhy === 'retired' ? 'This kind of screen cannot go on a TV.'
+      : 'The design “' + liveDesign + '” is not on a TV of ' + airport.iata + ' yet. Open it in the Studio and put it on the board, then reload.';
     $('#playerSetupLink').innerHTML = '<a href="index.html' + (liveAirport ? '?ap=' + encodeURIComponent(airport.iata) : '') + '">Open the Studio</a>';
   }
 
@@ -423,8 +427,9 @@
     // the version it plays: the server answers { same } without the design
     const have = documentModel && documentVersion ? '?have=' + documentVersion : '';
     return readJson(API + '/api/studio/live/' + encodeURIComponent(airport.iata) + '/' + encodeURIComponent(liveDesign) + have).then(function (answer) {
-      if (!answer) return false;                                    // offline: keep what is on screen
+      if (!answer) { setupWhy = 'offline'; return false; }          // offline: keep what is on screen
       if (answer.same && documentModel && answer.version === documentVersion) return false;
+      setupWhy = answer.missing || !answer.document ? 'missing' : Schema.isRetired(answer.document.family) ? 'retired' : '';
       if (answer.missing || !answer.document) { if (tvMode) toBoard(tvLine, true); return false; }
       // v24278: a design made on a real board is played by that board, and
       // nothing of it is drawn here. A TV whose line could not be read goes

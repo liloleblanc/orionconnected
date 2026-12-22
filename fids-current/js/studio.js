@@ -392,7 +392,9 @@
      usual: what it does not say follows the usual look.
      Older designs have three ready ones (READY_LOOKS) nobody asked for. They
      stand in the list when they can change something on a TV, and stay in
-     the design, unseen, when they cannot. */
+     the design, unseen, when they cannot. v24284 — one with a "when" changes
+     a TV also when it tints the rows of a flight list (Render rowSceneClass),
+     and when it wins over a look of the list, which the TV then leaves out. */
   const READY_LOOKS = ['highlight', 'delay', 'emergency'];
   const READY_LOOK_NAMES = { 'Operational highlight': 'Boarding', 'Delay emphasis': 'Late flights', 'Emergency override': 'Emergency' };
   const LOOK_WHEN = [['any-boarding', 'When a flight is boarding'], ['any-delayed', 'When a flight is late'], ['any-cancelled', 'When a flight is cancelled'], ['no-flights', 'When no flight is listed'], ['arrivals-active', 'When arrivals are listed']];
@@ -408,11 +410,22 @@
   // and of two with the same number the first of the design.
   function looksOf(doc) {
     const every = doc.scenes || [];
-    return every.filter(function (look) {
+    const order = function (a, b) { return a.priority - b.priority || every.indexOf(b) - every.indexOf(a); };
+    const ruled = function (look) { return look.id !== 'default' && !!look.rule && look.rule.kind !== 'none'; };
+    const rows = (doc.modules || []).some(function (module) { return module.type === 'flight-table' || module.type === 'claim-table'; });
+    const shown = every.filter(function (look) {
       if (look.id === 'default') return false;
       if (READY_LOOKS.indexOf(look.id) === -1 || look.id === selectedScene) return true;
-      return !!look.rule && look.rule.kind !== 'none' && (look.id === 'emergency' || Object.keys(look.overrides || {}).length > 0);
-    }).sort(function (a, b) { return a.priority - b.priority || every.indexOf(b) - every.indexOf(a); });
+      return ruled(look) && (look.id === 'emergency' || Object.keys(look.overrides || {}).length > 0 || (rows && (look.id === 'delay' || look.id === 'highlight')));
+    });
+    // one left out that wins over one of the list is in it too (and may win over another)
+    for (let more = true; more;) {
+      more = false;
+      every.forEach(function (look) {
+        if (ruled(look) && shown.indexOf(look) === -1 && shown.some(function (other) { return order(other, look) < 0; })) { shown.push(look); more = true; }
+      });
+    }
+    return shown.sort(order);
   }
   function pickLook(id) {
     selectedScene = documentModel.scenes.some(function (look) { return look.id === id; }) ? id : 'default';
@@ -2132,6 +2145,15 @@
     });
     return null;
   }
+  // v24284 — the copy the TVs play of a published design, read before a window
+  // says whether the design differs from it (the window of the TVs, Earlier
+  // versions); at once when it was read before. Kept in this page alone, so
+  // a page opened again reads it again.
+  function liveRead(id, live) {
+    if (!live) return Promise.resolve();
+    copyOf('live', id, live.version);
+    return Promise.resolve((copiesKept['live|' + id] || {}).read);
+  }
   function asDrawn(doc) { return JSON.stringify(Object.assign(wordsToMaps(Schema.normalizeDocument(JSON.parse(JSON.stringify(doc)))), { updatedAt: '', status: '', name: '' })); }
   function tvsBehind(id) {
     const on = cloud.canChange ? tvsWith(id) : [];
@@ -2221,7 +2243,10 @@
     const read = function () {
       easyWindow('Earlier versions', '<p>One moment…</p>', [['Close', easyClose]]);
       Promise.all([api('GET', '/api/studio/designs/' + encodeURIComponent(iata) + '/' + encodeURIComponent(id)), loadScreensList()]).then(function (answers) {
-        if ($('#easyDialog').open && $('#easyDialog').dataset.title === 'Earlier versions') draw(answers[0]);
+        // and the copy on the TVs: going back says whether a change is lost
+        return liveRead(id, answers[0].status === 200 && answers[0].data.published).then(function () { return answers[0]; });
+      }).then(function (answer) {
+        if ($('#easyDialog').open && $('#easyDialog').dataset.title === 'Earlier versions') draw(answer);
       });
     };
     const draw = function (answer) {
@@ -2230,24 +2255,33 @@
       const now = answer.data.published && answer.data.published.version, on = tvsWith(id).length, site = onWebsite(id);
       // a design of the real board can be sent to the website as well
       const where = answer.data.document && Boards.isBoard(answer.data.document) ? 'the TVs or the website' : 'the TVs';
+      // two sent in the same minute (a fix right after a mistake) say their
+      // seconds; in the same second, the older is the one before
+      const minute = function (item) { return whenSent(item.publishedAt); };
+      const named = function (item) {
+        if (!list.some(function (other) { return other !== item && minute(other) === minute(item); })) return minute(item);
+        const exact = whenSent(item.publishedAt, true);
+        const twins = list.filter(function (other) { return whenSent(other.publishedAt, true) === exact; });
+        return twins.indexOf(item) > 0 ? exact + ', the one before' : exact;
+      };
       easyWindow('Earlier versions', (list.length < 2 ? '<p>There is only one so far. Sending it to ' + where + ' adds one.</p>' : '<p>Each time it was sent to ' + where + '.</p>') + '<ul class="easy-looks">' + list.map(function (item) {
         const current = item.version === now;
-        return '<li' + (current ? ' class="is-picked"' : '') + '><strong>' + escapeHTML(whenSent(item.publishedAt)) + '</strong>' +
+        return '<li' + (current ? ' class="is-picked"' : '') + '><strong>' + escapeHTML(named(item)) + '</strong>' +
           (current ? '<small>' + (on && site ? 'On the TVs and the website now' : on ? 'On the TVs now' : site ? 'On the website now' : 'The last one sent') + '</small>' : '<button type="button" class="easy-link" data-version="' + item.version + '">Go back to this one</button>') + '</li>';
       }).join('') + '</ul>', [['Close', easyClose, 'go']]);
       $$('#easyDialogBody [data-version]').forEach(function (button) {
         button.addEventListener('click', function () {
           const item = list.find(function (entry) { return entry.version === Number(button.dataset.version); });
-          askGoBack(id, item, answer.data.document, function () { draw(answer); });
+          askGoBack(id, item, named(item), answer, function () { draw(answer); });
         });
       });
     };
     read();
   }
-  function whenSent(at) {
+  function whenSent(at, seconds) {
     const day = new Date(at), today = new Date(), yesterday = new Date(today.getTime() - 86400000);
-    // 3:36pm, as the boards write it
-    const time = day.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }).replace(/\s+/g, '').toLowerCase();
+    // 3:36pm, as the boards write it (3:36:08pm with its seconds)
+    const time = day.toLocaleTimeString('en-US', seconds ? { hour: 'numeric', minute: '2-digit', second: '2-digit' } : { hour: 'numeric', minute: '2-digit' }).replace(/\s+/g, '').toLowerCase();
     const name = day.toDateString() === today.toDateString() ? 'Today' : day.toDateString() === yesterday.toDateString() ? 'Yesterday'
       : day.toLocaleDateString('en-CA', { weekday: 'long', month: 'long', day: 'numeric', year: day.getFullYear() === today.getFullYear() ? undefined : 'numeric' });
     return name + ', ' + time;
@@ -2265,17 +2299,25 @@
   }
   // with the website board, every TV of the airport without a design of its own
   function alsoLine(id) { return onWebsite(id) ? '<p class="easy-line">So does every TV of ' + escapeHTML(airportContext.iata) + ' without its own design.</p>' : ''; }
-  function askGoBack(id, item, saved, back) {
-    const on = changesWith(id), live = cloud.docs[id].published;
-    // changes kept for the airport that no TV has yet: they are not kept
-    const then = live ? copyOf('live', id, live.version) : null;
-    const when = escapeHTML(whenSent(item.publishedAt).replace(/^(Today|Yesterday)/, function (day) { return day.toLowerCase(); }));
+  // answer: the design as the server gave it to the list (its saved copy, the
+  // version on the TVs, when it was last saved); the copy on the TVs was read
+  // with it (liveRead)
+  function askGoBack(id, item, label, answer, back) {
+    const on = changesWith(id);
+    // changes kept for the airport that no TV has yet are not kept: said when
+    // it was saved after it was sent, and differs from what was sent, or that
+    // copy could not be read
+    const live = answer.data.published, saved = answer.data.document;
+    const since = !!live && !!saved && Number(answer.data.updatedAt) > Number(live.publishedAt);
+    const then = since ? copyOf('live', id, live.version) : null;
+    const lost = since && (!then || asDrawn(saved) !== asDrawn(then));
+    const when = escapeHTML(label.replace(/^(Today|Yesterday)/, function (day) { return day.toLowerCase(); }));
     const tvs = escapeHTML(namesOf(on)), one = on.length === 1;
     const next = on.length ? tvs + (one ? ' changes' : ' change') + ' within about a minute.' : 'No TV shows it now.';
     const after = on.length ? tvs + (one ? ' shows' : ' show') + ' it within about a minute.' : 'Your design is that version again.';
     const draw = function (error) {
       easyWindow('Go back to this one?', '<p>This is the one of ' + when + '. ' + next + '</p>' + alsoLine(id) +
-        (then && saved && asDrawn(saved) !== asDrawn(then) ? '<p>What you changed and did not send to a TV is lost.</p>' : '') + errorLine(error),
+        (lost ? '<p>What you changed and did not send is lost.</p>' : '') + errorLine(error),
         [['Back', back], ['Go back to this one', function () {
           easyBusy('One moment…');
           goBackTo(id, item.version).then(function (problem) {
@@ -2991,9 +3033,10 @@
     if (!look && documentModel.modules.length > 1 && STAYS_PUT.indexOf(type) === -1) {
       html += '<h3>Where things overlap</h3><div class="easy-row"><button type="button" class="easy-button" data-easy="front">Put in front</button><button type="button" class="easy-button" data-easy="behind">Put behind</button></div>';
     }
-    // seen when a look comes on, so only where there is one
-    if (looksOf(documentModel).length) {
-      const comes = props.entrance === 'fade' || props.entrance === 'slide' ? props.entrance : 'none';
+    // seen when a look comes on, so only where there is one, or where the part
+    // has one already (a TV plays it when the screen starts): it can be undone
+    const comes = props.entrance === 'fade' || props.entrance === 'slide' ? props.entrance : 'none';
+    if (looksOf(documentModel).length || comes !== 'none') {
       html += '<h3>Comes on</h3>' + choiceRow('entrance', [['none', 'At once'], ['fade', 'Fading in'], ['slide', 'Sliding up']], comes) +
         (comes === 'none' ? '' : '<h3>How fast</h3>' + choiceRow('entranceMs', [['400', 'Quick'], ['800', 'Normal'], ['1500', 'Slow']], nearest([400, 800, 1500], Number(props.entranceMs) || 800)));
     }
@@ -3467,7 +3510,10 @@
     if (left.length) { tv.words = left; tv.at = 0; tvWords(''); return; }
     if (tv.send) { tvSend(''); return; }
     easyWindow(siteCan() ? 'Where should it show?' : 'Which TV?', '<p class="easy-line">Looking for the TVs of ' + escapeHTML(airportContext.iata) + '…</p>', [['Cancel', easyClose]]);
-    Promise.all([loadScreensList(), siteKnown()]).then(function () { if ($('#easyDialog').open) tvWhich(cloud.screens ? '' : 'The list of TVs could not be read. Check the internet, then press Try again.'); });
+    // v24284 — with the copy the TVs play, read here: the window says nothing
+    // of a change that there is not (publishedNow, showHere)
+    const saved = cloud.docs[documentModel.id];
+    Promise.all([loadScreensList(), siteKnown(), liveRead(documentModel.id, saved && saved.published)]).then(function () { if ($('#easyDialog').open) tvWhich(cloud.screens ? '' : 'The list of TVs could not be read. Check the internet, then press Try again.'); });
   }
 
   // WHAT A CHECK-IN SCREEN HAS TO KNOW FIRST: whose counters, and which ones.
@@ -3768,6 +3814,11 @@
     // (somebody may have put another version on the TVs since)
     const last = publishedAs[id];
     if (last && last.version === live.version && last.as === documentSnapshot()) return true;
+    // v24284 — the copy of the server, read before the window of the TVs
+    // (tvNext): a design sent from another browser, and the same here, is not
+    // sent again as one more version of the same (the server keeps five)
+    const sent = copyOf('live', id, live.version);
+    if (sent && asDrawn(sent) === asDrawn(documentModel)) return true;
     const copy = readPublished()[id];
     const plain = function (doc) { return JSON.stringify(Object.assign({}, Schema.normalizeDocument(JSON.parse(JSON.stringify(doc))), { updatedAt: '' })); };
     return !!copy && copy.version === live.version && plain(copy.document) === plain(documentModel);
@@ -3868,10 +3919,12 @@
   // It shows what was sent, and so do the TVs that have this design and the
   // website board when it is that: with a change that they do not show yet,
   // that is asked first.
+  // (the copy on the TVs was read before this window was drawn, tvNext: the
+  // tab must open with the press, so nothing is waited for here; a copy that
+  // could not be read is asked about, to be safe)
   function showHere(sure) {
     const id = documentModel.id, on = sure === true || publishedNow(id) ? [] : changesWith(id);
-    const live = on.length && cloud.docs[id] && cloud.docs[id].published, sent = live ? copyOf('live', id, live.version) : null;
-    if (on.length && !(sent && asDrawn(sent) === asDrawn(documentModel))) {
+    if (on.length) {
       easyWindow(tvsWith(id).length ? 'A TV shows this design too' : 'The website shows this design too', '<p>' + escapeHTML(namesOf(on)) + (on.length === 1 ? ' still shows' : ' still show') + ' the earlier version. To show the change here, it is sent there too.</p>' + alsoLine(id),
         [['Back', function () { tvWhich(''); }], ['Only look', function () { easyClose(); if (view !== 'simple') showView('simple'); openLivePreview(); }], ['Send the change and show it', function () { showHere(true); }, 'go']]);
       return;

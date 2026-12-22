@@ -158,13 +158,13 @@ test('a TV never has the examples: no page of a board or of the player loads the
   // the player, with a design and without one: no script is asked for, and an
   // empty feed is an empty list, never an example
   const PLAYER = ['board-strings.js', 'studio-airports.js', 'studio-data.js', 'studio-schema.js', 'shared-names.js', 'airport-coords.js', 'studio-render.js', 'studio-player.js'];
-  const open = async (search) => {
+  const open = async (search, live) => {
     const nodes = {}, scripts = [], asked = [], kept = {};
     const node = (id) => nodes[id] || (nodes[id] = { hidden: true, innerHTML: '', textContent: '', dataset: {}, style: {}, setAttribute() {}, removeAttribute() {} });
     const win = { console, URLSearchParams, Intl, location: { search, hostname: 'yqm.orionconnected.com', replace() { throw new Error('it stays'); } }, setInterval: () => 1, setTimeout: () => 1, addEventListener() {},
       localStorage: { getItem: (k) => (k in kept ? kept[k] : null), setItem: (k, v) => { kept[k] = v; } },
       document: { currentScript: { src: 'https://x.test/js/studio-data.js?v=7' }, querySelector: (sel) => node(sel.slice(1)), createElement: () => ({ addEventListener() {} }), head: { appendChild(one) { scripts.push(one.src); } } },
-      fetch: async (url) => { asked.push(String(url)); const doc = require('../fids-current/js/studio-schema.js').newDocument({ family: 'fids', airport: { iata: 'YQM', timezone: 'America/Moncton' } }); doc.data.flights = [{ flight: 'ZZ 1', city: 'Nowhere', gate: '9', time: '1:00 AM', status: 'Boarding' }]; if (!/api\/studio\/live/.test(url)) throw new Error('offline'); return { ok: true, status: 200, json: async () => ({ version: 2, document: doc }) }; },
+      fetch: async (url) => { asked.push(String(url)); const doc = require('../fids-current/js/studio-schema.js').newDocument({ family: 'fids', airport: { iata: 'YQM', timezone: 'America/Moncton' } }); doc.data.flights = [{ flight: 'ZZ 1', city: 'Nowhere', gate: '9', time: '1:00 AM', status: 'Boarding' }]; if (!/api\/studio\/live/.test(url)) throw new Error('offline'); if (live) return live(); return { ok: true, status: 200, json: async () => ({ version: 2, document: doc }) }; },
       adbFetch: async () => ({ departures: [], arrivals: [] }) };
     // what an older player listed or drew from this browser
     kept['orion_studio_published:v1:yqm'] = JSON.stringify({ 'old-look': { version: 4, document: { id: 'old-look', name: 'Old look', family: 'fids', modules: [] } } });
@@ -186,6 +186,16 @@ test('a TV never has the examples: no page of a board or of the player loads the
     assert.equal(bare.nodes.playerSetupCopy.textContent, 'Nothing to show yet. Pick a design in the Studio.');
     assert.equal(bare.nodes.playerSetupLink.innerHTML, '<a href="' + link + '">Open the Studio</a>');
     assert.equal(bare.nodes.playerFrame.innerHTML, ''); assert.deepEqual([bare.asked, bare.scripts], [[], []], search + ': nothing is asked for');
+  }
+  // a design that cannot be played says why, in the words of the Studio (it has no Publish)
+  const ramp = { ...require('../fids-current/js/studio-schema.js').newDocument({ family: 'fids', airport: { iata: 'YQM' } }), family: 'baggage', name: 'Ramp office' };
+  for (const [live, says] of [
+    [() => ({ ok: false, status: 404 }), 'The design “gone-look” is not on a TV of YQM yet. Open it in the Studio and put it on the board, then reload.'],
+    [() => ({ ok: true, status: 200, json: async () => ({ version: 1, document: ramp }) }), 'This kind of screen cannot go on a TV.'],
+    [() => { throw new Error('offline'); }, 'The design could not be read. Check the internet, then reload.']]) {
+    const none = await open('?ap=YQM&design=gone-look', live);
+    assert.deepEqual([none.nodes.playerSetup.hidden, none.nodes.playerFrame.hidden, none.nodes.playerSetupCopy.textContent], [false, true, says]);
+    assert.doesNotMatch(none.nodes.playerSetupCopy.textContent, /[Pp]ublish/);
   }
   const page = read('fids-current', 'studio', 'player.html');
   for (const id of ['playerSetup', 'playerSetupCopy', 'playerSetupLink', 'playerFrame', 'playerBadge']) assert.equal(page.split('id="' + id + '"').length, 2, id);

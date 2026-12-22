@@ -14,6 +14,8 @@
 //                      changes at the hour, and back
 //   a saved design     with the ready states of before: shown, and played so
 //   earlier versions   of a flight list on the real board, and of a check-in
+//   sent elsewhere     shown here with no question and no new version; going
+//                      back says what is lost, after the page was opened again
 //   Esc and Back       one step at a time, out of every window
 //
 // Nothing leaves this process. Skipped with no Chrome.
@@ -251,7 +253,7 @@ test('the one editor of the Studio, with a TV', { timeout: 600000 * PACE }, asyn
     await p.key('Escape'); await p.closed(); await p.home();
   });
 
-  await t.test('a saved design with the ready states: only the one that changes something is shown, and the TV plays it as before', async () => {
+  await t.test('a saved design with the ready states: those that change something on a TV are shown, the red one with no "when" is not, and the TV plays it as before', async () => {
     const doc = Schema.newDocument({ airport: AIR, family: 'fids', blank: true, name: 'From before', id: 'from-before' });
     doc.languages.enabled = ['en'];
     doc.modules = [Schema.normalizeModule({ id: 'hello', type: 'text', order: 1, props: { text: nine('Good day'), size: 5 }, layout: { x: 10, y: 10, w: 60, h: 20 } }, 'fids', 1)];
@@ -260,7 +262,8 @@ test('the one editor of the Studio, with a TV', { timeout: 600000 * PACE }, asyn
     assert.equal((await s.staff('PUT', '/api/studio/designs/YQM/from-before', { document: doc })).status, 200);
     await p.reload(); await p.start();
     await p.click('[data-open="from-before"]'); await p.editor();
-    assert.match(await under(), /You are changing: The usual look Boarding$/);
+    // the late one changes nothing itself, but wins over Boarding when a flight is late
+    assert.match(await under(), /You are changing: The usual look Boarding Late flights$/);
     await p.click('#easyUnder button', 'Boarding'); await p.until('its words', `/Boarding now/i.test(document.querySelector('#studioCanvas').innerText)`);
     assert.match(await p.says('#easyPanel'), /When a flight is boarding/);
     await p.click('#easyUnder button', 'The usual look');
@@ -325,6 +328,39 @@ test('the one editor of the Studio, with a TV', { timeout: 600000 * PACE }, asyn
       await s.sleep(1500); assert.equal(look((await s.design(id)).document), first, 'no late save puts the other one back');
       await p.home();
     }
+  });
+
+  await t.test('sent from another computer and not changed: shown here with no question and no new version; going back says what is lost, on no TV too', async () => {
+    const words = (id, word) => { const d = Schema.newDocument({ airport: AIR, family: 'fids', blank: true, name: id === 'quiet' ? 'Quiet' : 'Hall words', id }); d.languages.enabled = ['en'];
+      d.modules = [Schema.normalizeModule({ id: 'words-one', type: 'text', order: 0, props: { text: nine(word), size: 5 }, layout: { x: 10, y: 10, w: 60, h: 20 } }, 'fids', 0)]; return d; };
+    for (const id of ['hall-words', 'quiet']) for (const word of ['One', 'Two']) {
+      assert.equal((await s.staff('PUT', '/api/studio/designs/YQM/' + id, { document: words(id, word) })).status, 200);
+      assert.equal((await s.staff('POST', '/api/studio/designs/YQM/' + id + '/publish', '')).status, 200);
+      await s.sleep(1100);
+    }
+    assert.equal((await s.staff('PUT', '/api/screens/HALL22', { name: 'Departures hall', airport: 'YQM', board: 'fids', gate: '', design: 'hall-words' })).status, 200);
+    await p.reload(); await p.start(); await p.click('[data-open="hall-words"]'); await p.editor();
+    await p.js(`window.__tabs=[];window.open=function(){var tab={location:{},close:function(){}};window.__tabs.push(tab);return tab;};1`);
+    await p.click('#easyPutOn'); await p.title('Which TV?'); await p.click('#easyDialog button', 'Just show it on this computer'); await p.title('It is in the new tab');
+    assert.deepEqual([(await s.live('hall-words')).version, await p.js('window.__tabs.length')], [2, 1], 'no question, and not one more version of the same');
+    await p.key('Escape'); await p.closed(); await p.home();
+    // kept for the airport and never sent, on no TV; the page is opened again, so it has no copy of what was sent
+    assert.equal((await s.staff('PUT', '/api/studio/designs/YQM/quiet', { document: words('quiet', 'Three') })).status, 200);
+    const ask = async (id) => {
+      await p.reload(); await p.start(); await p.click(`[data-menu="${id}"]`); await p.click('[data-menu-do="versions"]'); await p.title('Earlier versions');
+      await p.until('the list', `!!document.querySelector('[data-version]')`);
+      const list = await p.js(`[].map.call(document.querySelectorAll('#easyDialog .easy-looks strong'),function(n){return n.textContent;})`);
+      await p.click('[data-version]'); await p.title('Go back to this one?');
+      return [list, await p.says('#easyDialogBody')];
+    };
+    const [list, onWall] = await ask('hall-words');
+    assert.equal(new Set(list).size, 2, 'two sent in the same minute are told apart: ' + list.join(' | '));
+    assert.match(onWall, /Departures hall changes within about a minute\./); assert.doesNotMatch(onWall, /is lost/, 'nothing changed since it was sent');
+    await p.click('#easyDialog button', 'Back'); await p.title('Earlier versions'); await p.key('Escape'); await p.closed();
+    const [, quiet] = await ask('quiet');
+    assert.match(quiet, /No TV shows it now\. What you changed and did not send is lost\./);
+    await p.click('#easyDialog .easy-go'); await p.title('Done'); await p.click('#easyDialog .easy-foot button'); await p.closed();
+    assert.equal((await s.design('quiet')).document.modules[0].props.text.en, 'One en');
   });
 
   await t.test('Esc and the Back button go one step back, out of every window and part', async () => {

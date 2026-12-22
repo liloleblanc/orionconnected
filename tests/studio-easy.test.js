@@ -980,11 +980,12 @@ test('a new TV is checked as the settings page checks it', () => {
 function lastStep(family, screen, answers) {
   const calls = [];
   const doc = design(family, 'A', 'a');
-  const box = studio(['putItOn', 'publishOnce', 'publishedNow', 'notPublished', 'plainRefusal', 'tvLine'], ['publishedAs', 'BOARD_WORDS'], {
+  const box = studio(['putItOn', 'publishOnce', 'publishedNow', 'notPublished', 'plainRefusal', 'tvLine'], ['publishedAs', 'BOARD_WORDS', 'copiesKept'], {
     documentModel: doc, airportContext: AIR, tv: { change: null, words: [], at: 0 }, hushed: false,
     cloud: { docs: { a: {} }, error: '' }, documentSnapshot: () => JSON.stringify(doc), missingWords: () => [], easyBusy() {}, readPublished: () => ({}),
     cloudPublish() { calls.push('publish'); const ok = answers.publish !== false; if (ok) box.cloud.docs.a.published = 1; else box.cloud.error = 'Not published: the store did not answer.'; return Promise.resolve(ok); },
-    api(method, url, body) { calls.push([method + ' ' + url, plain(body)]); return Promise.resolve(answers.tv); },
+    // (the copy the TVs play cannot be read here: a design is weighed by this page alone)
+    api(method, url, body) { if (method === 'GET') return Promise.resolve({ status: 404, data: {} }); calls.push([method + ' ' + url, plain(body)]); return Promise.resolve(answers.tv); },
     tvWhich: (error) => calls.push('asked: ' + error), tvDone: (s) => calls.push('done: ' + s.name), tvNext: () => calls.push('next'), refreshCloud: () => Promise.resolve()
   });
   return { box, calls, answers, screen, go: () => { box.putItOn(screen); return new Promise((r) => setTimeout(r, 5)); } };
@@ -1802,6 +1803,13 @@ test('words: how thick, and how they line up; a clock: its date and 24 hours; a 
   assert.match(drawn('clock', {}), /Sunday, December 20/); assert.doesNotMatch(drawn('clock', { showDate: false }), /December/); assert.match(drawn('clock', { clock24: true }), /17:35/);
 });
 
+test('"Comes on" is there where the screen has another look, or where a part comes on already, so it can be set back to At once', () => {
+  assert.doesNotMatch(panelOf('text'), /Comes on/, 'one look, and nothing comes on: nothing to say');
+  const fades = panelOf('text', { entrance: 'fade', entranceMs: 1500 });
+  assert.deepEqual(pressed(fades, 'entrance'), [['none', 'At once', false], ['fade', 'Fading in', true], ['slide', 'Sliding up', false]]);
+  assert.deepEqual(pressed(fades, 'entranceMs').filter((x) => x[2]).map((x) => x[1]), ['Slow']);
+});
+
 test('the exact place and size: pixels of the screen, the finish, and the edge, in a fold of their own', () => {
   const html = panelOf('box');
   assert.match(html, /<details class="easy-fold" data-fold="exact"><summary>Exact place and size<\/summary>/, 'closed until somebody opens it');
@@ -1913,7 +1921,7 @@ test('another look: a name and when it shows, added, changed and deleted; the TV
   assert.match(read('workers', 'fids-proxy.js'), /if \(rawScenes\.length > 12\)/);
 });
 
-test('a saved design with the ready states of before plays as it did; only those that change something are in the list', () => {
+test('a saved design with the ready states of before plays as it did; those that change something on a TV are in the list', () => {
   const doc = design('fids', 'A', 'a'), table = doc.modules.find((m) => m.type === 'flight-table');
   const ready = [['highlight', 'Operational highlight', 20, { kind: 'data', condition: 'any-boarding' }], ['delay', 'Delay emphasis', 30, { kind: 'data', condition: 'any-delayed' }], ['emergency', 'Emergency override', 100, { kind: 'none' }]];
   doc.scenes.push(...ready.map(([id, label, priority, rule]) => ({ id, label, priority, rule, overrides: {} })));
@@ -1924,9 +1932,29 @@ test('a saved design with the ready states of before plays as it did; only those
   assert.deepEqual([at(['OnTime']), at(['Boarding']), at(['Boarding', 'Delayed'])], ['default', 'highlight', 'delay']);
   assert.equal(Render.effectiveModules(read2, 'highlight').find((m) => m.id === table.id).props.maxRows, 3);
   const p = lookBox(read2);
-  assert.deepEqual(plain(p.box.looksOf(read2).map(p.box.lookName)), ['Boarding'], 'the others change nothing on a TV');
+  // the late one tints the late rows of the list, and wins over Boarding: it is in the list too
+  assert.deepEqual(plain(p.box.looksOf(read2).map(p.box.lookName)), ['Boarding', 'Late flights'], 'the red one without a "when" changes nothing on a TV');
   read2.scenes[3].rule = { kind: 'data', condition: 'any-cancelled' };
-  assert.deepEqual(plain(p.box.looksOf(read2).map((look) => [p.box.lookName(look), p.box.lookWhen(look)])), [['Boarding', 'When a flight is boarding'], ['Emergency', 'When a flight is cancelled']]);
+  assert.deepEqual(plain(p.box.looksOf(read2).map((look) => [p.box.lookName(look), p.box.lookWhen(look)])), [['Boarding', 'When a flight is boarding'], ['Late flights', 'When a flight is late'], ['Emergency', 'When a flight is cancelled']]);
+  // no list of flights: the late one wins over Boarding all the same, so it stands in the list;
+  // below Boarding it changes nothing, and stays out of it
+  const words = (delay) => { const d = design('fids', 'B', 'b'); d.modules = [Schema.normalizeModule({ type: 'text', id: 'hello', order: 0, props: { text: nine('Good day') }, layout: { x: 5, y: 5, w: 50, h: 20 } }, 'fids', 0)];
+    d.scenes.push({ id: 'highlight', label: 'Operational highlight', priority: 20, rule: { kind: 'data', condition: 'any-boarding' }, overrides: { hello: { enabled: false } } }, { id: 'delay', label: 'Delay emphasis', priority: delay, rule: { kind: 'data', condition: 'any-delayed' }, overrides: {} }, { id: 'emergency', label: 'Emergency override', priority: 100, rule: { kind: 'none' }, overrides: {} });
+    return Schema.normalizeDocument(d); };
+  for (const [delay, list] of [[30, ['Boarding', 'Late flights']], [20, ['Boarding']], [10, ['Boarding']]]) {
+    const doc2 = words(delay);
+    assert.deepEqual(plain(lookBox(doc2).box.looksOf(doc2).map(p.box.lookName)), list, 'the late one at ' + delay);
+    // what the list says is what a TV does: lower in the list wins
+    const shown = lookBox(doc2).box.looksOf(doc2).map((look) => look.id);
+    const at2 = (statuses) => Render.evaluateStateRules(doc2, { clock: { minutes: 600 }, rows: { departures: statuses.map((x) => ['AC 1', 'Toronto', '4', '5:50pm', x]), arrivals: [] } });
+    const won = at2(['Boarding', 'Delayed']);
+    assert.ok(shown.includes(won) || Render.effectiveModules(doc2, won).every((m, i) => JSON.stringify(m) === JSON.stringify(Render.effectiveModules(doc2, 'default')[i])), 'the look a TV takes is in the list, or is the usual one: ' + won);
+  }
+  // put lower, a look of the list never lands under one left out of it
+  const three = words(10); three.scenes.push(Schema.normalizeScene({ id: 'scene_night', label: 'Night', priority: 21, rule: { kind: 'time', from: '22:00', to: '05:00' } }, 4));
+  const box3 = lookBox(three).box; box3.lowerLook('highlight');
+  assert.deepEqual(plain(box3.looksOf(three).map(p.box.lookName)), ['Night', 'Boarding']);
+  assert.ok(three.scenes.filter((x) => ['highlight', 'scene_night'].includes(x.id)).every((x) => x.priority > 10), 'the late one stays under both');
   // a new look goes on top of them, and the red one goes on winning
   p.box.keepLook(null, 'Night', { kind: 'time', from: '22:00', to: '05:00' });
   assert.equal(read2.scenes[4].priority, 31);
@@ -1990,6 +2018,40 @@ test('earlier versions: the list, what is lost, and back to one, for a check-in 
   assert.match(STUDIO, /data-menu-do="versions"/);
 });
 
+test('going back says that a change kept and never sent is lost, from the copy the TVs play, read first; two sent in one minute say their seconds', async () => {
+  const day = Date.parse('2026-12-20T15:36:00');
+  const base = plain(whole('checkin', 'A', 'a')), doc = (colour) => Object.assign(plain(base), { canvas: { width: 1920, height: 1080, safeArea: true, background: colour } });
+  // the page knows nothing of the copy on the TVs yet (opened again since): it reads it once
+  const run = async (saved, updatedAt, live, versions) => {
+    const p = page(), asked = [];
+    const cloud = { docs: { a: { id: 'a', name: 'A', family: 'checkin', published: { version: 2, publishedAt: day - 5000 } } }, refused: {}, screens: null };
+    const box = studio(['versionsWindow', 'tvLine', 'copyOf', 'keepCopy'], ['copiesKept'], { $: p.$, $$: p.$$, escapeHTML: Render.escapeHTML, airportContext: AIR, cloud, view: 'start', documentModel: { id: 'other', modules: [] }, renderStart() {}, updateSaveState() {},
+      Date: class extends Date { constructor(...a) { super(...(a.length ? a : [day])); } static now() { return day; } },
+      api(method, url) {
+        asked.push(method + ' ' + url);
+        if (url === '/api/screens') return Promise.resolve({ status: 200, data: { screens: {} } });
+        if (/^\/api\/studio\/live\//.test(url)) return Promise.resolve(live ? { status: 200, data: { version: 2, document: live } } : { status: 0, data: {} });
+        return Promise.resolve({ status: 200, data: { document: saved, published: { version: 2, publishedAt: day - 5000 }, updatedAt, versions: versions || [{ version: 1, publishedAt: day - 20000 }, { version: 2, publishedAt: day - 5000 }] } });
+      } });
+    box.versionsWindow('a');
+    for (let n = 0; n < 5; n++) await soon();
+    const list = p.says();
+    p.button('Go back to this one').click();
+    return [list, p.says(), asked.filter((x) => /\/live\//.test(x)).length];
+  };
+  const [list, changed, reads] = await run(doc('#202020'), day - 1000, doc('#101010'));
+  assert.match(list, /Today, 3:35:55pm The last one sent Today, 3:35:40pm Go back to this one/, 'one minute, two versions: their seconds');
+  assert.match(changed, /This is the one of today, 3:35:40pm\. No TV shows it now\. What you changed and did not send is lost\. Back Go back to this one$/);
+  assert.equal(reads, 1, 'the copy on the TVs is read before the question');
+  assert.doesNotMatch((await run(doc('#101010'), day - 1000, doc('#101010')))[1], /is lost/, 'saved again without a change: nothing is lost');
+  assert.doesNotMatch((await run(doc('#202020'), day - 5000, doc('#101010')))[1], /is lost/, 'nothing saved since it was sent');
+  assert.match((await run(doc('#202020'), day - 1000, null))[1], /What you changed and did not send is lost\./, 'the copy could not be read: said, to be safe');
+  // in the same second (sent by a script), the older is the one before
+  const [twins, asked] = await run(doc('#101010'), day - 5000, doc('#101010'), [{ version: 1, publishedAt: day - 5000 }, { version: 2, publishedAt: day - 5000 }]);
+  assert.match(twins, /Today, 3:35:55pm The last one sent Today, 3:35:55pm, the one before Go back to this one/);
+  assert.match(asked, /This is the one of today, 3:35:55pm, the one before\. No TV shows it now\. Back Go back to this one$/);
+});
+
 test('"Just show it on this computer" asks first when a TV or the website board shows the design and would change', async () => {
   const open = async (published, changed, website) => {
     // on the website: a design of the real board that is the board of the airport, and on no TV
@@ -2014,6 +2076,7 @@ test('"Just show it on this computer" asks first when a TV or the website board 
   assert.deepEqual([sends.sent, sends.tabs.length, sends.title()], [['publish'], 1, 'It is in the new tab']);
   const same = await open(true, false); await soon(); await soon();
   assert.equal(same.title(), 'It is in the new tab', 'the TV has it as it is: nothing to ask');
+  assert.deepEqual([same.sent, same.tabs.length], [[], 1], 'and nothing is sent again as one more version of the same');
   // the board of the airport on the website, on no TV: asked the same way, by its name
   const site = await open(true, true, true);
   assert.equal(site.title(), 'The website shows this design too');
