@@ -40,19 +40,40 @@ test('the one editor of the Studio, with a TV', { timeout: 600000 * PACE }, asyn
   const under = () => p.says('#easyUnder');
   const on = (name) => p.js(`document.querySelector('[data-onoff="${name}"]').getAttribute('aria-checked')`);
   const fold = async (name) => { if (!await p.js(`document.querySelector('details[data-fold="${name}"]').open`)) await p.click(`details[data-fold="${name}"] > summary`); };
-  // on a TV that nothing is asked for first
+  // on a TV that nothing is asked for first; a design of the real board has
+  // the website board first in that window
   const putOn = async (name) => {
-    await p.click('#easyPutOn'); await p.title('Which TV?');
+    await p.click('#easyPutOn');
+    await p.until('the window of the TVs', `document.querySelector('#easyDialog').open&&/^(Which TV\\?|Where should it show\\?)$/.test(document.querySelector('#easyDialogTitle').textContent)`);
     await p.click('[data-tv-code]', name); await p.click('#easyDialog .easy-go', 'Put it on ' + name); await p.title('Done');
     await p.click('#easyDialog .easy-foot button'); await p.closed();
   };
-  const tvSays = (wall, words, ms) => wall.until('the TV says ' + words, `location.pathname==='/studio/player.html'&&!!document.querySelector('#playerFrame')&&document.querySelector('#playerFrame').innerText.replace(/\\s+/g,' ').indexOf(${JSON.stringify(words)})!==-1`, ms || 40000);
+  const tvSays = (wall, words, ms) => wall.until('the TV says ' + words, `location.pathname==='/studio/player.html'&&!!document.querySelector('#playerFrame')&&document.querySelector('#playerFrame').innerText.replace(/\\s+/g,' ').toLowerCase().indexOf(${JSON.stringify(words.toLowerCase())})!==-1`, ms || 40000);
 
   await t.test('the view that was chosen never comes back: the start page, then the one editor', async () => {
     await p.goto('/studio/index.html?ap=YQM'); await p.start();
     assert.deepEqual(await p.js(`Object.keys(localStorage).filter(function(k){return /orion_studio_(view|snap)/.test(k);})`), []);
     assert.equal(await p.js(`[].some.call(document.querySelectorAll('button,a'),function(n){return /More tools|Simple view|Baggage office/.test(n.textContent);})`), false);
     assert.deepEqual(await p.js(`[].map.call(document.querySelectorAll('#easyKinds [data-make]'),function(n){return n.dataset.make;})`), ['fids', 'gids', 'bids', 'checkin']);
+  });
+
+  await t.test('a baggage office saved before: in the list with one plain line and Delete, never opened, and its address opens the start page', async () => {
+    const old = Schema.normalizeDocument({ ...Schema.newDocument({ airport: AIR, family: 'fids', blank: true, name: 'Ramp office', id: 'ramp-office' }), family: 'baggage', canvas: { width: 2560, height: 1080, safeArea: true },
+      modules: [{ id: 'ramp', type: 'ramp-milestones', order: 0, enabled: true, props: {}, layout: { x: 2, y: 21, w: 44, h: 68 } }] });
+    assert.equal(old.family, 'baggage', 'it keeps its kind when read');
+    assert.equal((await s.staff('PUT', '/api/studio/designs/YQM/ramp-office', { document: old })).status, 200);
+    await p.goto('/studio/index.html?ap=YQM&design=ramp-office'); await p.start();
+    await p.until('its card', `/Ramp office/.test(document.querySelector('#easyDesigns').innerText)`);
+    const card = `[].filter.call(document.querySelectorAll('#easyDesigns .easy-design'),function(n){return /Ramp office/.test(n.innerText);})[0]`;
+    assert.match(await p.js(`${card}.innerText.replace(/\\s+/g,' ').trim()`), /This kind of screen cannot go on a TV\. Delete$/);
+    assert.deepEqual(await p.js(`[].map.call(${card}.querySelectorAll('button'),function(n){return n.textContent.trim();})`), ['Delete'], 'no Open, no Put it on the board');
+    await s.sleep(500);
+    assert.equal(await p.js(`document.querySelector('#studioApp').hidden`), true, 'its address stays on the start page');
+    await p.until('the address names it no more', `!/ramp-office/.test(location.search)`);
+    await p.click('[data-remove="ramp-office"]'); await p.title('Delete “Ramp office”?');
+    await p.click('#easyDialog .easy-bad', 'Delete'); await p.closed();
+    await p.until('gone from the list', `!/Ramp office/.test(document.querySelector('#easyDesigns').innerText)`);
+    assert.equal((await s.staff('GET', '/api/studio/designs/YQM/ramp-office')).status, 404);
   });
 
   await t.test('an emergency screen: made with one press, put on a TV, and the TV draws it', async () => {
@@ -240,7 +261,7 @@ test('the one editor of the Studio, with a TV', { timeout: 600000 * PACE }, asyn
     await p.reload(); await p.start();
     await p.click('[data-open="from-before"]'); await p.editor();
     assert.match(await under(), /You are changing: The usual look Boarding$/);
-    await p.click('#easyUnder button', 'Boarding'); await p.until('its words', `/Boarding now/.test(document.querySelector('#studioCanvas').innerText)`);
+    await p.click('#easyUnder button', 'Boarding'); await p.until('its words', `/Boarding now/i.test(document.querySelector('#studioCanvas').innerText)`);
     assert.match(await p.says('#easyPanel'), /When a flight is boarding/);
     await p.click('#easyUnder button', 'The usual look');
     await putOn('Departures hall');
@@ -248,7 +269,7 @@ test('the one editor of the Studio, with a TV', { timeout: 600000 * PACE }, asyn
     assert.deepEqual(kept.scenes.map((x) => [x.id, x.label, x.priority, x.rule.kind]), doc.scenes.map((x) => [x.id, x.label, x.priority, x.rule.kind]), 'nothing of it was changed');
     const wall = await s.tv('HALL22', '12:00:00');
     await tvSays(wall, 'Good day en');
-    await wall.js(`window.__status='Boarding'`); await wall.until('boarding', `/Boarding now en/.test(document.querySelector('#playerFrame').innerText)`, 90000);
+    await wall.js(`window.__status='Boarding'`); await wall.until('boarding', `/Boarding now en/i.test(document.querySelector('#playerFrame').innerText)`, 90000);
     await p.home();
   });
 
@@ -273,7 +294,15 @@ test('the one editor of the Studio, with a TV', { timeout: 600000 * PACE }, asyn
         await p.until('which TV, or words', `/Which TV|missing/.test(document.querySelector('#easyDialogTitle').textContent)`);
         while (/missing/.test(await p.says('#easyDialogTitle'))) { await p.click('[data-tv="off"]'); await p.until('the next', `!document.querySelector('#easyDialog').dataset.busy`); }
         await p.title('Which TV?'); await p.click('[data-tv-code]', name); await p.click('#easyDialog .easy-go', 'Put it on ' + name); await p.title('Done'); await p.click('#easyDialog .easy-foot button'); await p.closed();
-      } else await putOn(name);
+      } else {
+        await putOn(name);
+        // and the board of the airport on the website: the first line of that window
+        await p.click('#easyPutOn'); await p.title('Where should it show?'); await p.until('the TVs', `!!document.querySelector('#easyDialogBody [data-tv-code]')`);
+        assert.match(await p.says('#easyDialogBody .easy-list'), /^The YQM board on the website/);
+        await p.click('[data-tv-site]'); await p.click('#easyDialog .easy-go', 'Put it on the website'); await p.title('Done');
+        await p.click('#easyDialog .easy-foot button'); await p.closed();
+        assert.equal((await s.staff('GET', '/api/studio/designs/YQM')).json.boardDesigns.fids, id);
+      }
       const first = look((await s.live(id)).document);
       await p.reload(); await p.editor();
       if (family === 'fids') await p.until('the board in its frame', `(function(n){return !!n&&n.hidden;})(document.querySelector('.board-wait'))`, 60000);
@@ -283,8 +312,11 @@ test('the one editor of the Studio, with a TV', { timeout: 600000 * PACE }, asyn
       await p.home(); await p.reload(); await p.start();
       await p.click(`[data-menu="${id}"]`); await p.click('[data-menu-do="versions"]'); await p.title('Earlier versions');
       await p.until('two of them', `document.querySelectorAll('#easyDialog .easy-looks li').length===2`);
-      assert.match(await p.says('#easyDialog .easy-looks'), /^Today, .*[ap]m On the TVs now Today, .*[ap]m Go back to this one$/);
-      await p.click('[data-version="1"]'); await p.title('Go back to this one?'); assert.match(await p.says('#easyDialogBody'), new RegExp(name + ' changes within about a minute'));
+      // the one on the TVs, and on the website board for the flight list
+      const site = family === 'fids';
+      assert.match(await p.says('#easyDialog .easy-looks'), new RegExp('^Today, .*[ap]m ' + (site ? 'On the TVs and the website now' : 'On the TVs now') + ' Today, .*[ap]m Go back to this one$'));
+      await p.click('[data-version="1"]'); await p.title('Go back to this one?');
+      assert.match(await p.says('#easyDialogBody'), site ? new RegExp(name + ' and the YQM board on the website change within about a minute\\. So does every TV of YQM without its own design\\.') : new RegExp(name + ' changes within about a minute\\. Back Go back to this one$'));
       await p.click('#easyDialog .easy-go'); await p.title('Done'); await p.click('#easyDialog .easy-foot button'); await p.closed();
       const now = await s.live(id); assert.deepEqual([now.version, look(now.document)], [3, first], family);
       await p.reload(); await p.start(); await p.click(`[data-open="${id}"]`); await p.editor();

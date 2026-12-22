@@ -652,7 +652,7 @@ test('words and a clock added to a check-in screen speak its two languages toget
   assert.match(own({ color: '#f9c20b' }, 'clock', pair(['en', 'fr'])), /color:#f9c20b/);
   assert.doesNotMatch(own({ color: 'red;x:url(evil)' }, 'clock', pair(['en', 'fr'])), /evil/);
   const size = (made) => Number(/font-size:([\d.]+)em/.exec(made)[1]);
-  assert.ok(size(own({ size: 1.5 }, 'clock', pair(['en', 'fr']))) < size(html), 'a size of More tools makes it smaller');
+  assert.ok(size(own({ size: 1.5 }, 'clock', pair(['en', 'fr']))) < size(html), 'a size set in an older design makes it smaller');
   assert.match(own({ text: bags }, 'text', pair(['en', 'fr'])), /class="fx-text"[^>]*font-family:[^>]*Bricolage/, 'words too');
   assert.match(own({ text: bags }, 'text', { context: { languages: ['ar', 'en'], direction: 'rtl' }, language: 'ar' }), /justify-content:flex-end;text-align:right/, 'from the right where the screen is read from there');
   assert.doesNotMatch(own({ showDate: false }, 'clock', pair(['en', 'fr'])), /December|décembre/);

@@ -1100,7 +1100,7 @@ return {scrolls:b.scrollHeight>b.clientHeight+40,count:all.length,under:all.filt
     await s.part('Size of the rows'); await s.press('Large'); await s.served();
     await s.till('the line says it', async () => (await bar()) === 'The website shows the older version. Update the website').catch(async () => {
       const list = (await s.call('GET', '/api/studio/designs/YQM', undefined, 'Bearer ' + s.token)).json;
-      assert.fail('the line under the name: ' + JSON.stringify([await bar(), await s.js(`document.querySelector('#studioSaveState').textContent`), list.boardDesigns, list.docs[doc.id]]));
+      assert.fail('the line under the name: ' + JSON.stringify([await bar(), await s.js(`document.querySelector('#easySaved').textContent`), list.boardDesigns, list.docs[doc.id]]));
     });
     await s.pic('6-website-shows-the-older-version');
     assert.equal(await version(), before, 'the website has the older one');
@@ -1250,7 +1250,11 @@ return {scrolls:b.scrollHeight>b.clientHeight+40,count:all.length,under:all.filt
     assert.equal(await label('from-before'), 'Older kind'); assert.equal(await label('desk'), '', 'check-in is as it was');
     await s.js(`document.querySelector('[data-open="from-before"]').click()`);
     await s.till('the Studio draws it', () => s.js(`document.querySelector('#boardStage').hidden&&!document.querySelector('#studioCanvas').hidden&&document.querySelectorAll('#studioCanvas [data-module-id],#studioCanvas .canvas-module').length>0`));
-    await s.till('its parts are in the panel', () => s.js(`document.querySelectorAll('#easyPanel .easy-parts button').length===${old.modules.filter((m) => m.enabled).length}`));
+    // every part is drawn, and one press on a part gives its panel in the one editor
+    await s.till('its parts are drawn', () => s.js(`document.querySelectorAll('#studioCanvas .canvas-module').length===${old.modules.filter((m) => m.enabled).length}`));
+    const [x, y] = await s.js(`(function(r){return [r.left+r.width/2,r.top+r.height/2];})(document.querySelector('#studioCanvas [data-module-type="flight-table"]').getBoundingClientRect())`);
+    for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) await s.mouse(type, x, y);
+    await s.till('its panel', () => s.js(`(document.querySelector('#easyPanel h2')||{}).textContent==='Flight list'`));
     await s.home();
     assert.equal((await s.kept()).find((d) => d.id === 'from-before').base, undefined);
   });

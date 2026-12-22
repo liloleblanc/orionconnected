@@ -2004,7 +2004,10 @@
       };
     });
     // Drawn again while the server answers: a card whose picture is the same
-    // keeps it, and only its words are written anew.
+    // keeps it, and only its words are written anew. A menu that is open
+    // stays open, with what it has by now.
+    const menu = $('.easy-menu'), menuOf = menu ? ($('[data-menu]', menu.parentNode) || { dataset: {} }).dataset.menu : '';
+    const menuFocus = menu && menu.contains(document.activeElement) ? document.activeElement.dataset.menuDo : '';
     const shown = cards.map(function (card) { return card.picture; }).join('|');
     const there = $$('#easyDesigns .easy-about');
     if (list.length && shown === picturesShown && there.length === cards.length) {
@@ -2024,6 +2027,12 @@
     $$('#easyDesigns [data-send]').forEach(function (button) { button.addEventListener('click', function () { sendChange(button.dataset.send); }); });
     $$('#easyDesigns [data-remove]').forEach(function (button) { button.addEventListener('click', function () { askDelete(button.dataset.remove); }); });
     $$('#easyDesigns [data-menu]').forEach(function (button) { button.addEventListener('click', function () { openMenu(button); }); });
+    const menuAgain = menuOf && $$('#easyDesigns [data-menu]').find(function (button) { return button.dataset.menu === menuOf; });
+    if (menuAgain) {
+      openMenu(menuAgain, true);
+      const item = menuFocus && $('.easy-menu [data-menu-do="' + menuFocus + '"]');
+      if (item) item.focus();
+    }
     $$('#easyDesigns [data-start]').forEach(function (button) { button.addEventListener('click', function () {
       if (button.dataset.start === 'again') { cloud.loaded = false; renderStart(); refreshCloud(); } else signInDialog();
     }); });
@@ -2080,9 +2089,10 @@
     return true;
   }
 
-  function openMenu(button) {
+  // again: drawn anew over the cards, where the focus is
+  function openMenu(button, again) {
     const id = button.dataset.menu;
-    const wasOpen = button.getAttribute('aria-expanded') === 'true';
+    const wasOpen = !again && button.getAttribute('aria-expanded') === 'true';
     closeMenu();
     if (wasOpen) return;
     const menu = document.createElement('div');
@@ -2097,7 +2107,7 @@
     $('[data-menu-do="copy"]', menu).addEventListener('click', function () { closeMenu(); copyDesign(id); });
     if (sent) $('[data-menu-do="versions"]', menu).addEventListener('click', function () { closeMenu(); versionsWindow(id); });
     $('[data-menu-do="delete"]', menu).addEventListener('click', function () { closeMenu(); askDelete(id); });
-    $('button', menu).focus();
+    if (!again) $('button', menu).focus();
   }
 
   // the TVs of the airport that show a design
@@ -2217,11 +2227,13 @@
     const draw = function (answer) {
       if (answer.status !== 200) { easyWindow('Earlier versions', errorLine(plainRefusal(answer, 'They could not be read')), [['Close', easyClose], ['Try again', read, 'go']]); return; }
       const list = (Array.isArray(answer.data.versions) ? answer.data.versions : []).slice().sort(function (a, b) { return b.version - a.version; });
-      const now = answer.data.published && answer.data.published.version, on = tvsWith(id).length;
-      easyWindow('Earlier versions', (list.length < 2 ? '<p>There is only one so far. Sending it to the TVs adds one.</p>' : '<p>Each time it was sent to the TVs.</p>') + '<ul class="easy-looks">' + list.map(function (item) {
+      const now = answer.data.published && answer.data.published.version, on = tvsWith(id).length, site = onWebsite(id);
+      // a design of the real board can be sent to the website as well
+      const where = answer.data.document && Boards.isBoard(answer.data.document) ? 'the TVs or the website' : 'the TVs';
+      easyWindow('Earlier versions', (list.length < 2 ? '<p>There is only one so far. Sending it to ' + where + ' adds one.</p>' : '<p>Each time it was sent to ' + where + '.</p>') + '<ul class="easy-looks">' + list.map(function (item) {
         const current = item.version === now;
         return '<li' + (current ? ' class="is-picked"' : '') + '><strong>' + escapeHTML(whenSent(item.publishedAt)) + '</strong>' +
-          (current ? '<small>' + (on ? 'On the TVs now' : 'The last one sent') + '</small>' : '<button type="button" class="easy-link" data-version="' + item.version + '">Go back to this one</button>') + '</li>';
+          (current ? '<small>' + (on && site ? 'On the TVs and the website now' : on ? 'On the TVs now' : site ? 'On the website now' : 'The last one sent') + '</small>' : '<button type="button" class="easy-link" data-version="' + item.version + '">Go back to this one</button>') + '</li>';
       }).join('') + '</ul>', [['Close', easyClose, 'go']]);
       $$('#easyDialogBody [data-version]').forEach(function (button) {
         button.addEventListener('click', function () {
@@ -2240,12 +2252,21 @@
       : day.toLocaleDateString('en-CA', { weekday: 'long', month: 'long', day: 'numeric', year: day.getFullYear() === today.getFullYear() ? undefined : 'numeric' });
     return name + ', ' + time;
   }
-  function namesOf(screens) {
-    const names = screens.map(function (screen) { return screen.name; });
+  // Departures hall, Gate 4 and the YQM board on the website
+  function namesOf(names) {
     return names.length < 2 ? names.join('') : names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1];
   }
+  // WHAT CHANGES WITH A DESIGN when it is sent again: the TVs that show it,
+  // and the board of the airport on the website when it is that (v24283)
+  function changesWith(id) {
+    const names = tvsWith(id).map(function (screen) { return screen.name; });
+    if (onWebsite(id)) names.push(names.length ? siteName().replace(/^The /, 'the ') : siteName());
+    return names;
+  }
+  // with the website board, every TV of the airport without a design of its own
+  function alsoLine(id) { return onWebsite(id) ? '<p class="easy-line">So does every TV of ' + escapeHTML(airportContext.iata) + ' without its own design.</p>' : ''; }
   function askGoBack(id, item, saved, back) {
-    const on = tvsWith(id), live = cloud.docs[id].published;
+    const on = changesWith(id), live = cloud.docs[id].published;
     // changes kept for the airport that no TV has yet: they are not kept
     const then = live ? copyOf('live', id, live.version) : null;
     const when = escapeHTML(whenSent(item.publishedAt).replace(/^(Today|Yesterday)/, function (day) { return day.toLowerCase(); }));
@@ -2253,13 +2274,13 @@
     const next = on.length ? tvs + (one ? ' changes' : ' change') + ' within about a minute.' : 'No TV shows it now.';
     const after = on.length ? tvs + (one ? ' shows' : ' show') + ' it within about a minute.' : 'Your design is that version again.';
     const draw = function (error) {
-      easyWindow('Go back to this one?', '<p>This is the one of ' + when + '. ' + next + '</p>' +
+      easyWindow('Go back to this one?', '<p>This is the one of ' + when + '. ' + next + '</p>' + alsoLine(id) +
         (then && saved && asDrawn(saved) !== asDrawn(then) ? '<p>What you changed and did not send to a TV is lost.</p>' : '') + errorLine(error),
         [['Back', back], ['Go back to this one', function () {
           easyBusy('One moment…');
           goBackTo(id, item.version).then(function (problem) {
             if (problem) { draw(problem); return; }
-            easyWindow('Done', '<p class="easy-done">' + after + '</p>', [['Close', easyClose, 'go']]);
+            easyWindow('Done', '<p class="easy-done">' + after + '</p>' + alsoLine(id), [['Close', easyClose, 'go']]);
           });
         }, 'go']]);
     };
@@ -3844,13 +3865,14 @@
 
   // On this computer: the player in a new tab, with the real flights. The tab
   // opens with the click, or the browser would stop it, and then gets its page.
-  // It shows what was sent, and so do the TVs that have this design: with a
-  // change that they do not show yet, that is asked first.
+  // It shows what was sent, and so do the TVs that have this design and the
+  // website board when it is that: with a change that they do not show yet,
+  // that is asked first.
   function showHere(sure) {
-    const id = documentModel.id, on = sure === true || publishedNow(id) ? [] : tvsWith(id);
+    const id = documentModel.id, on = sure === true || publishedNow(id) ? [] : changesWith(id);
     const live = on.length && cloud.docs[id] && cloud.docs[id].published, sent = live ? copyOf('live', id, live.version) : null;
     if (on.length && !(sent && asDrawn(sent) === asDrawn(documentModel))) {
-      easyWindow('A TV shows this design too', '<p>' + escapeHTML(namesOf(on)) + (on.length === 1 ? ' still shows' : ' still show') + ' the earlier version. To show the change here, it is sent there too.</p>',
+      easyWindow(tvsWith(id).length ? 'A TV shows this design too' : 'The website shows this design too', '<p>' + escapeHTML(namesOf(on)) + (on.length === 1 ? ' still shows' : ' still show') + ' the earlier version. To show the change here, it is sent there too.</p>' + alsoLine(id),
         [['Back', function () { tvWhich(''); }], ['Only look', function () { easyClose(); if (view !== 'simple') showView('simple'); openLivePreview(); }], ['Send the change and show it', function () { showHere(true); }, 'go']]);
       return;
     }
@@ -3965,7 +3987,8 @@
     const id = askedFor;
     askedFor = '';
     if (!id || view !== 'start') return;
-    if (cloud.docs[id]) { openDesign(id); return; }
+    // one that cannot be opened (a kind of screen that is gone) leaves the address
+    if (cloud.docs[id]) { openDesign(id).then(function (ok) { if (!ok && view === 'start') nameAddress(''); }); return; }
     nameAddress('');
     toast(cloud.signedIn ? 'That design is not here any more.' : 'Sign in to open that design.');
   }

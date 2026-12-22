@@ -164,15 +164,17 @@ async function open(t, options) {
     one.value = (selector) => one.js(`(document.querySelector(${JSON.stringify(selector)})||{}).value`);
     one.size = (w2, h2) => S('Emulation.setDeviceMetricsOverride', { width: w2, height: h2, deviceScaleFactor: 1, mobile: false });
     // the middle of what is seen of it; what lies over it is said, never pressed through
-    one.at = (selector, words) => till((words ? '“' + words + '” in ' : '') + selector + ' can be pressed', async () => {
+    one.at = (selector, words) => { let last = null; return till((words ? '“' + words + '” in ' : '') + selector + ' can be pressed', async () => {
       const spot = await one.js(`(function(){var t=${JSON.stringify(words || '')},say=function(n){return n.textContent.trim().replace(/\\s+/g,' ');};
 var all=[].filter.call(document.querySelectorAll(${JSON.stringify(selector)}),function(n){return n.getClientRects().length&&!n.disabled;});
 var n=!t?all[0]:all.filter(function(x){return say(x)===t;})[0]||all.filter(function(x){return x.getAttribute('aria-label')===t;})[0]||all.filter(function(x){return say(x).indexOf(t)!==-1;})[0];
 if(!n)return 'not there';n.scrollIntoView({block:'nearest',inline:'nearest'});var r=n.getBoundingClientRect(),x=(Math.max(0,r.left)+Math.min(innerWidth,r.right))/2,y=(Math.max(0,r.top)+Math.min(innerHeight,r.bottom))/2,top=document.elementFromPoint(x,y);
 return top&&(n===top||n.contains(top)||(top.closest('label')&&top.closest('label').contains(n)))?[x,y]:'under '+(top?top.tagName+'.'+top.className:'nothing');})()`);
       if (typeof spot === 'string') throw new Error(spot);
-      return spot;
-    });
+      // a list that is still being drawn moves under the mouse: pressed when it stands
+      if (last && Math.abs(last[0] - spot[0]) + Math.abs(last[1] - spot[1]) < 1) return spot;
+      last = spot; await sleep(150); throw new Error('still moving');
+    }); };
     const mouse = (type, x, y, down) => S('Input.dispatchMouseEvent', { type, x, y, button: type === 'mouseMoved' && !down ? 'none' : 'left', buttons: down ? 1 : 0, clickCount: type === 'mouseMoved' ? 0 : 1 });
     one.press = async (x, y) => { await mouse('mouseMoved', x, y); await mouse('mousePressed', x, y, true); await mouse('mouseReleased', x, y); };
     one.click = async (selector, words) => { const [x, y] = await one.at(selector, words); await one.press(x, y); };
@@ -202,11 +204,12 @@ return top&&(n===top||n.contains(top)||(top.closest('label')&&top.closest('label
   studio.title = (words) => studio.until('the window “' + words + '”', `(function(d){return d.open&&document.querySelector('#easyDialogTitle').textContent===${JSON.stringify(words)};})(document.querySelector('#easyDialog'))`);
   studio.closed = () => studio.until('no window', `!document.querySelector('#easyDialog').open&&!document.querySelector('#studioDialog').open&&!document.querySelector('.studio-preview-overlay')`);
   // the design on screen as this browser keeps it, once what was changed is kept
-  studio.doc = async (ready) => till('the design is kept', async () => { const doc = await studio.js(`(function(){var id=new URLSearchParams(location.search).get('design'),all=JSON.parse(localStorage.getItem('orion_studio_documents:v1:yqm')||'[]');return all.filter(function(d){return d.id===id;})[0]||null;})()`); return doc && (!ready || ready(doc)) ? doc : null; });
+  // (the designs of the airport are kept by id; the open one is the draft too)
+  studio.doc = async (ready) => till('the design is kept', async () => { const doc = await studio.js(`(function(){var id=new URLSearchParams(location.search).get('design'),all=JSON.parse(localStorage.getItem('orion_studio_documents:v1:yqm')||'{}')||{},open=JSON.parse(localStorage.getItem('orion_studio_active_draft:v1:yqm')||'null');return id&&all[id]||open||null;})()`); return doc && (!ready || ready(doc)) ? doc : null; });
   studio.saved = async () => { await studio.until('kept for the airport', `document.querySelector('#easySaved').textContent==='Saved'`); return studio.doc(); };
   // a TV that is turned on with its code, its clock at a time of day in Moncton
   s.tv = async (code, clock) => {
-    if (!s.wall) s.wall = await tab((await send('Target.createTarget', { url: 'about:blank', width: 1920, height: 1080 })).targetId, 1920, 1080);
+    if (!s.wall) s.wall = await tab((await send('Target.createTarget', { url: 'about:blank' })).targetId, 1920, 1080);
     await s.wall.before((clock ? onTheWall(moncton(clock)) : onTheWall('Date.now()')) + `try{localStorage.setItem('oc_screen_id','${code}');}catch(e){}`);
     await s.wall.goto('/screen.html');
     return s.wall;

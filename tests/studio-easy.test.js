@@ -420,7 +420,7 @@ test('Esc closes what is on top, one thing at a time, then goes one page back', 
   const box = studio(['stepBack'], [], {
     $: (q) => q === '.studio-preview-overlay' ? (state.overlay ? { closePreview() { state.overlay = false; calls.push('preview'); } } : null) : { hidden: true },
     closeMenu() { if (!state.menu) return false; state.menu = false; calls.push('menu'); return true; },
-    closeSection() { state.section = false; calls.push('section'); }, leaveStudio: () => calls.push('leave'), goStart() { box.view = 'start'; calls.push('start'); },
+    leaveStudio: () => calls.push('leave'), goStart() { box.view = 'start'; calls.push('start'); },
     view: 'simple', selectedModuleId: 'm', renderCanvas() {}, renderEasyPanel() { calls.push('let go'); }
   });
   for (let i = 0; i < 5; i++) box.stepBack();
@@ -605,7 +605,7 @@ const ROOM_NAMES = ['easyAdd', 'newWords', 'readyWords', 'topOrder', 'freePlace'
 function desk(given) {
   const doc = design('checkin', 'A', 'a'), said = [];
   const box = studio(ROOM_NAMES, ['ROOM', 'GIVES', 'WAS', 'NO_ROOM', 'WORD_SIZES', 'BOX_SIZES', 'CITY_IN_FRENCH'], Object.assign({ documentModel: doc, airportContext: AIR, window: { BoardStrings: Strings }, selectedScene: 'default', selectedModuleId: null, view: 'simple', SAFE_INSET: 4,
-    selectModule(id) { box.selectedModuleId = id; }, renderModulesPane() {}, renderCanvas() {}, renderInspector() {}, renderEasyPanel() {}, saveDraft() {}, toast: (m) => said.push(m), openAssetPicker: (then) => then('/logos/a.png') }, given));
+    selectModule(id) { box.selectedModuleId = id; }, renderCanvas() {}, renderEasyPanel() {}, saveDraft() {}, toast: (m) => said.push(m), openAssetPicker: (then) => then('/logos/a.png') }, given));
   return { box, doc, said, part: (type) => doc.modules.filter((m) => m.type === type && m.enabled !== false), last: () => doc.modules[doc.modules.length - 1], places: () => doc.modules.filter((m) => m.enabled !== false).map((m) => [m.type, m.layout.x, m.layout.y, m.layout.w, m.layout.h].join(' ')) };
 }
 const onEachOther = (doc) => {
@@ -940,7 +940,7 @@ test('one question at a time: the sign-in, then the words that lack a language, 
     const calls = [];
     const box = studio(['tvNext'], [], Object.assign({
       Sign: null, airportContext: AIR, escapeHTML: String, documentModel: { family: 'checkin' }, neverChosen: () => [], tvAsk: () => calls.push('ask'), tv: { asks: null, asked: 0, words: null, at: 0 }, cloud: { signedIn: true, canChange: true, screens: [], docs: {} }, missingWords: () => [],
-      signInWindow: (t) => calls.push(t), siteCan: () => false, tvWords: () => calls.push('words'), tvWhich: (e) => calls.push('which' + (e ? ': ' + e : '')), tvOnlyHere: () => calls.push('here'), easyWindow: (t) => calls.push(t), easyClose() {},
+      signInWindow: (t) => calls.push(t), siteCan: () => false, tvWords: () => calls.push('words'), tvWhich: (e) => calls.push('which' + (e ? ': ' + e : '')), easyWindow: (t) => calls.push(t), easyClose() {},
       $: () => ({ open: true }), loadScreensList: () => Promise.resolve()
     }, given));
     box.tvNext();
@@ -1945,13 +1945,17 @@ test('the words about another look are the page\'s own, never "state", also when
 });
 
 test('earlier versions: the list, what is lost, and back to one, for a check-in screen and for one on a real board', async () => {
-  for (const [family, base] of [['checkin', undefined], ['fids', 'board']]) {
+  // the board design is the website board of the airport too: it is named with the TVs
+  for (const [family, base, site] of [['checkin', undefined, false], ['fids', 'board', true]]) {
     const make = (n) => (base ? { ...plain(Boards.newDocument(Schema, { airport: AIR, family, name: 'A' })), id: 'a', changes: { v: 1, theme: n === 1 ? 'midnight' : 'cream' } } : Object.assign(plain(whole(family, 'A', 'a')), { canvas: { width: 1920, height: 1080, safeArea: true, background: n === 1 ? '#101010' : '#202020' } }));
     const now = make(2), old = make(1), p = page(), calls = [], written = [];
     const day = Date.parse('2026-12-20T15:36:00');
     const versions = [{ version: 1, publishedAt: day - 3 * 86400000 }, { version: 2, publishedAt: day - 86400000 }];
     const cloud = { docs: { a: { id: 'a', name: 'A', family, base, published: { version: 2 } } }, refused: {}, screens: null };
-    const box = studio(['versionsWindow', 'tvLine'], [], { $: p.$, $$: p.$$, escapeHTML: Render.escapeHTML, airportContext: AIR, cloud, view: 'simple', documentModel: Schema.normalizeDocument(now), cloudTimer: setTimeout(() => calls.push('a save that waited'), 20), copiesKept: {}, keepCopy: (which, id, mark) => calls.push('kept ' + which + ' ' + mark), copyOf: () => null,
+    // a save that waits its moment: going back must stop it (cleared, never raced)
+    const waiting = setTimeout(() => calls.push('a save that waited'), 5000);
+    const box = studio(['versionsWindow', 'tvLine'], [], { $: p.$, $$: p.$$, escapeHTML: Render.escapeHTML, airportContext: AIR, cloud, view: 'simple', documentModel: Schema.normalizeDocument(now), cloudTimer: waiting, copiesKept: {}, keepCopy: (which, id, mark) => calls.push('kept ' + which + ' ' + mark), copyOf: () => null,
+      clearTimeout(timer) { if (timer === waiting) calls.push('the waiting save is stopped'); clearTimeout(timer); }, onWebsite: (id) => site && id === 'a',
       adoptDocument(doc) { box.documentModel = doc; calls.push('drawn'); }, markSynced: (doc, at) => calls.push('synced ' + at), publishLocalCopy: (doc, v) => calls.push('here ' + v), loadDocuments: () => [{ id: 'a' }, { id: 'b' }], writeDocuments: (list) => written.push(list.map((x) => x.id)), renderStart: () => calls.push('start'), updateSaveState() {},
       Date: class extends Date { constructor(...a) { super(...(a.length ? a : [day])); } static now() { return day; } },
       api(method, url, body) {
@@ -1962,17 +1966,19 @@ test('earlier versions: the list, what is lost, and back to one, for a check-in 
     box.versionsWindow('a');
     await soon();
     assert.equal(p.title(), 'Earlier versions');
-    assert.match(p.says(), /Each time it was sent to the TVs\. Yesterday, 3:36pm On the TVs now Thursday, December 17, 3:36pm Go back to this one/, family);
+    assert.match(p.says(), new RegExp('Each time it was sent to ' + (site ? 'the TVs or the website' : 'the TVs') + '\\. Yesterday, 3:36pm ' + (site ? 'On the TVs and the website now' : 'On the TVs now') + ' Thursday, December 17, 3:36pm Go back to this one'), family);
     assert.equal(p.$$('#easyDialogBody [data-version]').length, 1, 'not the one that is there');
     p.button('Go back to this one').click();
     assert.equal(p.title(), 'Go back to this one?');
-    assert.match(p.says(), /This is the one of Thursday, December 17, 3:36pm\. Hall changes within about a minute\./);
+    assert.match(p.says(), site ? /This is the one of Thursday, December 17, 3:36pm\. Hall and the YQM board on the website change within about a minute\. So does every TV of YQM without its own design\./
+      : /This is the one of Thursday, December 17, 3:36pm\. Hall changes within about a minute\. Back Go back to this one$/);
     p.button('Back').click(); assert.equal(p.title(), 'Earlier versions', 'one step back');
     p.button('Go back to this one').click(); p.$('#easyDialogBody .easy-go').click();
     await new Promise((r) => setTimeout(r, 40));
-    assert.equal(p.title(), 'Done'); assert.match(p.says(), /Hall shows it within about a minute\./);
+    assert.equal(p.title(), 'Done'); assert.match(p.says(), site ? /Hall and the YQM board on the website show it within about a minute\. So does every TV of YQM without its own design\./ : /Hall shows it within about a minute\. Close$/);
     assert.deepEqual(calls.filter((c) => Array.isArray(c) && /^POST/.test(c[0])), [['POST /api/studio/designs/YQM/a/rollback', { version: 1 }]], 'asked once');
-    assert.ok(!calls.includes('a save that waited'), 'nothing puts back what was just left');
+    assert.ok(calls.includes('the waiting save is stopped') && !calls.includes('a save that waited'), 'nothing puts back what was just left');
+    clearTimeout(waiting);
     assert.ok(calls.includes('drawn') && calls.includes('here 3') && calls.includes('synced 777'), JSON.stringify(calls));
     assert.equal(cloud.docs.a.published.version, 3);
     assert.deepEqual(base ? plain(box.documentModel.changes.theme) : box.documentModel.canvas.background, base ? 'midnight' : '#101010', family);
@@ -1984,15 +1990,17 @@ test('earlier versions: the list, what is lost, and back to one, for a check-in 
   assert.match(STUDIO, /data-menu-do="versions"/);
 });
 
-test('"Just show it on this computer" asks first when a TV shows the design and would change', async () => {
-  const open = async (published, changed) => {
-    const doc = whole('checkin', 'Desk', 'a'), tvs = TVS(), tabs = [];
-    tvs.DESK24.design = 'a';
+test('"Just show it on this computer" asks first when a TV or the website board shows the design and would change', async () => {
+  const open = async (published, changed, website) => {
+    // on the website: a design of the real board that is the board of the airport, and on no TV
+    const doc = website ? Schema.normalizeDocument({ ...plain(Boards.newDocument(Schema, { airport: AIR, family: 'fids', name: 'Board' })), id: 'a' }) : whole('checkin', 'Desk', 'a'), tvs = TVS(), tabs = [];
+    if (!website) tvs.DESK24.design = 'a';
     const step = tvStep(doc, tvs, { window: { addEventListener() {}, open() { const tab = { location: {}, close() {} }; tabs.push(tab); return tab; } }, location: { href: 'https://x.test/studio/', search: '' }, URL, gateAsked: () => '',
       openLivePreview() { step.looked = true; }, showView() {} });
+    if (website) step.box.cloud.boardDesigns = { fids: 'a' };
     // the copy the TVs have, as told (set after: the steps of a TV bring the real copyOf with them)
     step.box.copyOf = () => (published ? Object.assign(JSON.parse(JSON.stringify(doc)), changed ? { canvas: { width: 1920, height: 1080, background: '#000001' } } : {}) : null);
-    step.box.cloud.docs.a = { id: 'a', name: 'Desk', family: 'checkin', published: { version: 4 } };
+    step.box.cloud.docs.a = { id: 'a', name: doc.name, family: doc.family, published: { version: 4 } };
     await step.box.loadScreensList();
     step.box.showHere();
     await soon();
@@ -2006,6 +2014,13 @@ test('"Just show it on this computer" asks first when a TV shows the design and 
   assert.deepEqual([sends.sent, sends.tabs.length, sends.title()], [['publish'], 1, 'It is in the new tab']);
   const same = await open(true, false); await soon(); await soon();
   assert.equal(same.title(), 'It is in the new tab', 'the TV has it as it is: nothing to ask');
+  // the board of the airport on the website, on no TV: asked the same way, by its name
+  const site = await open(true, true, true);
+  assert.equal(site.title(), 'The website shows this design too');
+  assert.match(site.says(), /The YQM board on the website still shows the earlier version\. To show the change here, it is sent there too\. So does every TV of YQM without its own design\. Back Only look Send the change and show it$/);
+  assert.deepEqual([site.tabs.length, site.sent], [0, []]);
+  site.button('Send the change and show it').click(); await soon(); await soon();
+  assert.deepEqual([site.sent, site.tabs.length, site.title()], [['publish'], 1, 'It is in the new tab']);
 });
 
 test('new words start whole in nine languages, in front of what is there; a picture is picked first', () => {
