@@ -1368,21 +1368,21 @@ async function settings(who, more) {
   return ui;
 }
 
-test('Screens list: each TV line has a Design choice, Normal board or a published design that fits; Save sends it only when it changed', async () => {
+test('Screens list: each TV line has a Design choice, Board of the airport or a published design that fits; Save sends it only when it changed', async () => {
   const ui = await settings('yqm.manager');
   // a TV that plays a design says so on its line
   await ui.until(() => ui.has('design-PLAY22') && /Winter gate/.test(ui.text('design-PLAY22')), 'the design named on the line');
-  assert.equal(ui.text('design-PLAY22'), 'Plays the Studio design "Winter gate" instead of the normal board.');
+  assert.equal(ui.text('design-PLAY22'), 'Plays the Studio design "Winter gate" instead of the board of the airport.');
   assert.ok(!ui.has('design-GATE44'), 'a TV on its normal board says nothing more');
   ui.click('choices-GATE44');
   await ui.until(() => ui.has('design-of-GATE44'), 'the Design choice');
-  assert.deepEqual(ui.options('design-of-GATE44'), [['', 'Normal board'], ['gate-look', 'Winter gate (version 2)']], 'a published design for a gate screen only');
+  assert.deepEqual(ui.options('design-of-GATE44'), [['', 'Board of the airport'], ['gate-look', 'Winter gate (version 2)']], 'a published design for a gate screen only');
   assert.equal(ui.$('design-of-GATE44').value, '');
-  assert.match(ui.text('choices-area-GATE44'), /a TV that cannot play it shows its normal board/);
+  assert.match(ui.text('choices-area-GATE44'), /Board of the airport is what the website shows for [^:]+: its usual board, or the design put on it in the Display Studio\. A TV that cannot play its own design shows it too\./);
   // a departures TV is offered the departures design
   ui.click('choices-HALL22');
   await ui.until(() => ui.has('design-of-HALL22'), 'the Design choice of the hall');
-  assert.deepEqual(ui.options('design-of-HALL22'), [['', 'Normal board'], ['hall-look', 'Hall look (version 1)']]);
+  assert.deepEqual(ui.options('design-of-HALL22'), [['', 'Board of the airport'], ['hall-look', 'Hall look (version 1)']]);
   // pick, save: the line as it is, with its design
   ui.pick('design-of-GATE44', 'gate-look');
   ui.click('save-choices-GATE44');
@@ -1465,8 +1465,8 @@ test('Screens list: a gate TV that plays a check-in design says what its normal 
   });
   ui.click('choices-GATE44');
   await ui.until(() => ui.has('design-of-GATE44'), 'the Design choice');
-  assert.deepEqual(ui.options('design-of-GATE44'), [['', 'Normal board (Gate 4)'], ['desk-look', 'Desk (version 3)']]);
-  assert.match(ui.text('choices-area-GATE44'), /Normal board puts back what this TV showed before the design\./);
+  assert.deepEqual(ui.options('design-of-GATE44'), [['', 'Board of the airport (Gate 4)'], ['desk-look', 'Desk (version 3)']]);
+  assert.match(ui.text('choices-area-GATE44'), /Board of the airport puts back what this TV showed before the design\./);
   ui.pick('design-of-GATE44', '');
   ui.click('save-choices-GATE44');
   await ui.line('choices-GATE44', /^Saved/);

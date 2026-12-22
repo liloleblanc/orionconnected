@@ -5,7 +5,7 @@
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Orion Airport Display Studio</title>
-  <link rel="stylesheet" href="../css/studio.css?v=10">
+  <link rel="stylesheet" href="../css/studio.css?v=11">
   <link rel="stylesheet" href="../css/studio-modules.css?v=8">
   <link rel="stylesheet" href="../css/studio-canvas.css?v=9">
 </head>
@@ -39,10 +39,10 @@
       <button type="button" class="easy-button" id="easyUndo" disabled>Undo</button>
       <button type="button" class="easy-button" id="easyRedo" disabled>Redo</button>
       <button type="button" class="easy-button" id="easyFull">Full screen</button>
-      <button type="button" class="easy-button easy-go" id="easyPutOn">Put it on a TV</button>
+      <button type="button" class="easy-button easy-go" id="easyPutOn">Put it on the board</button>
       <!-- not saved: why, and what to do -->
       <p class="easy-problem" id="easyProblem" role="alert" hidden><span id="easyProblemText"></span> <button type="button" class="easy-link" id="easyProblemGo" hidden>Try now</button></p>
-      <!-- changed since it was put on a TV -->
+      <!-- changed since it was put on a TV, or on the website -->
       <p class="easy-line" id="easyBehind" role="status" style="flex:1 0 100%;order:9" hidden><span id="easyBehindText"></span> <button type="button" class="easy-link" id="easyBehindGo"></button></p>
     </header>
 
@@ -76,22 +76,22 @@
   <div class="studio-toast" id="studioToast" role="status"></div>
 
   <!-- the one store for passenger words: a screen speaks the language it shows -->
-  <script src="../js/board-strings.js?v=24278"></script>
-  <script src="../js/studio-airports.js?v=24278"></script>
+  <script src="../js/board-strings.js?v=24283"></script>
+  <script src="../js/studio-airports.js?v=24283"></script>
   <!-- the example flights of the previews: the airport's own airlines, cities and gates (a TV never loads them) -->
-  <script src="../js/studio-examples.js?v=24278"></script>
-  <script src="../js/studio-data.js?v=24278"></script>
+  <script src="../js/studio-examples.js?v=24283"></script>
+  <script src="../js/studio-data.js?v=24283"></script>
   <script src="../js/studio-schema.js?v=11"></script>
   <!-- the tables of the boards (fids-core.js AIRLINE_NAME and the art of its rows): a Studio row names its airline as the boards do -->
-  <script src="../js/shared-names.js?v=24278"></script>
+  <script src="../js/shared-names.js?v=24283"></script>
   <!-- the places of the boards (fids-core.js COORDS), for the example weather of the airport -->
-  <script src="../js/airport-coords.js?v=24278"></script>
-  <script src="../js/airport-colours.js?v=24278"></script>
-  <script src="../js/studio-render.js?v=24278"></script>
+  <script src="../js/airport-coords.js?v=24283"></script>
+  <script src="../js/airport-colours.js?v=24283"></script>
+  <script src="../js/studio-render.js?v=24283"></script>
   <!-- the editor of the designs on the real boards -->
-  <script src="../js/studio-board.js?v=24278"></script>
+  <script src="../js/studio-board.js?v=24283"></script>
   <!-- the sign-in of the boards: designs are saved for the airport (v24254) -->
-  <script src="../js/auth.js?v=24278"></script>
-  <script src="../js/studio.js?v=24278"></script>
+  <script src="../js/auth.js?v=24283"></script>
+  <script src="../js/studio.js?v=24283"></script>
 </body>
 </html>

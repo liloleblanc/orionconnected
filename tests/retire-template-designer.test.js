@@ -219,7 +219,7 @@ test('the settings page Design section is one link to the Studio, for the airpor
   assert.match(SETTINGS, /sub: 'Display Studio', view: designView/);
   assert.match(lift(SETTINGS, 'studioAddress'), /return BOARDS \+ 'studio\/\?ap=' \+ encodeURIComponent\(code\) \+ '&from=settings';/);
   const view = lift(SETTINGS, 'designView');
-  assert.match(view, /el\('a', \{ id: 'open-studio', href: studioAddress\(code\), target: '_blank', rel: 'noopener noreferrer' \}, 'Open the Display Studio in a new tab'\)/);
+  assert.match(view, /el\('a', \{ id: 'open-studio', href: studioAddress\(code\), target: '_blank', rel: 'noopener noreferrer' \}, say\('Open the Display Studio in a new tab'\)\)/);
   assert.equal((view.match(/el\('a', /g) || []).length, 1, 'one link');
 });
 

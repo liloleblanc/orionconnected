@@ -7807,6 +7807,130 @@ html:not(#_):not(#_):not(#_) body[data-fids-row-palette="airport"][data-fids-row
 }
 
 
+/* ── THE ROW COLOURS PICKED FOR AN AIRPORT (settings: Look, Colours) ═══════
+   v24280 - a finished set of colours (rowColours in the airport config),
+   painted by fids-core (_fidsRowSetPaint) as body[data-fids-row-set] and
+   these variables on the body:
+     --fids-rowset-odd, -even            the two rows
+     --fids-rowset-head, -titles         the column titles: ground and words
+     --fids-rowset-edge                  the bar at the left of each row
+     --fids-rowset-line                  the thin line under the band
+     --fids-rowset-odd-*, -even-*        the inks of each row, each at 4.5 to 1
+                                         or better there: words, old (the time
+                                         before a revised one), code, gate,
+                                         amber, green, rev; and dash, the mark
+                                         of an empty Revised cell
+   Each row takes its own inks, so a light and a dark row can stand together.
+   Grounds and words carry six id levels, as the block above, and the touches
+   and status words seven. The seven state rows are left to the status
+   grammar; the NEW GATE badge, the +1 of the next day, the monogram squares
+   and the weather icons keep their own colours. Nothing here makes a layer
+   inside the table (no opacity under 1, position or z-index): Safari would
+   leave it blank over the planet. */
+html:not(#_):not(#_):not(#_) body[data-fids-row-set]:not(#_):not(#_) #fidsTable tbody tr:not(.row-delayed):not(.row-cancelled):not(.row-diverted):not(.row-final):not(.row-departed):not(.row-arrived):not(.row-gate-closed) {
+  background-color: var(--fids-rowset-odd) !important;
+  --fids-text: var(--fids-rowset-odd-words) !important;
+  --rs-words: var(--fids-rowset-odd-words);
+  --rs-old: var(--fids-rowset-odd-old);
+  --rs-dash: var(--fids-rowset-odd-dash);
+  --rs-code: var(--fids-rowset-odd-code);
+  --rs-gate: var(--fids-rowset-odd-gate);
+  --rs-amber: var(--fids-rowset-odd-amber);
+  --rs-green: var(--fids-rowset-odd-green);
+  --rs-rev: var(--fids-rowset-odd-rev);
+}
+html:not(#_):not(#_):not(#_) body[data-fids-row-set]:not(#_):not(#_) #fidsTable tbody tr:not(.row-delayed):not(.row-cancelled):not(.row-diverted):not(.row-final):not(.row-departed):not(.row-arrived):not(.row-gate-closed):nth-child(even) {
+  background-color: var(--fids-rowset-even) !important;
+  --fids-text: var(--fids-rowset-even-words) !important;
+  --rs-words: var(--fids-rowset-even-words);
+  --rs-old: var(--fids-rowset-even-old);
+  --rs-dash: var(--fids-rowset-even-dash);
+  --rs-code: var(--fids-rowset-even-code);
+  --rs-gate: var(--fids-rowset-even-gate);
+  --rs-amber: var(--fids-rowset-even-amber);
+  --rs-green: var(--fids-rowset-even-green);
+  --rs-rev: var(--fids-rowset-even-rev);
+}
+html:not(#_):not(#_):not(#_) body[data-fids-row-set]:not(#_):not(#_) #fidsTable tbody tr:not(.row-delayed):not(.row-cancelled):not(.row-diverted):not(.row-final):not(.row-departed):not(.row-arrived):not(.row-gate-closed) td,
+html:not(#_):not(#_):not(#_) body[data-fids-row-set]:not(#_):not(#_) #fidsTable tbody tr:not(.row-delayed):not(.row-cancelled):not(.row-diverted):not(.row-final):not(.row-departed):not(.row-arrived):not(.row-gate-closed) td *:not(.gate-changed-badge):not(.dest-iata):not(.fids-dayplus):not(.logo-monogram):not(.fids-wx-cell) {
+  color: var(--rs-words) !important;
+}
+html:not(#_):not(#_):not(#_):not(#_) body[data-fids-row-set]:not(#_):not(#_) #fidsTable tbody tr:not(.row-delayed):not(.row-cancelled):not(.row-diverted):not(.row-final):not(.row-departed):not(.row-arrived):not(.row-gate-closed) td .dest-iata {
+  color: var(--rs-code) !important;
+}
+html:not(#_):not(#_):not(#_):not(#_) body[data-fids-row-set]:not(#_):not(#_) #fidsTable tbody tr:not(.row-delayed):not(.row-cancelled):not(.row-diverted):not(.row-final):not(.row-departed):not(.row-arrived):not(.row-gate-closed) td.td-gate,
+html:not(#_):not(#_):not(#_):not(#_) body[data-fids-row-set]:not(#_):not(#_) #fidsTable tbody tr:not(.row-delayed):not(.row-cancelled):not(.row-diverted):not(.row-final):not(.row-departed):not(.row-arrived):not(.row-gate-closed) td.td-gate *:not(.gate-changed-badge) {
+  color: var(--rs-gate) !important;
+}
+html:not(#_):not(#_):not(#_):not(#_) body[data-fids-row-set]:not(#_):not(#_) #fidsTable tbody tr:not(.row-delayed):not(.row-cancelled):not(.row-diverted):not(.row-final):not(.row-departed):not(.row-arrived):not(.row-gate-closed) td.td-time-sched.is-revised,
+html:not(#_):not(#_):not(#_):not(#_) body[data-fids-row-set]:not(#_):not(#_) #fidsTable tbody tr:not(.row-delayed):not(.row-cancelled):not(.row-diverted):not(.row-final):not(.row-departed):not(.row-arrived):not(.row-gate-closed) td.td-time-sched.is-revised *:not(.fids-dayplus) {
+  color: var(--rs-old) !important;
+  opacity: 1 !important;
+}
+html:not(#_):not(#_):not(#_):not(#_) body[data-fids-row-set]:not(#_):not(#_) #fidsTable tbody tr:not(.row-delayed):not(.row-cancelled):not(.row-diverted):not(.row-final):not(.row-departed):not(.row-arrived):not(.row-gate-closed) td.td-time-rev:empty::before {
+  color: var(--rs-dash) !important;
+}
+html:not(#_):not(#_):not(#_):not(#_) body[data-fids-row-set]:not(#_):not(#_) #fidsTable tbody tr:not(.row-delayed):not(.row-cancelled):not(.row-diverted):not(.row-final):not(.row-departed):not(.row-arrived):not(.row-gate-closed) td.td-status:is(.fids-status-boarding, .fids-status-final, .fids-status-now, .fids-status-delayed),
+html:not(#_):not(#_):not(#_):not(#_) body[data-fids-row-set]:not(#_):not(#_) #fidsTable tbody tr:not(.row-delayed):not(.row-cancelled):not(.row-diverted):not(.row-final):not(.row-departed):not(.row-arrived):not(.row-gate-closed) td.td-status:is(.fids-status-boarding, .fids-status-final, .fids-status-now, .fids-status-delayed) * {
+  color: var(--rs-amber) !important;
+}
+html:not(#_):not(#_):not(#_):not(#_) body[data-fids-row-set]:not(#_):not(#_) #fidsTable tbody tr:not(.row-delayed):not(.row-cancelled):not(.row-diverted):not(.row-final):not(.row-departed):not(.row-arrived):not(.row-gate-closed) td.td-time-rev.has-rev,
+html:not(#_):not(#_):not(#_):not(#_) body[data-fids-row-set]:not(#_):not(#_) #fidsTable tbody tr:not(.row-delayed):not(.row-cancelled):not(.row-diverted):not(.row-final):not(.row-departed):not(.row-arrived):not(.row-gate-closed) td.td-time-rev.has-rev * {
+  color: var(--rs-rev) !important;
+}
+html:not(#_):not(#_):not(#_):not(#_) body[data-fids-row-set]:not(#_):not(#_) #fidsTable tbody tr:not(.row-delayed):not(.row-cancelled):not(.row-diverted):not(.row-final):not(.row-departed):not(.row-arrived):not(.row-gate-closed) td.td-status.fids-status-early,
+html:not(#_):not(#_):not(#_):not(#_) body[data-fids-row-set]:not(#_):not(#_) #fidsTable tbody tr:not(.row-delayed):not(.row-cancelled):not(.row-diverted):not(.row-final):not(.row-departed):not(.row-arrived):not(.row-gate-closed) td.td-status.fids-status-early *,
+html:not(#_):not(#_):not(#_):not(#_) body[data-fids-row-set]:not(#_):not(#_) #fidsTable tbody tr.row-early:not(.row-delayed):not(.row-cancelled):not(.row-diverted):not(.row-final):not(.row-departed):not(.row-arrived):not(.row-gate-closed) td.td-time-rev.has-rev,
+html:not(#_):not(#_):not(#_):not(#_) body[data-fids-row-set]:not(#_):not(#_) #fidsTable tbody tr.row-early:not(.row-delayed):not(.row-cancelled):not(.row-diverted):not(.row-final):not(.row-departed):not(.row-arrived):not(.row-gate-closed) td.td-time-rev.has-rev * {
+  color: var(--rs-green) !important;
+}
+html:not(#_):not(#_):not(#_):not(#_) body[data-fids-row-set]:not(#_):not(#_) #fidsTable tbody tr:not(.row-delayed):not(.row-cancelled):not(.row-diverted):not(.row-final):not(.row-departed):not(.row-arrived):not(.row-gate-closed) td.td-status .fids-status-rev {
+  opacity: 1 !important;
+}
+/* the bar, over the line every cell draws at its foot */
+html:not(#_):not(#_):not(#_):not(#_) body[data-fids-row-set][data-fids-row-edge]:not(#_):not(#_) #fidsTable tbody tr:not(.row-delayed):not(.row-cancelled):not(.row-diverted):not(.row-final):not(.row-departed):not(.row-arrived):not(.row-gate-closed) > td:first-child {
+  box-shadow: inset clamp(6px, 0.55vw, 14px) 0 0 var(--fids-rowset-edge), inset 0 -2px 0 rgba(9, 17, 28, 0.55) !important;
+}
+/* the column titles: flat, as the sample shows them, square under the line */
+html:not(#_):not(#_):not(#_) body[data-fids-row-set]:not(#_):not(#_) #fidsTable thead th {
+  background: var(--fids-rowset-head) !important;
+  border-color: var(--fids-rowset-head) !important;
+  box-shadow: none !important;
+  text-shadow: none !important;
+  clip-path: none !important;
+}
+html:not(#_):not(#_):not(#_) body[data-fids-row-set]:not(#_):not(#_) #fidsTable thead th,
+html:not(#_):not(#_):not(#_) body[data-fids-row-set]:not(#_):not(#_) #fidsTable thead th * {
+  color: var(--fids-rowset-titles) !important;
+}
+/* a delayed row has a border of 5 pixels at its left, and every other row
+   then starts 2.5 pixels in, over the ground of the table: that strip takes
+   the colour of the bar, or of the rows, not the blue of the theme (it is
+   drawn left of the rows, so without a delayed row nothing of it shows) */
+html:not(#_):not(#_):not(#_) body[data-fids-row-set]:not(#_):not(#_) #fidsTable {
+  background-image: linear-gradient(var(--fids-rowset-odd), var(--fids-rowset-odd)) !important;
+  background-repeat: no-repeat !important;
+  background-position: -2.5px 0 !important;
+  background-size: 3px 100% !important;
+}
+html:not(#_):not(#_):not(#_) body[data-fids-row-set][data-fids-row-edge]:not(#_):not(#_) #fidsTable {
+  background-image: linear-gradient(var(--fids-rowset-edge), var(--fids-rowset-edge)) !important;
+}
+/* the thin line, over the top edge of the titles: outside the table, and
+   nothing moves for it. Phones have no such area (the cards stand there). */
+body[data-fids-row-set][data-fids-row-line] .content-area::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 1;
+  height: clamp(3px, 0.25vw, 5px);
+  background: var(--fids-rowset-line);
+  pointer-events: none;
+}
+
+
 /* ── v22820 — AIRPLANE DATA AT READABLE SIZE ON AIR CANADA
 AC was excluded from the v22798
    type-plate sizing to protect its approved look — colours stay exactly

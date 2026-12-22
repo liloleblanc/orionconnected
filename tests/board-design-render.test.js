@@ -170,6 +170,7 @@ if(w){o.way=w.getAttribute('data-way');var g=document.createRange();g.selectNode
 
 // ── the world around the boards ────────────────────────────────────────────
 const PICS = { orange: '#c8641e', teal: '#148c8c' };
+const CLIPS = {};   // the videos of the library, by name: made by the Chrome of the test itself (makeClip)
 // ('gone' and 'away' are on the list of the library, and their pictures are not there)
 const LIBRARY = { items: [...Object.keys(PICS), 'whitelogo', 'gone', 'away'].map((id) => ({ id, type: 'image', name: id, url: R2 + id + (id === 'whitelogo' ? '.svg' : '.png') })), updatedAt: 1 };
 const WHITE_LOGO = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 80"><rect x="20" y="20" width="160" height="40" fill="#ffffff"/></svg>';
@@ -195,8 +196,9 @@ async function open(t) {
   const chrome = findChrome();
   if (!chrome) { t.skip('no Chrome or Chromium installed'); return null; }
   const picture = (url) => {
-    const m = /\/media-library\/([a-z0-9]+)\.(png|svg|jpg)/.exec(url);
+    const m = /\/media-library\/([a-z0-9]+)\.(png|svg|jpg|webm)/.exec(url);
     if (!m) return null;
+    if (m[2] === 'webm') return CLIPS[m[1]] ? { type: 'video/webm', body: CLIPS[m[1]] } : null;
     return m[2] === 'svg' ? { type: TYPES['.svg'], body: Buffer.from(WHITE_LOGO) } : PICS[m[1]] ? { type: TYPES['.png'], body: flat(PICS[m[1]], 480, 270) } : null;
   };
   const server = http.createServer((q, r) => {
@@ -304,7 +306,7 @@ const middle = (b) => [b.x + b.w / 2, b.y + b.h / 2];
 test('the flight list: every change shows, reads back, and is gone again when it is taken off', { timeout: 280000 * PACE }, async (t) => {
   const w = await open(t); if (!w) return;
   const s = await studio(w, 'fids'), p0 = await s.parts();
-  assert.deepEqual(s.ready.changes, ['langs', 'font', 'theme', 'customColors', 'rowSize', 'band', 'logo', 'floor', 'floorPics', 'hideWeather', 'tickerMessages', 'dayNight', 'foot']);
+  assert.deepEqual(s.ready.changes, ['langs', 'font', 'theme', 'customColors', 'rowSize', 'band', 'logo', 'floor', 'floorPics', 'floorVideo', 'floorWhen', 'hideWeather', 'tickerMessages', 'dayNight', 'foot']);
   const rowAt = async (p, i) => { const r = await s.inside(`(function(){var r=[].filter.call(document.querySelectorAll('#fidsTable tbody tr'),function(x){return !/row-(?!click)[a-z]/.test(x.className.replace('fids-row-clickable',''));})[${i}].getBoundingClientRect();return {y:r.top+r.height/2,h:r.height};})()`); return p.at(p0.box('gate').x + p0.box('gate').w - 12, r.y); };
   const lum = (c) => (c[0] * 3 + c[1] * 6 + c[2]) / 2550;
   const homeRow = await rowAt(s.home, 0);
@@ -335,7 +337,8 @@ test('the flight list: every change shows, reads back, and is gone again when it
       assert.ok(q.box('rows').y + q.box('rows').h <= l.y, 'no row under the strip'); assert.equal(l.y + l.h, q.box('messages').y, 'it stands on the bar');
     }]
   };
-  assert.deepEqual(Object.keys(tried), s.ready.changes.filter((k) => k !== 'floorPics'), 'every change is tried here');
+  // (the video at the bottom and its days have a test of their own: a video at the bottom of the flight list)
+  assert.deepEqual(Object.keys(tried), s.ready.changes.filter((k) => !['floorPics', 'floorVideo', 'floorWhen'].includes(k)), 'every change is tried here');
   for (const [k, [changes, mods, read]] of Object.entries(tried)) {
     const a = await s.show(design('fids', changes, mods)); assert.equal(a.event, 'applied', k + ' ' + JSON.stringify(a));
     const p = w.keep('fids-' + k, await w.still(true)); await read(p, a); assert.ok(k === 'rowSize' || differ(s.home, p) > 0, k + ' shows');
@@ -479,6 +482,106 @@ test('on a TV: a published design plays, follows a new version without a reload,
   w.design = { version: 4, document: design('fids', { theme: 'mist' }) }; await w.till('version 4', () => w.js("document.body.getAttribute('data-fids-theme')==='mist'"), 10000);
   // gone: the usual board again, pixel for pixel, and nothing kept
   w.design = null; await asUsual('the usual board again'); assert.equal(await w.js("Object.keys(localStorage).filter(function(k){return /^oc_board_design:/.test(k);}).length"), 0);
+  assert.deepEqual(w.errors, []);
+});
+
+// v24283 — THE BOARD OF THE AIRPORT ON THE WEBSITE: a board with no design in
+// its address plays the one its airport record names (boardDesigns), read the
+// way a TV reads its own; the record read again (every 10 s, fids-core.js)
+// takes it off as soon as it no longer names it. Not on a phone.
+test('the board of the airport: the flight list, the gate and the belt play the design the record names, and drop it when the record does; a phone never does', { timeout: 300000 * PACE }, async (t) => {
+  const w = await open(t); if (!w) return;
+  const was = JSON.stringify(RECORD);
+  t.after(() => { for (const k of Object.keys(RECORD)) delete RECORD[k]; Object.assign(RECORD, JSON.parse(was)); });
+  const lives = () => w.asked.filter((x) => x === 'GET /api/studio/live/YQM/look').length;
+  const records = () => w.asked.filter((x) => x === 'GET /api/airport-config/YQM').length;
+  const ON = {
+    // (the Flight list of YQM, as kept on Dec 21: AC Nord, a red band, the large logo)
+    fids: ["!!window.boardDesign.band()&&window.boardDesign.band()[1]==='#a52a2a'&&/AC Nord Display Bold/.test(getComputedStyle(document.querySelector('#fidsTable td.td-dest')).fontFamily)", READY.fids, ''],
+    gids: ["window.boardDesign.cfg('YQM',{}).font==='cabinet-bold'", READY.gids, '&gate=4'],
+    bids: ["window.boardDesign.cfg('YQM',{}).font==='cabinet-bold'", "!!document.getElementById('baggageView')&&document.getElementById('baggageView').textContent.trim()", '']
+  };
+  let at = 100;
+  for (const family of ['fids', 'gids', 'bids']) {
+    const [on, ready, q] = ON[family];
+    RECORD.boardDesigns = { [family]: 'look' }; RECORD.updatedAt = ++at;
+    w.design = { version: 1, document: design(family, family === 'fids' ? { font: 'ac-nord-display-bold', band: '#a52a2a', logo: { size: 'large' } } : { font: 'cabinet-bold' }) };
+    w.asked.length = 0;
+    await w.cdp.send('Page.navigate', { url: w.origin + '/' + family + '.html?ap=YQM&holiday=none' + q });
+    await w.till(family + ' drawn', () => w.js(`location.pathname==='/${family}.html'&&document.readyState==='complete'&&!!(${ready})`));
+    await w.till(family + ' plays the design of the airport', () => w.js(`window.boardDesign.main===true&&window.boardDesign.id==='look'&&(${on})`), 20000);
+    assert.ok(lives() >= 1, family + ': read as a TV reads its own');
+    if (family === 'fids' && process.env.PICS) w.keep('1-website-board-yqm', await w.still());
+    // the record drops it: the usual board, at its next reading. The server of
+    // the designs does not answer meanwhile (a design stays through that), so
+    // it is the record alone that takes it off
+    w.down = true; delete RECORD.boardDesigns; RECORD.updatedAt = ++at;
+    const seen = records();
+    await w.till(family + ' without it', () => w.js(`window.boardDesign.id===''&&!(${on})`), 30000);
+    assert.ok(records() > seen, family + ': from the record read again');
+    assert.equal(await w.js("localStorage.getItem('oc_board_main:YQM:" + family + "')"), null);
+    // named again: back without a reload
+    w.down = false; await w.js('window.__mark=1');
+    RECORD.boardDesigns = { [family]: 'look' }; RECORD.updatedAt = ++at;
+    await w.till(family + ' with it again', () => w.js(`window.boardDesign.id==='look'&&(${on})`), 30000);
+    assert.equal(await w.js('window.__mark'), 1, 'without a reload');
+  }
+  // a phone: the record names a design, a copy of it is kept here, and the phone card stays as it is
+  w.down = false; RECORD.boardDesigns = { fids: 'look' }; RECORD.updatedAt = ++at;
+  w.design = { version: 1, document: design('fids', { theme: 'mist' }) };
+  await w.cdp.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+  try {
+    w.asked.length = 0;
+    await w.cdp.send('Page.navigate', { url: w.origin + '/fids.html?ap=YQM&holiday=none&phone=1' });
+    await w.till('the phone board, and its record read twice', () => w.js("location.search.indexOf('phone=1')!==-1&&document.readyState==='complete'").then((ok) => ok && records() >= 2), 60000);
+    assert.equal(lives(), 0, 'nothing asked on a phone');
+    assert.equal(await w.js("document.body.getAttribute('data-fids-theme')==='mist'"), false);
+    assert.equal(await w.js("JSON.stringify(window.boardDesign.cfg('YQM',{theme:'x'}))"), '{"theme":"x"}');
+  } finally {
+    await w.cdp.send('Emulation.setDeviceMetricsOverride', { width: W, height: H, deviceScaleFactor: 1, mobile: false });
+  }
+  assert.deepEqual(w.errors, []);
+});
+
+// A tablet that is turned, or a window that is resized, goes over the width of a
+// phone: the board is then the one a visitor would have who opens it at that
+// width, whichever side it came from. A copy of the design is kept in the
+// browser by then, as on a second visit.
+test('the board of the airport over the width of a phone: turned narrow it is the phone board, turned wide it has the whole design', { timeout: 300000 * PACE }, async (t) => {
+  const w = await open(t); if (!w) return;
+  const was = JSON.stringify(RECORD);
+  t.after(() => { for (const k of Object.keys(RECORD)) delete RECORD[k]; Object.assign(RECORD, JSON.parse(was)); });
+  const size = (width, height) => w.cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+  // colours, band, letters, languages and the strip: all that a design lays on a board
+  const look = () => w.js(`(function(){var b=document.body,has=function(id){return !!document.getElementById(id);};
+return JSON.stringify({theme:b.getAttribute('data-fids-theme'),ground:b.style.getPropertyValue('--fids-bg'),band:b.style.getPropertyValue('--fids-band-2'),strip:has('ocDesignFoot'),belt:has('ocDesignBelt'),letters:getComputedStyle(document.querySelector('#fidsTable tbody td.td-dest')||b).fontFamily,langs:langs.join()});})()`);
+  const FONT = { font: 'ac-nord-display-bold', langs: ['en', 'fr'] };
+  const drawn = (id) => `!!document.getElementById('${id}')&&document.getElementById('${id}').textContent.trim()`;   // (a phone has its own markup)
+  const FAMILIES = {
+    fids: [design('fids', { theme: 'custom', customColors: OWN, band: '#a52a2a', ...FONT }, [say('left', 3)]), [768, 1024], READY.fids, ''],
+    gids: [design('gids', FONT), [600, 900], drawn('gateView'), '&gate=4'],
+    bids: [design('bids', { customColors: { ...OWN, hdr: '#201018' }, ...FONT }), [600, 900], drawn('baggageView'), '']
+  };
+  let at = 200;
+  for (const [family, [doc, narrow, ready, q]] of Object.entries(FAMILIES)) {
+    RECORD.boardDesigns = { [family]: 'look' }; RECORD.updatedAt = ++at;
+    w.design = { version: 1, document: doc };
+    const go = async (what) => {
+      await w.cdp.send('Page.navigate', { url: 'about:blank' });
+      await w.cdp.send('Page.navigate', { url: w.origin + '/' + family + '.html?ap=YQM&holiday=none' + q });
+      await w.till(family + ' ' + what, () => w.js(`location.pathname==='/${family}.html'&&document.readyState==='complete'&&window.boardDesign.id==='look'&&!!(${ready})`));
+    };
+    await size(1024, 768); await go('opened wide');
+    await w.till(family + ' with the design', async () => /AC Nord Display Bold/.test(JSON.parse(await look()).letters));
+    const wide = await w.till(family + ' stays', async () => { const a = await look(); await new Promise((r) => setTimeout(r, 1500)); return a === await look() && a; });
+    await size(...narrow); await go('opened narrow, a copy kept');
+    const phone = await w.till(family + ' stays', async () => { const a = await look(); await new Promise((r) => setTimeout(r, 1500)); return a === await look() && a; });
+    assert.doesNotMatch(phone, /AC Nord|custom|"strip":true|"belt":true/, family + ': a phone has none of it: ' + phone);
+    const turned = async (what, to, want) => { await size(...to); let last = ''; await w.till(what, async () => { last = await look(); return last === want; }, 15000).catch(() => assert.equal(last, want, what)); };
+    await turned(family + ' opened narrow, then turned wide', [1024, 768], wide);
+    await turned(family + ' turned narrow', narrow, phone);
+    await turned(family + ' and wide again', [1024, 768], wide);
+  }
   assert.deepEqual(w.errors, []);
 });
 
@@ -663,6 +766,96 @@ test('on a TV: a late answer changes nothing, a picture that is missing leaves n
   assert.deepEqual(w.errors, []);
 });
 
+// v24283 — A VIDEO AT THE BOTTOM OF THE FLIGHT LIST, ON ITS DAYS. The clip is
+// made here by this Chrome (a canvas recorded as WebM, two seconds of one
+// colour with a white edge left and right), never a file of the site.
+async function makeClip(w, hex) {
+  await w.cdp.send('Page.navigate', { url: w.origin + '/frame.html' });
+  await w.till('a page to make the clip in', () => w.js("location.pathname==='/frame.html'&&document.readyState==='complete'"));
+  const made = await w.js(`(async function(){var c=document.createElement('canvas');c.width=320;c.height=180;var g=c.getContext('2d'),paint=function(){g.fillStyle='${hex}';g.fillRect(0,0,320,180);g.fillStyle='#ffffff';g.fillRect(0,0,14,180);g.fillRect(306,0,14,180);};paint();
+var r=new MediaRecorder(c.captureStream(10),{mimeType:'video/webm;codecs=vp8',videoBitsPerSecond:600000}),parts=[];r.ondataavailable=function(e){if(e.data.size)parts.push(e.data);};
+var t=setInterval(paint,50);r.start(250);await new Promise(function(ok){setTimeout(ok,2500);});var end=new Promise(function(ok){r.onstop=ok;});r.stop();await end;clearInterval(t);
+var a=new Uint8Array(await new Blob(parts).arrayBuffer()),s='';for(var i=0;i<a.length;i+=8192)s+=String.fromCharCode.apply(null,a.subarray(i,i+8192));return btoa(s);})()`);
+  return Buffer.from(made, 'base64');
+}
+test('a video at the bottom of the flight list: whole and as high as its place, dim at the sides, one video, only on its days, else the bottom of the airport', { timeout: 400000 * PACE }, async (t) => {
+  const w = await open(t); if (!w) return;
+  // this computer is far from the airport: Tokyo, and the days are those of Moncton
+  await w.cdp.send('Emulation.setTimezoneOverride', { timezoneId: 'Asia/Tokyo' });
+  CLIPS.clip = await makeClip(w, '#c81e96');
+  assert.ok(CLIPS.clip.length > 500, 'a clip was made: ' + CLIPS.clip.length + ' bytes');
+  const extra = [{ id: 'clip', type: 'video', name: 'clip', url: R2 + 'clip.webm' }, { id: 'late', type: 'video', name: 'late', url: R2 + 'late.webm' }];
+  LIBRARY.items.push(...extra);
+  t.after(() => { LIBRARY.items.splice(LIBRARY.items.length - extra.length); delete CLIPS.clip; delete CLIPS.late; });
+  let version = 0;
+  const film = (changes) => ({ version: ++version, document: design('fids', { floor: 'video', ...changes }) });
+  const state = (d) => w.js(`(function(d){var f=d.getElementById('ocDesignFloor'),v=f&&f.querySelector('video'),t=d.getElementById('fidsTable').getBoundingClientRect(),r=f&&f.getBoundingClientRect(),h=d.documentElement;
+return JSON.stringify({videos:d.querySelectorAll('video').length,sides:f?[].map.call(f.querySelectorAll('canvas'),function(c){return [c.width,c.height];}):[],playing:!!v&&!v.paused&&v.readyState>=2,size:v?[v.videoWidth,v.videoHeight]:[],quiet:!!v&&v.muted&&v.loop&&v.playsInline&&v.autoplay,
+pref:h.getAttribute('data-fids-floor-pref'),earth:h.getAttribute('data-fids-floor'),box:r&&{x:r.left,y:r.top,w:r.width,h:r.height},rows:t.bottom,notes:d.defaultView.boardDesign.notes()});})(${d || 'document'})`).then(JSON.parse);
+  const go = async () => { await w.cdp.send('Page.navigate', { url: w.origin + '/fids.html?ap=YQM&holiday=none&design=look' }); await w.till('the board', () => w.js(`document.readyState==='complete'&&location.pathname==='/fids.html'&&/AC649/.test(document.getElementById('fidsTable').textContent)&&${READY.fids}`)); };
+  const playing = (what) => w.till(what, async () => { const s = await state(); return s.playing && s.pref === 'video' && !s.earth && s; }, 30000);
+  const usual = (what) => w.till(what, async () => { const s = await state(); return s.videos === 0 && s.pref === 'classic' && s; }, 20000);
+  const lum = (c) => (c[0] * 3 + c[1] * 6 + c[2]) / 2550;
+
+  // 13:20 on Dec 20 in Moncton, the first of its days (over the new year)
+  w.design = film({ floorVideo: 'clip', floorWhen: { from: '12-20', to: '01-02' } });
+  await go();
+  let s = await playing('the video plays');
+  assert.equal(s.videos, 1, 'one video on the page'); assert.deepEqual(s.size, [320, 180]);
+  assert.equal(s.sides.length, 1); assert.ok(s.sides[0][0] <= 64 && s.sides[0][1] <= 64, 'the sides are a small canvas, not a second video: ' + s.sides[0]);
+  assert.equal(s.quiet, true, 'muted, again and again, in the page, by itself');
+  assert.ok(s.box.y >= s.rows - 1 && s.box.h >= 60, 'the rows stop above it: ' + JSON.stringify([s.rows, s.box]));
+  const sized = { '1920x1080': s.box };
+  // the picture: whole, as high as the place, in the middle; dim at the sides
+  const p = w.keep('video-bottom', await w.still()), b = s.box, wide = b.h * 16 / 9, left = b.x + (b.w - wide) / 2, mid = b.y + b.h / 2;
+  assert.ok(near(p.at(b.x + b.w / 2, mid), '#c81e96', 40), 'the middle: ' + hexOf(p.at(b.x + b.w / 2, mid)));
+  for (const y of [b.y + 3, b.y + b.h - 3]) assert.ok(near(p.at(b.x + b.w / 2, y), '#c81e96', 40), 'its top and its foot are there: ' + hexOf(p.at(b.x + b.w / 2, y)));
+  for (const x of [left + 5, left + wide - 5]) assert.ok(p.at(x, mid).every((v) => v > 185), 'the white edge of the video, not cut: ' + hexOf(p.at(x, mid)));
+  for (const x of [left - 12, b.x + 30, left + wide + 12, b.x + b.w - 30]) {
+    const c = p.at(x, b.y + b.h - 12);
+    assert.ok(lum(c) < lum(p.at(b.x + b.w / 2, mid)) * 0.8 && c[0] > c[1], 'beside it, its own picture, dim: ' + hexOf(c) + ' at ' + Math.round(x));
+  }
+  // a page nobody looks at plays nothing
+  const hide = (on) => w.js(`Object.defineProperty(document,'hidden',{configurable:true,get:function(){return ${on};}});document.dispatchEvent(new Event('visibilitychange'));1`);
+  await hide(true); await w.till('paused while hidden', async () => (await w.js("document.querySelector('#ocDesignFloor video').paused")), 10000);
+  await hide(false); await playing('and again when seen');
+  // the place at 1680 x 1050
+  await w.cdp.send('Emulation.setDeviceMetricsOverride', { width: 1680, height: 1050, deviceScaleFactor: 1, mobile: false });
+  sized['1680x1050'] = (await w.till('the place at 1680 x 1050', async () => { const n = await state(); return n.box && n.box.w === 1680 && n; })).box;
+  await w.cdp.send('Emulation.setDeviceMetricsOverride', { width: W, height: H, deviceScaleFactor: 1, mobile: false });
+  t.diagnostic('the place under the rows, 6 flights: ' + JSON.stringify(sized));
+
+  // its days by the clock of the airport: from the 21st, not yet on the 20th at 23:59 in Moncton (the 21st in Tokyo)
+  w.design = film({ floorVideo: 'clip', floorWhen: { from: '12-21', to: '12-26' } });
+  await usual('outside its days: the bottom of the airport, and no video at all');
+  await w.js('window.__ahead=' + (10 * 60 + 39) * 60000); await new Promise((r) => setTimeout(r, 3000));
+  assert.equal((await state()).videos, 0, 'still the 20th at the airport');
+  await w.js('window.__ahead=' + (10 * 60 + 41) * 60000); await playing('at midnight at the airport, its first day');
+  await w.js('window.__ahead=' + ((6 * 24 + 10) * 60 + 41) * 60000); await usual('the day after its last');
+  await w.js('window.__ahead=0');
+
+  // a video that cannot be had: the bottom of the airport, said, and tried again later
+  w.design = film({ floorVideo: 'nowhere' });
+  await w.till('not in the library: said', async () => { const n = await state(); return n.videos === 0 && n.pref === 'classic' && n.notes.some((x) => x.part === 'floorVideo' && x.why === 'missing'); }, 20000);
+  w.design = film({ floorVideo: 'late' });
+  await w.till('in the library, its file not there: said', async () => { const n = await state(); return n.videos === 0 && n.pref === 'classic' && n.notes.some((x) => x.part === 'floorVideo' && x.why === 'missing'); }, 30000);
+  CLIPS.late = CLIPS.clip; await w.js('window.__ahead=' + 6 * 60000);
+  await playing('there now: it plays at the next try');
+  await w.js('window.__ahead=0');
+  w.design = null; await usual('no design: the usual bottom');
+
+  // THE PREVIEW of the Studio plays it on any day, and says when it shows
+  const st = await studio(w, 'fids');
+  const a = await st.show(design('fids', { floor: 'video', floorVideo: 'clip', floorWhen: { from: '01-10', to: '01-20' } }));
+  assert.equal(a.event, 'applied');
+  await w.till('the preview plays it', async () => { const n = await state('f.contentDocument'); return n.playing && n.videos === 1; }, 30000);
+  await w.till('and says it is not one of its days', async () => (await w.js("log.filter(function(m){return m.event==='applied';}).map(function(m){return m.notes;})")).some((n) => n.some((x) => x.part === 'floorWhen' && x.why === 'outside')), 10000);
+  const part = (await st.parts()).box('bottom'); t.diagnostic('the place under the rows in the preview, its example flights: ' + JSON.stringify(part));
+  if (process.env.PICS) w.keep('video-preview', await w.still(true));
+  await st.show(null); await w.till('taken off: no video', async () => (await state('f.contentDocument')).videos === 0, 10000);
+  assert.deepEqual(w.errors, []);
+});
+
 // ── REPAIRS OF THE BOARD ITSELF, seen on boards with no design at all ───────
 test('the Earth comes back after the map and after the pictures, as often as it is asked for', { timeout: 160000 * PACE }, async (t) => {
   const w = await open(t); if (!w) return;
@@ -724,8 +917,10 @@ test('an upright belt sign: the weather stays in its card and no column name run
       assert.ok(o.small >= 14, pair + ' is read from afar: ' + JSON.stringify(o));
     }
     // [is the dot drawn, are the pairs on its two sides on one line]: a dot between them, none beside the break
-    const { dots } = await w.js(LOOK); assert.equal(dots.length, 2); assert.ok(dots.every(([drawn, oneLine]) => drawn === oneLine), pair + ' ' + JSON.stringify(dots));
-    assert.equal(dots.filter(([, oneLine]) => !oneLine).length, pair === 'en,fr' ? 0 : 1, pair + ' ' + JSON.stringify(dots));
+    // the words are fitted a moment after they are drawn: it is asked until it stands, then held to the same rule
+    let dots = [];
+    const twoLines = pair === 'en,fr' ? 0 : 1, stands = () => dots.length === 2 && dots.every(([drawn, oneLine]) => drawn === oneLine) && dots.filter(([, oneLine]) => !oneLine).length === twoLines;
+    await w.till('the dots', async () => { ({ dots } = await w.js(LOOK)); return stands(); }, 3000).catch(() => assert.fail(pair + ' ' + JSON.stringify(dots)));
     if (process.env.PICS) w.keep('belt-' + pair, await w.grab());
   }
   assert.deepEqual(w.errors, []);

@@ -228,7 +228,7 @@ test('the rows of a screen with no airline are those of the airport: its palette
   const teal = await rowsOf('YQY', { theme: 'tus-teal', customColors: pale.customColors });
   assert.deepEqual(['odd', 'even', 'odd-ink', 'odd-code', 'even-code'].map((n) => value(teal.html, n)), ['#1E7EB8', '#2DA4C4', '#FFFFFF', '#000814', '#000814'], 'both codes in one ink');
   assert.equal(value((await rowsOf('YQY', {})).html, 'odd'), '#1E7EB8', 'and with no look of its own it is the one of the list');
-  for (const rule of [/\.ck-row\{[^}]*background:var\(--ck-odd\);color:var\(--ck-odd-ink\);--ck-code:var\(--ck-odd-code\)/, /\.ck-row\.is-even\{background:var\(--ck-even\);color:var\(--ck-even-ink\);--ck-code:var\(--ck-even-code\)\}/]) assert.match(CSS, rule);
+  for (const rule of [/\.ck-row\{[^}]*background:var\(--ck-odd\);color:var\(--ck-odd-ink\);--ck-code:var\(--ck-odd-code\)/, /\.ck-row\.is-even\{background:var\(--ck-even\);color:var\(--ck-even-ink\);--ck-code:var\(--ck-even-code\);--ck-gate:var\(--ck-even-gate\)\}/]) assert.match(CSS, rule);
 });
 
 test('the rows follow the airport\'s day and night schedule as the flight list does, with readable lettering in each look', async () => {

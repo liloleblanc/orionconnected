@@ -20,8 +20,17 @@
 //   applied(iata)       called when the board has applied its airport: the
 //                       parts the record has no field for are drawn here
 //
-// WHO WINS: the own choice of the TV on its line in the Screens list, then
-// the design, then the settings of the airport, then the usual board.
+// WHO WINS, first to last:
+//   1. the own choice of the TV on its line in the Screens list (its
+//      languages, its gate boxes, the background of its empty gate)
+//   2. the own design of the TV (?design=<id>, from its line)
+//   3. the design of the board of the airport (boardDesigns in its record,
+//      v24283): every board of the airport on the website, and every TV with
+//      no design of its own
+//   4. the settings of the airport
+//   5. the usual board
+// Only one design is on a board: 2 when there is one, else 3. The hooks below
+// answer for it, and the boards ask the choices of the TV (1) before them.
 //
 // THE ADDRESS
 //   ?design=<id>  the published design of this airport (screen.html, the tour
@@ -30,6 +39,8 @@
 //                 for the next start, asked again every minute. Gone or
 //                 unreadable: the normal board. No answer: what is on screen
 //                 stays.
+//   neither       the design the airport chose for this kind of board, if it
+//                 chose one: THE BOARD OF THE AIRPORT below.
 //   ?studio=1     the preview inside the Studio: the design comes from the
 //                 page around it (postMessage, same origin), the flights are
 //                 the examples, nothing is followed, reloaded, stored, played
@@ -46,8 +57,13 @@
   var q;
   try { q = new URLSearchParams(root.location.search); } catch (e) { q = { get: function () { return null; } }; }
   var STUDIO = q.get('studio') === '1';
-  var ID = /^[A-Za-z0-9_-]{3,64}$/.test(q.get('design') || '') ? q.get('design') : '';
-  var AP = String(q.get('ap') || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4);
+  var ID_RE = /^[A-Za-z0-9_-]{3,64}$/;
+  var ID = ID_RE.test(q.get('design') || '') ? q.get('design') : '';
+  var APT = String(q.get('ap') || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4);
+  // the own design of a TV, in its address; else, on a board, the one its
+  // airport chose (MAIN: ID and APT then follow the airport on screen)
+  var TV = !!ID && !!APT;
+  var MAIN = !!doc && !STUDIO && !TV;
   var CARD = 'ocdesign';                  // the type of our turn in the advert deck of a gate
   // the deck of a gate holds every slide 22 s at least (fids-core.js), ours too
   var ASK_MS = 60000, GIVE_UP_MS = 20000, TURN_MS = 20000, CARD_MS = 22000;
@@ -57,6 +73,7 @@
   var version = 0;
   var notes = [];                         // what was corrected or left out, for the Studio
   var booted = false;
+  var drawnSmall = false;                 // the board was last drawn at the width of a phone (applied)
 
   function familyOf() {
     var p = '';
@@ -75,17 +92,17 @@
   }
   function live(norm) {
     if (!D || small()) return false;
-    return !norm || !AP || norm === AP;
+    return !norm || !APT || norm === APT;
   }
   // the hooks that are not told the airport: the one on screen, once it is up
-  function here() { return live(booted ? shownAirport() || AP : AP); }
+  function here() { return live(booted ? shownAirport() || APT : APT); }
 
   // ── READING A DESIGN ─────────────────────────────────────────────────────
   var HEX = /^#[0-9a-f]{6}$/i, SIZES = ['small', 'medium', 'large'], PLACES = ['left', 'middle', 'right'];
-  var THEMES = ['tus-teal', 'tus-teal-deep', 'mist', 'custom'], FLOORS = ['earth', 'classic', 'pictures'];
+  var THEMES = ['tus-teal', 'tus-teal-deep', 'mist', 'custom'], FLOORS = ['earth', 'classic', 'pictures', 'video'];
   var COLOURS = { fids: ['bg', 'rowOdd', 'rowEven', 'text', 'hdrText'], bids: ['bg', 'rowOdd', 'rowEven', 'text', 'hdr', 'hdrText'] };
   var KEYS = {
-    fids: ['v', 'langs', 'font', 'theme', 'customColors', 'rowSize', 'band', 'logo', 'floor', 'floorPics', 'hideWeather', 'tickerMessages', 'dayNight', 'foot'],
+    fids: ['v', 'langs', 'font', 'theme', 'customColors', 'rowSize', 'band', 'logo', 'floor', 'floorPics', 'floorVideo', 'floorWhen', 'hideWeather', 'tickerMessages', 'dayNight', 'foot'],
     gids: ['v', 'langs', 'font', 'blocks', 'bg'],
     bids: ['v', 'langs', 'font', 'customColors', 'foot']
   };
@@ -102,6 +119,33 @@
   function strings(v, test, max) {
     return Array.isArray(v) && v.length > 0 && v.length <= max && v.every(function (x, i) { return typeof x === 'string' && test(x) && v.indexOf(x) === i; });
   }
+
+  // ── THE DAYS OF A VIDEO AT THE BOTTOM ────────────────────────────────────
+  // A day of the year as MM-DD (12-25), the 29th of February too. The server
+  // has the same rule (studioMonthDay in workers/fids-proxy.js).
+  var MONTH_DAYS = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  function monthDay(v) {
+    var m = /^(\d\d)-(\d\d)$/.exec(typeof v === 'string' ? v : '');
+    return !!m && +m[1] >= 1 && +m[1] <= 12 && +m[2] >= 1 && +m[2] <= MONTH_DAYS[+m[1] - 1];
+  }
+  // Is a day (MM-DD) one of the days? The first and the last are in, and days
+  // that end before they begin run over the new year (12-20 to 01-02). No
+  // days given: every day.
+  function within(when, day) {
+    if (!when) return true;
+    return when.from <= when.to ? day >= when.from && day <= when.to : day >= when.from || day <= when.to;
+  }
+  // the day it is (MM-DD) in a time zone, at a moment; in this browser when the zone is not known
+  function dayIn(zone, at) {
+    var t = new Date(at === undefined ? Date.now() : at), o = {}, two = function (n) { return ('0' + n).slice(-2); };
+    // (the parts are numbers, read by their kind: the words of no language are shown)
+    try {
+      if (zone) new Intl.DateTimeFormat(BoardStrings.intl() + '-u-ca-gregory-nu-latn', { timeZone: zone, month: 'numeric', day: 'numeric' }).formatToParts(t).forEach(function (p) { o[p.type] = parseInt(p.value, 10); });
+    } catch (e) {}
+    return o.month >= 1 && o.month <= 12 && o.day >= 1 && o.day <= 31 ? two(o.month) + '-' + two(o.day) : two(t.getMonth() + 1) + '-' + two(t.getDate());
+  }
+  // the zone of an airport, from the airports of fids-core.js
+  function zoneOf(ap) { try { return (root.AP[ap] || {}).tz || ''; } catch (e) { return ''; } }
 
   // { design } or { error }, the error being the name of what is wrong (a
   // change, design, family, base, version, unknown <key>, module <n>), which
@@ -138,6 +182,10 @@
     if (c.floor !== undefined && FLOORS.indexOf(c.floor) === -1) return no('floor');
     if (c.floorPics !== undefined && !strings(c.floorPics, function (x) { return PIC_ID.test(x); }, 12)) return no('floorPics');
     if ((c.floor === 'pictures') !== (c.floorPics !== undefined)) return no('floorPics');
+    // a video of the library at the bottom, and the days it shows (all of them when none are given)
+    if (c.floorVideo !== undefined && !(typeof c.floorVideo === 'string' && PIC_ID.test(c.floorVideo))) return no('floorVideo');
+    if ((c.floor === 'video') !== (c.floorVideo !== undefined)) return no('floorVideo');
+    if (c.floorWhen !== undefined && (c.floor !== 'video' || !plain(c.floorWhen) || !only(c.floorWhen, ['from', 'to']) || !monthDay(c.floorWhen.from) || !monthDay(c.floorWhen.to))) return no('floorWhen');
     if (c.hideWeather !== undefined && typeof c.hideWeather !== 'boolean') return no('hideWeather');
     if (c.tickerMessages !== undefined && !(Array.isArray(c.tickerMessages) && (!c.tickerMessages.length || strings(c.tickerMessages, function (x) { return /^[a-z-]{1,40}$/.test(x); }, 20)))) return no('tickerMessages');
     if (c.dayNight !== undefined) {
@@ -204,8 +252,9 @@
       // design has a night look of its own
       if (c.dayNight === undefined) put('dayNight', null);
       put('rowPalette', '');
+      put('rowColours', null);
     }
-    if (c.customColors !== undefined) put('customColors', copy(c.customColors));
+    if (c.customColors !== undefined) { put('customColors', copy(c.customColors)); put('rowColours', null); }
     if (c.rowSize !== undefined) put('logoSize', c.rowSize);
     if (c.logo !== undefined) {
       var was = (base && plain(base.logo)) ? base.logo : {}, l = Object.assign({}, was);
@@ -216,7 +265,7 @@
     if (c.floor === 'earth' || c.floor === 'classic') put('floor', c.floor);
     if (c.hideWeather !== undefined) put('hideWeather', c.hideWeather);
     if (c.tickerMessages !== undefined) put('tickerMessages', c.tickerMessages.slice());
-    if (c.dayNight !== undefined) { put('dayNight', copy(c.dayNight)); put('rowPalette', ''); }
+    if (c.dayNight !== undefined) { put('dayNight', copy(c.dayNight)); put('rowPalette', ''); put('rowColours', null); }
     return o || base;
   }
   function kept(norm) {
@@ -395,11 +444,7 @@
         i.alt = ''; i.src = u;
       });
     });
-    if (root.ResizeObserver) {
-      floor.seen = new root.ResizeObserver(floorPlace);
-      ['fidsTable', 'panelEmpty', 'panelError'].forEach(function (id) { var e = doc.getElementById(id); if (e) floor.seen.observe(e); });
-      var ca = doc.querySelector('#fidsBoard > .content-area'); if (ca) floor.seen.observe(ca);
-    }
+    floor.seen = floorWatch(floorPlace);
     floorPlace();
   }
   function floorMissing() {
@@ -407,7 +452,7 @@
     floorOff();
     floor.key = key; floor.miss = true;
     tell('floorPics', 'missing');
-    try { HTML.setAttribute('data-fids-floor-pref', root._fidsAirportFloor(AP) === 'classic' ? 'classic' : 'earth'); } catch (e) {}
+    usualBottom();
   }
   // a picture that was missing can be had now: the bottom is laid again
   function floorAgain() {
@@ -432,17 +477,142 @@
       p.i.className = i === n ? 'on' : '';
     });
   }
-  function floorPlace() {
-    if (!floor.el) return;
+  // the pictures, or the video, under the rows
+  function floorPlace() { [floor.el, film.el].forEach(function (el) { if (el) placeUnder(el); }); }
+  function placeUnder(el) {
     var ca = doc.querySelector('#fidsBoard > .content-area'), tb = doc.getElementById('fidsTable');
     if (!ca) return;
-    if (floor.el.parentNode !== ca) ca.insertBefore(floor.el, ca.firstChild);
+    if (el.parentNode !== ca) ca.insertBefore(el, ca.firstChild);
     var box = ca.getBoundingClientRect(), top = 0, up = null;
     if (tb && tb.offsetParent && tb.getBoundingClientRect().height) up = tb;
     else ['panelEmpty', 'panelError', 'panelLoading'].forEach(function (id) { var p = doc.getElementById(id); if (!up && p && p.offsetParent && p.getBoundingClientRect().height) up = p; });
     if (up) top = Math.max(0, up.getBoundingClientRect().bottom - box.top);
     var h = Math.round(box.height - top);
-    floor.el.style.height = (up && h >= 60 ? h : 0) + 'px';
+    el.style.height = (up && h >= 60 ? h : 0) + 'px';
+  }
+  function floorWatch(then) {
+    if (!root.ResizeObserver) return null;
+    var seen = new root.ResizeObserver(then);
+    ['fidsTable', 'panelEmpty', 'panelError'].forEach(function (id) { var e = doc.getElementById(id); if (e) seen.observe(e); });
+    var ca = doc.querySelector('#fidsBoard > .content-area'); if (ca) seen.observe(ca);
+    return seen;
+  }
+  // the bottom the airport chose, when the design cannot give its own
+  function usualBottom() { try { HTML.setAttribute('data-fids-floor-pref', root._fidsAirportFloor(APT) === 'classic' ? 'classic' : 'earth'); } catch (e) {} }
+
+  // ── A VIDEO AT THE BOTTOM OF THE LIST, ON ITS DAYS (v24283) ──────────────
+  // In the place of the pictures: under the rows, above the bar, gone when the
+  // rows leave no room. The whole picture of the video, never cut: as high as
+  // that place, in its middle. Beside it the same picture again, blurred and
+  // dim: a small canvas painted from the one video four times a second, so a
+  // board decodes one video, never two. Without sound, again and again, and
+  // paused while the page is hidden.
+  // Outside its days (floorWhen, by the clock of the airport), or when the
+  // video cannot be had, the bottom the airport has. The preview of the
+  // Studio plays it on any day, so it can be seen, and says when it shows.
+  var FILM_WAIT_MS = 30000, FILM_AGAIN_MS = 300000, FILM_SIDE_MS = 250;
+  var realPlay = null;                    // the preview stops what plays by itself, but not this video
+  var film = { el: null, key: '', v: null, side: null, timer: null, seen: null, miss: false, at: 0 };
+  var filmLast = null;                    // in its days at the last look (once a second)
+  function filmWanted() { return FAMILY === 'fids' && here() && D.changes.floor === 'video' && !q.get('floor'); }
+  function filmToday() { return within(D.changes.floorWhen, dayIn(zoneOf(APT))); }
+  function filmOn() { return filmWanted() && (STUDIO || filmToday()); }
+  function videoUrl(id, then) {
+    libraryFor([id]).then(function (l) {
+      var hit = (l && Array.isArray(l.items) ? l.items : []).filter(function (it) {
+        return it && it.id === id && it.type === 'video' && typeof it.url === 'string' && /^https?:\/\/[^?#]+\.(mp4|webm)(\?|$)/i.test(it.url);
+      })[0];
+      then(hit ? hit.url : '');
+    }, function () { then(''); });
+  }
+  function filmOff() {
+    if (film.timer) clearInterval(film.timer);
+    if (film.seen) film.seen.disconnect();
+    // (its decoder is let go now, not when the page is closed)
+    if (film.v) { try { film.v.pause(); film.v.removeAttribute('src'); film.v.load(); } catch (e) {} }
+    if (film.el && film.el.parentNode) film.el.parentNode.removeChild(film.el);
+    film = { el: null, key: '', v: null, side: null, timer: null, seen: null, miss: false, at: 0 };
+  }
+  function filmPaint() {
+    if (!filmOn()) { if (film.el || film.key) filmOff(); return; }
+    var id = D.changes.floorVideo;
+    if (STUDIO && !filmToday()) note('floorWhen', 'outside');
+    if (film.key === id) {
+      if (film.miss) note('floorVideo', 'missing');      // applied() starts its notes anew
+      if (!film.el) return;                              // it could not be had: the bottom the airport has
+      HTML.setAttribute('data-fids-floor-pref', 'video');
+      placeUnder(film.el); filmPlay(); return;
+    }
+    HTML.setAttribute('data-fids-floor-pref', 'video');
+    filmOff();
+    filmCss();
+    film.key = id;
+    var el = film.el = doc.createElement('div');
+    el.id = 'ocDesignFloor'; el.className = 'oc-d-film'; el.setAttribute('aria-hidden', 'true');
+    var side = film.side = doc.createElement('canvas'), v = film.v = doc.createElement('video');
+    side.width = 48; side.height = 8;
+    v.muted = true; v.defaultMuted = true; v.loop = true; v.autoplay = true; v.playsInline = true; v.preload = 'auto';
+    ['muted', 'loop', 'autoplay', 'playsinline', 'webkit-playsinline', 'disablepictureinpicture', 'disableremoteplayback'].forEach(function (a) { v.setAttribute(a, ''); });
+    el.appendChild(side); el.appendChild(v);
+    var mine = film;
+    videoUrl(id, function (url) {
+      if (film !== mine) return;
+      if (!url) { filmMissing(); return; }
+      var wait = setTimeout(function () { if (film === mine && v.readyState < 2) filmMissing(); }, FILM_WAIT_MS);
+      v.addEventListener('loadeddata', function () { clearTimeout(wait); if (film === mine) { filmSide(); filmPlay(); } });
+      v.addEventListener('error', function () { clearTimeout(wait); if (film === mine) filmMissing(); });
+      v.src = url;
+      filmPlay();
+    });
+    film.timer = setInterval(filmTick, FILM_SIDE_MS);
+    film.seen = floorWatch(floorPlace);
+    placeUnder(el);
+  }
+  // its look: only on a page that shows a video (the other boards keep their
+  // styles as they were, to the letter: a gate fits its words by them)
+  function filmCss() {
+    if (doc.getElementById('ocDesignFilmCss')) return;
+    var s = doc.createElement('style');
+    s.id = 'ocDesignFilmCss';
+    // the video: whole, in the middle, as high as the place; the sides are
+    // its own picture, blurred and dim, faded in under the last row
+    s.textContent = [
+      '#fidsBoard > .content-area > #ocDesignFloor.oc-d-film{-webkit-mask-image:none;mask-image:none}',
+      '#ocDesignFloor.oc-d-film canvas{position:absolute;inset:0;width:100%;height:100%;filter:blur(18px) brightness(.45) saturate(1.15);transform:scale(1.2);-webkit-mask-image:linear-gradient(to bottom,transparent 0,#000 72px);mask-image:linear-gradient(to bottom,transparent 0,#000 72px)}',
+      '#ocDesignFloor.oc-d-film video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;object-position:center;background:transparent}'
+    ].join('\n');
+    doc.head.appendChild(s);
+  }
+  function filmMissing() {
+    var key = film.key;
+    filmOff();
+    film.key = key; film.miss = true; film.at = Date.now();
+    tell('floorVideo', 'missing');
+    usualBottom();
+  }
+  // a video that could not be had is tried again, at most every five minutes (it can be large)
+  function filmAgain() {
+    if (!film.miss || !filmOn() || Date.now() - film.at < FILM_AGAIN_MS) return;
+    film.key = ''; film.miss = false;
+    filmPaint();
+  }
+  function filmPlay() {
+    var v = film.v;
+    if (!v || doc.hidden || !v.paused || !v.getAttribute('src')) return;
+    try { var p = (realPlay || v.play).call(v); if (p && p.catch) p.catch(function () {}); } catch (e) {}
+  }
+  function filmTick() {
+    if (!film.v) return;
+    if (doc.hidden) { if (!film.v.paused) film.v.pause(); return; }
+    filmPlay(); filmSide();
+  }
+  // the sides: the picture of the moment, small (the page blurs and dims it)
+  function filmSide() {
+    var v = film.v, cv = film.side, el = film.el;
+    if (!v || !cv || v.readyState < 2 || !el.offsetWidth || !el.offsetHeight) return;
+    var h = Math.max(4, Math.min(48, Math.round(48 * el.offsetHeight / el.offsetWidth)));
+    if (cv.height !== h) cv.height = h;
+    try { cv.getContext('2d').drawImage(v, 0, 0, cv.width, cv.height); } catch (e) {}
   }
 
   // ── WHAT IS LAID ON THE BOARD ────────────────────────────────────────────
@@ -467,12 +637,12 @@
       var w = clean(m.text[l]);
       if (w && !out.some(function (o) { return o.w === w; })) out.push({ l: l, w: w });
     };
-    try { L = BoardStrings.pairLangs(langs, AP); } catch (e) { L = ['en', 'fr']; }
+    try { L = BoardStrings.pairLangs(langs, APT); } catch (e) { L = ['en', 'fr']; }
     L.forEach(add);
     // the board turns to languages these words do not have (the airport or the
     // TV has others than the design): the ones they have, never an empty place
     var has = out.length ? [] : BoardStrings.LANGS.filter(function (l) { return clean(m.text[l]); });
-    if (has.length) BoardStrings.pairLangs(has, AP).forEach(add);
+    if (has.length) BoardStrings.pairLangs(has, APT).forEach(add);
     return out;
   }
   function wordsHtml(m) {
@@ -483,7 +653,7 @@
   }
   function clockHtml(m) {
     var now = new Date(), tz = '';
-    try { tz = (root.AP[AP] || {}).tz || ''; } catch (e) {}   // the airports of fids-core.js
+    try { tz = (root.AP[APT] || {}).tz || ''; } catch (e) {}   // the airports of fids-core.js
     var t = '', d = '';                   // the time is words, the date is markup the board made
     try { t = _ocClockTime1(now, tz || undefined); if (m.showDate) d = _ocClockDate(now, tz || undefined); } catch (e) {}
     return '<span class="oc-d-time">' + BoardStrings.esc(t) + '</span>' + (d ? '<span class="oc-d-date">' + d + '</span>' : '');
@@ -572,7 +742,7 @@
   }
 
   function modulesIn() {
-    if (!live(AP)) return [];
+    if (!live(APT)) return [];
     var all = D.modules, there = STUDIO ? all : all.filter(function (m) { return m.type !== 'image' || !lost[m.src]; });
     // only the colour that was under a missing picture: nothing to show
     return there.length < all.length && there.every(function (m) { return m.type === 'box'; }) ? [] : there;
@@ -788,7 +958,7 @@
   }
 
   function listNotes() {
-    var c = D && FAMILY === 'fids' && live(AP) ? D.changes : null;
+    var c = D && FAMILY === 'fids' && live(APT) ? D.changes : null;
     if (!c) return;
     var own = c.customColors;
     if (own) {
@@ -802,13 +972,17 @@
   // applyAirportConfigToBoard (fids-core.js) applies the airport and calls
   // applied() at its end; nothing else here writes to the board.
   function applied(iata) {
-    booted = true;
+    booted = true; drawnSmall = small();
     if (!doc || !doc.body) return;
     notes = [];
-    if (AP && String(iata || '').toUpperCase() !== AP) { footOff(); floorOff(); beltPaint(); return; }
+    var up = String(iata || '').toUpperCase();
+    // the board of the airport: another airport on screen has its own design, or none
+    if (MAIN && up && up !== APT && up === shownAirport()) { airportNow(up); return; }
+    if (APT && up !== APT) { footOff(); floorOff(); filmOff(); beltPaint(); return; }
     css();
     bandOff();
     floorPaint();
+    if (FAMILY === 'fids') filmPaint();
     beltPaint();
     footPaint();
     var card = cardMods(), under = card && card.filter(function (m) { return m.type === 'box'; })[0];
@@ -832,7 +1006,7 @@
     var was = banded, c = here() ? D.changes : {};
     banded = !!(c.band || c.logo);
     if (!was || c.band) return;
-    try { if (_airportConfigCache[AP] && !_fidsAirportLogoUrl(AP)) _clearBandPalette(); } catch (e) {}
+    try { if (_airportConfigCache[APT] && !_fidsAirportLogoUrl(APT)) _clearBandPalette(); } catch (e) {}
   }
   function backgroundMode() {
     if (FAMILY !== 'gids') return;
@@ -840,7 +1014,7 @@
       // the rule of the load (GATE_BG_MODE in fids-core.js)
       var b = _fidsTvBg(), m = b ? b.mode : (STUDIO ? '' : fidsDeviceValue('fids_gate_bg_mode'));
       GATE_BG_MODE = ['photo', 'airline', 'custom'].indexOf(m) !== -1 ? m : 'photo';
-      var paint = function () { ['gateBgEmpty', 'gateBgArr'].forEach(function (id) { var e = doc.getElementById(id); if (e) setGateBg(e, AP); }); };
+      var paint = function () { ['gateBgEmpty', 'gateBgArr'].forEach(function (id) { var e = doc.getElementById(id); if (e) setGateBg(e, APT); }); };
       var own = bg();
       if (own && own.mode === 'custom' && b) libraryFor(own.pics).then(paint, paint); else paint();
     } catch (e) {}
@@ -848,7 +1022,7 @@
   function apply() {
     var up = shownAirport();
     if (typeof root.applyAirportConfigToBoard !== 'function' || !doc.body || !up) return;
-    if (AP && up !== AP) return;
+    if (APT && up !== APT) return;
     // an own palette over an own palette: what the new one does not name goes
     ['--fids-banner-bg', '--fids-banner-text', '--fids-banner-accent', '--fids-bg', '--fids-text', '--fids-stripe', '--fids-divider', '--fids-row-odd'].forEach(function (k) { doc.body.style.removeProperty(k); });
     footKey = '';
@@ -871,18 +1045,26 @@
     var s = d ? JSON.stringify(d) : '';
     if (s === sig) return false;
     sig = s; D = d;
+    if (d && ready) deckWrap();
     apply();
     return true;
   }
 
   // ── THE PUBLISHED DESIGN OF A TV ─────────────────────────────────────────
-  function keepKey() { return 'oc_board_design:' + AP + ':' + ID; }
-  function fromKept() {
+  function keepKey() { return 'oc_board_design:' + APT + ':' + ID; }
+  // the copy of the design kept in this browser at its last reading, checked
+  // again, or null; its version with it
+  function keptDesign() {
     try {
       var k = JSON.parse(root.localStorage.getItem(keepKey()) || 'null');
       var r = k && k.document ? check(FAMILY, k.document) : null;
-      if (r && r.design) { D = r.design; sig = JSON.stringify(D); version = Number(k.version) || 0; }
+      if (r && r.design) { version = Number(k.version) || 0; return r.design; }
     } catch (e) {}
+    return null;
+  }
+  function fromKept() {
+    var k = keptDesign();
+    if (k) { D = k; sig = JSON.stringify(D); }
   }
   function drop() {
     version = 0;
@@ -891,15 +1073,20 @@
   }
   // Questions are numbered: an answer that comes in after a later one was used
   // is an old one and is left aside, and a question with no answer is given up.
+  // An answer for a design or an airport that is not the one on screen any
+  // more is left aside too.
   var asked = 0, heard = 0;
   function ask() {
     var base;
+    // the board of the airport: none chosen, a phone (its own card), or a
+    // page nobody looks at: nothing is asked
+    if (MAIN && (!ID || !APT || small() || doc.hidden)) return Promise.resolve();
     picturesAgain();
     try { base = FIDS_API_BASE; } catch (e) { return Promise.resolve(); }
-    var u = base + '/api/studio/live/' + encodeURIComponent(AP) + '/' + encodeURIComponent(ID) + '?' + (version && D ? 'have=' + version + '&' : '') + '_oc=' + Date.now();
-    var n = ++asked, how = { cache: 'no-store' }, stop = null, timer = 0;
+    var u = base + '/api/studio/live/' + encodeURIComponent(APT) + '/' + encodeURIComponent(ID) + '?' + (version && D ? 'have=' + version + '&' : '') + '_oc=' + Date.now();
+    var n = ++asked, how = { cache: 'no-store' }, stop = null, timer = 0, id = ID, ap = APT;
     try { stop = new root.AbortController(); how.signal = stop.signal; timer = setTimeout(function () { stop.abort(); }, GIVE_UP_MS); } catch (e) {}
-    var late = function () { if (n < heard) return true; heard = n; return false; };
+    var late = function () { if (n < heard || id !== ID || ap !== APT) return true; heard = n; return false; };
     return root.fetch(u, how).then(function (r) {
       // gone, or an address the server cannot read: the normal board. A
       // server that cannot answer just now is no reason to change a screen.
@@ -915,7 +1102,79 @@
     }).catch(function () {}).then(function () { clearTimeout(timer); });
   }
   // the pictures that were missing, asked for again
-  function picturesAgain() { Object.keys(lost).forEach(function (src) { look(src); }); floorAgain(); }
+  function picturesAgain() { Object.keys(lost).forEach(function (src) { look(src); }); floorAgain(); filmAgain(); }
+
+  // ── THE BOARD OF THE AIRPORT (v24283) ────────────────────────────────────
+  // With no design in its address, and not in the Studio, a board shows the
+  // design its airport chose for this kind of board ("Put it on the board" in
+  // the Studio): the record of the airport names it (boardDesigns, which only
+  // POST /api/studio/designs/{APT}/{id}/main changes). It is read from the
+  // copy the boards have from the server (_airportConfigCache), never from a
+  // copy one browser keeps for itself (fids_airport_override_, Customize).
+  // The boards read that record again every 10 seconds (refreshAirportConfig
+  // in fids-core.js) and say fids-airport-config-ready when it changed: a new
+  // id is followed, an id taken off gives the usual board back at once, and a
+  // record that moved on under the same id (a new version) is asked about
+  // now, not at the next minute. The design itself is read as a TV reads its
+  // own (ask, the copy kept here, the check every minute). Not on a phone: it
+  // has its own card, and a design is drawn for a TV (small).
+  var MAIN_KEY = 'oc_board_main:', ready = false;
+  var mainAt = {};                        // the updatedAt of the record of each airport, as last seen
+  function mainOf(rec) {
+    var id = rec && plain(rec.boardDesigns) ? rec.boardDesigns[FAMILY] : '';
+    return typeof id === 'string' && ID_RE.test(id) ? id : '';
+  }
+  // the last id seen for an airport, so the next start draws it before the record is in
+  function mainKept(ap) { try { var v = root.localStorage.getItem(MAIN_KEY + ap + ':' + FAMILY) || ''; return ID_RE.test(v) ? v : ''; } catch (e) { return ''; } }
+  function mainKeep(ap, id) {
+    try { if (id) root.localStorage.setItem(MAIN_KEY + ap + ':' + FAMILY, id); else root.localStorage.removeItem(MAIN_KEY + ap + ':' + FAMILY); } catch (e) {}
+  }
+  // the record of the airport from the server, or undefined while it is not in
+  function cloudRecord(ap) {
+    try { return Object.prototype.hasOwnProperty.call(_airportConfigCache, ap) ? _airportConfigCache[ap] : undefined; } catch (e) { return undefined; }
+  }
+  // The design named for the airport on screen. A new one is drawn from the
+  // copy kept here when there is one, else what is on screen stays until it
+  // is in (a design that is gone gives the usual board, drop). None: the
+  // usual board, now.
+  function follow(id) {
+    if (!MAIN || !APT) return;
+    mainKeep(APT, id);
+    if (id === ID) return;
+    ID = id; version = 0;
+    if (!id) { take(null); return; }
+    var k = keptDesign();
+    if (k) take(k);
+    ask();
+  }
+  // Another airport on screen (the airport picker): what the board had is
+  // taken off, and the design of this one, if it has one, is put on.
+  function airportNow(up) {
+    footOff(); floorOff(); filmOff();
+    APT = up; ID = ''; D = null; sig = ''; version = 0;
+    beltPaint();
+    var rec = cloudRecord(up), id = rec === undefined ? mainKept(up) : mainOf(rec);
+    if (rec !== undefined) mainAt[up] = rec && rec.updatedAt;
+    if (!id) { mainKeep(up, ''); return; }
+    mainKeep(up, id);
+    ID = id;
+    var k = keptDesign();
+    // (the board is still being drawn for this airport: the design after it)
+    if (k) { D = k; sig = JSON.stringify(k); if (ready) deckWrap(); setTimeout(apply, 0); }
+    ask();
+  }
+  function recordIn(ev) {
+    var d = ev && ev.detail;
+    if (!MAIN || !d) return;
+    var code = String(d.code || '').toUpperCase(), rec = d.config;
+    if (!code) return;
+    if (code !== APT) { if (code === shownAirport()) airportNow(code); return; }
+    var at = rec && rec.updatedAt, before = mainAt[code], id = mainOf(rec);
+    mainAt[code] = at;
+    if (id !== ID) { follow(id); return; }
+    // the same design, and the record moved on since it was last seen
+    if (id && before !== undefined && before !== at) ask();
+  }
 
   // ── THE STUDIO ───────────────────────────────────────────────────────────
   // The preview is this same page in a frame of the Studio, drawn at the size
@@ -985,7 +1244,7 @@
   function partsNow() {
     var out = [];
     PARTS[FAMILY].forEach(function (p) { var r = boxOf(doc.querySelectorAll(p[1])); if (r) out.push({ part: p[0], rect: r, changes: p[2] }); });
-    if (FAMILY === 'fids') { var b = bottomRect(); if (b) out.push({ part: 'bottom', rect: b, changes: ['floor', 'floorPics'], shown: b.h >= 60 }); }
+    if (FAMILY === 'fids') { var b = bottomRect(); if (b) out.push({ part: 'bottom', rect: b, changes: ['floor', 'floorPics', 'floorVideo', 'floorWhen'], shown: b.h >= 60 }); }
     return out;
   }
   function placesNow() {
@@ -1066,7 +1325,7 @@
   function tenTen(airports) {
     if (!STUDIO || zone) return;
     AP_ZONES = airports || {};
-    zone = String(((airports || {})[AP] || {}).tz || '');
+    zone = String(((airports || {})[APT] || {}).tz || '');
     if (!zone) return;
     BoardStrings.setDemoClock(true);      // (fids-core.js asks again for itself later)
     root.Date = shifted();
@@ -1085,7 +1344,7 @@
     if (!STUDIO) return;
     EX = api;
     // the Studio asks for gate 1 and means any: the gate of the example flight
-    if (FAMILY === 'gids' && GATE === '1') { GATE = EX.of(AP).gate; toGate(); }
+    if (FAMILY === 'gids' && GATE === '1') { GATE = EX.of(APT).gate; toGate(); }
   }
   function toGate() {
     var u = new URL(root.location.href);
@@ -1141,7 +1400,7 @@
   }
   function gateFlights() {
     if (gateEmpty) { data.dep = []; data.arr = []; return; }
-    var all = EX && EX.of(AP), it = all && EX.gateFlight(all.dep, all.airline);
+    var all = EX && EX.of(APT), it = all && EX.gateFlight(all.dep, all.airline);
     var next = it && data.dep.filter(function (f) { return f.flight === it.flight; })[0];
     if (!next) return;
     next.gate = GATE;
@@ -1206,7 +1465,7 @@
     var box = doc.getElementById('gateMapBox'), at = box && box.parentNode, old = mapPic;
     if (!box || !at) { if (old) old.remove(); return; }
     if (streets(box)) { if (old) old.remove(); return; }
-    var w = box.offsetWidth, h = box.offsetHeight, r = root._fidsGateRoute || {}, home = AP, away = '';
+    var w = box.offsetWidth, h = box.offsetHeight, r = root._fidsGateRoute || {}, home = APT, away = '';
     if (w < 40 || h < 40) return;
     try { away = String((_gateCurrentFlight || {})._locIata || '').toUpperCase(); } catch (e) {}
     if (!away && r.org && r.dst) away = String(r.org).toUpperCase() === home ? String(r.dst).toUpperCase() : String(r.org).toUpperCase();
@@ -1311,9 +1570,9 @@
       proto.removeItem = function (k) { delete at(this)[String(k)]; };
       proto.clear = function () { mem[this === root.sessionStorage ? 1 : 0] = {}; };
     } catch (e) {}
-    // nothing plays by itself
-    try { root.HTMLMediaElement.prototype.play = function () { return Promise.resolve(); }; } catch (e) {}
-    doc.addEventListener('play', function (e) { try { e.target.pause(); } catch (x) {} }, true);
+    // nothing plays by itself, but the video at the bottom of a design (without sound)
+    try { realPlay = root.HTMLMediaElement.prototype.play; root.HTMLMediaElement.prototype.play = function () { return Promise.resolve(); }; } catch (e) {}
+    doc.addEventListener('play', function (e) { if (film.v && e.target === film.v) return; try { e.target.pause(); } catch (x) {} }, true);
     // a click names a part; it never reaches the board
     ['click', 'dblclick', 'mousedown', 'mouseup', 'pointerdown', 'pointerup', 'touchstart', 'touchend', 'contextmenu', 'keydown', 'keyup', 'submit'].forEach(function (n) {
       root.addEventListener(n, function (e) {
@@ -1347,7 +1606,7 @@
       var light = function () { try { _fidsBannerBand(); } catch (e) {} };
       light(); try { doc.fonts.ready.then(light); doc.fonts.addEventListener('loadingdone', light); } catch (e) {}
       try { BoardStrings.onLangs(function () { setTimeout(light, 0); }); } catch (e) {}
-      post('ready', { family: FAMILY, airport: AP, changes: KEYS[FAMILY].slice(1), colours: COLOURS[FAMILY] || [], places: FAMILY === 'gids' ? ['card'] : PLACES.slice(), modules: TYPES.slice() });
+      post('ready', { family: FAMILY, airport: APT, changes: KEYS[FAMILY].slice(1), colours: COLOURS[FAMILY] || [], places: FAMILY === 'gids' ? ['card'] : PLACES.slice(), modules: TYPES.slice() });
       sayApplied(); settleSoon();
     });
   }
@@ -1396,12 +1655,20 @@
   }
 
   // ── STARTING ─────────────────────────────────────────────────────────────
-  var ON = !!doc && (STUDIO || (!!ID && !!AP));
+  var ON = !!doc && (STUDIO || TV || MAIN);
   if (ON) {
     if (STUDIO) studioStart();
-    else fromKept();
+    else if (TV) fromKept();
+    else {
+      // the board of the airport of the address, as this browser last saw it
+      ID = APT ? mainKept(APT) : '';
+      if (ID) fromKept();
+      root.addEventListener('fids-airport-config-ready', recordIn);
+    }
     root.addEventListener('DOMContentLoaded', function () {
-      deckWrap();
+      ready = true;
+      // (the board of an airport with no design of its own keeps its gate deck as it is)
+      if (!MAIN || D) deckWrap();
       if (STUDIO) {
         examples(); setInterval(mapStill, 400);
         // a box of the map that has just been made has its picture before it is seen
@@ -1410,7 +1677,9 @@
       if (!STUDIO) { ask(); setInterval(ask, ASK_MS); }
       // the clock of the strip and of the card: written when its words change
       setInterval(function () {
-        if (!D) return;
+        if (!D) { filmLast = null; return; }
+        // a video at the bottom begins or ends with its days, at midnight at the airport
+        if (FAMILY === 'fids' && D.changes.floor === 'video') { var on = filmOn(); if (filmLast !== null && on !== filmLast) apply(); filmLast = on; } else filmLast = null;
         D.modules.forEach(function (m) {
           if (m.type !== 'clock') return;
           Array.prototype.forEach.call(doc.querySelectorAll('.oc-d-clock'), function (c) {
@@ -1425,14 +1694,31 @@
         });
       }, 1000);
     });
+    // a page nobody looks at plays no video
+    doc.addEventListener('visibilitychange', function () { if (!film.v) return; if (doc.hidden) film.v.pause(); else filmPlay(); });
     var sized = null;
-    root.addEventListener('resize', function () { clearTimeout(sized); sized = setTimeout(function () { if (!D) return; if (FAMILY === 'gids') { var e = doc.getElementById('gateAdCarousel'); if (e) cardFit(e); } else footPaint(); floorPlace(); }, 200); });
+    root.addEventListener('resize', function () { clearTimeout(sized); sized = setTimeout(function () {
+      // A window or a tablet turned over the width of a phone (small): the
+      // design comes on or goes off, so the board is drawn again, whole (its
+      // colours, letters, languages, band and bottom). TVs never do this,
+      // visitors of the website do.
+      var over = booted && small() !== drawnSmall;
+      if (over) { drawnSmall = small(); if (D) apply(); }
+      // made wider than a phone: the design of the airport is read, or asked
+      // whether it is still that version (nothing is asked on a phone)
+      if (MAIN && ID && (over || !version)) ask();
+      if (!D) return;
+      if (FAMILY === 'gids') { var e = doc.getElementById('gateAdCarousel'); if (e) cardFit(e); } else footPaint();
+      floorPlace();
+    }, 200); });
     try { if (root.BoardStrings) root.BoardStrings.onLangs(function () { if (D) setTimeout(function () { footPaint(); }, 0); }); } catch (e) {}
   }
 
   root.boardDesign = {
-    on: ON, studio: STUDIO, id: ID,
+    on: ON, studio: STUDIO, main: MAIN,
+    // the design on this board, and its airport (the board of the airport follows the one on screen)
+    get id() { return ID; }, get airport() { return APT; },
     cfg: cfg, langs: langsOf, blocks: blocks, examples: examplesIn, bg: bg, band: band, inks: inks, rowArt: rowArt, footEl: footEl, applied: applied, tenTen: tenTen,
-    check: check, parts: partsNow, places: placesNow, notes: function () { return notes.slice(); }, changes: function (f) { return KEYS[f || FAMILY].slice(1); }
+    check: check, within: within, dayIn: dayIn, parts: partsNow, places: placesNow, notes: function () { return notes.slice(); }, changes: function (f) { return KEYS[f || FAMILY].slice(1); }
   };
 })(window);

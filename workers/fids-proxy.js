@@ -440,7 +440,9 @@ __name(passwordProblem, "passwordProblem");
 //   the screens of an airport GET  /api/screens (only theirs)
 //                             PUT, DELETE /api/screens/{id}
 //   the Studio designs of an  PUT, DELETE /api/studio/designs/{code}/{id}
-//   airport (v24237)          POST .../publish, POST .../rollback
+//   airport (v24237)          POST .../publish, POST .../rollback,
+//                             POST .../main (v24283: the board of the
+//                             airport on the website)
 //                             (a User and a Manager of another airport
 //                             open and look: GET /api/studio/designs/...)
 //
@@ -1218,6 +1220,42 @@ function dayNightOf(v) {
   return { value: { enabled: v.enabled, day, night, dayStart: v.dayStart, nightStart: v.nightStart } };
 }
 __name(dayNightOf, "dayNightOf");
+// v24280 — THE ROW COLOURS PICKED ON THE SETTINGS PAGE (rowColours): one
+// finished set of colours, as its sample showed it and as every board paints
+// it (_fidsRowSetOf in fids-core.js takes the same shape and nothing else;
+// tests/rows-airport-colours.test.js holds the two equal).
+//   way       how it was found: match, complement, accent, one or own
+//   option    which of its choices, a short id
+//   from      the colour it was worked out from (not for own)
+//   logo      the logo it was read from (match, complement and accent only)
+//   odd, even, head, words   the two rows, the column titles, the words
+//   touch     the airport codes and the titles' words, or ''
+//   touch2    the gate number and the bar at the left of each row, or ''
+//   line      the thin line under the band, 0 to 4 colours
+// Colours are #rrggbb in lower case. null removes the pick. The record as
+// kept, or a plain reason it is refused ({ error }).
+const ROW_COLOURS_WAYS = ["match", "complement", "accent", "one", "own"];
+function rowColoursOf(v) {
+  const no = (why) => ({ error: "The row colours were not saved: " + why });
+  if (v === null) return { value: null };
+  if (typeof v !== "object" || Array.isArray(v)) return no("they must be one set of colours, or null for none");
+  if (!ROW_COLOURS_WAYS.includes(v.way)) return no("the way must be match, complement, accent, one or own");
+  const own = v.way === "own", logo = !own && v.way !== "one";
+  const names = ["way", "option", ...(own ? [] : ["from"]), ...(logo ? ["logo"] : []), "odd", "even", "head", "words", "touch", "touch2", "line"];
+  const extra = Object.keys(v).find((k) => !names.includes(k));
+  if (extra !== undefined) return no('"' + String(extra).slice(0, 24) + '" is not a part of "' + v.way + '"');
+  const colour = (c) => typeof c === "string" && /^#[0-9a-f]{6}$/.test(c);
+  if (typeof v.option !== "string" || !/^[a-z-]{1,24}$/.test(v.option)) return no("the option must be a short name in small letters");
+  if (!own && !colour(v.from)) return no("from must be a colour like #1a2b3c, in small letters");
+  if (logo && !(typeof v.logo === "string" && v.logo.length <= 500 && /^[^\s"'<>\\]+$/.test(v.logo))) return no("the address of the logo is missing or is not a plain address");
+  for (const k of ["odd", "even", "head", "words"]) if (!colour(v[k])) return no(k + " must be a colour like #1a2b3c, in small letters");
+  for (const k of ["touch", "touch2"]) if (v[k] !== "" && !colour(v[k])) return no(k + " must be a colour like #1a2b3c, in small letters, or empty");
+  if (!Array.isArray(v.line) || v.line.length > 4 || !v.line.every(colour)) return no("the line must be a list of at most four colours like #1a2b3c, in small letters");
+  const value = {};
+  for (const k of names) value[k] = k === "line" ? v.line.slice() : v[k];
+  return { value };
+}
+__name(rowColoursOf, "rowColoursOf");
 // v24242 — THE BOARD LANGUAGES OF THE WHOLE AIRPORT (langs), chosen on the
 // settings page: one or two of the nine board languages, each once, the
 // first the main one. Every board of the airport reads them (resolveLangs in
@@ -1288,6 +1326,12 @@ async function handlePutAirport(request, env, payload, origin, code) {
       if (dn.error) return jsonResponse({ error: dn.error }, 400, origin);
       body.dayNight = dn.value;
     }
+    // v24280 — the row colours: a finished set in exactly its shape, or null
+    if (body.rowColours !== undefined) {
+      const rc = rowColoursOf(body.rowColours);
+      if (rc.error) return jsonResponse({ error: rc.error }, 400, origin);
+      body.rowColours = rc.value;
+    }
     // v24242 — the board languages: one or two known ones, French kept at a
     // Québec airport; null or [] removes them
     if (body.langs !== undefined) {
@@ -1303,6 +1347,11 @@ async function handlePutAirport(request, env, payload, origin, code) {
   }
   const existing = await env.FIDS_USERS.get(`airport:${norm}`);
   let cfg = existing ? JSON.parse(existing) : {};
+  // v24283 — the design of the board of the airport on the website
+  // (boardDesigns) is set by the Studio alone (handleStudioMain): what is
+  // stored is kept, whatever this save sends, so a settings page open since
+  // before never takes it off and a request never names one of its own.
+  const keptBoardDesigns = cfg && typeof cfg === "object" ? cfg.boardDesigns : undefined;
   // The logo, for everyone (v24227 review): a picture of ours (the media
   // library, or one uploaded for this airport), or the one the airport has
   // now when its address is a plain one (its size changed), or none. An
@@ -1359,7 +1408,8 @@ async function handlePutAirport(request, env, payload, origin, code) {
     "displayMode",    // auto | light | dark
     "wxIcons",        // v24035 — weather icons: '' nothing chosen (Day & night) | classic | daynight | colour | solid
     "floor",          // the bottom of the departures and arrivals: '' nothing chosen (Earth, now) | earth | classic
-    "rowPalette",     // the rows of the departures and arrivals: '' nothing chosen (the theme) | airport (the airport logo colours)
+    "rowPalette",     // the older row choice: '' nothing chosen (the theme) | airport (the airport logo colours); a rowColours wins over it
+    "rowColours",     // v24280 — the rows of the departures and arrivals, a finished set of colours (checked above); null removes it
     // v24236 — gateBlocks is no longer taken: nothing sends it and no board
     // reads it (each gate screen keeps its own blocks, gids-layout.js)
     // v24234 — the ready-made messages of the scrolling bar, by id (checked
@@ -1370,6 +1420,7 @@ async function handlePutAirport(request, env, payload, origin, code) {
     "dayNight"        // v24234 — the night look at a set time (checked above); null removes it
   ];
   for (const f of fields) { if (body[f] !== undefined) cfg[f] = body[f]; }
+  if (keptBoardDesigns !== undefined) cfg.boardDesigns = keptBoardDesigns; else delete cfg.boardDesigns;
   if (cfg.dayNight === null) delete cfg.dayNight;
   if (cfg.langs === null) delete cfg.langs;
   // v24035 — only a look the boards know is stored
@@ -1381,6 +1432,9 @@ async function handlePutAirport(request, env, payload, origin, code) {
   if (cfg.logoSize !== undefined && !["", "small", "medium", "large"].includes(cfg.logoSize)) delete cfg.logoSize;
   // only a row look the boards know is stored
   if (cfg.rowPalette !== undefined && !["", "airport"].includes(cfg.rowPalette)) delete cfg.rowPalette;
+  // v24280 — one pick, one record: a saved set of row colours ends the older choice
+  if (body.rowColours) cfg.rowPalette = "";
+  else if (cfg.rowColours === null) delete cfg.rowColours;
   // v24221 — the size of the airport logo in the band of the boards
   // (logo.size, not the row size above): only a size the boards know is
   // stored; nothing stored is large, the whole fit. The other logo fields are
@@ -3159,13 +3213,13 @@ __name(studioModuleId, "studioModuleId");
 // lists is refused with the reason, so what staff saw is what is kept.
 const STUDIO_BASE = "board";
 const STUDIO_CHANGE_KEYS = {
-  fids: ["v", "langs", "font", "theme", "customColors", "rowSize", "band", "logo", "floor", "floorPics", "hideWeather", "tickerMessages", "dayNight", "foot"],
+  fids: ["v", "langs", "font", "theme", "customColors", "rowSize", "band", "logo", "floor", "floorPics", "floorVideo", "floorWhen", "hideWeather", "tickerMessages", "dayNight", "foot"],
   gids: ["v", "langs", "font", "blocks", "bg"],
   bids: ["v", "langs", "font", "customColors", "foot"]
 };
 const STUDIO_CHANGE_COLOURS = { fids: ["bg", "rowOdd", "rowEven", "text", "hdrText"], bids: ["bg", "rowOdd", "rowEven", "text", "hdr", "hdrText"] };
 const STUDIO_CHANGE_THEMES = ["tus-teal", "tus-teal-deep", "mist", "custom"];
-const STUDIO_CHANGE_FLOORS = ["earth", "classic", "pictures"];
+const STUDIO_CHANGE_FLOORS = ["earth", "classic", "pictures", "video"];
 const STUDIO_CHANGE_SIZES = ["small", "medium", "large"];
 const STUDIO_PLACES = ["left", "middle", "right"];
 const STUDIO_PLACED_MAX = 12;
@@ -3173,6 +3227,16 @@ const STUDIO_PLACED_MAX = 12;
 // strip it takes; the last is the turn in the advert box of a gate
 const STUDIO_PLACED_LETTERS = { 1: 60, 2: 120, 3: 180, card: 160 };
 const STUDIO_HEX6_RE = /^#[0-9a-fA-F]{6}$/;
+// v24283 — a day of the year, MM-DD (the 29th of February too): the days a
+// video at the bottom of the flight list shows. The board has the same rule
+// (monthDay in js/board-design.js).
+const STUDIO_MONTH_DAYS = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+function studioMonthDay(v, what) {
+  const m = /^(\d\d)-(\d\d)$/.exec(typeof v === "string" ? v : "");
+  if (!m || +m[1] < 1 || +m[1] > 12 || +m[2] < 1 || +m[2] > STUDIO_MONTH_DAYS[+m[1] - 1]) studioRefuse(what + " must be a day of the year, written like 12-25");
+  return v;
+}
+__name(studioMonthDay, "studioMonthDay");
 
 /** The changes as kept, for this kind of board and this airport. */
 function studioChanges(raw, family, ap) {
@@ -3221,6 +3285,20 @@ function studioChanges(raw, family, ap) {
     out.floorPics = g.choices.bg.pics;
   }
   if ((out.floor === "pictures") !== !!out.floorPics) studioRefuse("Pictures at the bottom of the board need the pictures chosen, and only then");
+  // v24283 — a video of the library at the bottom (its id, as the pictures),
+  // on all days or only from one day of the year to another: 12-20 to 01-02
+  // runs over the new year. The library is read when the design is kept.
+  if (set("floorVideo")) {
+    if (typeof raw.floorVideo !== "string" || !SCREEN_BG_PIC_ID_RE.test(raw.floorVideo)) studioRefuse("The video at the bottom of the board must be a video of the library");
+    out.floorVideo = raw.floorVideo;
+  }
+  if ((out.floor === "video") !== !!out.floorVideo) studioRefuse("A video at the bottom of the board needs the video chosen, and only then");
+  if (set("floorWhen")) {
+    const w = raw.floorWhen;
+    if (out.floor !== "video") studioRefuse("Days go with a video at the bottom of the board only");
+    if (typeof w !== "object" || Array.isArray(w) || Object.keys(w).some((k) => k !== "from" && k !== "to")) studioRefuse("The days of the video are a first day and a last day");
+    out.floorWhen = { from: studioMonthDay(w.from, "The first day"), to: studioMonthDay(w.to, "The last day") };
+  }
   if (set("hideWeather")) {
     if (typeof raw.hideWeather !== "boolean") studioRefuse("hideWeather must be true or false");
     out.hideWeather = raw.hideWeather;
@@ -3313,16 +3391,32 @@ function studioLibraryPics(doc) {
 }
 __name(studioLibraryPics, "studioLibraryPics");
 
-/** A Response when one of them is not a picture of the library; else null. */
+/** A Response when one of them is not a picture of the library, or its
+ *  video at the bottom is not a video of the library; else null. */
 async function studioPicsRefused(env, origin, doc) {
-  const pics = studioLibraryPics(doc);
-  if (!pics.length) return null;
-  const missing = await screenBgPicsMissing(env, pics);
-  if (missing === null) return jsonResponse({ error: "The library could not be read: nothing was changed" }, 500, origin);
+  const pics = studioLibraryPics(doc), film = doc && doc.changes && doc.changes.floorVideo || "";
+  if (!pics.length && !film) return null;
+  const missing = pics.length ? await screenBgPicsMissing(env, pics) : [];
+  const gone = film ? await studioVideoMissing(env, film) : false;
+  if (missing === null || gone === null) return jsonResponse({ error: "The library could not be read: nothing was changed" }, 500, origin);
   if (missing.length) return jsonResponse({ error: "Not a picture in the library: " + missing.join(", ") }, 400, origin);
+  if (gone) return jsonResponse({ error: "Not a video in the library: " + film }, 400, origin);
   return null;
 }
 __name(studioPicsRefused, "studioPicsRefused");
+
+/** v24283 — true when `id` is not an MP4 or WebM video of the library, false
+ *  when it is one, null when the library cannot be read. */
+async function studioVideoMissing(env, id) {
+  let lib;
+  try {
+    const raw = await env.FIDS_USERS.get("media-library");
+    lib = raw ? JSON.parse(raw) : { items: [] };
+  } catch (e) { return null; }
+  const items = lib && Array.isArray(lib.items) ? lib.items : [];
+  return !items.some((i) => i && i.id === id && i.type === "video" && typeof i.url === "string" && /^https:\/\/[^?#]+\.(mp4|webm)(\?|$)/i.test(i.url));
+}
+__name(studioVideoMissing, "studioVideoMissing");
 
 /**
  * The design as stored: rebuilt from what was sent, field by field. Throws
@@ -3532,12 +3626,15 @@ __name(studioIndex, "studioIndex");
 // once per request (publish with the design saves and publishes in one), the
 // Studio spaces its saves (studio.js cloudQueue), and a write refused as too
 // soon is tried once more a moment later here.
+// (a key somebody else writes too is read again first: boardDesignsChange)
 let STUDIO_KV_RETRY_MS = 1100;
+const studioTooSoon = /* @__PURE__ */ __name((e) => /429|too many|rate limit/i.test(String(e && e.message || e)), "studioTooSoon");
+const studioPause = /* @__PURE__ */ __name(() => new Promise((r) => setTimeout(r, STUDIO_KV_RETRY_MS)), "studioPause");
 async function studioPut(env, key, value) {
   try { await env.FIDS_USERS.put(key, value); }
   catch (e) {
-    if (!/429|too many|rate limit/i.test(String(e && e.message || e))) throw e;
-    await new Promise((r) => setTimeout(r, STUDIO_KV_RETRY_MS));
+    if (!studioTooSoon(e)) throw e;
+    await studioPause();
     await env.FIDS_USERS.put(key, value);
   }
 }
@@ -3584,7 +3681,10 @@ async function handleStudioList(env, payload, origin, code) {
   if (!ap) return jsonResponse({ error: "Bad airport code" }, 400, origin);
   const index = await studioIndex(env, ap);
   if (!index) return jsonResponse({ error: "The list of designs is unreadable" }, 500, origin);
-  return jsonResponse({ airport: ap, canChange: canChangeAirport(payload, ap), docs: withoutNames(index.docs) }, 200, origin);
+  // v24283 — and which of them is the board of the airport on the website
+  let cfg = null;
+  try { cfg = JSON.parse((await env.FIDS_USERS.get("airport:" + ap)) || "null"); } catch (e) { cfg = null; }
+  return jsonResponse({ airport: ap, canChange: canChangeAirport(payload, ap), docs: withoutNames(index.docs), boardDesigns: boardDesignsOf(cfg && cfg.boardDesigns) || {} }, 200, origin);
 }
 __name(handleStudioList, "handleStudioList");
 
@@ -3707,6 +3807,7 @@ async function handleStudioPublish(request, env, payload, origin, code, id) {
       return missingRefusal(missing, index.docs[id].updatedAt);
     }
     const live = await studioPutLive(env, ap, id, index, doc, (was && was.published && was.published.version || 0) + 1, payload.sub, doc);
+    await boardDesignPublished(env, ap, id, payload.sub);
     return jsonResponse({ success: true, id, airport: ap, version: live.version, publishedAt: live.publishedAt, updatedAt: index.docs[id].updatedAt, document: doc, missing: [] }, 200, origin);
   }
   const doc = await studioRead(env, "studio:doc:" + ap + ":" + id);
@@ -3722,6 +3823,7 @@ async function handleStudioPublish(request, env, payload, origin, code, id) {
   if (!index) return jsonResponse({ error: "The list of designs is unreadable, refusing to overwrite it" }, 500, origin);
   const was = index.docs[id] && index.docs[id].published;
   const live = await studioPutLive(env, ap, id, index, clean, (was && was.version || 0) + 1, payload.sub);
+  await boardDesignPublished(env, ap, id, payload.sub);
   return jsonResponse({ success: true, id, airport: ap, version: live.version, publishedAt: live.publishedAt }, 200, origin);
 }
 __name(handleStudioPublish, "handleStudioPublish");
@@ -3743,9 +3845,121 @@ async function handleStudioRollback(request, env, payload, origin, code, id) {
   const now = index.docs[id] && index.docs[id].published;
   // the working copy follows, so the next save starts from what is on the TVs
   const live = await studioPutLive(env, ap, id, index, old.document, (now && now.version || want) + 1, payload.sub, { ...old.document, status: "draft", updatedAt: new Date().toISOString() });
+  await boardDesignPublished(env, ap, id, payload.sub);
   return jsonResponse({ success: true, id, airport: ap, version: live.version, from: want, updatedAt: index.docs[id].updatedAt, document: { ...old.document, status: "draft" } }, 200, origin);
 }
 __name(handleStudioRollback, "handleStudioRollback");
+
+// v24283 — A DESIGN CAN BE THE BOARD OF ITS AIRPORT, ON THE WEBSITE. The
+// record of the airport (airport:{AP}, the one GET /api/airport-config/{AP}
+// gives anyone) names it for its kind of board:
+//   boardDesigns: { fids?: id, gids?: id, bids?: id }
+// Every board of the airport on the website, and every TV with no design of
+// its own on its line, then shows that design (js/board-design.js, which reads
+// it with the record it already asks for every 10 seconds, and the design as
+// a TV reads its own, GET /api/studio/live). Set here alone, by an Admin or a
+// Manager of the airport: the settings page save keeps what is stored
+// (handlePutAirport), and deleting the design takes it off. Only a published
+// design made on the real board of a flight list, a gate or a belt can be one.
+// Each change, and each new version of such a design, moves updatedAt, so the
+// boards that run see it at their next reading of the record.
+const BOARD_DESIGN_FAMILIES = ["fids", "gids", "bids"];
+// The value as kept: known kinds of board and good ids only, or null for none.
+function boardDesignsOf(v) {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+  const out = {};
+  for (const f of BOARD_DESIGN_FAMILIES) if (typeof v[f] === "string" && STUDIO_ID_RE.test(v[f])) out[f] = v[f];
+  return Object.keys(out).length ? out : null;
+}
+__name(boardDesignsOf, "boardDesignsOf");
+// The record of the airport to change, { cfg }, or { error } when what is
+// stored does not read (it is then left as it is, never overwritten).
+async function airportRecordToChange(env, ap) {
+  const raw = await env.FIDS_USERS.get("airport:" + ap);
+  if (!raw) return { cfg: {} };
+  let cfg;
+  try { cfg = JSON.parse(raw); } catch (e) { cfg = null; }
+  if (!cfg || typeof cfg !== "object" || Array.isArray(cfg)) return { error: "The settings of the airport do not read; nothing was changed" };
+  return { cfg };
+}
+__name(airportRecordToChange, "airportRecordToChange");
+// change(designs) changes the kept designs in place. Written, with a new
+// updatedAt, only when they changed, or when `always` (a new version of one).
+// The record also holds the settings and the gate corrections of the airport.
+// A write refused as too soon says that somebody has just saved one of those:
+// the record is read again and the change made on that one, so their save is
+// never written over with the older copy (studioPut would do that). Refused a
+// second time, it is said (studioSafe).
+async function boardDesignsChange(env, ap, by, change, always) {
+  for (let again = false; ; again = true) {
+    const got = await airportRecordToChange(env, ap);
+    if (got.error) return got;
+    const cfg = got.cfg, before = boardDesignsOf(cfg.boardDesigns) || {}, now = { ...before };
+    change(now);
+    const kept = boardDesignsOf(now);
+    if (!always && JSON.stringify(kept || {}) === JSON.stringify(before)) return { boardDesigns: kept || {}, updatedAt: cfg.updatedAt || null, same: true };
+    if (kept) cfg.boardDesigns = kept; else delete cfg.boardDesigns;
+    // later than the last change, whatever the clock of this machine says
+    cfg.updatedAt = Math.max(Date.now(), (Number(cfg.updatedAt) || 0) + 1);
+    cfg.updatedBy = by || "";
+    try { await env.FIDS_USERS.put("airport:" + ap, JSON.stringify(cfg)); }
+    catch (e) {
+      if (again || !studioTooSoon(e)) throw e;
+      await studioPause();
+      continue;
+    }
+    return { boardDesigns: kept || {}, updatedAt: cfg.updatedAt };
+  }
+}
+__name(boardDesignsChange, "boardDesignsChange");
+// A new version of the design of the board of the airport: the record moves
+// on, so its boards read the design again within seconds, not at their next
+// minute. Nothing is written for any other design.
+async function boardDesignPublished(env, ap, id, by) {
+  try {
+    const got = await airportRecordToChange(env, ap);
+    const on = got.cfg && boardDesignsOf(got.cfg.boardDesigns);
+    if (!on || !Object.values(on).includes(id)) return;
+    await boardDesignsChange(env, ap, by, () => {}, true);
+  } catch (e) {
+    // published all the same: the boards read the new version at their next minute
+    console.warn("[studio] board design not marked", String(e && e.message || e).slice(0, 200));
+  }
+}
+__name(boardDesignPublished, "boardDesignPublished");
+
+// POST /api/studio/designs/{AP}/{id}/main { on: true | false } — this design
+// is the board of the airport on the website (on), or is not any more.
+async function handleStudioMain(request, env, payload, origin, code, id) {
+  const ap = studioAp(code);
+  if (!ap || !STUDIO_ID_RE.test(id)) return jsonResponse({ error: "Bad design address" }, 400, origin);
+  if (!canChangeAirport(payload, ap)) return airportRefused(origin);
+  const body = await readJsonBody(request);
+  if (!body || typeof body.on !== "boolean") return jsonResponse({ error: "Send { on: true } or { on: false }" }, 400, origin);
+  let family = "";
+  if (body.on) {
+    const index = await studioIndex(env, ap);
+    if (!index) return jsonResponse({ error: "The list of designs is unreadable" }, 500, origin);
+    const entry = index.docs[id];
+    if (!entry) return jsonResponse({ error: "No design here" }, 404, origin);
+    if (!entry.published) return jsonResponse({ error: "Publish the design first" }, 409, origin);
+    // what the boards would play: the published version itself
+    const live = await studioRead(env, "studio:live:" + ap + ":" + id);
+    const doc = live && live.document;
+    if (!doc) return jsonResponse({ error: "Publish the design first" }, 409, origin);
+    if (doc.base !== "board" || !BOARD_DESIGN_FAMILIES.includes(doc.family) || entry.family !== doc.family) {
+      return jsonResponse({ error: "Only a flight list, a gate or a baggage screen made on the real board can be the board of the airport" }, 409, origin);
+    }
+    family = doc.family;
+  }
+  const done = await boardDesignsChange(env, ap, payload.sub, (now) => {
+    if (body.on) now[family] = id;
+    else for (const f of Object.keys(now)) if (now[f] === id) delete now[f];
+  }, false);
+  if (done.error) return jsonResponse({ error: done.error }, 500, origin);
+  return jsonResponse({ success: true, id, airport: ap, on: body.on, boardDesigns: done.boardDesigns, updatedAt: done.updatedAt }, 200, origin);
+}
+__name(handleStudioMain, "handleStudioMain");
 
 // DELETE /api/studio/designs/{AP}/{id} — the design, its versions, and the
 // screens that played it go back to their normal board (screenWithoutDesign).
@@ -3760,6 +3974,11 @@ async function handleStudioDelete(env, payload, origin, code, id, as) {
   if (!index) return jsonResponse({ error: "The list of designs is unreadable, refusing to overwrite it" }, 500, origin);
   const now = index.docs[id];
   if (as && now && (now.published || String(now.updatedAt) !== as)) return jsonResponse({ error: "The design has changed since", doc: now }, 409, origin);
+  // v24283 — the board of the airport on the website goes back to its usual
+  // look when this design was it (handleStudioMain). A record that does not
+  // read is left as it is and stops nothing: no board reads a design from it.
+  // First: when this write is refused, nothing has been changed yet
+  await boardDesignsChange(env, ap, payload.sub, (now) => { for (const f of Object.keys(now)) if (now[f] === id) delete now[f]; }, false);
   const screens = await _screensDoc(env);
   if (screens) {
     let changed = false;
@@ -4584,12 +4803,19 @@ __name(yhzStatus, "yhzStatus");
 // Each flight carries `_yhzTs` (home-side scheduled epoch ms) for the
 // window filter — the same private-field convention as `_mcoVia`.
 function yhzParseBoard(html, wantDep, nowMs) {
-  const out = [];
   const rows = String(html || "").match(/<tr[^>]*class="table-row[^"]*"[\s\S]*?<\/tr>/g) || [];
   // "Today" in Halifax, not in UTC — at 23:30 ADT those differ by a day.
   const dp = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Halifax", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date(nowMs));
   const g = (t) => Number((dp.find((p) => p.type === t) || {}).value);
-  let y = g("year"), mo = g("month"), d = g("day");
+  // The page has times and no dates: the walk starts on the day the board
+  // reads best from (authorityBestDay), then moves on at each midnight.
+  return authorityBestDay((offset) => yhzWalk(rows, wantDep, g("year"), g("month"), g("day") + offset), nowMs, (f) => f._yhzTs);
+}
+__name(yhzParseBoard, "yhzParseBoard");
+function yhzWalk(rows, wantDep, y0, mo0, d0) {
+  const out = [];
+  const start = new Date(Date.UTC(y0, mo0 - 1, d0, 12));
+  let y = start.getUTCFullYear(), mo = start.getUTCMonth() + 1, d = start.getUTCDate();
   let prevMin = null;
   for (const row of rows) {
     if (row.indexOf("<th") !== -1) continue;   // column-header row
@@ -4657,7 +4883,31 @@ function yhzParseBoard(html, wantDep, nowMs) {
   }
   return out;
 }
-__name(yhzParseBoard, "yhzParseBoard");
+__name(yhzWalk, "yhzWalk");
+
+// THE DAY A DATELESS AUTHORITY BOARD STARTS ON (Halifax, Fredericton).
+// These pages print times with no dates: what is still to come, and what is
+// late. Walking from "today" alone went wrong at both ends of the night:
+//   - once the day's last departure has gone (22:05 at Halifax), the page
+//     lists only TOMORROW's flights. Dated today they were all in the past,
+//     so the board showed no departures and the gate screens no flights,
+//     until midnight;
+//   - just after midnight, last night's late arrivals stay at the top
+//     (23:50, delayed to 01:16). Dated today they were 24 hours ahead, and
+//     every row after them was pushed into the day after.
+// So the board is walked from yesterday, today and tomorrow, and the walk
+// that puts the most flights between 8 hours ago and 20 hours ahead is
+// kept (a tie keeps today). A live board is mostly what is coming.
+function authorityBestDay(build, nowMs, tsOf) {
+  let best = [], bestN = -1;
+  for (const offset of [0, 1, -1]) {
+    const out = build(offset);
+    const n = out.filter((f) => { const t = tsOf(f); return t >= nowMs - 8 * 3600e3 && t < nowMs + 20 * 3600e3; }).length;
+    if (n > bestN) { best = out; bestN = n; }
+  }
+  return best;
+}
+__name(authorityBestDay, "authorityBestDay");
 // The board asks in Halifax-local "YYYY-MM-DDTHH:MM" (fmt12) — epoch it
 // with that day's offset so the window filter compares like with like.
 function yhzWindowTs(s) {
@@ -8283,12 +8533,10 @@ function yfcParseBoard(html, dir, nowMs) {
   if (!parsed.length) return [];
   const dp = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Halifax", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date(nowMs));
   const g = (t) => Number((dp.find((p) => p.type === t) || {}).value);
-  // Two passes over the dateless times. Pass one: the usual midnight
-  // walk from "today". But late at night this page lists ONLY tomorrow's
-  // flights (today's are done and gone), and the walk would then date the
-  // whole board into the past — a live departures board can never be
-  // entirely behind us, so if it comes out that way, redo the walk from
-  // tomorrow (baseOffset 1).
+  // The dateless times are walked from a starting day, moving on at each
+  // midnight. Late at night this page lists ONLY tomorrow's flights, and
+  // just after midnight last night's late ones stay at the top: the day to
+  // start from is chosen by authorityBestDay (beside the Halifax parser).
   const build = (baseOffset) => {
     const base = new Date(Date.UTC(g("year"), g("month") - 1, g("day"), 12) + baseOffset * 864e5);
     let y = base.getUTCFullYear(), mo = base.getUTCMonth() + 1, d = base.getUTCDate();
@@ -8325,9 +8573,7 @@ function yfcParseBoard(html, dir, nowMs) {
     }
     return out;
   };
-  let out = build(0);
-  if (out.length && Math.max(...out.map((f) => f._authTs)) < nowMs - 2 * 3600e3) out = build(1);
-  return out;
+  return authorityBestDay(build, nowMs, (f) => f._authTs);
 }
 __name(yfcParseBoard, "yfcParseBoard");
 
@@ -17605,12 +17851,14 @@ var fids_proxy_default = {
       {
         const sl = path.match(/^\/api\/studio\/designs\/([A-Za-z0-9]{3,4})$/);
         if (sl && request.method === "GET") return studioSafe(origin, () => handleStudioList(env, payload, origin, sl[1]));
-        const sd = path.match(/^\/api\/studio\/designs\/([A-Za-z0-9]{3,4})\/([A-Za-z0-9_-]{3,64})(\/publish|\/rollback)?$/);
+        const sd = path.match(/^\/api\/studio\/designs\/([A-Za-z0-9]{3,4})\/([A-Za-z0-9_-]{3,64})(\/publish|\/rollback|\/main)?$/);
         if (sd && !sd[3] && request.method === "GET") return studioSafe(origin, () => handleStudioGet(env, payload, origin, sd[1], sd[2]));
         if (sd && !sd[3] && request.method === "PUT") return studioSafe(origin, () => handleStudioSave(request, env, payload, origin, sd[1], sd[2]));
         if (sd && !sd[3] && request.method === "DELETE") return studioSafe(origin, () => handleStudioDelete(env, payload, origin, sd[1], sd[2], url.searchParams.get("as")));
         if (sd && sd[3] === "/publish" && request.method === "POST") return studioSafe(origin, () => handleStudioPublish(request, env, payload, origin, sd[1], sd[2]));
         if (sd && sd[3] === "/rollback" && request.method === "POST") return studioSafe(origin, () => handleStudioRollback(request, env, payload, origin, sd[1], sd[2]));
+        // v24283 — the board of the airport on the website (handleStudioMain)
+        if (sd && sd[3] === "/main" && request.method === "POST") return studioSafe(origin, () => handleStudioMain(request, env, payload, origin, sd[1], sd[2]));
       }
       if (path === "/api/media-assignments" && request.method === "PUT") {
         return handlePutMediaAssignments(request, env, payload, origin);

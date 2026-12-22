@@ -293,7 +293,7 @@ test('the settings page shows the automatic dock and never saves it', () => {
   const fn = (sig) => { const i = S.indexOf(sig); assert.ok(i >= 0, sig); return S.slice(i, S.indexOf('\n  }\n', i) + 4); };
   const lists = fn('function dockLists(d) {');
   assert.match(lists, /itself: codes\(d\.auto\)/, 'the automatic list is shown, apart from the staff one');
-  assert.match(lists, /'Its own flight list is ' \+ \(i\.state === 'error' \? 'down' : 'refusing us'\)/, 'an outage and a refusal read apart (v24217)');
+  assert.match(lists, /i\.state === 'error' \? 'Its own flight list is down\{since\}\. [^']+' : 'Its own flight list is refusing us\{since\}\. /, 'an outage and a refusal read apart (v24217)');
   // the save sends the manual list alone: the automatic one is the worker's
   const dock = fn('function dock(code, into) {');
   assert.match(dock, /var next = d\.docked\.filter\(function \(c\) \{ return c !== code; \}\);/);

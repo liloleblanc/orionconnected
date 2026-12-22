@@ -22,6 +22,10 @@
 // column titles take the logo colour; a logo with no palette at all changes
 // nothing.
 //
+// v24280 - A FINISHED SET OF COLOURS PICKED FOR THE ROWS (rowColours) stands
+// over all that: the last part of this file. The sample of the settings page
+// is kept as it was shown, and the boards paint what is kept.
+//
 // The functions run here are lifted out of fids-core.js and
 // workers/fids-proxy.js as they are written; only the page around them (body,
 // elements, storage, the network, the logo reader) is a stand-in. The rules
@@ -146,6 +150,7 @@ const WORKER_SRC = () => [line(/function isAdmin\(payload\) \{[^\n]+/, PROXY), l
   // v24227: who may change an airport goes with the save
   line(/const AIRPORT_CODE_RE = [^\n]+/, PROXY), line(/const R2_PUBLIC_BASE = [^\n]+/, PROXY),
   fn('canChangeAirport', PROXY), fn('airportRefused', PROXY),
+  line(/const ROW_COLOURS_WAYS = [^\n]+/, PROXY), fn('rowColoursOf', PROXY),
   afn('handlePutAirport', PROXY)].join('\n');
 // The worker as it keeps an airport save: role is the role of the sign-in.
 function worker(cloud = null) {
@@ -629,4 +634,318 @@ test('?rowpal=on and ?rowpal=off decide it for one load, for review', () => {
     assert.equal(board({ search: q }).setting(''), false, q + ' is ignored');
     assert.equal(board({ search: q }).setting('airport'), true, q + ' is ignored');
   }
+});
+
+// ═══ A FINISHED SET PICKED FOR THE ROWS (rowColours, v24280) ════════════════
+
+const PICK = { way: 'match', option: 'brighter', from: '#0060a9', logo: LOGO, odd: '#003b69', even: '#005089', head: '#00284a', words: '#ffffff', touch: '#8fd0ff', touch2: '#f5a623', line: ['#0060a9', '#78be20'] };
+const OWN_PICK = { way: 'own', option: 'own', odd: '#f2f2ea', even: '#12324f', head: '#8fb7d9', words: '#1a2b3c', touch: '', touch2: '', line: [] };
+const without = (o, ...keys) => { const c = { ...o }; keys.forEach((k) => delete c[k]); return c; };
+// what is a set, and what is not: the server and the boards must agree on each
+const GOOD = {
+  'the colour of the logo': PICK,
+  'its opposite, four lines': { ...PICK, way: 'complement', option: 'two-tone', line: ['#0060a9', '#78be20', '#f5a623', '#7b2d8b'] },
+  'a dark board with a touch, no line': { ...PICK, way: 'accent', option: 'dark-rows', touch2: '', line: [] },
+  'one colour, with no logo': without({ ...PICK, way: 'one' }, 'logo'),
+  'all colours of their own': OWN_PICK,
+  'a logo of this site': { ...PICK, logo: '/logos/airports/mark-CYQM-colour.svg?v=1' },
+};
+const BAD = {
+  'a list': [], 'a word': 'match', 'a number': 4, 'yes': true, 'nothing in it': {},
+  'a way nobody knows': { ...PICK, way: 'rainbow' },
+  'a key nobody knows': { ...PICK, night: '#000000' },
+  'the colour it came from, missing': without(PICK, 'from'),
+  'the colour it came from, on a set of its own': { ...OWN_PICK, from: '#0060a9' },
+  'the logo, missing': without(PICK, 'logo'),
+  'a logo on one colour': { ...PICK, way: 'one' },
+  'a logo too long': { ...PICK, logo: 'https://assets.example/' + 'a'.repeat(500) },
+  'a logo that closes its quotes': { ...PICK, logo: 'https://assets.example/a"><b' },
+  'no row': without(PICK, 'even'),
+  'no words': { ...PICK, words: '' },
+  'a short colour': { ...PICK, odd: '#036' },
+  'a colour in capitals': { ...PICK, odd: '#003B69' },
+  'a colour with more behind it': { ...PICK, head: '#00284a;background:url(x)' },
+  'a named colour': { ...PICK, touch: 'red' },
+  'no touch at all': without(PICK, 'touch'),
+  'a touch that is null': { ...PICK, touch2: null },
+  'no line': without(PICK, 'line'),
+  'five lines': { ...PICK, line: Array(5).fill('#0060a9') },
+  'a line that is no colour': { ...PICK, line: ['#0060a9', ''] },
+  'a line that is a word': { ...PICK, line: '#0060a9' },
+  'an option with a space': { ...PICK, option: 'two tone' },
+  'an option too long': { ...PICK, option: 'a'.repeat(25) },
+  'no option': { ...PICK, option: '' },
+};
+
+// the code of a set, lifted: what it needs is in the planner above
+const SET_SRC = () => [v('FIDS_ROWSET_WAYS'), v('FIDS_ROWSET_DARK'), fn('_fidsRowSetOf'), fn('_fidsOkOf'), fn('_fidsOkHex'), fn('_fidsRowSetInk'), fn('_fidsRowSetCode'), fn('_fidsRowSetTouch'), fn('_fidsRowSetPlan')].join('\n');
+const sets = () => new Function(PLANNER() + '\n' + SET_SRC() + '\nreturn { of: _fidsRowSetOf, plan: _fidsRowSetPlan, touch: _fidsRowSetTouch, code: _fidsRowSetCode, ink: _fidsRowSetInk };')();
+
+test('a set picked for the rows: the server keeps exactly that shape, says why not, and hands it out', async () => {
+  for (const [what, set] of Object.entries(GOOD)) {
+    const w = worker({ theme: 'mist', rowPalette: 'airport', floor: 'classic', updatedAt: 1 });
+    const r = await w.put({ rowColours: set, theme: '' });
+    assert.equal(r.status, 200, what + ' ' + JSON.stringify(await r.json()));
+    assert.deepEqual(w.kept().rowColours, set, what + ' is kept as it was shown');
+    assert.equal(w.kept().rowPalette, '', 'the older row choice gives way to it');
+    assert.deepEqual([w.kept().theme, w.kept().floor], ['', 'classic']);
+  }
+  for (const [what, set] of Object.entries(BAD)) {
+    const w = worker({ theme: 'mist', rowPalette: 'airport', rowColours: PICK, updatedAt: 1 }), before = JSON.stringify(w.kept());
+    const r = await w.put({ rowColours: set, theme: '' }), said = await r.json();
+    assert.equal(r.status, 400, what);
+    assert.match(String(said.error), /^The row colours were not saved: [a-z"]/, what);
+    assert.equal(JSON.stringify(w.kept()), before, what + ': nothing at all is changed');
+  }
+  // null takes it off, whatever stood there; and a save of something else leaves it
+  const w = worker({ rowColours: PICK, updatedAt: 1 });
+  await w.put({ floor: 'classic' });
+  assert.deepEqual(w.kept().rowColours, PICK);
+  let r = await w.put({ rowColours: null, rowPalette: '', theme: '' });
+  assert.equal(r.status, 200);
+  assert.equal('rowColours' in w.kept(), false, 'back to usual leaves nothing behind');
+  assert.deepEqual([w.kept().rowPalette, w.kept().theme], ['', '']);
+  // the older choice alone can still be made, and does not come with a set
+  await w.put({ rowPalette: 'airport' });
+  assert.deepEqual([w.kept().rowPalette, w.kept().rowColours], ['airport', undefined]);
+  // the same people as the other colours of the airport
+  for (const role of ['operator', 'viewer']) {
+    r = await w.put({ rowColours: PICK }, role);
+    assert.equal(r.status, 403, role);
+    assert.equal(w.kept().rowColours, undefined);
+  }
+  // the record is handed out whole to the boards
+  assert.match(fn('handleGetAirport', PROXY), /return jsonResponse\(withoutNames\(JSON\.parse\(data\)\), 200, origin\)/);
+});
+
+test('the boards take a set of that shape and no other: an invalid one is nothing chosen', () => {
+  const of = sets().of, server = new Function(line(/const ROW_COLOURS_WAYS = [^\n]+/, PROXY) + '\n' + fn('rowColoursOf', PROXY) + '\nreturn rowColoursOf;')();
+  for (const [what, set] of Object.entries(GOOD)) { assert.equal(of(set), set, what); assert.deepEqual(server(set), { value: set }, what); }
+  for (const [what, set] of Object.entries(BAD)) { assert.equal(of(set), null, what); assert.equal(typeof server(set).error, 'string', what); }
+  for (const none of [null, undefined]) assert.equal(of(none), null);
+  assert.deepEqual(server(null), { value: null });
+});
+
+test('what a set paints: every word at 4.5 to 1 or better, on any colours at all', () => {
+  const S = sets(), near = (a, b) => rgb(a).every((x, i) => Math.abs(x - rgb(b)[i]) <= 1);
+  // three tones of every family, dark to light, as a row and as a touch
+  const tones = [];
+  for (const r of [0, 64, 128, 192, 255]) for (const g of [0, 64, 128, 192, 255]) for (const b of [0, 64, 128, 192, 255]) tones.push('#' + [r, g, b].map((x) => x.toString(16).padStart(2, '0')).join(''));
+  tones.forEach((ground, i) => {
+    const touch = tones[(i * 37 + 11) % tones.length], even = tones[(i * 53 + 5) % tones.length];
+    for (const set of [{ odd: ground, even, head: even, words: '#ffffff', touch, touch2: touch, line: [] }, { odd: ground, even, head: ground, words: '#0b1b2c', touch: '', touch2: '', line: [] }]) {
+      const p = S.plan(set);
+      [set.odd, set.even].forEach((g, k) => {
+        for (const ink of ['words', 'old', 'code', 'gate', 'amber', 'green', 'rev']) assert.ok(ratio(p.on[k][ink], g) >= 4.5, ink + ' ' + p.on[k][ink] + ' on ' + g + ' is ' + ratio(p.on[k][ink], g).toFixed(2));
+        // the words chosen are the words painted, wherever they read
+        if (ratio(set.words, g) >= 4.5) assert.equal(p.on[k].words, set.words);
+        // the lettering of an airline is the one made for that ground
+        if (ratio('#ffffff', g) >= 4.5 || ratio('#0b1b2c', g) >= 4.5) assert.equal(p.on[k].art, ratio('#ffffff', g) >= 4.5 ? 'light' : 'dark', g);
+        // a touch that reads is painted as it is; none is never the red of Cancelled
+        if (set.touch) {
+          const t = p.on[k].code, red = /^#c0(00|40)(00|40)$|^#ff(00|40)(00|40)$|^#80(00)(00)$/.test(set.touch);
+          if (ratio(set.touch, g) >= 4.6 && !red) assert.ok(near(t, set.touch) || hue(set.touch) > 342 || hue(set.touch) < 14, set.touch + ' on ' + g + ' became ' + t);
+          const c = rgb(t).map((x) => x / 255), most = Math.max(...c), least = Math.min(...c);
+          assert.ok(!(hue(t) > 345 || hue(t) < 10) || (most - least) < 0.6, 'a red that reads as Cancelled: ' + t + ' from ' + set.touch + ' on ' + g);
+          assert.equal(p.on[k].gate, t, 'the gate number has the second touch, read the same way');
+        } else assert.equal(p.on[k].gate, p.on[k].words, 'with no second touch the gate number is a word of the row');
+      });
+      assert.ok(ratio(p.titles, set.head) >= 4.5, 'the titles ' + p.titles + ' on ' + set.head);
+      assert.deepEqual([p.odd, p.even, p.head, p.edge], [set.odd, set.even, set.head, set.touch2], 'the grounds and the bar are the colours kept');
+    }
+  });
+  // one light and one dark row: each has its own inks and its own lettering
+  const p = S.plan(OWN_PICK);
+  assert.deepEqual([p.on[0].words, p.on[1].words, p.on[0].art, p.on[1].art], ['#1a2b3c', '#ffffff', 'dark', 'light']);
+  assert.deepEqual([p.on[0].amber, p.on[1].amber, p.on[0].green, p.on[1].green].map((c) => c.toLowerCase()), ['#956400', '#ffb000', '#0c7337', '#2fd467'], 'Boarding and Early, deep on the light row and bright on the dark one');
+  // the inks of the sample the colours were chosen on (the same two steps, kept as they were then)
+  assert.deepEqual([S.touch('#f5a623', '#12324f'), S.touch('#0072ce', '#e2eaf2'), S.touch('#c8102e', '#12324f'), S.code('#12324f'), S.code('#f2f2ea')], ['#f5a623', '#0066ba', '#e37c7a', '#b3d9fe', '#403f25']);
+});
+
+// One screen with a set: the record arrives, the schedule names a look or none,
+// and the board is drawn (render runs the painter of the set, then the older
+// one, as render() of fids-core.js does). type: what the page shows.
+function picked({ rec = {}, look = '', search = '', type = 'main', store = {} } = {}) {
+  const attrs = {}, vars = {}, ls = new Map(Object.entries(store)), writes = [];
+  const body = {
+    getAttribute: (k) => (Object.prototype.hasOwnProperty.call(attrs, k) ? attrs[k] : null), setAttribute: (k, x) => { attrs[k] = String(x); }, removeAttribute: (k) => { delete attrs[k]; },
+    style: { setProperty: (k, x) => { vars[k] = x; }, removeProperty: (k) => { delete vars[k]; } },
+  };
+  const g = {
+    document: { body, getElementById: () => ({ value: 'YQM' }) }, window: { dispatchEvent: () => true }, location: { search }, URLSearchParams,
+    localStorage: { getItem: (k) => (ls.has(k) ? ls.get(k) : null), setItem: (k, x) => { writes.push(k); ls.set(k, String(x)); } },
+    CustomEvent: function () {}, setTimeout: () => 1, BANNER_PALETTE: { YQM: BAND.YQM }, fidsDeviceValue: () => null, _extractLogoPalette: () => {}, getAirportConfig: () => null,
+  };
+  const A = fn('applyAirportConfigToBoard'), at = A.indexOf('\n  try { _fidsRowPalSetting(_fidsAirportRowPal(iata)); } catch (eRp) {}'), to = A.indexOf('\n  try { if (_fidsRowSetChoose(iata, _dnT))');
+  assert.ok(at > 0 && to > at, 'the set is chosen right after the older choice');
+  const names = Object.keys(g);
+  const api = new Function(...names, 'screenType', [
+    'const _airportConfigCache = {};', fn('_normAirportCode'), PLANNER(), v('_bandPaletteBusy'), v('_bandPaletteWaiting'), v('_fidsRowPalRead'), v('_fidsRowPalLast'), v('FIDS_ROWPAL_VARS'),
+    "var _lastTbodyHtml = 'rows on screen';", fn('_fidsAirportLogoUrl'), fn('_fidsLogoPaletteCached'), fn('_fidsLogoPaletteRead'), fn('_fidsRowPalSource'), fn('_fidsRowPalUrl'), fn('_fidsRowPalSetting'), fn('_fidsRowPalPaint'),
+    fn('_fidsAirportRowPalOf'), fn('_fidsAirportRowPal'), SET_SRC(), fn('_fidsAirportRowSet'), fn('_fidsRowSetUrl'), v('_fidsRowSetNow'), fn('_fidsRowSetChoose'), v('_fidsRowSetOn'), v('_fidsRowSetLast'), fn('_fidsRowSetPaint'),
+    'return { show: function (rec, _dnT, type) { var iata = "YQM"; if (type) screenType = type; _airportConfigCache.YQM = rec;' + A.slice(at, A.indexOf('\n', to + 1)) + '\n var a = _fidsRowSetPaint(); _fidsRowPalPaint(); var r = _lastTbodyHtml === ""; _lastTbodyHtml = "rows on screen"; return { changed: a, rebuilt: r, plan: _fidsRowSetOn }; } };',
+  ].join('\n'))(...names.map((n) => g[n]), type);
+  const r = { attrs, vars, writes, show: (a, b, c) => { const x = api.show(a, b || '', c); r.last = x; return x; } };
+  r.show(rec, look);
+  return r;
+}
+const isSet = (b) => b.attrs['data-fids-row-set'] === '1';
+const isLogo = (b) => b.attrs['data-fids-row-palette-state'] === 'rows';
+
+test('the set is painted over the older row choice, and taken off whole', () => {
+  const b = picked({ rec: { theme: 'mist', rowPalette: 'airport', rowColours: PICK } });
+  assert.ok(isSet(b) && !isLogo(b), 'the set alone');
+  assert.equal(b.attrs['data-fids-row-palette'], undefined);
+  assert.deepEqual([b.attrs['data-fids-row-edge'], b.attrs['data-fids-row-line']], ['1', '1']);
+  const on = b.last.plan.on;
+  assert.deepEqual(['odd', 'even', 'head', 'edge', 'odd-words', 'even-gate'].map((k) => b.vars['--fids-rowset-' + k]), [PICK.odd, PICK.even, PICK.head, PICK.touch2, on[0].words, on[1].gate]);
+  assert.equal(b.vars['--fids-rowset-line'], 'linear-gradient(90deg, #0060a9 0% 50%, #78be20 50% 100%)', 'two colours, half each');
+  assert.equal(b.last.rebuilt, true, 'the rows are built again, with the lettering of their new ground');
+  // every variable the stylesheet reads is written
+  for (const name of new Set(pickedBlock().match(/var\(--fids-rowset-[a-z0-9-]+/g).map((x) => x.slice(4)))) assert.ok(b.vars[name], name);
+  // the same again: nothing to do
+  assert.deepEqual([b.show({ theme: 'mist', rowColours: { ...PICK } }).changed, b.last.rebuilt], [false, false]);
+  // a set with no bar and no line
+  b.show({ theme: '', rowColours: OWN_PICK });
+  assert.deepEqual([isSet(b), b.attrs['data-fids-row-edge'], b.attrs['data-fids-row-line'], b.vars['--fids-rowset-line'], b.vars['--fids-rowset-edge']], [true, undefined, undefined, undefined, undefined]);
+  // back to usual: not one mark or variable left
+  b.show({ theme: '', rowPalette: '' });
+  assert.deepEqual([Object.keys(b.attrs), b.vars, b.last.plan], [[], {}, null]);
+  // a gate or a belt shown by the same page has none of it
+  b.show({ rowColours: PICK }); assert.ok(isSet(b));
+  for (const type of ['gate', 'baggage']) { b.show({ rowColours: PICK }, '', type); assert.deepEqual([isSet(b), b.vars], [false, {}], type); b.show({ rowColours: PICK }, '', 'main'); assert.ok(isSet(b)); }
+  assert.deepEqual(b.writes, [], 'and nothing is kept on the screen');
+});
+
+test('a record of any other shape is ignored: the theme, or the older choice, stands', () => {
+  for (const [what, set] of Object.entries(BAD)) {
+    let b = picked({ rec: { theme: 'mist', rowColours: set } });
+    assert.deepEqual([Object.keys(b.attrs), b.vars], [[], {}], what);
+    b = picked({ rec: { rowPalette: 'airport', rowColours: set } });
+    assert.ok(!isSet(b) && isLogo(b), what + ': the rows in the logo colours stay');
+  }
+});
+
+test('the set is the own look of the airport: a look the schedule names for the hour is drawn without it', () => {
+  const rec = { theme: '', rowColours: PICK, dayNight: { enabled: true, day: '', night: 'tus-teal-deep', dayStart: '06:00', nightStart: '20:00' } };
+  const b = picked({ rec, look: '' });
+  assert.ok(isSet(b), 'by day, the airport itself');
+  b.show(rec, 'tus-teal-deep');
+  assert.deepEqual([isSet(b), b.vars], [false, {}], 'by night, the look named');
+  b.show(rec, '');
+  assert.ok(isSet(b), 'and back in the morning');
+  // the older choice keeps its own habit: it stands over the look of the hour
+  b.show({ rowPalette: 'airport' }, 'tus-teal-deep');
+  assert.ok(isLogo(b));
+  // the look handed over is the one the schedule named, read in the same function
+  const A = fn('applyAirportConfigToBoard');
+  assert.match(A, /var _dnT = _fidsDayNightTheme\(fidsDayNight\(iata\), iata\);\n\s*if \(_dnT\) _theme = _dnT;/);
+  assert.ok(A.indexOf('var _dnT =') < A.indexOf('_fidsRowSetChoose(iata, _dnT)'));
+  // and the check-in screens follow the same rule (tests/airport-colours.test.js)
+});
+
+test('?rowlook= paints a set for one load, strictly read, and ?rowpal= still shows the older choice', () => {
+  const look = '?ap=YQM&rowlook=F2F2EA.12324f.8fb7d9.1a2b3c.-.f5a623.0060a9_78be20';
+  for (const [rec, named] of [[{}, ''], [{ rowColours: PICK }, ''], [{ rowPalette: 'airport' }, 'mist'], [undefined, 'mist']]) {
+    const b = picked({ rec, look: named, search: look });
+    assert.ok(isSet(b) && !isLogo(b));
+    assert.deepEqual(['odd', 'even', 'head', 'edge', 'line'].map((k) => b.vars['--fids-rowset-' + k]), ['#f2f2ea', '#12324f', '#8fb7d9', '#f5a623', 'linear-gradient(90deg, #0060a9 0% 50%, #78be20 50% 100%)']);
+    assert.deepEqual(b.writes, [], 'nothing is stored');
+  }
+  const bare = picked({ search: '?rowlook=003b69.005089.00284a.ffffff.-.-.-' });
+  assert.deepEqual([isSet(bare), bare.attrs['data-fids-row-edge'], bare.attrs['data-fids-row-line']], [true, undefined, undefined]);
+  for (const bad of ['', '1', 'on', '003b69.005089.00284a.ffffff', '003b69.005089.00284a.ffffff.-.-', '003b69.005089.00284a.-.-.-.-', '#003b69.005089.00284a.ffffff.-.-.-', '003b69.005089.00284a.ffffff.-.-.-.-', '003b6.005089.00284a.ffffff.-.-.-', '003b69.005089.00284a.ffffff.-.-.0060a9_', '003b69.005089.00284a.ffffff.-.-.0060a9_0060a9_0060a9_0060a9_0060a9', '003b69.005089.00284a.ffffff.red.-.-', '003b69.005089.00284a.ffffff.-.-.-%0A', '003b69;x.005089.00284a.ffffff.-.-.-']) {
+    const search = '?rowlook=' + bad.replace(/#/g, '%23');
+    assert.equal(isSet(picked({ search })), false, bad + ' is ignored');
+    assert.equal(picked({ rec: { rowColours: PICK }, search }).vars['--fids-rowset-odd'], PICK.odd, bad + ': the airport choice stands');
+  }
+  // the older review switch decides for its load, over a set
+  const on = picked({ rec: { rowColours: PICK }, search: '?rowpal=on' });
+  assert.ok(!isSet(on) && isLogo(on));
+  const off = picked({ rec: { rowColours: PICK }, search: '?rowpal=off' });
+  assert.deepEqual([Object.keys(off.attrs), off.vars], [[], {}]);
+});
+
+// The look the board resolves around the rows (applyAirportConfigToBoard, from
+// the airport record to body[data-fids-theme]), run as it stands: page is the
+// data-page of the body (gids, bids), named the look the schedule names now.
+function lookOf({ rec = {}, search = '?ap=YQM', page = '', named = '' } = {}) {
+  const A = fn('applyAirportConfigToBoard');
+  const at = (a, b) => { const i = A.indexOf(a), j = A.indexOf(b, i); assert.ok(i > 0 && j > i, a); return A.slice(i, j); };
+  const dataset = page ? { page } : {};
+  return new Function('V2_AIRPORT_THEME', 'fidsDayNight', '_fidsDayNightTheme', 'document', 'location', 'URLSearchParams',
+    'var iata = "YQM", _adminCfg = ' + JSON.stringify(rec) + ', _userCfg = null;\n' + at('  function _pref(field) {', '\n  // Board languages per airport')
+    + '\n' + fn('_fidsRowSetUrl') + '\n' + at('  const _builtin = V2_AIRPORT_THEME[iata]', '  document.body.dataset.fidsLayout') + '\nreturn _theme;')(
+    new Function(/const V2_AIRPORT_THEME = \{[\s\S]*?\n\};/.exec(CORE)[0] + '\nreturn V2_AIRPORT_THEME;')(),
+    () => null, () => named, { body: { dataset } }, { search }, URLSearchParams);
+}
+
+test('the board opened before Save is the one Save gives: under ?rowlook= the stored look counts as none', () => {
+  const draft = '?ap=YQM&rowlook=f5f8fb.e2eaf2.ffffff.0b1b2c.1e7eb8.1e7eb8.1e7eb8_2da4c4';
+  const OWN = { rowOdd: '#004880', rowEven: '#8abcea', bg: '#474747', text: '#e1e1f9', hdr: '#5a1f7a', hdrText: '#ffffff', accent: '#2cb8d3' };
+  for (const older of [{ theme: 'mist' }, { theme: 'tus-teal-deep' }, { theme: 'custom', customColors: OWN, rowPalette: 'airport' }, { theme: '' }, {}]) {
+    // the Colours card saves theme '' (settings.js), the older colours kept
+    const saved = { ...older, theme: '', rowColours: PICK, rowPalette: '' }, at = JSON.stringify(older).slice(0, 40);
+    assert.equal(lookOf({ rec: older, search: draft }), lookOf({ rec: saved }), at);
+    assert.equal(lookOf({ rec: older, search: draft }), 'tus-teal', at);
+    // the stand pin of a look decides where nothing is stored, the same on both
+    assert.equal(lookOf({ rec: older, search: draft + '&theme=mist' }), lookOf({ rec: saved, search: '?ap=YQM&theme=mist' }), at + ' pinned');
+    // and the look the schedule names for the hour stands over both
+    assert.equal(lookOf({ rec: older, search: draft, named: 'tus-teal-deep' }), lookOf({ rec: saved, named: 'tus-teal-deep' }), at + ' by night');
+  }
+  // without the address, or with one that is not a set, the stored look stands
+  assert.equal(lookOf({ rec: { theme: 'mist' } }), 'mist');
+  assert.equal(lookOf({ rec: { theme: 'custom', customColors: OWN } }), 'custom');
+  for (const bad of ['?ap=YQM&rowlook=on', '?ap=YQM&rowlook=f5f8fb.e2eaf2.ffffff', '?ap=YQM&rowpal=off']) assert.equal(lookOf({ rec: { theme: 'mist' }, search: bad }), 'mist', bad);
+  // a gate or a belt wears no set, and keeps its look
+  for (const page of ['gids', 'bids']) assert.equal(lookOf({ rec: { theme: 'mist' }, search: draft, page }), 'mist', page);
+});
+
+function pickedBlock() {
+  const at = CSS.indexOf('/* ── THE ROW COLOURS PICKED FOR AN AIRPORT (settings: Look, Colours)'), end = CSS.indexOf('\n/* ── ', at + 10);
+  assert.ok(at > 0 && end > at, 'display-overrides.css must carry the block of the picked row colours');
+  return CSS.slice(at, end);
+}
+
+test('the rules of a set: every status row is left alone, and nothing in the table makes a layer', () => {
+  const rs = rules(pickedBlock()), all = rs.flatMap((r) => r.sels.map((s) => ({ s, body: r.body })));
+  assert.ok(all.length >= 20, String(all.length));
+  for (const { s, body } of all) {
+    assert.match(s, /body\[data-fids-row-set\]/, s.slice(0, 90));
+    if (/#fidsTable tbody tr/.test(s)) {
+      for (const st of STATES) assert.ok(s.includes(':not(.' + st + ')'), 'a row rule must leave .' + st + ' alone: ' + s.slice(0, 200));
+      assert.ok(ids(s) >= 6, s.slice(0, 90));
+      assert.doesNotMatch(body, /(^|;|\s)background(-image)?\s*:/, 'the rail and the pattern of a row stay');
+    }
+    if (/#fidsTable/.test(s)) {
+      // Safari leaves a layer inside the table blank over the planet, and a
+      // column width never reaches it there
+      assert.doesNotMatch(body, /(^|;|\s)(position|z-index|transform|filter|will-change|width|mix-blend-mode)\s*:/, s.slice(0, 90));
+      for (const m of body.matchAll(/opacity:\s*([\d.]+)/g)) assert.equal(m[1], '1', s.slice(0, 90));
+    } else assert.match(s, /\.content-area::before$/, 'the thin line alone is drawn outside the table');
+  }
+  // the words leave out what has an ink of its own
+  const words = all.find((r) => /td \*:not/.test(r.s) && /var\(--rs-words\)/.test(r.body));
+  for (const own of ['.gate-changed-badge', '.dest-iata', '.fids-dayplus', '.logo-monogram', '.fids-wx-cell']) assert.ok(words.s.includes(':not(' + own + ')'), own);
+  // the touches and the status words outrank them, whatever their class count
+  for (const r of all) if (/color: var\(--rs-(code|gate|old|amber|rev|green|dash)\)/.test(r.body)) assert.ok(ids(r.s) > ids(words.s), r.s.slice(0, 90));
+  // the bar keeps the line every cell draws at its foot
+  const foot = /html body #fidsTable tbody tr:not\(#_\) > td \{[^}]*box-shadow: (inset 0 -2px 0 rgba\([^)]*\)) !important/.exec(CSS);
+  assert.ok(foot, 'the line at the foot of a cell');
+  const bar = all.find((r) => /td:first-child$/.test(r.s));
+  assert.ok(bar.s.includes('[data-fids-row-edge]') && bar.body.replace(/\s/g, '').includes(foot[1].replace(/\s/g, '')), bar.body);
+  assert.ok(CSS.indexOf(pickedBlock()) > CSS.indexOf(block()), 'after the older one');
+  // the words of the superseded time are not dimmed a second time by the Safari rules of the page
+  assert.match(rd('fids-current/fids.html'), /body:not\(\[data-fids-row-set\]\) #fidsTable tbody tr' \+ STATUS \+ ' td\.td-time-sched\.is-revised'\]/);
+});
+
+test('the older choice paints what it painted: the rows in the logo colours are not touched by any of this', () => {
+  const hash = (x) => require('node:crypto').createHash('sha256').update(x).digest('hex').slice(0, 16);
+  const L = lib(), plans = Object.entries(BAND).map(([ap, pal]) => [ap, pal && L.plan(pal)]);
+  assert.equal(hash(JSON.stringify(plans)), '0f4d12e9031a8519', 'the colours of every fixture airport');
+  assert.equal(hash(JSON.stringify(rules(block()))), '28eebf3a15168923', 'and the rules that paint them');
+  const before = board({ store: warm('YQM', BAND.YQM), cfg: { logo: { url: LOGO } } });
+  before.setting('airport'); before.paint();
+  const now = picked({ rec: { rowPalette: 'airport', logo: { url: LOGO } } });
+  assert.deepEqual([now.attrs, now.vars], [before.attrs, before.vars], 'Moncton, with no set picked');
 });

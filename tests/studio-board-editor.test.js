@@ -123,6 +123,10 @@ test('a change taken back leaves nothing behind: the key is out, and what hung o
   Board.setChange(doc, 'floorPics', ['sea']); Board.setChange(doc, 'floor', 'pictures');
   Board.setChange(doc, 'floor', 'classic');
   assert.deepEqual(plain(doc.changes), { v: 1, floor: 'classic' }, 'pictures go with the bottom that shows them');
+  Board.setChange(doc, 'floor', 'video'); Board.setChange(doc, 'floorVideo', 'clip'); Board.setChange(doc, 'floorWhen', { to: '01-02', from: '12-20' });
+  assert.equal(JSON.stringify(doc.changes), JSON.stringify({ v: 1, floor: 'video', floorVideo: 'clip', floorWhen: { from: '12-20', to: '01-02' } }), 'the days in their order');
+  Board.setChange(doc, 'floor', 'earth');
+  assert.deepEqual(plain(doc.changes), { v: 1, floor: 'earth' }, 'the video and its days go with the bottom that shows them');
   Board.setChange(doc, 'foot', 'large');
   assert.equal(doc.changes.foot, undefined, 'a strip with nothing on it has no height');
 });
@@ -215,7 +219,8 @@ const PACE = Number(process.env.SLOW) > 1 ? Number(process.env.SLOW) : process.e
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.woff2': 'font/woff2', '.json': 'application/json', '.mp4': 'video/mp4' };
 const COLOURS = { sea: '#148c8c', hills: '#c8641e', mark: '#14315c' };
 const flat = (id) => '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 270"><rect width="480" height="270" fill="' + COLOURS[id] + '"/></svg>';
-const LIBRARY = { items: [['sea', 'Sea'], ['hills', 'Hills'], ['mark', 'Mark']].map(([id, label]) => ({ id, type: 'image', category: 'background', source: 'upload', label, url: R2 + id + '.svg', uploadedAt: 1 })), updatedAt: 1 };
+const LIBRARY = { items: [['sea', 'Sea'], ['hills', 'Hills'], ['mark', 'Mark']].map(([id, label]) => ({ id, type: 'image', category: 'background', source: 'upload', label, url: R2 + id + '.svg', uploadedAt: 1 }))
+  .concat({ id: 'clip', type: 'video', category: 'ads', source: 'upload', label: 'Clip', url: R2 + 'clip.webm', uploadedAt: 1 }), updatedAt: 1 };
 const RECORD = {
   iata: 'YQM', updatedAt: 1, langs: ['en', 'fr'], theme: 'custom', customColors: { bg: '#0054a3', rowOdd: '#0b0236', rowEven: '#00285c', text: '#f2f2f2', hdrText: '#ffffff' }, font: 'ac-nord-display-bold', logoSize: 'medium',
   presets: [{ id: 'a', name: 'Harbour', colors: { bg: '#0c2a26', rowOdd: '#0f3b34', rowEven: '#14493f', text: '#f3f7f2', hdrText: '#ffffff' } }]
@@ -421,6 +426,8 @@ if(!n)return 'nothing says it: '+all.map(say).join(' / ').slice(0,500);if(n.disa
     return kept;
   };
   s.make = async (family) => { await s.till('the start page', async () => (await s.state()).start); await s.js(`out.length=0;came.length=0;document.querySelector('[data-make="${family}"]').click()`); await s.opened(); };
+  // PICS=<folder> keeps a picture of the page, to look at
+  s.pic = async (name) => { if (!process.env.PICS) return; const shot = await cdp.send('Page.captureScreenshot', { format: 'png' }); fs.writeFileSync(path.join(process.env.PICS, name + '.png'), Buffer.from(shot.result.data, 'base64')); };
   s.home = async () => { await s.press('← All screens', '.easy-bar'); await s.till('the start page', async () => (await s.state()).start); };
   return s;
 }
@@ -455,6 +462,8 @@ test('the sentences of the editor are short, and none says its title again', () 
 });
 
 test('the editor of the real boards, in a browser', { timeout: 600000 * PACE }, async (t) => {
+  // ONLY=<words> runs the parts whose names have them, and leaves out the rest
+  if (process.env.ONLY) { const part = t.test.bind(t); t.test = (name, fn) => (name.includes(process.env.ONLY) ? part(name, fn) : part(name, { skip: 'ONLY=' + process.env.ONLY }, fn)); }
   const s = await open(t);
   if (!s) return;
 
@@ -547,6 +556,16 @@ test('the editor of the real boards, in a browser', { timeout: 600000 * PACE }, 
       ['hideWeather', async () => { await s.part('Weather'); await s.press('Leave it out'); }, true],
       ['floor', async () => { await s.part('Under the flights'); await s.press('The city'); }, 'classic'],
       ['floorPics', async () => { await s.press('My pictures'); await choosePictures(['Sea', 'Hills']); }, (d) => assert.deepEqual([d.changes.floor, d.changes.floorPics], ['pictures', ['sea', 'hills']])],
+      ['floorVideo', async () => {
+        await s.press('A video'); await s.window('Pick your video'); await s.window('Clip');
+        assert.equal(await s.js(`document.querySelectorAll('dialog[open] [data-video]').length`), 1, 'the videos of the library, and no picture');
+        await s.press('Clip', 'dialog[open]');
+      }, (d) => assert.deepEqual([d.changes.floor, d.changes.floorVideo, d.changes.floorPics], ['video', 'clip', undefined])],
+      ['floorWhen', async () => { assert.match((await s.state()).panel, /Shows every day/); await s.press('Only some days'); }, (d) => assert.deepEqual(d.changes.floorWhen, Board.firstDays(Date.now()))],
+      ['floorWhen', async () => {
+        for (const [what, value] of [['fromMonth', '12'], ['fromDay', '20'], ['toMonth', '1'], ['toDay', '2']]) { await s.pick(what, value); await s.answered(); }
+        assert.match((await s.state()).panel, /Shows only from Dec 20 to Jan 2\./);
+      }, { from: '12-20', to: '01-02' }],
       ['tickerMessages', async () => { await s.part('Message bar'); await s.press('Have a pleasant journey'); await s.press('Welcome to the city'); }, ['welcome-city', 'pleasant-journey']],
       ['dayNight', async () => { await s.part('Night look'); await s.press('Other colours'); await s.press('Light'); await s.pick('nightStart', '20:30'); }, { enabled: true, day: '', night: 'mist', dayStart: '07:00', nightStart: '20:30' }],
       ['foot', async () => { await s.press('← All parts'); await s.press('Clock'); await s.lit(3); await s.press('Middle', '.board-places'); await s.press('High'); }, 'large']
@@ -560,7 +579,7 @@ test('the editor of the real boards, in a browser', { timeout: 600000 * PACE }, 
     for (let i = 0; i < 60 && (await s.state()).redo; i++) await s.js(`document.querySelector('#easyRedo').click()`);
     d = await s.now();
     assert.deepEqual([d.changes, d.modules], was[was.length - 1], 'all of it again');
-    for (const [name, keys] of [['Letters', ['font']], ['Languages', ['langs']], ['Size of the rows', ['rowSize']], ['Airport logo', ['logo']], ['Top band', ['band']], ['Weather', ['hideWeather']], ['Under the flights', ['floor', 'floorPics']], ['Message bar', ['tickerMessages']]]) await backToUsual(name, keys);
+    for (const [name, keys] of [['Letters', ['font']], ['Languages', ['langs']], ['Size of the rows', ['rowSize']], ['Airport logo', ['logo']], ['Top band', ['band']], ['Weather', ['hideWeather']], ['Under the flights', ['floor', 'floorPics', 'floorVideo', 'floorWhen']], ['Message bar', ['tickerMessages']]]) await backToUsual(name, keys);
     // where "The usual" is one of the choices, it is the only way back
     for (const [name, key] of [['Night look', 'dayNight'], ['Colours', 'theme']]) {
       await s.part(name);
@@ -930,7 +949,7 @@ return {scrolls:b.scrollHeight>b.clientHeight+40,count:all.length,under:all.filt
     await s.js('history.forward()'); await s.opened();
     assert.equal((await s.mine()).id, id); assert.equal((await s.state()).start, false, 'Forward opens it again');
     // a window on top goes first
-    await s.press('Put it on a TV', '.easy-bar'); await s.window('Which TV?');
+    await s.press('Put it on the board', '.easy-bar'); await s.window('Just show it on this computer');
     await s.js('history.back()'); await s.till('the window is gone', () => s.js(`!document.querySelector('dialog[open]')`));
     assert.equal((await s.state()).start, false);
     // another screen opened before the browser has gone back: it stays open, and Back still leads to the start page
@@ -1025,7 +1044,7 @@ return {scrolls:b.scrollHeight>b.clientHeight+40,count:all.length,under:all.filt
 
   await t.test('on a TV: an unchanged screen is kept when it is put on one, and its line says which board plays it', async () => {
     await s.fresh(); await s.make('gids');
-    await s.press('Put it on a TV', '.easy-bar'); await s.window('Gate 4');
+    await s.press('Put it on the board', '.easy-bar'); await s.window('Gate 4');
     await s.press('Gate 4', 'dialog[open]'); await s.press('Put it on Gate 4', 'dialog[open]'); await s.window('Look at it');
     const doc = await s.mine(), line = s.screen('GATE44');
     assert.deepEqual([line.boardDesign, 'design' in line, line.board, line.gate], [doc.id, false, 'gids', '4']);
@@ -1057,6 +1076,63 @@ return {scrolls:b.scrollHeight>b.clientHeight+40,count:all.length,under:all.filt
     await s.till('its card says so', () => s.js(`/On TV/.test(document.querySelector('#easyDesigns').innerText)`));
   });
 
+  // v24283 — the board of the airport on the website: the first choice for a
+  // design made on the real board, kept in the record of the airport by the
+  // server, said on its card, and behind after a change until it is updated
+  await t.test('on the website: a flight list becomes the board of YQM, its card says so, a change says the website is behind, and one button sends it', async () => {
+    await s.fresh(); await s.make('fids');
+    await s.part('Size of the rows'); await s.press('Small'); await s.now();
+    await s.press('Put it on the board', '.easy-bar'); await s.window('Where should it show?'); await s.window('The YQM board on the website');
+    assert.equal(await s.js(`document.querySelector('dialog[open] [data-tv-site]').getAttribute('aria-pressed')`), 'true', 'the website is picked first');
+    await s.pic('4-put-it-on-the-board');
+    await s.press('Put it on the website', 'dialog[open]'); await s.window('The YQM board on the website shows it within about a minute.');
+    const doc = await s.mine();
+    const record = async () => (await s.call('GET', '/api/airport-config/YQM')).json.boardDesigns;
+    assert.deepEqual(await record(), { fids: doc.id }, 'kept in the record of the airport');
+    assert.ok((await s.call('GET', '/api/studio/live/YQM/' + doc.id)).json.version >= 1, 'published');
+    assert.equal(await s.js(`[].filter.call(document.querySelectorAll('dialog[open] a'),function(a){return /Look at it/.test(a.textContent);})[0].getAttribute('href')`), '../fids?ap=YQM');
+    await s.press('Close', 'dialog[open]');
+    // a change: the line under the name says the website is behind, and sends it
+    const bar = () => s.js(`(function(n){return n.hidden?'':n.innerText.replace(/\\s+/g,' ').trim();})(document.querySelector('#easyBehind'))`);
+    const version = async () => (await s.call('GET', '/api/studio/live/YQM/' + doc.id)).json.version;
+    assert.equal(await bar(), '');
+    const before = await version();
+    await s.part('Size of the rows'); await s.press('Large'); await s.served();
+    await s.till('the line says it', async () => (await bar()) === 'The website shows the older version. Update the website').catch(async () => {
+      const list = (await s.call('GET', '/api/studio/designs/YQM', undefined, 'Bearer ' + s.token)).json;
+      assert.fail('the line under the name: ' + JSON.stringify([await bar(), await s.js(`document.querySelector('#studioSaveState').textContent`), list.boardDesigns, list.docs[doc.id]]));
+    });
+    await s.pic('6-website-shows-the-older-version');
+    assert.equal(await version(), before, 'the website has the older one');
+    await s.js(`document.querySelector('#easyBehindGo').click()`); await s.window('The website shows the change within about a minute.');
+    assert.equal(await version(), before + 1);
+    assert.deepEqual(await record(), { fids: doc.id }, 'still the board of the airport');
+    await s.press('Close', 'dialog[open]'); await s.till('nothing to send', async () => (await bar()) === '');
+    // another change, and the green button at once, before it is saved: its
+    // window knows, and sends it as well
+    await s.part('Size of the rows'); await s.press('Small');
+    await s.press('Put it on the board', '.easy-bar'); await s.window('The website shows the older version.');
+    assert.deepEqual(await s.js(`(function(n){return [n.disabled,n.getAttribute('aria-pressed')];})(document.querySelector('dialog[open] [data-tv-site]'))`), [false, 'true'], 'the website is picked again');
+    await s.pic('4b-put-it-on-the-board-after-a-change');
+    await s.press('Update the website', 'dialog[open]'); await s.window('The website shows the change within about a minute.');
+    assert.equal(await version(), before + 2);
+    assert.deepEqual(await record(), { fids: doc.id });
+    await s.press('Close', 'dialog[open]'); await s.till('nothing to send again', async () => (await bar()) === '');
+    // its card on the start page
+    await s.home();
+    await s.till('the card says On the website', () => s.js(`(function(n){return !!n&&/On the website/.test(n.closest('.easy-design').innerText);})(document.querySelector('#easyDesigns [data-open="${doc.id}"]'))`));
+    assert.doesNotMatch(await s.js(`document.querySelector('#easyDesigns [data-open="${doc.id}"]').closest('.easy-design').innerText`), /not on a TV/, 'every TV with no design of its own shows it');
+    await s.pic('6b-start-page');
+    // taken off from the same window
+    await s.js(`document.querySelector('[data-open="${doc.id}"]').click()`); await s.opened();
+    await s.press('Put it on the board', '.easy-bar'); await s.window('On the website now');
+    await s.press('Take it off the website', 'dialog[open]'); await s.window('goes back to its usual look. Your design is kept.');
+    await s.press('Take it off the website', 'dialog[open]'); await s.window('shows its usual look within about a minute. Your design is kept.');
+    assert.equal(await record(), undefined, 'the record names none');
+    await s.press('Close', 'dialog[open]');
+    await s.home();
+  });
+
   await t.test('every link to a design made on a board opens that board, a gate at its gate; the player is for the other kinds', async () => {
     // the address of every link of the Studio comes from one place
     const easy = read('fids-current', 'js', 'studio.js'), play = new Function('airportContext', 'Boards', /function playAddress[\s\S]*?\n  }/.exec(easy)[0] + '\nreturn playAddress;')({ iata: 'YQM' }, Board);
@@ -1067,7 +1143,7 @@ return {scrolls:b.scrollHeight>b.clientHeight+40,count:all.length,under:all.filt
     // on this computer, opened from a gate board: the new tab shows that gate
     await s.js(`history.replaceState(null,'','?ap=YQM&from=gids&gate=3')`); await s.make('gids');
     await s.js(`window.__tab={closed:false,close:function(){},location:{href:''}};window.open=function(){return window.__tab;};1`);
-    await s.press('Put it on a TV', '.easy-bar'); await s.window('Just show it on this computer'); await s.press('Just show it on this computer', 'dialog[open]'); await s.window('It is in the new tab');
+    await s.press('Put it on the board', '.easy-bar'); await s.window('Just show it on this computer'); await s.press('Just show it on this computer', 'dialog[open]'); await s.window('It is in the new tab');
     const went = new URL(await s.js('window.__tab.location.href'));
     assert.deepEqual([went.pathname, went.search], ['/gids', '?ap=YQM&design=' + (await s.mine()).id + '&gate=3']);
     await s.press('Close', 'dialog[open]'); await s.home();
@@ -1107,7 +1183,7 @@ return {scrolls:b.scrollHeight>b.clientHeight+40,count:all.length,under:all.filt
     assert.deepEqual(await list(), ['Airline: All airlines', 'Counters: Which ones?']);
     assert.match(await s.js(`document.querySelector('#studioCanvas .ck-ask').textContent`), /Which counters\?/);
     const put = (sel, value) => s.js(`document.querySelector('${sel}').value='${value}';1`);
-    await s.press('Put it on a TV', '.easy-bar'); await s.window('Which airline checks in here?');
+    await s.press('Put it on the board', '.easy-bar'); await s.window('Which airline checks in here?');
     await s.press('Next', 'dialog[open]'); await s.window('Pick an airline, or All airlines.');
     await put('#tvAirline', 'PD'); await s.press('Next', 'dialog[open]'); await s.window('Which counters?');
     await put('#tvFrom', '5'); await put('#tvTo', '8'); await s.press('Next', 'dialog[open]'); await s.window('Which TV?');
@@ -1118,7 +1194,7 @@ return {scrolls:b.scrollHeight>b.clientHeight+40,count:all.length,under:all.filt
     await s.press('Put the normal board back', 'dialog[open]'); await s.window('Your design is kept.'); assert.equal(s.screen('HALL22').board, 'fids');
     await s.press('Close', 'dialog[open]');
     assert.deepEqual(await list(), ['Airline: ' + await s.js('FIDS_SHARED_AIRLINE.PD'), 'Counters: 5 to 8']);
-    await s.press('Put it on a TV', '.easy-bar'); await s.window('Which TV?'); await s.key('Escape');
+    await s.press('Put it on the board', '.easy-bar'); await s.window('Which TV?'); await s.key('Escape');
     // a number is typed, and the hand goes to the other field
     await s.press('Counters', '#easyPanel .easy-parts');
     await s.js(`(function(a,b){a.focus();a.value='3';b.focus();})(document.querySelector('[data-counter-from]'),document.querySelector('[data-counter-to]'));document.querySelector('[data-counter-from]').dispatchEvent(new Event('change',{bubbles:true}));1`);

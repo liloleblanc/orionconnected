@@ -987,5 +987,5 @@ test('the first moment of a TV with a design is already in the languages of the 
   for (const [p, s, k, o] of [['/fids.html', '?ap=YQM&design=other-look', copy()], ['/gids.html', at, copy()], ['/fids.html', at, copy({ base: undefined })], ['/fids.html', at, copy({ changes: { v: 1 } })], ['/fids.html', at + '&studio=1', copy()],
     ['/fids.html', '?ap=YQM&design=../x', copy()], ['/fids.html', at, { ...copy(), 'oc_board_design:YQM:winter-look': '{' }], ['/fids.html', at, copy(), { width: 799 }]]) assert.equal(boot(p, s, k, o), none, p + s);
   // the copy is the one js/board-design.js keeps
-  assert.match(read('fids-current', 'js', 'board-design.js'), /'oc_board_design:' \+ AP \+ ':' \+ ID/);
+  assert.match(read('fids-current', 'js', 'board-design.js'), /'oc_board_design:' \+ APT \+ ':' \+ ID/);
 });

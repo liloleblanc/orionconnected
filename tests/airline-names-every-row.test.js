@@ -214,6 +214,7 @@ const NOT_FEED_ROWS = {
   'name-fit-model.json': 'measured sizes of names',
   'ourairports-iata-2026-11-18.txt': 'airport codes, by country',
   'phx-capture-headers.txt': 'the headers of a capture',
+  'row-colours-approved.js': 'the rules that find row colours in an airport logo, as they were approved: code, no feed rows',
   'rows-v24067.json': 'airports as feeds name them ([iata, icao, name]); no airline on them',
   'sun-usno-2026.json': 'sunrise tables',
   'syd-capture-headers.txt': 'the headers of a capture',

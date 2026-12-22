@@ -27,13 +27,13 @@
   // the keys of each board, in the order a design keeps them: two designs
   // that are the same read the same, so undo and "published already" are exact
   const KEYS = {
-    fids: ['langs', 'font', 'theme', 'customColors', 'rowSize', 'band', 'logo', 'floor', 'floorPics', 'hideWeather', 'tickerMessages', 'dayNight', 'foot'],
+    fids: ['langs', 'font', 'theme', 'customColors', 'rowSize', 'band', 'logo', 'floor', 'floorPics', 'floorVideo', 'floorWhen', 'hideWeather', 'tickerMessages', 'dayNight', 'foot'],
     gids: ['langs', 'font', 'blocks', 'bg'],
     bids: ['langs', 'font', 'customColors', 'foot']
   };
   const INSIDE = {
     customColors: ['bg', 'rowOdd', 'rowEven', 'text', 'hdr', 'hdrText'], logo: ['url', 'size'], dayNight: ['enabled', 'day', 'night', 'dayStart', 'nightStart'],
-    blocks: ['aircraft', 'media', 'map', 'order'], bg: ['mode', 'pics']
+    blocks: ['aircraft', 'media', 'map', 'order'], bg: ['mode', 'pics'], floorWhen: ['from', 'to']
   };
   const COLOUR_KEYS = { fids: ['bg', 'rowOdd', 'rowEven', 'text', 'hdrText'], bids: ['bg', 'rowOdd', 'rowEven', 'text', 'hdr', 'hdrText'] };
   const PROPS = { text: ['text', 'color', 'align'], image: ['src', 'fit'], clock: ['color', 'align', 'showDate'], box: ['fill'] };
@@ -101,6 +101,7 @@
     if (value === undefined) delete changes[key]; else changes[key] = value;
     if (key === 'theme' && value !== 'custom' && !(changes.dayNight && (changes.dayNight.day === 'custom' || changes.dayNight.night === 'custom'))) delete changes.customColors;
     if (key === 'floor' && value !== 'pictures') delete changes.floorPics;
+    if (key === 'floor' && value !== 'video') { delete changes.floorVideo; delete changes.floorWhen; }
     doc.changes = tidyChanges(doc.family, changes);
     // the strip has a height of its own only while something is on it
     if (!(doc.modules || []).length) delete doc.changes.foot;
@@ -229,6 +230,25 @@
   // the city (css/display-overrides.css, THE OLD BACKDROP)
   function oldFloor(iata) { return iata === 'YQM' ? { name: 'The city', art: 'is-skyline' } : { name: 'The map', art: 'is-map' }; }
 
+  // The days a video at the bottom shows: MM-DD, the first and the last day
+  // in, over the new year when the last comes before the first (the rule of
+  // js/board-design.js within, and of the server). Written as people say them.
+  const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const MONTH_DAYS = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  function two(n) { return (n < 10 ? '0' : '') + n; }
+  function dayName(day) { const at = String(day || '').split('-').map(Number); return MONTHS[at[0] - 1] + ' ' + at[1]; }
+  function daysLine(when) { return when ? 'Shows only from ' + dayName(when.from) + ' to ' + dayName(when.to) + '.' : 'Shows every day.'; }
+  // the days a person starts from: today and the 13 after it
+  function firstDays(now) {
+    const day = function (d) { return two(d.getMonth() + 1) + '-' + two(d.getDate()); };
+    return { from: day(new Date(now)), to: day(new Date(now + 13 * 86400000)) };
+  }
+  // one day moved to another month or day: never past the end of its month
+  function dayMoved(day, month, date) {
+    const at = String(day).split('-').map(Number), m = month || at[0];
+    return two(m) + '-' + two(Math.min(date || at[1], MONTH_DAYS[m - 1]));
+  }
+
   // The parts of each board, as a person would call them, and the page of the
   // panel each one opens. A part with a `line` cannot change: it says why.
   const PARTS = {
@@ -256,12 +276,12 @@
   };
   // the keys of a page: "Back to the usual" takes them out
   const PAGE_KEYS = {
-    colours: ['theme', 'customColors'], letters: ['font'], langs: ['langs'], rows: ['rowSize'], band: ['band'], logo: ['logo'], weather: ['hideWeather'], bottom: ['floor', 'floorPics'],
+    colours: ['theme', 'customColors'], letters: ['font'], langs: ['langs'], rows: ['rowSize'], band: ['band'], logo: ['logo'], weather: ['hideWeather'], bottom: ['floor', 'floorPics', 'floorVideo', 'floorWhen'],
     messages: ['tickerMessages'], night: ['dayNight'], boxes: ['blocks'], empty: ['bg']
   };
   // what a refused design had wrong (board-design.js check), in words
   const REASONS = {
-    langs: 'languages', font: 'letters', theme: 'colours', customColors: 'colours', rowSize: 'size', band: 'colour', logo: 'logo', floor: 'picture', floorPics: 'pictures', hideWeather: 'choice',
+    langs: 'languages', font: 'letters', theme: 'colours', customColors: 'colours', rowSize: 'size', band: 'colour', logo: 'logo', floor: 'picture', floorPics: 'pictures', floorVideo: 'video', floorWhen: 'days', hideWeather: 'choice',
     tickerMessages: 'messages', dayNight: 'night look', foot: 'height', blocks: 'order', bg: 'background', modules: 'addition', module: 'addition'
   };
   function refusedLine(reason) {
@@ -364,6 +384,8 @@
     if (note.part === 'logo' && note.why === 'missing') return 'That logo could not be loaded. The usual logo stays.';
     if (note.part === 'logo') return 'That logo is nearly white. Nobody would see it on the band. The usual logo stays.';
     if (note.part === 'floorPics') return 'A picture could not be loaded. The others still show.';
+    if (note.part === 'floorVideo') return 'The video could not be loaded. The board shows ' + (chosen || 'its usual bottom') + ' instead.';
+    if (note.part === 'floorWhen') return 'Today is not one of these days. Until the first one, the boards show ' + (chosen || 'their usual bottom') + '.';
     if (note.why === 'missing') return 'This picture could not be loaded. Choose another one.';
     if (note.why === 'long') return 'These words are long, so they are small. Give them more room, or use fewer words.';
     return '';
@@ -416,6 +438,7 @@
     let ownOpen = false;                        // the single colours of a ready set are being changed
     let ownKept = null;                         // { id, paint }: the colours of one's own that Dark took the place of
     let library = null;
+    let videos = null;                          // the videos of the library, once asked for
 
     function doc() { return host.document(); }
     function active() { return isBoard(doc()) && host.view() === 'simple'; }
@@ -871,7 +894,7 @@
       if (name === 'band') return c.band ? 'My own colour' : 'The usual';
       if (name === 'logo') return c.logo ? c.logo.url ? 'Another logo' : SIZE_NAMES[c.logo.size] : 'The usual';
       if (name === 'weather') return (c.hideWeather === undefined ? u.hideWeather : c.hideWeather) ? 'Left out' : 'Shown';
-      if (name === 'bottom') return { earth: 'The Earth', classic: oldFloor(iata).name, pictures: 'My pictures' }[c.floor || u.floor];
+      if (name === 'bottom') return { earth: 'The Earth', classic: oldFloor(iata).name, pictures: 'My pictures', video: 'A video' }[c.floor || u.floor] + (c.floorWhen ? ', ' + dayName(c.floorWhen.from) + ' to ' + dayName(c.floorWhen.to) : '');
       if (name === 'messages') { const n = (c.tickerMessages || u.messages).length; return n ? n + (n === 1 ? ' message more' : ' messages more') : 'The usual'; }
       if (name === 'night') return c.dayNight ? 'From ' + hourName(c.dayNight.nightStart) : 'The usual';
       if (name === 'boxes') {
@@ -986,8 +1009,10 @@
       bottom: function () {
         const c = doc().changes, now = c.floor || facts().floor;
         return head('Under the flights') + '<div class="board-tiles">' + tile('floor', 'earth', '<span class="board-floor is-earth"></span>', 'The Earth', now === 'earth') + tile('floor', 'classic', '<span class="board-floor ' + oldFloor(iata).art + '"></span>', oldFloor(iata).name, now === 'classic') +
-          tile('floor', 'pictures', '<span class="board-floor is-pictures">' + (c.floorPics ? libraryPicture(c.floorPics[0]) : '') + '</span>', 'My pictures', now === 'pictures') + '</div>' +
-          (c.floor === 'pictures' ? pictureList(c.floorPics) : '') + noteSpot('floorPics') + '<p class="board-note is-calm" data-room hidden>The flights fill the board now. This shows when there are fewer.</p>' + usualButton('bottom');
+          tile('floor', 'pictures', '<span class="board-floor is-pictures">' + (c.floorPics ? libraryPicture(c.floorPics[0]) : '') + '</span>', 'My pictures', now === 'pictures') +
+          tile('floor', 'video', '<span class="board-floor is-video"></span>', 'A video', now === 'video') + '</div>' +
+          (c.floor === 'pictures' ? pictureList(c.floorPics) : '') + (c.floor === 'video' ? videoPart(c) : '') + noteSpot('floorPics') + noteSpot('floorVideo') + noteSpot('floorWhen') +
+          '<p class="board-note is-calm" data-room hidden>The flights fill the board now. This shows when there are fewer.</p>' + usualButton('bottom');
       },
       messages: function () {
         const on = doc().changes.tickerMessages || facts().messages;
@@ -1093,7 +1118,7 @@
         const part = node.dataset.note;
         const note = notes.filter(function (item) { return item.part === part; })[0];
         const item = moduleOf(part);
-        const chosen = /^customColors\./.test(part) ? (doc().changes.customColors || {})[part.slice(13)] : item ? item.props.color : '';
+        const chosen = /^customColors\./.test(part) ? (doc().changes.customColors || {})[part.slice(13)] : item ? item.props.color : /^floor(Video|When)$/.test(part) ? usualBottom() : '';
         const words = note ? noteWords(note, chosen) : '';
         node.hidden = !words;
         if (node.textContent !== words) node.textContent = words;
@@ -1160,6 +1185,65 @@
       };
       draw();
       if (!library) readLibrary(function () { if ($('#easyDialog').open) draw(); });
+    }
+
+    /* The video at the bottom --------------------------------------------------- */
+
+    // the name of the bottom the airport has, as a note says it
+    function usualBottom() { return facts().floor === 'classic' ? oldFloor(iata).name.toLowerCase() : 'the Earth'; }
+    function fromVideos(id) { return (videos || []).filter(function (item) { return libraryId(item.url) === id; })[0]; }
+    function readVideos(then) {
+      host.videos(function (items) {
+        videos = items.filter(function (item) { return libraryId(item.url) === item.id; });
+        if (then) then(); else if (active() && page === 'bottom') panel(false);
+      });
+    }
+    // its name, the button for another, and its days: all of them, or from one to another
+    function videoPart(c) {
+      const item = fromVideos(c.floorVideo), when = c.floorWhen;
+      if (!videos) readVideos();
+      return '<h3>This video</h3><p class="easy-line board-video-name">' + esc(item ? item.label || 'A video' : videos ? 'A video that is not in the library now' : 'A video') + '</p>' +
+        '<div class="easy-row"><button type="button" class="easy-button" data-act="video-pick">Choose another video</button></div>' +
+        '<h3>When</h3>' + choices('when', [['always', 'All the time'], ['days', 'Only some days']], when ? 'days' : 'always') +
+        (when ? '<div class="board-days"><span>Only from</span>' + dayFields('from', when.from) + '<span>to</span>' + dayFields('to', when.to) + '</div>' : '') +
+        '<p class="easy-line board-days-line" data-days>' + esc(daysLine(when)) + '</p>';
+    }
+    function dayFields(which, day) {
+      const at = String(day).split('-').map(Number);
+      return '<span class="board-day"><select data-pick="' + which + 'Month" aria-label="' + (which === 'from' ? 'First' : 'Last') + ' month">' + MONTHS.map(function (name, index) {
+        return '<option value="' + (index + 1) + '"' + (index + 1 === at[0] ? ' selected' : '') + '>' + name + '</option>';
+      }).join('') + '</select><select data-pick="' + which + 'Day" aria-label="' + (which === 'from' ? 'First' : 'Last') + ' day">' + MONTH_DAYS.slice(at[0] - 1, at[0]).map(function (most) {
+        let out = '';
+        for (let date = 1; date <= most; date += 1) out += '<option value="' + date + '"' + (date === at[1] ? ' selected' : '') + '>' + date + '</option>';
+        return out;
+      }).join('') + '</select></span>';
+    }
+    // one video of the library, with Upload: put(id) keeps it
+    function pickVideo(now, put) {
+      const draw = function () {
+        const items = videos || [];
+        host.window('Pick your video', (items.length ? '<p>Click the one you want. It plays without sound, again and again.</p><div class="board-library is-videos">' + items.map(function (item) {
+          const id = libraryId(item.url);
+          return '<button type="button" data-video="' + esc(id) + '" aria-pressed="' + (id === now) + '"><video src="' + esc(item.url) + '#t=1" muted playsinline preload="metadata"></video><small>' + esc(item.label || 'Video') + '</small></button>';
+        }).join('') + '</div>' : videos ? '<p>There are no videos yet.' + (host.mayUpload() ? '' : ' An Admin can add them.') + '</p>' : '<p>Loading the videos…</p>') +
+          (host.mayUpload() ? '<div class="easy-row"><button type="button" class="easy-button" data-upload>＋ Use a video from this computer</button></div>' : ''),
+        [['Cancel', host.close]]);
+        $$('#easyDialogBody [data-video]').forEach(function (button) { button.addEventListener('click', function () { host.close(); put(button.dataset.video); }); });
+        const up = $('#easyDialogBody [data-upload]');
+        if (up) up.addEventListener('click', function () { host.uploadVideo(function (address) {
+          const id = libraryId(address);
+          readVideos(function () { if ($('#easyDialog').open) host.close(); if (id) put(id); });
+        }); });
+      };
+      draw();
+      readVideos(function () { if ($('#easyDialog').open) draw(); });
+    }
+    function putVideo(id) {
+      const changes = Object.assign({}, doc().changes);
+      delete changes.floorPics;
+      changes.floor = 'video'; changes.floorVideo = id;
+      doc().changes = tidyChanges('fids', changes);
+      done();
     }
 
     /* What a press in the panel does ------------------------------------------- */
@@ -1234,8 +1318,15 @@
       },
       weather: function (value) { choose('hideWeather', value === 'hide', facts().hideWeather); },
       floor: function (value) {
-        if (value !== 'pictures') { choose('floor', value, facts().floor); return; }
-        acts.pics();
+        if (value === 'pictures') { acts.pics(); return; }
+        if (value === 'video') { acts['video-pick'](); return; }
+        choose('floor', value, facts().floor);
+      },
+      'video-pick': function () { pickVideo(doc().changes.floorVideo || '', putVideo); },
+      when: function (value) {
+        if (value === 'always') setChange(doc(), 'floorWhen', undefined);
+        else if (!doc().changes.floorWhen) setChange(doc(), 'floorWhen', firstDays(Date.now()));
+        done();
       },
       message: function (value) {
         const on = (doc().changes.tickerMessages || facts().messages).slice(), at = on.indexOf(value);
@@ -1360,6 +1451,12 @@
       if (d.pick === 'lang1') { const now = langs(); setLangs(field.value, now[1] === field.value ? now[0] : now[1]); }
       if (d.pick === 'lang2') { const now = langs(); if (field.value === now[0] && !Strings.isFrFirst(iata)) setLangs(now[1] || now[0], now[0]); else setLangs(now[0], field.value); }
       if ((d.pick === 'nightStart' || d.pick === 'dayStart') && /^([01]\d|2[0-3]):[0-5]\d$/.test(field.value)) { const one = {}; one[d.pick] = field.value; setNight(one); }
+      const days = /^(from|to)(Month|Day)$/.exec(d.pick || ''), when = doc().changes.floorWhen;
+      if (days && when && /^\d{1,2}$/.test(field.value)) {
+        const next = Object.assign({}, when), value = Number(field.value);
+        next[days[1]] = dayMoved(when[days[1]], days[2] === 'Month' ? value : 0, days[2] === 'Day' ? value : 0);
+        setChange(doc(), 'floorWhen', next); done();
+      }
     }
     // the row of the list a pointer is on shows its part on the picture
     function onPanelOver(event) {
@@ -1638,6 +1735,6 @@
     colourSets,
     FAMILIES, KEYS, PLACES, MOST, LOOKS, DARK, BELT_LOOKS, LETTERS, MESSAGES, PARTS, PAGES, COLOUR_KEYS,
     isBoard, normalize, newDocument, lookKey, changed, setChange, tidyChanges, tidyModules, picture, libraryId, fitFor, freePlaces, roomFor, startFor, swapFor, moveTo, fits, mostLetters, longest,
-    usualOf, paintOf, oldFloor, beltOfList, apart, readable, noteWords, refusedLine, shownDocument, partAt, editor, frozen
+    usualOf, paintOf, oldFloor, dayName, daysLine, firstDays, dayMoved, beltOfList, apart, readable, noteWords, refusedLine, shownDocument, partAt, editor, frozen
   };
 });
