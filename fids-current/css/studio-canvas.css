@@ -1,10 +1,10 @@
-/* Designer canvas — positioned modules, selection, handles, overlays.
-   New classes only; the shell in studio.css is not redefined here. */
+/* The canvas of a design, in the Studio and on a TV: the parts in their places,
+   the frame and the handles of the one that is picked, the overlays. */
 
 .display-canvas{position:relative}
 
 .canvas-module{position:absolute;overflow:hidden;border-radius:4px}
-.studio-app.is-editing .canvas-module{cursor:move}
+.studio-app .canvas-module{cursor:move}
 /* v24278: the frame of what is picked, above the whole picture: the part
    itself stays in front of or behind the others. Its line and its handles
    take the pointer, its middle lets it through to the parts. */
@@ -25,9 +25,6 @@
 .cm-sw{left:-5px;bottom:-5px;cursor:nesw-resize}
 .cm-w{left:-5px;top:calc(50% - 5px);cursor:ew-resize}
 
-.cm-grid{position:absolute;inset:0;pointer-events:none;z-index:150;background-image:linear-gradient(rgba(120,160,210,.08) 1px,transparent 1px),linear-gradient(90deg,rgba(120,160,210,.08) 1px,transparent 1px);background-size:5% 8.889%}
-.cm-safe{position:absolute;inset:2%;pointer-events:none;z-index:150;border:1px dashed rgba(249,194,11,.4)}
-
 /* v24237 — in design pixels of the canvas (css/studio-modules.css --dp):
    the word EMERGENCY 28, what to do 96, the airport 28 */
 .cm-emergency{position:absolute;inset:0;z-index:300;display:grid;place-items:center;padding:0 6em;text-align:center;background:rgba(127,17,20,.94);color:#fff;font-size:calc(10 * var(--dp))}
@@ -40,17 +37,8 @@
    clamped in vw of the window: on a TV the band was 17 px, the check-in
    headings 24, the counters' words 13. */
 .mod-fill{height:100%}
-.mod-pad{padding:5% 6%}
 .mod-center{display:flex;flex-direction:column;justify-content:center;padding:4% 5%}
 .mod-huge{margin:.1em 0;font-size:12em;line-height:1}
-/* check-in: the airline and its counters 44, the line under each 22 */
-.mod-header{height:100%;display:grid;grid-template-columns:1.4fr .2fr 1fr;align-items:center;padding:0 4%;border-bottom:1px solid #24405e}
-.mod-header h2{margin:0;font-size:4.4em;line-height:1.1}
-.mod-header small{display:block;margin-top:.2em;color:#7d91aa;font-size:2.2em}
-.mod-header>div:nth-child(2){text-align:center}
-.mod-header>div:last-child{text-align:end}
-.mod-header.mod-checkin{background:#edf2f8;color:#111827;border-bottom:0}
-.mod-header.mod-checkin small{color:#51617a}
 /* the band at the foot of a screen, and the messages: 32 (a heading in the
    accent blue: amber is the colour of a status word only) */
 .mod-band{height:100%;display:flex;align-items:center;justify-content:center;gap:1.2em;padding:0 3%;border:1px solid #24476d;border-radius:.6em;background:#0f2d4c;color:#fff;font-size:3.2em;font-weight:700;line-height:1.15;text-align:center;overflow:hidden}
@@ -63,19 +51,9 @@
 .fx-ad-picture .mod-band span{font-size:.8125em}
 /* the belt number 120 under its word 24 */
 .mod-belt{align-self:flex-start;min-width:18em;margin-top:1.6em;padding:1em 2em;background:#f9c20b;color:#101820;border-radius:.8em;text-align:center}
-/* the word takes the dark of the belt's yellow, in the baggage office's
-   panel too (whose small words are a pale blue meant for its dark ground) */
+/* the word takes the dark of the belt's yellow */
 .mod-belt small{display:block;font-size:2.4em;font-weight:800;letter-spacing:.14em;color:inherit}
 .mod-belt div{font-size:12em;font-weight:900;line-height:1}
-/* the flight at the counters 44, its status 36 */
-.mod-dark-panel{height:100%;display:flex;align-items:center;justify-content:space-between;gap:2em;padding:0 3%;background:#0b1728;color:#fff;border-radius:.6em;border:1px solid #24476d;overflow:hidden}
-.mod-dark-panel h2{margin:0;font-size:4.4em;line-height:1.12}
-.mod-dark-panel>span{font-size:3.6em;font-weight:800;white-space:nowrap}
-/* the counters: the number 56, its word 24 */
-.mod-counters{height:100%;display:grid;gap:2%;padding:2%;border:1px solid #cbd5e1;border-radius:.6em;background:#edf2f8;color:#111827;overflow:hidden}
-.mod-counters>div{display:flex;flex-direction:column;align-items:center;justify-content:center;min-width:0;border:1px solid #cbd5e1;border-radius:.5em}
-.mod-counters b{font-size:5.6em;line-height:1.05}
-.mod-counters small{font-size:2.4em;font-weight:700;letter-spacing:.06em}
 .mod-placeholder{height:100%;display:grid;place-items:center;border:1px dashed #354760;border-radius:6px;color:var(--muted);font-size:11px}
 .mod-surface-glass{background:rgba(12,27,45,.55);backdrop-filter:blur(6px)}
 .mod-surface-solid{background:#0c1b2d}
@@ -87,79 +65,19 @@
 .studio-preview-frame{position:relative;background:#061326;border:1px solid #28486a;overflow:hidden;box-shadow:0 30px 90px rgba(0,0,0,.55)}
 .studio-preview-frame[data-direction="rtl"]{direction:rtl}
 
-.field-grid[hidden],.field[hidden]{display:none}
-
-/* Add-module palette dialog */
-.palette-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:14px 0}
-.palette-option{display:grid;grid-template-columns:34px 1fr;gap:9px;align-items:center;padding:10px;border:1px solid var(--line);border-radius:7px;background:var(--field-bg);color:var(--text);cursor:pointer;text-align:left}
-.palette-option:hover{border-color:var(--blue)}
-.palette-option .module-code{width:32px;height:32px}
-.palette-option strong{display:block;font-size:11px}
-.palette-option small{color:var(--muted);font-size:9px}
-
-/* Layers tab */
-.layer-list{padding:0 13px;display:grid;gap:6px}
-.layer-row{display:grid;grid-template-columns:1fr auto auto auto;gap:5px;align-items:center;padding:7px 9px;border:1px solid var(--line);border-radius:6px;background:var(--panel-2);font-size:10px;cursor:pointer}
-.layer-row.is-active{border-color:var(--blue)}
-.layer-row.is-off{opacity:.45}
-.layer-row button{width:22px;height:22px;border:1px solid var(--line);border-radius:4px;background:transparent;color:var(--muted);cursor:pointer}
-.layer-row button:hover{color:var(--text)}
-.layer-row button:disabled{opacity:.35;cursor:default}
-.library-note{margin:14px 13px;padding:12px;border:1px dashed var(--line-strong);border-radius:7px;color:var(--muted);font-size:10px;line-height:1.5}
-
-/* Inspector additions */
-.token-list{display:flex;flex-wrap:wrap;gap:5px}
-.token-chip{padding:3px 7px;border:1px solid var(--line);border-radius:4px;background:var(--field-bg);color:var(--blue-ink);font:9px ui-monospace,SFMono-Regular,Menlo,monospace;cursor:pointer}
-.token-chip:hover{border-color:var(--blue)}
-.inspector-actions{display:grid;gap:7px;margin-top:4px}
-.inspector-actions button{height:32px;border:1px solid var(--line);border-radius:6px;background:var(--panel-2);color:var(--text);font-size:11px;cursor:pointer}
-.inspector-actions .is-danger{border-color:#f0b9b9;background:#fdecec;color:#b32d2d}
-.field textarea{width:100%;min-height:64px;padding:7px 9px;border:1px solid var(--line);border-radius:6px;background:var(--field-bg);color:var(--text);font-size:11px;resize:vertical}
-.switch.is-off{background:#c3cddb}
-.switch.is-off:after{right:auto;left:2px}
-.switch-row .switch{cursor:pointer}
-
-/* States rail — live thumbnails */
-.scene-card{position:relative;display:block;width:100%;padding:7px 7px 6px;border:1px solid var(--line);border-radius:9px;background:var(--panel);cursor:pointer;text-align:left}
-.scene-card:hover{border-color:var(--line-strong)}
-.scene-card.is-active{border-color:var(--blue);box-shadow:0 0 0 2px rgba(47,141,244,.16)}
+/* a small still picture of a design, on the start page and in a menu */
 .scene-thumb{display:block;position:relative;border-radius:5px;overflow:hidden;background:#061326;pointer-events:none;container-type:inline-size}
-.scene-name{display:flex;align-items:center;gap:5px;margin-top:6px;font-size:10px;font-weight:750;color:var(--text)}
-.scene-rule-glyph{color:var(--blue-ink);font-size:10px}
-.scene-auto-badge{margin-left:auto;padding:1px 5px;border-radius:3px;background:var(--green);color:#fff;font-size:7px;font-weight:900;letter-spacing:.08em}
-.scene-gear{position:absolute;right:10px;top:10px;z-index:2;width:22px;height:22px;display:grid;place-items:center;border-radius:5px;background:rgba(255,255,255,.92);color:var(--muted);cursor:pointer;font-size:12px;box-shadow:0 1px 4px rgba(23,35,58,.25)}
-.scene-gear:hover{color:var(--text)}
-.state-pill{display:flex;align-items:center;gap:8px;margin-bottom:12px;padding:7px 10px;border:1px solid #e3cd7a;border-radius:6px;background:#fdf6dd;color:#8a6d00;font-size:9px}
-.state-pill.has-override{border-color:#9cc3ee;background:#e8f1fd;color:var(--blue-ink)}
-.state-pill button{margin-left:auto;height:22px;padding:0 9px;border:1px solid currentColor;border-radius:4px;background:transparent;color:inherit;font-size:9px;cursor:pointer}
-.override-dot{display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--blue);vertical-align:middle}
 
-/* Building blocks */
-.palette-heading{margin:16px 0 8px;font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
+/* a design with nothing on it */
 .cm-blank{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;color:#5a7492;text-align:center}
 .cm-blank b{font-size:15px}
 .cm-blank span{font-size:11px}
+
+/* the window with the pictures */
 .picker-grid{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;max-height:340px;overflow:auto}
 .picker-item{padding:8px;border:1px solid var(--line);border-radius:7px;background:var(--field-bg);color:var(--text);cursor:pointer}
 .picker-item:hover{border-color:var(--blue)}
 /* white and dark logos both show on this grey */
-.picker-item img,.asset-item img{border-radius:4px;background:#66768c}
+.picker-item img{border-radius:4px;background:#66768c}
 .picker-item img{width:100%;height:60px;padding:5px;object-fit:contain}
 .picker-item small{display:block;margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--muted);font-size:8px}
-.asset-search input{height:34px;padding:0 10px;border:1px solid var(--line);border-radius:6px;background:var(--field-bg);color:var(--text);outline:none}
-.field input[type=color]{padding:2px;height:34px}
-
-/* Flight list editor & column toggles */
-.flt-head,.flt-row{display:grid;grid-template-columns:90px 1.6fr 54px 86px 110px 26px;gap:6px;align-items:center}
-.flt-head{margin:14px 0 6px;color:var(--muted);font-size:8px;text-transform:uppercase;letter-spacing:.1em}
-.flt-list{display:grid;gap:6px;max-height:300px;overflow:auto;padding-right:2px}
-.flt-row input,.flt-row select{height:30px;padding:0 8px;border:1px solid var(--line);border-radius:5px;background:var(--field-bg);color:var(--text);font-size:11px;min-width:0}
-.flt-del{width:24px;height:24px;border:0;border-radius:5px;background:transparent;color:var(--muted);cursor:pointer}
-.flt-del:hover{background:#fdecec;color:#b32d2d}
-.col-toggles{display:flex;flex-wrap:wrap;gap:5px}
-.col-chip{padding:4px 9px;border:1px solid var(--blue);border-radius:5px;background:#e8f1fd;color:var(--blue-ink);font-size:9.5px;font-weight:700;cursor:pointer}
-.col-chip.is-off{border-color:var(--line);background:var(--panel);color:var(--muted);text-decoration:line-through}
-
-/* Direct content editing on the canvas */
-.cm-edit-pill{position:absolute;right:1cqw;top:.8cqw;z-index:60;display:inline-flex;align-items:center;gap:.4cqw;padding:.55cqw 1.1cqw;border:0;border-radius:99px;background:var(--blue);color:#fff;font-weight:800;font-size:1cqw;cursor:pointer;box-shadow:0 .3cqw 1.2cqw rgba(0,0,0,.35)}
-.cm-edit-pill:hover{background:#1668c4}

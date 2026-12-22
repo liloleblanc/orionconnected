@@ -7,8 +7,6 @@
   const StudioData = window.OrionStudioData;
   if (!Schema || !Render || !Airports || !StudioData) throw new Error('Display player dependencies did not load.');
 
-  const PUBLISHED_KEY = 'orion_studio_published:v1';
-
   const params = new URLSearchParams(location.search);
   // ── ON A TV (v24237) ────────────────────────────────────────────────────
   // A paired TV whose line in the Screens list names a Studio design opens
@@ -19,11 +17,12 @@
   // it goes where the line says within the same 30 seconds. A design that is
   // missing, broken or fails to draw sends it to its normal board, with a
   // note kept here so the board does not send it straight back (for ten
-  // minutes). On a TV the flights are the live rows of the airport only,
-  // never the samples of the preview or the test flights of the editor, the
-  // words are the design's own, each marked with the language it is written
-  // in, and nothing of the operator is drawn. ?design= without ?screen= is
-  // the same published design for staff to look at.
+  // minutes). The flights are the live rows of the airport only, never an
+  // example or a flight somebody typed, the words are the design's own, each
+  // marked with the language it is written in, and nothing of the operator is
+  // drawn. ?design= without ?screen= is the same published design for staff
+  // to look at; with no design in the address there is nothing to play, and
+  // the page says so in one line, with a link to the Studio.
   const API = 'https://fids-proxy.n-leblanc1984.workers.dev';
   const SCREEN_RE = /^[A-HJ-NP-Z2-9]{6}$/;
   const DESIGN_RE = /^[A-Za-z0-9_-]{3,64}$/;
@@ -45,22 +44,14 @@
     try { return sessionStorage.getItem('fids_airport') || localStorage.getItem('fids_airport') || ''; } catch (error) { return ''; }
   }
   const airport = liveDesign && liveAirport ? Airports.contextForCode(liveAirport) : Airports.resolve(location.hostname, location.search, rememberedAirport());
-  // a staff preview finds what an older Studio kept under a site of ours,
-  // as the Studio does (a TV reads the server, and moves nothing)
-  if (!liveDesign) { try { Schema.adoptStrandedDesigns(localStorage, Airports.strandedLabel(location.hostname), airport); } catch (error) {} }
-  const requestedDataMode = StudioData.runtimeMode(location.search);
-  const directDocumentId = params.get('doc') || '';
   const fixedLanguage = params.get('lang') || '';
 
   const $ = function (selector) { return document.querySelector(selector); };
 
-  let dataAdapter = StudioData.choose({ mode: 'preview', airport: airport });
-  let dataHealth = { ok: true, source: 'preview', fallback: false };
+  let dataAdapter = null;
   let pilotRouterPromise = null;
   let documentModel = null;
   let documentVersion = 0;
-  let documentIsDraft = false;
-  let displayName = '';
   let flightRows = [];
   let arrivalRows = [];
   let flightRowsLoaded = false;
@@ -80,45 +71,20 @@
   let tvLanguages = null;
   let leaving = false;
 
-  function readStore(baseKey) {
-    try { return JSON.parse(localStorage.getItem(Schema.airportStorageKey(baseKey, airport)) || '{}') || {}; }
-    catch (error) { return {}; }
-  }
-
-  // A staff preview from this browser (?doc=): its published copy, else its
-  // draft. A TV reads the server instead (?screen=, below).
-  function resolveDocument() {
-    const published = readStore(PUBLISHED_KEY);
-    if (directDocumentId) {
-      if (published[directDocumentId]) {
-        const entry = published[directDocumentId];
-        documentVersion = entry.version || 1;
-        documentIsDraft = false;
-        return Schema.normalizeDocument(entry.document);
-      }
-      const documents = readStore(Schema.STORAGE_KEY);
-      if (documents[directDocumentId]) {
-        documentIsDraft = true;
-        documentVersion = 0;
-        return Schema.normalizeDocument(documents[directDocumentId]);
-      }
-    }
-    return null;
-  }
-
+  // Nothing to play: no design in the address, or one that cannot be had. One
+  // line for whoever opened the page, and the way to the Studio.
+  // v24284 — in the words of the Studio, which has no Publish: why (setupWhy,
+  // loadLiveDesign) and what to do
+  let setupWhy = '';
   function renderSetup() {
-    const published = readStore(PUBLISHED_KEY);
-    const publishedIds = Object.keys(published);
     $('#playerFrame').hidden = true;
     $('#playerBadge').hidden = true;
     $('#playerSetup').hidden = false;
-    $('#playerSetupCopy').textContent = liveDesign
-      ? 'The design “' + liveDesign + '” is not published for ' + airport.iata + '. Publish it in the Studio, then reload.'
-      : 'A TV plays a Studio design when its line in the Screens list names one (the Studio, Displays). Designs published from this browser can be looked at below.';
-    $('#playerSetupList').innerHTML = publishedIds.map(function (documentId) {
-      const entry = published[documentId];
-      return '<a href="player.html?ap=' + encodeURIComponent(airport.iata) + '&doc=' + encodeURIComponent(documentId) + '">' + Render.escapeHTML(entry.document && entry.document.name || documentId) + '<small>v' + (entry.version || 1) + ' · direct document</small></a>';
-    }).join('') || '<a href="index.html">Open the Studio →</a>';
+    $('#playerSetupCopy').textContent = !liveDesign ? 'Nothing to show yet. Pick a design in the Studio.'
+      : setupWhy === 'offline' ? 'The design could not be read. Check the internet, then reload.'
+      : setupWhy === 'retired' ? 'This kind of screen cannot go on a TV.'
+      : 'The design “' + liveDesign + '” is not on a TV of ' + airport.iata + ' yet. Open it in the Studio and put it on the board, then reload.';
+    $('#playerSetupLink').innerHTML = '<a href="index.html' + (liveAirport ? '?ap=' + encodeURIComponent(airport.iata) : '') + '">Open the Studio</a>';
   }
 
   // v23970 — the clock and date in the language on screen, from the boards'
@@ -149,23 +115,18 @@
   }
 
   function baseRows(direction) {
-    if (!liveDesign && direction !== 'arrivals' && documentModel && documentModel.data && Array.isArray(documentModel.data.flights) && documentModel.data.flights.length) {
-      return documentModel.data.flights.map(function (flight) { return [flight.flight, flight.city, flight.gate, flight.time, flight.status]; });
-    }
     let rows = direction === 'arrivals' ? arrivalRows : flightRows;
-    if (liveDesign) {
-      // a gate TV shows the flights of its own gate, a belt TV the arrivals
-      // of its belt (its line in the list: 4, 04 or Gate 4 are one gate)
-      const gate = tvLine && tvLine.board === 'gids' && tvLine.gate ? tvLine.gate : '';
-      const belt = tvLine && tvLine.board === 'bids' && tvLine.belt ? tvLine.belt : '';
-      if (gate && direction !== 'arrivals') rows = rows.filter(function (flight) { return StudioData.samePlace(flight.gate, gate); });
-      if (belt && direction === 'arrivals') rows = rows.filter(function (flight) { return StudioData.samePlace(flight.belt, belt); });
-      // and keeps them as the boards keep them: by time, the gone ones off
-      const family = documentModel && documentModel.family;
-      // (v24278: a check-in screen too lists flights still to leave)
-      const kind = (family === 'gids' || family === 'checkin') && direction !== 'arrivals' ? 'gate' : family === 'bids' && direction === 'arrivals' ? 'belt' : 'board';
-      rows = StudioData.tvRows(rows, kind, Date.now());
-    }
+    // a gate TV shows the flights of its own gate, a belt TV the arrivals
+    // of its belt (its line in the list: 4, 04 or Gate 4 are one gate)
+    const gate = tvLine && tvLine.board === 'gids' && tvLine.gate ? tvLine.gate : '';
+    const belt = tvLine && tvLine.board === 'bids' && tvLine.belt ? tvLine.belt : '';
+    if (gate && direction !== 'arrivals') rows = rows.filter(function (flight) { return StudioData.samePlace(flight.gate, gate); });
+    if (belt && direction === 'arrivals') rows = rows.filter(function (flight) { return StudioData.samePlace(flight.belt, belt); });
+    // and keeps them as the boards keep them: by time, the gone ones off
+    const family = documentModel && documentModel.family;
+    // (v24278: a check-in screen too lists flights still to leave)
+    const kind = (family === 'gids' || family === 'checkin') && direction !== 'arrivals' ? 'gate' : family === 'bids' && direction === 'arrivals' ? 'belt' : 'board';
+    rows = StudioData.tvRows(rows, kind, Date.now());
     if (flightRowsLoaded) return rows.map(function (flight) {
       const location = direction === 'arrivals' ? (flight.belt || '—') : (flight.gate || flight.belt || '—');
       return [flight.flight, flight.city + (flight.airport ? ' (' + flight.airport + ')' : ''), location, flight.time, flight.status];
@@ -239,12 +200,6 @@
     return turns[(languageIndex + 1) % turns.length][0].toUpperCase();
   }
 
-  function dataBadge() {
-    if (dataHealth.fallback) return { canvas: 'PREVIEW FALLBACK', label: 'Preview fallback', fallback: true };
-    if (dataHealth.source === 'operational-read-only') return { canvas: 'READ-ONLY FLIGHTS', label: 'Read-only flights', fallback: false };
-    return { canvas: 'PREVIEW', label: 'Preview data', fallback: false };
-  }
-
   // v24238 — the page of each table and the picture of each ad as last
   // drawn, in the state then on screen (Render.turnOf): the clock below draws
   // again only when one of them changes
@@ -290,8 +245,6 @@
     const nowMs = Date.now();
     sceneDrawn = scene;
     turnsDrawn = turnsAt(scene, rows, nowMs);
-    const sceneEntry = documentModel.scenes.find(function (item) { return item.id === scene; });
-    const badge = dataBadge();
     const turned = turnedBy();
     const canvas = canvasShown(turned);
     const ratio = canvas.width / canvas.height;
@@ -313,8 +266,7 @@
     if (typeof frame.style.setProperty === 'function') frame.style.setProperty('--canvas-w', String(canvas.width));
     partsOn = Render.partsSince(partsOn, documentModel, scene, nowMs);
     frame.innerHTML = Render.canvasHTML(documentModel, {
-      // since when each part is on: how it comes on is drawn once (the Motion
-      // tab of the Studio)
+      // since when each part is on: how it comes on is drawn once
       since: partsOn,
       airport: documentModel.airport,
       family: documentModel.family,
@@ -324,37 +276,30 @@
       turns: languagesShown(),
       direction: language.direction,
       scene: scene,
-      // the scene's name is the operator's; the canvas shows it only in the
-      // editor (studio-render.js weatherFooterContent)
-      sceneLabel: sceneEntry ? sceneEntry.label : '',
-      dataBadge: liveDesign ? '' : badge.canvas,
       clock: clock,
       weather: underSky(weatherNow),
       // on a TV, the weather where its next flight goes (destination-weather)
-      destinationWeather: liveDesign ? underSky(destinationWeather) : undefined,
-      gate: liveDesign && tvLine && tvLine.board === 'gids' ? tvLine.gate || '' : '',
-      feedDown: liveDesign && flightsDown,
+      destinationWeather: underSky(destinationWeather),
+      gate: tvLine && tvLine.board === 'gids' ? tvLine.gate || '' : '',
+      feedDown: flightsDown,
       // v24278 — the rows have not come in yet: a check-in screen then says
       // nothing of its flights, rather than that there are none
-      rowsPending: liveDesign && !flightRowsLoaded,
+      rowsPending: !flightRowsLoaded,
       rows: rows,
       nextLanguage: nextLanguageLabel(),
       brandLogo: documentModel.brand && documentModel.brand.logo || '',
       nowMs: nowMs,
-      strictWords: liveDesign ? true : false,
+      strictWords: true,
       selectedId: null,
-      editing: false,
-      showGrid: false,
-      showSafe: false
+      editing: false
     });
     fitFrame(frame);
     followYear();
-    const badgeNode = $('#playerBadge');
-    badgeNode.hidden = false;
-    badgeNode.className = 'player-badge' + (badge.fallback ? ' is-fallback' : '');
-    badgeNode.innerHTML = '<i></i><b>' + Render.escapeHTML(displayName || documentModel.name) + '</b> ' +
-      Render.escapeHTML((documentIsDraft ? 'draft preview' : 'v' + documentVersion) + ' · ' + badge.label + ' · ' + documentModel.airport.iata); // i18n-ok: operator
-    if (tvMode) badgeNode.hidden = true;
+    // what it is and which version, for staff who look at it; never on a TV
+    const badge = $('#playerBadge');
+    badge.hidden = tvMode;
+    badge.innerHTML = '<i></i><b>' + Render.escapeHTML(documentModel.name) + '</b> ' +
+      Render.escapeHTML('v' + documentVersion + ' · ' + documentModel.airport.iata);
   }
 
   function ensurePilotRouter() {
@@ -376,7 +321,7 @@
     const namesReady = new Promise(function (done) {
       if (window.FIDS_SHARED_OFF_BOARD) { done(); return; }
       const names = document.createElement('script');
-      names.src = '../js/shared-names.js?v=24283';
+      names.src = '../js/shared-names.js?v=24284';
       names.async = true;
       names.addEventListener('load', function () { done(); });
       names.addEventListener('error', function () { done(); });
@@ -384,7 +329,7 @@
     });
     pilotRouterPromise = new Promise(function (resolve, reject) {
       const script = document.createElement('script');
-      script.src = '../js/feed-router.js?v=24283';
+      script.src = '../js/feed-router.js?v=24284';
       script.async = true;
       script.addEventListener('load', function () {
         if (typeof window.adbFetch === 'function') namesReady.then(function () { resolve(window.adbFetch); });
@@ -396,42 +341,8 @@
     return pilotRouterPromise;
   }
 
-  async function refreshData() {
-    if (liveDesign) { await refreshLiveData(); return; }
-    try {
-      const departures = await dataAdapter.flights('departures');
-      const departureHealth = await dataAdapter.health();
-      const arrivals = await dataAdapter.flights('arrivals');
-      const arrivalHealth = await dataAdapter.health();
-      if (requestedDataMode === 'pilot' && (departureHealth.fallback || arrivalHealth.fallback)) {
-        const preview = StudioData.previewAdapter();
-        flightRows = await preview.flights('departures');
-        arrivalRows = await preview.flights('arrivals');
-        dataHealth = Object.assign({}, departureHealth.fallback ? departureHealth : arrivalHealth, { fallback: true, source: 'preview' });
-      } else {
-        flightRows = departures;
-        arrivalRows = arrivals;
-        dataHealth = arrivalHealth;
-      }
-      try { weatherNow = await dataAdapter.weather(); } catch (error) { weatherNow = weatherNow || null; }
-      flightRowsLoaded = true;
-    } catch (error) {
-      flightRowsLoaded = true;
-      dataHealth = { ok: false, source: 'preview', fallback: true, reason: error && error.message || 'Airport data unavailable.' }; // i18n-ok: debug
-    }
-    renderFrame();
-  }
-
-  function reloadDocument() {
-    const resolved = resolveDocument();
-    if (!resolved) { documentModel = null; renderSetup(); return; }
-    documentModel = resolved;
-    document.title = documentModel.name + ' · Orion Display Player'; // i18n-ok: operator
-    renderFrame();
-  }
-
   // A frame that fails to draw on a TV is a broken design: the TV goes to
-  // its normal board (the editor and a staff preview show what they can).
+  // its normal board (the Studio and a staff look show what they can).
   function drawFrame() {
     try { renderFrame(); }
     catch (error) {
@@ -516,8 +427,9 @@
     // the version it plays: the server answers { same } without the design
     const have = documentModel && documentVersion ? '?have=' + documentVersion : '';
     return readJson(API + '/api/studio/live/' + encodeURIComponent(airport.iata) + '/' + encodeURIComponent(liveDesign) + have).then(function (answer) {
-      if (!answer) return false;                                    // offline: keep what is on screen
+      if (!answer) { setupWhy = 'offline'; return false; }          // offline: keep what is on screen
       if (answer.same && documentModel && answer.version === documentVersion) return false;
+      setupWhy = answer.missing || !answer.document ? 'missing' : Schema.isRetired(answer.document.family) ? 'retired' : '';
       if (answer.missing || !answer.document) { if (tvMode) toBoard(tvLine, true); return false; }
       // v24278: a design made on a real board is played by that board, and
       // nothing of it is drawn here. A TV whose line could not be read goes
@@ -540,8 +452,6 @@
       if (next.airport && next.airport.timezone) airport.timezone = next.airport.timezone;
       documentModel = next;
       documentVersion = answer.version || 1;
-      documentIsDraft = false;
-      displayName = tvLine && tvLine.name || '';
       return true;
     });
   }
@@ -575,7 +485,6 @@
     // no rows because the feed could not be read says so (feedUnavailable)
     flightsDown = failed > 0 && !flightRows.length && !arrivalRows.length;
     flightRowsLoaded = true;
-    dataHealth = { ok: true, source: 'operational-read-only', fallback: false };
     await refreshWeather();
     drawFrame();
   }
@@ -646,7 +555,7 @@
     const loaded = await loadLiveDesign();
     if (leaving) return;
     if (!loaded && !documentModel) {
-      if (!tvMode) { displayName = liveDesign; renderSetup(); }
+      if (!tvMode) renderSetup();
       else setTimeout(function () { if (!documentModel) toBoard(tvLine, true); }, FOLLOW_MS);
       return;
     }
@@ -666,16 +575,7 @@
     if (documentModel && documentModel.family === 'checkin') drawFrame();
   });
 
-  window.addEventListener('storage', function (event) {
-    if (!event.key || liveDesign) return;
-    if (event.key.indexOf(PUBLISHED_KEY) === 0) reloadDocument();
-  });
-
-  setInterval(function () {
-    if (liveDesign) { if (documentModel) drawFrame(); return; }
-    if (!documentModel) { reloadDocument(); return; }
-    renderFrame();
-  }, 20000);
+  setInterval(function () { if (documentModel) drawFrame(); }, 20000);
 
   // A table's next page or an ad's next picture, within a second of its
   // time, drawn once (a weak TV stick is not asked to draw the same frame
@@ -697,8 +597,7 @@
     drawFrame();
   }, 1000);
 
-  setInterval(function () { if (documentModel) refreshData(); }, 60000);
-
+  setInterval(function () { if (documentModel) refreshLiveData(); }, 60000);
 
   // the fonts of Japanese, Chinese and Arabic come in after the first draw
   // (and a language's own font when its turn first comes): what was fitted
@@ -709,14 +608,6 @@
     if (document.fonts && typeof document.fonts.addEventListener === 'function') document.fonts.addEventListener('loadingdone', refit);
   } catch (error) {}
 
-  (async function start() {
-    if (liveDesign) { await startLive(); return; }
-    reloadDocument();
-    if (requestedDataMode === 'pilot') {
-      let routerFetch = null;
-      try { routerFetch = await ensurePilotRouter(); } catch (error) {}
-      dataAdapter = StudioData.choose({ mode: 'pilot', airport: airport, routerFetch: routerFetch });
-    }
-    await refreshData();
-  })();
+  if (liveDesign) startLive();
+  else renderSetup();
 })();

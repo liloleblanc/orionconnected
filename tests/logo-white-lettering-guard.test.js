@@ -185,7 +185,6 @@ const LOGO_SEL = /logo|wordmark|opby|operator|lockup|emblem|symbol|brand|\bmark\
 const ALLOW = [
   [/flight-display\.css$/, /^body\[data-fids-theme="(?:cream|paper|sky)"\] \.fids-airline-logo$/, 'a light-row board theme: the white cell is the row\'s own ground'],
   [/display-overrides\.css$/, /\.g8-r1-logoslot \.g8-r1-alliance-div$/, 'a 1-2px divider line between the alliance mark and the wordmark'],
-  [/studio-sections\.css$/, /^\.logo-tile\.light$/, 'the Studio asset library\'s light preview, shown beside a dark one to check a file on both'],
   // The gate orbs: the approved treatment, white OUTER with the
   // carrier's own colours inside (v23444). The orb holds an emblem, never
   // lettering (v23208).

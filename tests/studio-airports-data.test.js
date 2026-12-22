@@ -2,6 +2,8 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const Airports = require('../fids-current/js/studio-airports.js');
 const Data = require('../fids-current/js/studio-data.js');
 const Schema = require('../fids-current/js/studio-schema.js');
@@ -55,11 +57,12 @@ test('airport HTTP adapter scopes every request to the airport code', async () =
   assert.match(requests[0], /direction=arrivals/);
 });
 
-test('Studio pilot mode is opt-in and ordinary links stay on preview data', () => {
-  assert.equal(Data.runtimeMode(''), 'preview');
-  assert.equal(Data.runtimeMode('?airport=yqm'), 'preview');
-  assert.equal(Data.runtimeMode('?airport=yqm&data=pilot'), 'pilot');
-  assert.equal(Data.runtimeMode('?pilot=1'), 'pilot');
+test('the Studio shows the example flights whatever its address says, and reads no feed', () => {
+  const studio = fs.readFileSync(path.join(__dirname, '..', 'fids-current', 'js', 'studio.js'), 'utf8');
+  assert.match(studio, /StudioData\.choose\(\{ mode: 'preview', airport: airportContext \}\)/);
+  assert.equal((studio.match(/StudioData\.choose\(/g) || []).length, 1);
+  assert.equal(Data.runtimeMode, undefined, 'the word in the address that asked for the live flights is gone');
+  assert.doesNotMatch(studio, /'pilot'|adbFetch/);
 });
 
 test('operational pilot adapter reads the shared router without writing or reshaping its response', async () => {

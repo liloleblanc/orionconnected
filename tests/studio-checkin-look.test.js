@@ -320,7 +320,7 @@ test('the art on the band is that of the gate sign, and every picture is a file 
   assert.deepEqual(Object.entries(T.airportMarks).map(([iata, src]) => { assert.equal(src, '/logos/airports/mark-' + (exceptions[iata] || 'C' + iata) + '-colour.svg'); return src; }).sort(), marks);
   assert.ok(read('js/host-airport.js').includes("var DISPLAY = { YHU: 'MET' };"), 'the one code shown another way');
   assert.match(screen({}, { context: { rows: { departures: [['PB 1', 'Montréal (YHU)', '1', '6:30 PM', 'On time'], ROWS[0]], arrivals: [] } } }).html, /<span class="ck-sub|MET</);
-  const styles = CSS.slice(CSS.indexOf('/* ── CHECK-IN (v24277)'), CSS.indexOf('/* the baggage office'));
+  const styles = CSS.slice(CSS.indexOf('/* ── CHECK-IN (v24277)'));
   const files = [...styles.matchAll(/url\("([^"]+)"\)/g)].map((m) => m[1]);
   assert.ok(files.length >= 8);
   // a small picture written out in the styles is one of the boards, as it is there
@@ -652,7 +652,7 @@ test('words and a clock added to a check-in screen speak its two languages toget
   assert.match(own({ color: '#f9c20b' }, 'clock', pair(['en', 'fr'])), /color:#f9c20b/);
   assert.doesNotMatch(own({ color: 'red;x:url(evil)' }, 'clock', pair(['en', 'fr'])), /evil/);
   const size = (made) => Number(/font-size:([\d.]+)em/.exec(made)[1]);
-  assert.ok(size(own({ size: 1.5 }, 'clock', pair(['en', 'fr']))) < size(html), 'a size of More tools makes it smaller');
+  assert.ok(size(own({ size: 1.5 }, 'clock', pair(['en', 'fr']))) < size(html), 'a size set in an older design makes it smaller');
   assert.match(own({ text: bags }, 'text', pair(['en', 'fr'])), /class="fx-text"[^>]*font-family:[^>]*Bricolage/, 'words too');
   assert.match(own({ text: bags }, 'text', { context: { languages: ['ar', 'en'], direction: 'rtl' }, language: 'ar' }), /justify-content:flex-end;text-align:right/, 'from the right where the screen is read from there');
   assert.doesNotMatch(own({ showDate: false }, 'clock', pair(['en', 'fr'])), /December|décembre/);
@@ -693,16 +693,16 @@ test('a row staff added moves along when the flights take the place of a part a 
 
 test('the other kinds of screen are drawn as they were before', () => {
   // canvasHTML of each kind at 0cab49dc, the commit before this screen
+  // (the list in the editor has had no button and no row numbers since the full editor is gone)
   const BEFORE = {
-    'fids en': '1a5ca1e364c7cca1', 'fids en editor': '9e86a484c71a07cd', 'fids fr': '78c3255f47af557e', 'fids fr editor': '7e9e9e7e59443541', 'fids ar': 'dc502fafb40e448c', 'fids ar editor': 'd8de1ffb2c20762b',
+    'fids en': '1a5ca1e364c7cca1', 'fids en editor': '9dfef3ba5dd69ac8', 'fids fr': '78c3255f47af557e', 'fids fr editor': '0bcc3d9757d99831', 'fids ar': 'dc502fafb40e448c', 'fids ar editor': '5384320525f8c188',
     'gids en': '57cf335580a42b63', 'gids en editor': 'a77b94f4fbbe7682', 'gids fr': '08436490e69bca7e', 'gids fr editor': '25b8baa893faeb3b', 'gids ar': '131a35c36827b3ad', 'gids ar editor': '905b625838f612b0',
-    'bids en': '458d25b09b53aa4c', 'bids en editor': 'cf312662ebb0759e', 'bids fr': '6ed613d4e453c760', 'bids fr editor': '9b3f23c685b53e42', 'bids ar': 'd9668c3043d5e8b6', 'bids ar editor': 'f9811552e7f40853',
-    'baggage en': '274b8ed511bc6cf9', 'baggage en editor': 'f1647e5d4bb873ba', 'baggage fr': '97935e76f8287074', 'baggage fr editor': '5d9e06351b8e442e', 'baggage ar': 'eda06ae7cd7cddb4', 'baggage ar editor': '3ddf2baf0824fdd9'
+    'bids en': '458d25b09b53aa4c', 'bids en editor': '4d18a26bb44d7c0d', 'bids fr': '6ed613d4e453c760', 'bids fr editor': 'f5caf1a3b86ccc3a', 'bids ar': 'd9668c3043d5e8b6', 'bids ar editor': 'a92047c5c25a7808'
   };
   const rows = { departures: [['AC 659', 'Montréal (YUL)', '4', '2:50 AM', 'Final call'], ['WS 813', 'Calgary (YYC)', '1', '4:05 AM', 'Delayed'], ['PD 2370', 'Ottawa (YOW)', '—', '6:00 AM', 'On time'], ['PB 923', 'Mont-Joli (YYY)', '2', '11:25 AM', 'Cancelled']],
     arrivals: [['AC 656', 'Montréal (YUL)', '2', '1:05 PM', 'Arrived'], ['PD 2253', 'Ottawa (YOW)', '1', '1:30 PM', 'On time']] };
   const now = {};
-  for (const family of ['fids', 'gids', 'bids', 'baggage']) for (const language of ['en', 'fr', 'ar']) for (const editing of [false, true]) {
+  for (const family of ['fids', 'gids', 'bids']) for (const language of ['en', 'fr', 'ar']) for (const editing of [false, true]) {
     const d = Schema.newDocument({ family, id: 'kind', airport: YQM });
     d.modules.forEach((m, i) => { m.id = 'm' + i; m.enabled = true; });
     const html = Render.canvasHTML(d, { airport: d.airport, family, canvas: d.canvas, language, direction: language === 'ar' ? 'rtl' : 'ltr', scene: 'default', clock: { time: '1:20pm', time24: '13:20', date: 'Sunday, December 20', minutes: 800 },
@@ -711,6 +711,6 @@ test('the other kinds of screen are drawn as they were before', () => {
   }
   assert.deepEqual(now, BEFORE);
   // and no rule of the check-in styles reaches another kind
-  const styles = CSS.slice(CSS.indexOf('/* ── CHECK-IN (v24277)'), CSS.indexOf('/* the baggage office')).replace(/\/\*[\s\S]*?\*\//g, '');
+  const styles = CSS.slice(CSS.indexOf('/* ── CHECK-IN (v24277)')).replace(/\/\*[\s\S]*?\*\//g, '');
   for (const rule of styles.matchAll(/([^{}]+)\{[^{}]*\}/g)) for (const part of rule[1].replace(/\([^()]*\)/g, (inner) => inner.replace(/,/g, ' ')).split(',')) assert.match(part, /\.ck-/, part.trim());
 });

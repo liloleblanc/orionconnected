@@ -149,6 +149,12 @@ function design(id, family, words, extra) {
   doc.modules.push({ id: 'words-block', type: 'text', enabled: true, order: 20, props: { text: words === undefined ? nine('Welcome to Moncton') : words, size: 3 }, layout: { x: 5, y: 5, w: 40, h: 12 } });
   return Object.assign(doc, extra || {});
 }
+// The states a design was given to v24278, with their rules: a new one has none.
+function withStates(doc) {
+  doc.scenes.push({ id: 'highlight', label: 'Operational highlight', priority: 20, rule: { kind: 'data', condition: 'any-boarding' }, overrides: {} },
+    { id: 'delay', label: 'Delay emphasis', priority: 30, rule: { kind: 'data', condition: 'any-delayed' }, overrides: {} });
+  return doc;
+}
 const at = (id, ap) => '/api/studio/designs/' + (ap || 'YQM') + '/' + id;
 async function saveAndPublish(w, who, doc, ap) {
   const t = await w.token(who);
@@ -300,7 +306,7 @@ test('injection is refused: markup and script addresses in words, prototype keys
   }
   const named = design('nasty-look', 'gids'); named.name = '<b>Gate</b>';
   assert.equal((await put(named)).status, 400);
-  const scene = design('nasty-look', 'gids'); scene.scenes[1].label = '<i>x</i>';
+  const scene = withStates(design('nasty-look', 'gids')); scene.scenes[1].label = '<i>x</i>';
   assert.equal((await put(scene)).status, 400);
   // a language the boards do not show
   const lang = design('nasty-look', 'gids', Object.assign(nine('Welcome'), { xx: 'Hello' }));
@@ -431,7 +437,7 @@ test('the words staff type: published in the languages the screen shows, and sho
   pic.modules.push({ id: 'pic-1', type: 'image', props: {}, layout: {} });
   assert.deepEqual((await publish(pic)).published.json.missing, [{ module: 'pic-1', type: 'image', prop: 'src', scene: '', missing: ['picture'] }]);
   // the words of a state
-  const st = design('words-look', 'gids');
+  const st = withStates(design('words-look', 'gids'));
   st.scenes[2].overrides = { 'words-block': { props: { text: { en: 'Delayed' } } } };
   const sr = await publish(st);
   assert.equal(sr.published.status, 422);
@@ -442,7 +448,7 @@ test('the words staff type: published in the languages the screen shows, and sho
   const ok = await publish(all);
   assert.deepEqual(ok.saved.missing, []);
   assert.equal(ok.published.status, 200);
-  // the Studio asks the same before it lets Publish be pressed
+  // the Studio asks the same before it puts a design on a TV
   const box = { Render };
   vm.createContext(box);
   vm.runInContext(lift(STUDIO, 'missingWords') + lift(STUDIO, 'languagesLeft') + '\nthis.missing = missingWords;', box);
@@ -450,8 +456,8 @@ test('the words staff type: published in the languages the screen shows, and sho
     const server = (await w.call('PUT', at('mirror'), { document: { ...doc, id: 'mirror' } }, admin)).json.missing;
     assert.deepEqual(JSON.parse(JSON.stringify(box.missing(Schema.normalizeDocument({ ...doc, id: 'mirror' })))), server, 'the Studio and the server agree');
   }
-  assert.match(lift(STUDIO, 'publishReview'), /missing\.length \? 'Not yet: every word needs ' \+ languageNames\(Render\.languagesOf\(documentModel\)\)/);
-  assert.match(lift(STUDIO, 'publishReview'), /' disabled title="' \+ escapeHTML\(reason\)/, 'Publish is switched off with the reason');
+  // and asks for each missing word before any TV: no window of a TV opens with one left
+  assert.match(lift(STUDIO, 'tvNext'), /if \(tv\.at < tv\.words\.length\) \{ tvWords\(''\); return; \}\s*const left = missingWords\(documentModel\);\s*if \(left\.length\) \{[^}]*tvWords\(''\); return; \}/);
   // one list of the words a passenger reads, in the renderer and the server
   assert.deepEqual(workerConst('STUDIO_WORD_PROPS'), JSON.parse(JSON.stringify(Render.WORD_PROPS)));
   // on a TV a word missing in the language on screen is shown in one it has, as in the editor
@@ -459,7 +465,7 @@ test('the words staff type: published in the languages the screen shows, and sho
   assert.equal(Render.wordsFor({ en: 'Welcome' }, { language: 'fr' }), 'Welcome');
   assert.equal(Render.wordsFor('Welcome', { language: 'en', strictWords: true }), '', 'words that do not say their language never reach a TV');
   assert.equal(Render.wordsFor(nine('Welcome'), { language: 'ar', strictWords: true }), 'Welcome ·ar');
-  assert.match(PLAYER, /strictWords: liveDesign \? true : false,/);
+  assert.match(PLAYER, /strictWords: true,/);
 });
 
 test('the server knows the modules of the Studio, kind by kind', () => {
@@ -832,7 +838,9 @@ test('a check-in TV: the server takes the line and its design, with languages an
   const admin = await w.token('admin');
   await saveAndPublish(w, 'admin', design('desk-look', 'checkin'));
   await saveAndPublish(w, 'admin', design('hall-look', 'fids'));
-  await saveAndPublish(w, 'admin', design('ramp-look', 'baggage'));
+  // (no new baggage office can be made; the server still keeps one that was)
+  assert.equal(Schema.newDocument({ family: 'baggage' }).family, 'fids');
+  await saveAndPublish(w, 'admin', Object.assign(design('ramp-look', 'fids'), { family: 'baggage', modules: [{ id: 'ramp-1', type: 'ramp-milestones', enabled: true, order: 0, props: {}, layout: { x: 2, y: 21, w: 44, h: 60 } }] }));
   const line = { name: 'Check-in hall', airport: 'YQM', board: 'checkin', gate: '' };
   const put = (extra) => w.call('PUT', '/api/screens/CHKN22', { ...line, ...extra }, admin);
   const made = await put({});
@@ -1468,59 +1476,43 @@ test('Screens list: a gate TV that plays a check-in design says what its normal 
 
 // ═══ THE STUDIO ═══════════════════════════════════════════════════════════
 
-test('the Studio saves for the airport, offers a design only in this browser once, and lists the real screens with their Design', () => {
+test('the Studio saves for the airport, a design only in this browser too, and the TV list is the real one', async () => {
   // the sign-in of the boards, loaded before the Studio
   assert.match(STUDIO_PAGE, /<script src="\.\.\/js\/auth\.js\?v=\d+"><\/script>\s*<script src="\.\.\/js\/studio\.js\?v=\d+"><\/script>/);
-  assert.match(STUDIO_PAGE, /id="studioCloud"/);
   // the server, under the rights of the airport
   assert.match(lift(STUDIO, 'cloudSave'), /api\('PUT', '\/api\/studio\/designs\/' \+ encodeURIComponent\(iata\) \+ '\/' \+ encodeURIComponent\(model\.id\), \{ document: model \}\)/);
   // saved and published in one request (the index of the airport written once)
   assert.match(lift(STUDIO, 'cloudPublish'), /api\('POST', '\/api\/studio\/designs\/' \+ encodeURIComponent\(iata\) \+ '\/' \+ encodeURIComponent\(id\) \+ '\/publish', \{ document: model \}\)/);
   assert.doesNotMatch(lift(STUDIO, 'cloudPublish'), /cloudSave\(/, 'no separate save before the publish');
-  assert.match(lift(STUDIO, 'rollBack'), /'\/rollback', \{ version: version \}\)/);
+  assert.match(lift(STUDIO, 'goBackTo'), /'\/rollback', \{ version: version \}\)/);
   // the browser copy is a draft: a save there schedules one to the airport
   assert.match(lift(STUDIO, 'saveDraft'), /scheduleCloudSave\(\);/);
   assert.match(lift(STUDIO, 'scheduleCloudSave'), /if \(!cloud\.canChange\) return;/);
-  // a design only here is offered once, with a Save to the airport button, and never removed
-  const offer = lift(STUDIO, 'offerLocalOnce');
-  assert.match(offer, /data-offer-save="/);
-  assert.match(offer, />Save to the airport</);
-  assert.match(offer, /localStorage\.setItem\(key, JSON\.stringify\(offered\.concat/);
-  assert.match(offer, /Nothing is deleted/);
-  assert.doesNotMatch(offer, /removeItem|saveDocuments|delete /);
-  assert.match(lift(STUDIO, 'renderTemplateWorkspace'), /Only in this browser/);
-  assert.match(lift(STUDIO, 'renderTemplateWorkspace'), /data-save-document=/);
+  // a design only here is kept for the airport too, the open one first, and never removed here;
+  // one the airport had and has no more was deleted there, and is not brought back
+  const quiet = lift(STUDIO, 'saveLocalQuietly');
+  assert.doesNotMatch(quiet, /removeItem|writeDocuments|delete /);
+  const saved = [], here = [{ id: 'other' }, { id: 'open' }, { id: 'there' }, { id: 'deleted-there' }, { id: 'empty' }, { id: 'ramp', family: 'baggage' }];
+  const cloud = { canChange: true, docs: { there: {} }, error: '' };
+  const keep = new Function('cloud', 'documentModel', 'syncedTimes', 'loadDocuments', 'cloudSave', 'wordsToMaps', 'Schema', 'nothingIn', 'updateSaveState', 'view', 'renderStart', quiet + '\nreturn saveLocalQuietly;')(
+    cloud, { id: 'open' }, () => ({ 'deleted-there': 5 }), () => here, async (model) => { saved.push(model.id); return true; }, (doc) => doc, Object.assign({}, Schema, { normalizeDocument: (doc) => doc }), (doc) => doc.id === 'empty', () => {}, 'start', () => {});
+  assert.equal(await keep(), 2);
+  assert.deepEqual(saved, ['open', 'other']);
+  cloud.canChange = false;
+  assert.equal(await keep(), 0, 'somebody who may only look sends nothing');
   // pictures: to the media library, by their address
   assert.match(lift(STUDIO, 'uploadPicture'), /api\('POST', '\/api\/media-library\/upload\?category=' \+ encodeURIComponent\(kind \|\| 'airport-logo'\) \+ '&label=' \+ encodeURIComponent\(label\), file, type\)/);
   assert.doesNotMatch(STUDIO, /readAsDataURL/, 'no picture is pasted into a design');
-  // the Displays list is the real screens, and each has its Design
-  const displays = lift(STUDIO, 'renderDisplaysWorkspace');
+  // the list of the TVs is the real screens, and a design is taken off one without touching its belt and choices
   assert.match(lift(STUDIO, 'loadScreensList'), /api\('GET', '\/api\/screens'\)/);
-  assert.match(displays, /data-screen-design="/);
-  assert.match(displays, /api\('PUT', '\/api\/screens\/' \+ encodeURIComponent\(screen\.code\), body\)/);
-  assert.match(displays, /const body = select\.value \? \{ name: screen\.name, airport: screen\.airport, board: screen\.board, gate: screen\.gate, design: select\.value \} : normalLine\(screen\);/, 'belt and choices left out: the server keeps them');
   assert.doesNotMatch(STUDIO, /seedDisplays|orion_studio_displays/, 'no sample displays any more');
-  const shows = /\n  const SHOWS = .*?;\n/.exec(STUDIO)[0];
-  const options = new Function('cloud', shows + lift(STUDIO, 'normalWords') + lift(STUDIO, 'designOptions') + '\nreturn designOptions;')({ docs: {
-    'gate-look': { name: 'Winter gate', family: 'gids', published: { version: 2 } },
-    'draft-look': { name: 'Draft', family: 'gids', published: null },
-    'hall-look': { name: 'Hall', family: 'fids', published: { version: 1 } }
-  } });
-  assert.deepEqual(options({ board: 'gids', design: '' }), [['', 'Board of the airport'], ['gate-look', 'Winter gate (v2)']]);
-  assert.deepEqual(options({ board: 'gids', design: 'gone-look' }), [['', 'Board of the airport'], ['gate-look', 'Winter gate (v2)'], ['gone-look', 'A design not published any more']]);
+  const says = new Function(/\n  const SHOWS = .*?;\n/.exec(STUDIO)[0] + lift(STUDIO, 'normalWords') + lift(STUDIO, 'normalLine') + '\nreturn [normalWords, normalLine];')();
+  const gate = { name: 'Gate 4', airport: 'YQM', board: 'gids', gate: '4', design: 'gate-look' };
+  assert.deepEqual(says[1](gate), { name: 'Gate 4', airport: 'YQM', board: 'gids', gate: '4', design: null }, 'belt and choices left out: the server keeps them');
   // v24278 — what the normal board is, where the kind of the TV does not say it
-  assert.deepEqual(options({ board: 'checkin', design: '' }), [['', 'Board of the airport (the flight list)']]);
-  assert.deepEqual(options({ board: 'checkin', design: 'x', before: { board: 'gids' } })[0], ['', 'Board of the airport (its gate)']);
-  // the player of a staff preview stays (?doc=), and the old local displays address is gone
-  assert.match(PLAYER, /const directDocumentId = params\.get\('doc'\) \|\| '';/);
-  assert.doesNotMatch(PLAYER, /params\.get\('display'\)|DISPLAYS_KEY/);
-  // a word typed in one language at a time, the nine shown beside it
-  const field = new Function('Schema', 'escapeHTML', 'previewLanguage', 'Render', 'documentModel', lift(STUDIO, 'wordIn') + lift(STUDIO, 'wordField') + '\nreturn wordField;')(Schema, Render.escapeHTML, 'ar', Render, design('a', 'gids'));
-  const html = field({ props: { headline: { en: 'Fly', ar: 'سافر' } } }, 'headline', 'Headline', false, '', false);
-  assert.match(html, /lang="ar" dir="rtl"/);
-  assert.match(html, /value="سافر"/);
-  assert.equal((html.match(/data-word-lang="/g) || []).length, 9);
-  assert.equal((html.match(/is-done/g) || []).length, 2);
+  assert.deepEqual([gate, { board: 'checkin' }, { board: 'checkin', before: { board: 'gids', gate: '4' } }, { board: 'old' }].map(says[0]), ['its gate', 'the flight list', 'its gate', 'its normal board']);
+  // the player has published designs only: no draft of this browser (?doc=), no local display
+  assert.doesNotMatch(PLAYER, /params\.get\('(?:doc|display|data)'\)|DISPLAYS_KEY|PUBLISHED_KEY/);
   // an older design's one-language string becomes the words of its main language
   const maps = new Function('Render', lift(STUDIO, 'wordsToMaps') + '\nreturn wordsToMaps;')(Render);
   const old = maps({ languages: { primary: 'fr' }, modules: [{ id: 'm1', type: 'text', props: { text: 'Bonjour', size: 3 } }], scenes: [{ id: 's1', overrides: { m1: { props: { text: 'Retard' } } } }] });
@@ -1840,7 +1832,7 @@ test('the store is read by own names only, and a design is measured in bytes', a
   assert.equal((await w.call('PUT', at('isPrototypeOf'), { document: design('isPrototypeOf', 'gids') }, admin)).status, 200);
   assert.deepEqual(Object.keys(w.stored('studio:index:YQM').docs), ['isPrototypeOf']);
   // a state naming toString or hasOwnProperty changes nothing
-  const st = design('state-look', 'gids');
+  const st = withStates(design('state-look', 'gids'));
   st.scenes[1].overrides = { toString: { enabled: false }, hasOwnProperty: { enabled: false }, valueOf: { enabled: false }, 'words-block': { enabled: false } };
   const saved = await w.call('PUT', at('state-look'), { document: st }, admin);
   assert.deepEqual(Object.keys(saved.json.document.scenes[1].overrides), ['words-block']);

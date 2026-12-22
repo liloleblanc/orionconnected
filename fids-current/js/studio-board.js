@@ -471,7 +471,7 @@
       const box = stage();
       box.innerHTML = '<div class="board-view"><div class="board-frame"></div>' +
         '<div class="board-over" tabindex="-1" role="group" aria-label="The board. Click a part to change it, or pick one in the list."><i class="board-line is-hover" hidden><b></b></i><i class="board-line is-picked" hidden><b></b></i><div class="board-places"></div></div>' +
-        '<div class="board-wait" role="status"></div></div><div class="board-look"></div><p class="board-close">Press Esc or click to close</p>';
+        '<div class="board-wait" role="status"></div></div><div class="board-look easy-row"></div><p class="board-close">Press Esc or click to close</p>';
       const over = $('.board-over', box);
       const at = function (event) {
         const r = over.getBoundingClientRect();
@@ -748,7 +748,8 @@
         return '<div class="easy-choices" role="group">' + items.map(function (item) { return '<button type="button" data-look="' + name + '" data-value="' + item[0] + '" aria-pressed="' + (item[0] === now) + '">' + item[1] + '</button>'; }).join('') + '</div>';
       };
       const family = doc().family;
-      box.innerHTML = row('shape', [['wide', 'Wide TV'], ['upright', 'Upright TV']], upright ? 'upright' : 'wide') +
+      // said in front: these buttons change the picture here, and no TV
+      box.innerHTML = '<span class="easy-line">Only to look:</span>' + row('shape', [['wide', 'Wide TV'], ['upright', 'Upright TV']], upright ? 'upright' : 'wide') +
         (page === 'night' && doc().changes.dayNight ? row('hour', [['day', 'By day'], ['night', 'By night']], night ? 'night' : 'day') :
           family === 'fids' ? row('list', [['dep', 'Departures'], ['arr', 'Arrivals']], arrivals ? 'arr' : 'dep') :
             family === 'gids' ? row('gate', [['flight', 'With a flight'], ['empty', 'No flight']], empty ? 'empty' : 'flight') : '');
@@ -1069,7 +1070,7 @@
           const meta = host.language(lang);
           return '<div class="easy-field"><label for="boardWord-' + lang + '">' + esc(meta.label) + '</label><textarea id="boardWord-' + lang + '" data-word="' + lang + '" rows="2" maxlength="' + most + '" lang="' + lang + '" dir="' + meta.direction + '" placeholder="Type your words">' + esc(host.wordIn(p.text, lang)) + '</textarea></div>';
         }).join('') + '<p class="easy-langs' + (left.length ? ' is-short' : '') + '" data-left>' + host.wordsLine(p.text) + '</p>' + noteSpot(now.id) +
-          '<div class="easy-row"><button type="button" class="easy-button" data-act="ready">Ready messages</button><button type="button" class="easy-button" data-act="nine">Other languages</button></div>';
+          '<div class="easy-row"><button type="button" class="easy-button" data-act="ready">Ready messages</button></div>';
       }
       if (now.type === 'image') {
         html += '<p class="board-logo"><img src="' + esc(p.src) + '" alt=""></p>' + noteSpot(now.id) + '<div class="easy-row"><button type="button" class="easy-button" data-act="picture">Choose another picture</button></div><h3>In its place</h3>' + choices('fit', [['contain', 'Show all of it'], ['cover', 'Fill the place']], p.fit || 'contain');
@@ -1080,8 +1081,11 @@
       if (!gate) {
         html += row('Place', choices('move', PLACES.map(function (name, start) { return [name, PLACE_NAMES[name], name !== now.place && !swapFor(doc(), now, start) ? 'There is no room there' : '']; }), now.place)) +
           row('Width', widths(now)) +
-          row('Height', choices('foot', [['small', 'Low'], ['medium', 'Medium'], ['large', 'High']], doc().changes.foot || 'medium'));
+          '<h3>Height of the whole strip</h3>' + choices('foot', [['small', 'Low'], ['medium', 'Medium'], ['large', 'High']], doc().changes.foot || 'medium');
       }
+      // the languages of this screen have their boxes above: the rest is for a
+      // TV that speaks others than its airport
+      if (now.type === 'text') html += '<p class="easy-line"><button type="button" class="easy-link" data-act="nine">Other languages</button></p>';
       return html + '<div class="easy-row easy-part-foot"><button type="button" class="easy-button easy-bad" data-act="out">Take it out</button></div>';
     }
 

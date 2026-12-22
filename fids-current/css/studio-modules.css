@@ -4,9 +4,9 @@
 @import url("font.css");
 
 /* ── v24237: ONE SIZE ON THE TV AND IN THE EDITOR ─────────────────────────
-   A canvas is 1920 design pixels wide (2560 for the baggage office) and
-   1080 tall, drawn at whatever size the screen gives it. --dp is one design
-   pixel of the canvas it is on: the player's frame, the editor's canvas,
+   A canvas is 1920 design pixels wide and 1080 tall (a check-in screen has
+   the shape of its TV), drawn at whatever size the screen gives it. --dp is
+   one design pixel of the canvas it is on: the player's frame, the editor's canvas,
    the state thumbnails and the full-screen preview are each a container,
    and the page that draws one sets its --canvas-w (studio-player.js,
    studio.js). So calc(26 * var(--dp)) is 26 px on a 1920-wide TV, 22.75 px
@@ -25,7 +25,7 @@
 .canvas-module{font-size:calc(10 * var(--dp));line-height:1.15;overflow-wrap:normal;word-break:normal;hyphens:manual}
 .canvas-module,.canvas-module *,.cm-emergency,.cm-emergency *{box-sizing:border-box}
 
-/* v24278 — how a part comes on (the Motion tab; studio-render.js entranceOf).
+/* v24278 — how a part comes on (studio-render.js entranceOf).
    A screen set to show less motion has it there at once. */
 @keyframes cm-in-fade{from{opacity:0}}
 @keyframes cm-in-slide{from{opacity:0;transform:translateY(calc(70 * var(--dp)))}}
@@ -455,12 +455,3 @@
 .ck-days{font-size:.42em;line-height:1.2;text-align:start;white-space:nowrap}
 .ck-time.is-over .ck-days{text-align:center}
 .ck-ask{height:100%;display:grid;place-items:center;border-radius:calc(14 * var(--dp));font-size:4.4em;font-weight:700}
-
-/* the baggage office (ramp, transfers, belt health, the passenger
-   preview): headings 40 and 52, lines 28, labels 24 (its canvas is 2560
-   wide: on a 1920 screen 30, 39, 21 and 18) */
-.ops-panel{color:#fff}
-.ops-panel h2{margin:.15em 0;font-size:5.2em;line-height:1.1}
-.ops-panel h3{margin:0 0 .4em;font-size:4em;line-height:1.15}
-.ops-panel p{margin:.35em 0;font-size:2.8em;line-height:1.25}
-.ops-panel small{font-size:2.4em;letter-spacing:.08em;color:#9db4cf}

@@ -1,7 +1,5 @@
-/* Orion Airport Display Studio — console chrome.
-   A light professional console (the CX pattern): a toolbar of labeled tools,
-   a states rail with live thumbnails, the dark display floating on a light
-   workspace, and Save & publish in the bottom bar. Single deliberate theme. */
+/* Orion Airport Display Studio — the page of the editor: the start page, the
+   picture with its one panel, one window. Light, plain, big words. */
 
 :root{
   color-scheme:light;
@@ -17,123 +15,19 @@
   --blue-ink:#1668c4;
   --yellow:#f9c20b;
   --green:#1fa65a;
-  --red:#d64545;
-  --bg:#eef1f6;
 }
 *{box-sizing:border-box}
 html,body{margin:0;background:var(--ground);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","Segoe UI",sans-serif}
 [hidden]{display:none!important}
-.studio-app{height:100vh;height:100dvh;display:grid;grid-template-rows:auto auto minmax(0,1fr) auto;background:var(--ground)}
+.studio-app{height:100vh;height:100dvh;display:grid;grid-template-rows:auto minmax(0,1fr);background:var(--ground)}
 button,input,select,textarea{font:inherit}
 
-/* ── Top bar ── */
-.studio-topbar{display:flex;flex-wrap:wrap;align-items:center;gap:0 18px;min-height:52px;padding:0 16px;background:var(--panel);border-bottom:1px solid var(--line)}
-.studio-brand{display:flex;align-items:center;gap:10px;color:var(--text);text-decoration:none;font-size:12px;font-weight:600;letter-spacing:.1em;white-space:nowrap}
-.studio-brand b{font-weight:900}
-.studio-orbit{position:relative;width:24px;height:24px;border:2px solid var(--text);border-radius:50%;transform:rotate(-16deg);flex:none}
-.studio-orbit:after{content:"";position:absolute;left:-5px;right:-5px;top:10px;border-top:2px solid var(--yellow)}
-.studio-nav{display:flex;gap:2px}
-.rail-item{position:relative;height:51px;padding:0 14px;border:0;background:transparent;color:var(--muted);font-size:13px;font-weight:650;cursor:pointer}
-.rail-item:hover{color:var(--text)}
-.rail-item.is-active{color:var(--blue-ink)}
-.rail-item.is-active:after{content:"";position:absolute;left:10px;right:10px;bottom:-1px;border-bottom:3px solid var(--blue)}
-.studio-document{flex:1 1 160px;min-width:0;text-align:right}
-.studio-document small{display:block;color:var(--muted);font-size:8px;letter-spacing:.16em}
-.studio-document input{width:100%;max-width:420px;padding:2px 0 0;border:0;background:transparent;color:var(--text);font-size:14px;font-weight:800;text-align:right;outline:none}
-
-/* ── Tool bar ── */
-.studio-toolbar{display:flex;flex-wrap:wrap;align-items:stretch;gap:2px;padding:6px 12px;background:var(--panel);border-bottom:1px solid var(--line)}
-.tool{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-width:54px;min-height:45px;padding:3px 7px;border:1px solid transparent;border-radius:7px;background:transparent;color:var(--text);cursor:pointer}
-.tool i{font-style:normal;font-size:15px;line-height:1;color:var(--blue-ink)}
-.tool span{font-size:9.5px;color:var(--muted)}
-.tool:hover{background:var(--panel-2);border-color:var(--line)}
-.tool:disabled{opacity:.4;cursor:default}
-.tool:disabled:hover{background:transparent;border-color:transparent}
-.tool:focus-visible{outline:2px solid var(--blue);outline-offset:1px}
-.tool-sep{width:1px;margin:6px 4px;background:var(--line)}
-/* a section (Templates, Assets, Displays, Live) is open: no canvas, so none of its tools */
-.studio-app.has-tools-away{grid-template-rows:auto minmax(0,1fr) auto}
-.has-tools-away .studio-toolbar,.has-tools-away .bottom-tools{display:none}
-
-/* ── Workspace ── */
-.studio-workspace{min-height:0;display:grid;grid-template-columns:196px minmax(0,1fr) 282px}
-.studio-states{min-height:0;overflow:auto;padding:12px 12px 18px;background:var(--panel);border-right:1px solid var(--line)}
-.states-heading{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:10px}
-.states-heading strong{font-size:12px;letter-spacing:.04em}
-.scene-hint{color:var(--muted);font-size:9px}
-.scene-list{display:grid;gap:10px}
-
-.studio-main{position:relative;min-width:0;min-height:0;display:grid;grid-template-rows:auto minmax(0,1fr)}
-.canvas-toolbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 14px;min-height:42px;padding:6px 14px;background:var(--panel-2);border-bottom:1px solid var(--line)}
-.canvas-toolbar>div{display:flex;align-items:center;gap:9px}
-.canvas-toolbar i{width:7px;height:7px;border-radius:50%;background:var(--green)}
-.canvas-toolbar strong{font-size:12px}
-.canvas-toolbar span{color:var(--muted);font-size:10px}
-.family-tabs{display:flex;flex-wrap:wrap;gap:5px}
-.family-tabs button{padding:5px 10px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--muted);font-size:11px;font-weight:650;cursor:pointer}
-.family-tabs button.is-active{border-color:var(--blue);background:#e8f1fd;color:var(--blue-ink)}
-.canvas-area{min-height:0;display:grid;place-items:center;padding:22px;overflow:auto;background-color:var(--ground);background-image:radial-gradient(circle,#c7d1e0 1px,transparent 1px);background-size:22px 22px}
+/* ── The picture and its panel ── */
+.studio-workspace{min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 320px}
+.studio-main{position:relative;min-width:0;min-height:0;display:grid;grid-template-rows:minmax(0,1fr)}
+.canvas-area{min-height:0;display:grid;place-items:center;align-content:center;gap:10px;padding:20px;overflow:hidden;background-color:var(--ground)}
 .display-canvas{width:min(880px,94%);aspect-ratio:16/9;background:#061326;box-shadow:0 22px 60px rgba(23,35,58,.28);border-radius:4px}
 .display-canvas[data-direction="rtl"]{direction:rtl}
-
-/* ── Inspector ── */
-.studio-inspector{min-height:0;overflow:auto;background:var(--panel);border-left:1px solid var(--line)}
-.selected-module{display:grid;grid-template-columns:36px 1fr;align-items:center;gap:9px;padding:12px;border-bottom:1px solid var(--line)}
-.selected-module small{display:block;color:var(--muted);font-size:7px;letter-spacing:.12em}
-.selected-module strong{font-size:12px}
-.module-code{display:grid;place-items:center;width:34px;height:34px;border-radius:7px;background:#e8f1fd;color:var(--blue-ink);font:800 10px ui-monospace,monospace}
-.inspector-tabs{display:flex;border-bottom:1px solid var(--line)}
-.inspector-tabs button{flex:1;height:36px;border:0;border-bottom:2px solid transparent;background:transparent;color:var(--muted);font-size:11px;font-weight:650;cursor:pointer}
-.inspector-tabs button.is-active{color:var(--blue-ink);border-color:var(--blue)}
-#studioInspectorBody{padding:14px}
-.inspector-section{padding-bottom:14px;margin-bottom:14px;border-bottom:1px solid var(--line)}
-.inspector-section h3{margin:0 0 10px;font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
-.field-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-.field label{display:block;margin-bottom:4px;color:var(--muted);font-size:8px;text-transform:uppercase;letter-spacing:.1em}
-.field input,.field select{width:100%;height:32px;padding:0 9px;border:1px solid var(--line);border-radius:6px;background:var(--field-bg);color:var(--text);font-size:11px}
-.field input:focus,.field select:focus,.field textarea:focus{outline:none;border-color:var(--blue);box-shadow:0 0 0 3px rgba(47,141,244,.14)}
-.switch-row{display:flex;align-items:center;justify-content:space-between;margin:10px 0;color:var(--text);font-size:11px}
-.switch{width:30px;height:17px;border-radius:17px;background:var(--green);position:relative}
-.switch:after{content:"";position:absolute;right:2px;top:2px;width:13px;height:13px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.25)}
-.language-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
-.language-chip{height:30px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--muted);font-size:10px;font-weight:700;cursor:pointer}
-.language-chip.is-active{border-color:var(--green);background:#e9f8f0;color:#157a43}
-
-/* Build pane (inside inspector) */
-#studioBuildPane{padding-bottom:10px}
-.library-tabs{display:flex;margin:0 12px;border-bottom:1px solid var(--line)}
-.library-tabs button{flex:1;height:34px;border:0;border-bottom:2px solid transparent;background:transparent;color:var(--muted);font-size:10.5px;font-weight:650;cursor:pointer}
-.library-tabs button.is-active{color:var(--blue-ink);border-color:var(--blue)}
-.search-field{height:32px;margin:10px 12px;display:flex;align-items:center;gap:6px;padding:0 9px;border:1px solid var(--line);border-radius:6px;background:var(--field-bg);color:var(--muted)}
-.search-field input{width:100%;border:0;background:transparent;color:var(--text);outline:0;font-size:11px}
-.module-list{padding:0 12px;display:grid;gap:6px}
-.module-card{min-height:50px;display:grid;grid-template-columns:32px 1fr 14px;align-items:center;gap:8px;padding:7px;border:1px solid var(--line);border-radius:7px;background:var(--panel);cursor:pointer;text-align:left}
-.module-card:hover{border-color:var(--line-strong)}
-.module-card.is-active{border-color:var(--blue);background:#eef5fe}
-.module-card strong{display:block;font-size:10.5px;color:var(--text)}
-.module-card small{color:var(--muted);font-size:8.5px}
-.module-card>span:last-child{color:var(--muted)}
-.module-card .module-code{width:30px;height:30px}
-.create-module{display:flex;align-items:center;gap:8px;width:calc(100% - 24px);min-height:40px;margin:12px;padding:8px 12px;text-align:left;border:1px dashed var(--line-strong);border-radius:7px;background:var(--field-bg);color:var(--text);cursor:pointer}
-.create-module strong{font-size:12px}
-.create-module span{font-size:16px;color:var(--muted)}
-.inspector-note{margin:9px 0;color:var(--muted);font-size:11px;line-height:1.5}
-
-/* ── Bottom bar ── */
-.studio-bottombar{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;min-height:44px;padding:5px 14px;background:var(--panel);border-top:1px solid var(--line)}
-.exit-designer{padding:4px 0;border:0;background:transparent;cursor:pointer;color:var(--blue-ink);font-size:11.5px;font-weight:700;text-decoration:none;white-space:nowrap}
-.bottom-meta{color:var(--muted);font-size:10px;white-space:nowrap}
-.bottom-tools{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-left:auto}
-.bottom-tools button{height:26px;padding:0 9px;border:1px solid var(--line);border-radius:5px;background:var(--panel);color:var(--muted);font-size:10.5px;cursor:pointer}
-.bottom-tools button.is-active{color:var(--blue-ink);border-color:var(--blue);background:#e8f1fd}
-.bottom-tools label{color:var(--muted);font-size:10px}
-.bottom-tools select{height:26px;margin-left:5px;max-width:150px;border:1px solid var(--line);border-radius:5px;background:var(--panel);color:var(--text);font-size:10.5px}
-#studioZoomLabel{min-width:34px;text-align:center;color:var(--muted);font-size:10.5px}
-.studio-save-state{margin-left:auto;max-width:320px;color:var(--muted);font:10px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;overflow-wrap:anywhere}
-.button{height:32px;padding:0 16px;border-radius:6px;border:1px solid var(--line);font-weight:750;cursor:pointer;font-size:12px}
-.button-secondary{background:var(--panel);color:var(--text)}
-.button-primary{background:var(--green);border-color:var(--green);color:#fff}
-.button-primary:hover{background:#188c4b}
 
 /* ── Dialogs & toast ── */
 .studio-dialog{width:min(640px,92vw);border:1px solid var(--line);border-radius:12px;background:var(--panel);color:var(--text);box-shadow:0 30px 90px rgba(23,35,58,.35);padding:0}
@@ -142,16 +36,17 @@ button,input,select,textarea{font:inherit}
 .dialog-close{position:absolute;right:12px;top:10px;border:0;background:transparent;color:var(--muted);font-size:24px;cursor:pointer}
 .dialog-title{margin:0 0 8px;font-size:19px}
 .dialog-copy{color:var(--muted);line-height:1.55;font-size:12.5px}
-.dialog-list{display:grid;gap:8px;margin:18px 0}
-.dialog-list div{display:flex;justify-content:space-between;gap:14px;padding:11px;border:1px solid var(--line);border-radius:7px;background:var(--field-bg);font-size:12px}
-.dialog-safe{padding:12px;border:1px solid #bfe4cf;border-radius:7px;background:#edf9f2;color:#157a43;font-size:12px}
-.dialog-actions{display:flex;justify-content:flex-end;gap:9px;margin-top:18px}
 .studio-toast{position:fixed;left:50%;bottom:56px;z-index:500;transform:translate(-50%,18px);padding:10px 15px;border-radius:7px;background:#1b2740;color:#fff;font-size:12px;opacity:0;pointer-events:none;transition:.18s;box-shadow:0 12px 30px rgba(23,35,58,.35)}
 .studio-toast.is-visible{opacity:1;transform:translate(-50%,0)}
 
-@media(max-width:1320px){.studio-workspace{grid-template-columns:168px minmax(0,1fr) 260px}.studio-nav .rail-item{padding:0 10px}.studio-brand span:last-child{display:none}}
+/* the window with the pictures (its grid is in studio-canvas.css) */
+.picker-heading{margin:10px 0 6px;font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:#667085}
+.asset-search{display:grid;gap:5px;min-width:0;color:#667085;font-size:9px;font-weight:700;text-transform:uppercase;letter-spacing:.06em}
+.asset-search input{height:40px;padding:0 10px;border:1px solid var(--line);border-radius:6px;background:var(--field-bg);color:var(--text);font-size:14px;font-weight:400;letter-spacing:0;text-transform:none;outline:none}
+.asset-search input:focus{border-color:#2f8df4;box-shadow:0 0 0 3px rgba(47,141,244,.12)}
+.section-empty{padding:40px;border:1px dashed #bac4d0;border-radius:9px;text-align:center;color:#667085}
 
-/* ═══ THE EASY WAY (v24278): the start page, the simple view, one window ═══
+/* ═══ THE EASY WAY (v24278): the start page, the editor, one window ═════════
    Big plain words on the Studio's own colours. From 1000 px the picture and
    its panel stand side by side; under that the panel is under the picture. */
 .easy-button{display:inline-flex;align-items:center;justify-content:center;min-height:38px;padding:7px 14px;border:1px solid var(--line-strong);border-radius:8px;background:var(--panel);color:var(--text);font-size:14px;font-weight:650;line-height:1.2;text-align:center;text-decoration:none;white-space:nowrap;cursor:pointer}
@@ -184,7 +79,11 @@ button,input,select,textarea{font:inherit}
 .easy-kind strong{display:block;margin-top:12px;font-size:19px}
 /* a small picture is on a button, and a button centres its words: the TV does not */
 .easy-start .scene-thumb{text-align:start}
-.easy-empty{margin-top:10px}
+/* the two smaller cards under the four: a small picture beside the words */
+.easy-slims{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:18px}
+.easy-slim{display:grid;grid-template-columns:112px minmax(0,1fr);align-items:center;gap:16px;padding:8px;text-align:left}
+.easy-slim strong{margin:0;font-size:17px}
+.easy-slim small{display:block;margin-top:3px;color:var(--muted);font-size:14px;line-height:1.35}
 .easy-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr));gap:18px}
 #easyDesigns .easy-note .easy-line{margin-bottom:14px}
 .easy-older{margin-left:8px;padding-left:8px;border-left:1px solid var(--line-strong);color:var(--muted);font-size:12px;font-weight:500}
@@ -199,17 +98,12 @@ button,input,select,textarea{font:inherit}
 .easy-why{margin:-6px 0 12px;color:#a52a2a;font-size:14px;line-height:1.4;overflow-wrap:anywhere}
 .easy-menu-at{position:relative;margin-left:auto}
 .easy-dots{min-width:42px;padding:7px 10px;font-size:17px}
-.easy-menu{position:absolute;right:0;bottom:calc(100% + 6px);z-index:20;display:grid;min-width:130px;padding:6px;border:1px solid var(--line-strong);border-radius:10px;background:var(--panel);box-shadow:0 14px 34px rgba(23,35,58,.22)}
+.easy-menu{position:absolute;right:0;bottom:calc(100% + 6px);z-index:20;display:grid;width:max-content;min-width:130px;padding:6px;border:1px solid var(--line-strong);border-radius:10px;background:var(--panel);box-shadow:0 14px 34px rgba(23,35,58,.22)}
 .easy-menu button{max-width:230px;overflow-wrap:anywhere;min-height:38px;padding:6px 12px;border:0;border-radius:6px;background:transparent;color:var(--text);font-size:14px;font-weight:650;text-align:left;cursor:pointer}
 .easy-menu button:hover,.easy-menu button:focus-visible{outline:none;background:#e8f1fd}
 
-/* the simple view: one bar, the picture, one panel */
-.easy-bar,.easy-panel,.easy-example{display:none}
-.studio-app.is-simple{grid-template-rows:auto minmax(0,1fr)}
-.is-simple .studio-topbar,.is-simple .studio-toolbar,.is-simple .studio-states,.is-simple .studio-inspector,.is-simple .studio-bottombar,.is-simple .canvas-toolbar{display:none}
-.is-simple .easy-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-height:60px;padding:8px 16px;background:var(--panel);border-bottom:1px solid var(--line)}
-/* the example flights are edited in the full view */
-.is-simple .cm-edit-pill{display:none}
+/* one bar, the picture, one panel */
+.easy-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-height:60px;padding:8px 16px;background:var(--panel);border-bottom:1px solid var(--line)}
 .easy-name{flex:1 1 120px;min-width:0}
 .easy-name input{width:100%;height:38px;padding:0 10px;border:1px solid transparent;border-radius:8px;background:transparent;color:var(--text);font-size:17px;font-weight:750;text-overflow:ellipsis}
 .easy-name input:hover{border-color:var(--line-strong)}
@@ -218,13 +112,14 @@ button,input,select,textarea{font:inherit}
 .easy-saved.is-bad{color:#a52a2a;font-weight:650}
 /* why it was not saved, whole, on a line of its own under the bar */
 .easy-problem{flex:1 0 100%;order:9;margin:0;padding:8px 12px;border-radius:8px;background:#fdecec;color:#8a1f1f;font-size:14px;line-height:1.4;overflow-wrap:anywhere}
-.is-simple .studio-workspace{grid-template-columns:minmax(0,1fr) 320px}
-.is-simple .studio-main{grid-template-rows:minmax(0,1fr)}
-.is-simple .canvas-area{align-content:center;gap:10px;padding:20px;overflow:hidden;background-image:none}
-.is-simple .easy-example{display:block;margin:0;color:var(--muted);font-size:13px;text-align:center}
-.is-simple .easy-panel{display:flex;flex-direction:column;min-height:0;overflow:auto;background:var(--panel);border-left:1px solid var(--line)}
+/* under the picture: which look is changed, which language is looked at */
+.easy-under-picture{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px 22px;max-width:100%}
+.easy-under-picture>div{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:4px 8px;min-width:0;color:var(--muted);font-size:14px}
+.easy-under-picture .easy-choices{flex-wrap:wrap;max-width:100%}
+.easy-under-picture .easy-choices button{flex:none;min-height:34px;padding:4px 14px;overflow-wrap:anywhere}
+.easy-example{margin:0;color:var(--muted);font-size:13px;text-align:center}
+.easy-panel{display:flex;flex-direction:column;min-height:0;overflow:auto;background:var(--panel);border-left:1px solid var(--line)}
 .easy-panel-main{flex:1 0 auto;padding:18px}
-.easy-panel-foot{position:sticky;bottom:0;padding:8px 18px;background:var(--panel);border-top:1px solid var(--line)}
 .easy-panel h2{margin:0 0 14px;font-size:20px}
 .easy-panel h3{margin:20px 0 8px;font-size:14px}
 .easy-lead{margin:0;font-size:16px;line-height:1.4}
@@ -267,6 +162,42 @@ button,input,select,textarea{font:inherit}
 .easy-pictures img{width:100%;height:100%;object-fit:contain}
 .easy-pictures i{position:absolute;top:-7px;right:-7px;width:20px;height:20px;border-radius:50%;background:#1b2740;color:#fff;font-size:14px;font-style:normal;line-height:19px}
 .easy-hidden div{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:15px}
+/* one closed line; what it holds stands under it when it is open */
+.easy-fold{margin:18px 0 0;border-top:1px solid var(--line)}
+.easy-fold>summary{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:44px;color:var(--blue-ink);font-size:14px;font-weight:650;list-style:none;cursor:pointer}
+.easy-fold>summary::-webkit-details-marker{display:none}
+.easy-fold>summary:after{content:"";flex:none;width:8px;height:8px;margin:0 4px 4px;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg)}
+.easy-fold[open]>summary:after{margin:4px 4px 0;transform:rotate(225deg)}
+.easy-fold>summary:focus-visible{outline:3px solid var(--blue);outline-offset:2px;border-radius:4px}
+.easy-fold+.easy-fold{margin-top:0}
+.easy-fold .easy-line+.easy-row{margin-top:10px}
+.easy-field input[type=range]{min-height:28px;padding:0;border:0;background:transparent;accent-color:var(--blue-ink)}
+.easy-line+.easy-seconds{margin-top:10px}
+.easy-seconds input{max-width:110px}
+/* on or off, in one line */
+.easy-onoff{display:flex;align-items:center;gap:10px;width:100%;min-height:40px;margin:0 0 8px;padding:4px 0;border:0;background:transparent;color:var(--text);font-size:14px;font-weight:650;line-height:1.25;text-align:left;cursor:pointer}
+.easy-onoff i{flex:none;position:relative;width:38px;height:22px;border-radius:22px;background:#b4bfce;transition:background .12s}
+.easy-onoff i:after{content:"";position:absolute;left:3px;top:3px;width:16px;height:16px;border-radius:50%;background:#fff;transition:left .12s}
+.easy-onoff[aria-checked="true"] i{background:#157a43}
+.easy-onoff[aria-checked="true"] i:after{left:19px}
+.easy-onoff:focus-visible{outline:3px solid var(--blue);outline-offset:2px;border-radius:6px}
+/* the pieces a TV fills in by itself */
+.easy-live{margin:0 0 14px}
+.easy-live summary{padding:4px 0;color:var(--blue-ink);font-size:14px;font-weight:650;cursor:pointer}
+.easy-live p{margin:10px 0 0;color:var(--muted);font-size:13px;font-weight:650}
+.easy-live div{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.easy-live button{min-height:34px;padding:4px 10px;border:1px solid var(--line-strong);border-radius:8px;background:var(--panel);color:var(--text);font-size:14px;font-weight:600;cursor:pointer}
+.easy-live button:hover{background:var(--panel-2)}
+/* the looks of a screen at certain times */
+.easy-looks{display:grid;gap:10px;margin:0 0 12px;padding:0;list-style:none}
+.easy-looks li{padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--panel)}
+.easy-looks li.is-picked{border-color:#1668c4;background:#eef5fe}
+.easy-looks strong{display:block;font-size:15px;line-height:1.3;overflow-wrap:anywhere}
+.easy-looks small{display:block;margin-top:2px;color:var(--muted);font-size:13px;line-height:1.35}
+.easy-looks .easy-row{gap:14px;margin-top:4px}
+.easy-looks .easy-link{padding-left:0}
+.easy-in-look{margin:0 0 14px;padding:9px 12px;border-radius:8px;background:#e8f1fd;color:#0f4f95;font-size:14px;line-height:1.4;overflow-wrap:anywhere}
+.easy-in-look .easy-link{display:block;padding:4px 0 0;white-space:normal;text-align:left}
 .easy-part-foot{margin-top:24px;padding-top:16px;border-top:1px solid var(--line)}
 
 /* one window, one question */
@@ -298,29 +229,20 @@ button,input,select,textarea{font:inherit}
 #studioDialogContent .picker-grid{grid-template-columns:repeat(auto-fill,minmax(100px,1fr));max-height:min(420px,52vh)}
 #studioDialogContent .picker-item{min-width:0}
 #studioDialogContent .picker-item small{font-size:11px}
-#studioDialogContent .asset-search{min-width:0}
-#studioDialogContent .asset-search input{height:40px;font-size:14px;font-weight:400;letter-spacing:0;text-transform:none}
 #easyDialogBody .easy-done{font-size:19px;font-weight:650}
 
-@media(max-width:1180px){.is-simple .easy-saved{display:none}.is-simple .easy-saved.is-bad,.is-simple .easy-saved.is-look{display:inline}.easy-kinds{gap:14px}}
+@media(max-width:1180px){.easy-saved{display:none}.easy-saved.is-bad,.easy-saved.is-look{display:inline}.easy-kinds{gap:14px}}
 @media(max-width:999px){
   .easy-kinds{grid-template-columns:1fr 1fr}
   /* the page scrolls: the bar stays on top, the panel is under the picture */
-  .studio-app,.studio-app.is-simple{display:block;height:auto;min-height:100dvh}
-  .is-simple .easy-bar{position:sticky;top:0;z-index:30;flex-wrap:wrap}
+  .studio-app{display:block;height:auto;min-height:100dvh}
+  .easy-bar{position:sticky;top:0;z-index:30}
   .easy-bar .easy-name{order:-1;flex:1 1 calc(100% - 130px)}
   .easy-bar #easyHome{order:-2}
   .easy-bar .easy-go{margin-left:auto}
-  .studio-workspace,.is-simple .studio-workspace{display:block}
-  .studio-main{display:block}
-  .canvas-area,.is-simple .canvas-area{padding:12px}
-  .is-simple .easy-panel{display:block;overflow:visible;border-top:1px solid var(--line);border-left:0}
-  /* the full view: the states in a row over the picture, the rest under it */
-  .studio-states{border-right:0;border-bottom:1px solid var(--line)}
-  .scene-list{display:flex;overflow-x:auto}
-  .scene-list>*{flex:0 0 150px}
-  .studio-inspector{border-top:1px solid var(--line);border-left:0}
-  .studio-bottombar{position:sticky;bottom:0;z-index:30}
+  .studio-workspace,.studio-main{display:block}
+  .canvas-area{padding:12px}
+  .easy-panel{display:block;overflow:visible;border-top:1px solid var(--line);border-left:0}
   .studio-toast{bottom:20px;max-width:calc(100vw - 24px)}
 }
 @media(max-width:560px){
@@ -332,18 +254,18 @@ button,input,select,textarea{font:inherit}
   .easy-kinds{gap:10px}
   .easy-kind{padding:6px 6px 10px}
   .easy-kind strong{margin-top:8px;font-size:16px}
-  .is-simple .easy-bar{gap:6px;padding:8px 12px}
+  .easy-slims{grid-template-columns:1fr;gap:10px;margin-top:10px}
+  .easy-slim{padding:6px}
+  .easy-slim strong{margin:0}
+  .easy-bar{gap:6px;padding:8px 12px}
   .easy-bar .easy-button{padding:7px 8px}
   #easyDialogBody{padding:20px 16px 0}
   .easy-nine{grid-template-columns:1fr}
-  .studio-bottombar .bottom-tools,.studio-bottombar .bottom-meta,.studio-bottombar .data-status{display:none}
-  .studio-document{display:none}
 }
 
 /* ── A design on the real board (js/studio-board.js) ──────────────────────
    The board itself, drawn at the size of a TV and scaled, with the lines and
    the free places over it, and the panel of the part that is picked. */
-.is-board .easy-panel-foot{display:none}
 .board-stage{display:flex;flex-direction:column;align-items:center;gap:12px;max-width:100%}
 .board-view{position:relative;overflow:hidden;border-radius:4px;background:#0b1626;box-shadow:0 18px 50px rgba(23,35,58,.28)}
 .board-frame{position:absolute;inset:0;overflow:hidden}
@@ -492,7 +414,7 @@ button,input,select,textarea{font:inherit}
   .is-board .canvas-area{display:flex;flex-direction:column;align-items:center}
   .is-board .easy-example{order:-1}
   .board-stage{flex-direction:column-reverse}
-  .is-board.is-simple .studio-main{position:sticky;top:var(--board-top,-9999px);z-index:20}
+  .is-board .studio-main{position:sticky;top:var(--board-top,-9999px);z-index:20}
   .board-panel h2,.board-panel button,.board-panel input,.board-panel select,.board-panel textarea{scroll-margin:var(--board-cover,70px) 0 12px}
   .board-line b{font-size:12px}
 }

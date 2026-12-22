@@ -142,8 +142,6 @@ const NON_PASSENGER = {
   // alone loads it); the words it puts on a board are the store's
   'fids-current/js/studio-board.js': 'operator: the Studio editor',
   'fids-current/css/studio.css': 'operator: the Studio editor',
-  'fids-current/css/studio-pilot.css': 'operator: the Studio editor',
-  'fids-current/css/studio-sections.css': 'operator: the Studio editor',
   '/mapcdn/leaflet.js': 'code: map library (vendor)',
   '/mapcdn/leaflet-arc.js': 'code: map library (vendor)'
 };
@@ -473,16 +471,11 @@ const OPERATOR_FUNCTIONS = {
     attemptLogin: 'operator: sign-in'
   },
   'fids-current/js/studio-player.js': {
-    renderSetup: 'operator: the player\'s setup screen, before a display is chosen',
-    dataBadge: 'operator: which data source the player is reading (preview, read-only, fallback)'
+    renderSetup: 'operator: the one line and the link of the player with no design to play'
   },
   'fids-current/js/studio-render.js': {
     canvasHTML: 'operator: the editor canvas\'s empty-document hint',
-    imageBlockContent: 'operator: the editor placeholder for an image block',
-    rampMilestonesContent: 'operator: a staff baggage-operations module',
-    transferBagsContent: 'operator: a staff baggage-operations module',
-    beltHealthContent: 'operator: a staff baggage-operations module',
-    passengerPreviewContent: 'operator: a staff module previewing the passenger display'
+    imageBlockContent: 'operator: the editor placeholder for an image block'
   }
 };
 

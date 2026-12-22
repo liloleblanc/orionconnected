@@ -1322,18 +1322,38 @@ const FEED_RESET = `(function () {
   } catch (e) { return 0; }
 })()`;
 
-// The Studio player shows a published document: one per board family is
-// put in the airport's published store before it loads.
-const STUDIO_SEED = `(function () {
-  var S = window.OrionStudioSchema, A = window.OrionStudioAirports;
-  var ap = A.resolve(location.hostname, location.search);
-  var pub = {};
-  ['fids', 'gids', 'bids'].forEach(function (fam) {
-    var d = S.newDocument({ family: fam, airport: ap, id: 'lang-check-' + fam, name: 'language check ' + fam });
-    pub[d.id] = { version: 1, document: d };
-  });
-  localStorage.setItem(S.airportStorageKey('orion_studio_published:v1', ap), JSON.stringify(pub));
-  return Object.keys(pub).join(',');
+// The Studio player shows a published design: one per board family, answered in
+// the page before it loads, with the rows the router of the boards would hand
+// over (times around now) and the weather. Nothing is asked of a server.
+const STUDIO_STUB = `(function () {
+  var pub = null, real = window.fetch;
+  var says = function (body) { return Promise.resolve({ ok: true, status: 200, json: function () { return Promise.resolve(JSON.parse(JSON.stringify(body))); } }); };
+  var designs = function () {
+    var S = window.OrionStudioSchema, ap = window.OrionStudioAirports.resolve(location.hostname, location.search), all = {};
+    ['fids', 'gids', 'bids'].forEach(function (fam) {
+      var d = S.newDocument({ family: fam, airport: ap, id: 'lang-check-' + fam, name: 'language check ' + fam });
+      all[d.id] = { version: 1, document: d };
+    });
+    return all;
+  };
+  var row = function (way, number, city, code, place, status, minutes) {
+    var here = { airport: { iata: 'YQM' }, airline: { iata: number.slice(0, 2) }, scheduledTime: { utc: new Date(Date.now() + minutes * 60000).toISOString().replace('T', ' ').slice(0, 16) + 'Z' } };
+    here[way === 'arr' ? 'baggageBelt' : 'gate'] = place;
+    var far = { airport: { iata: code, name: city } };
+    return { number: number, status: status, airline: here.airline, departure: way === 'arr' ? far : here, arrival: way === 'arr' ? here : far };
+  };
+  window.adbFetch = function () {
+    return Promise.resolve({
+      departures: [row('dep', 'PB 923', 'Mont-Joli', 'YYY', '2', 'Boarding', 10), row('dep', 'WS 813', 'Calgary', 'YYC', '1', 'Delayed', 25), row('dep', 'AC 647', 'Toronto', 'YYZ', '4', 'OnTime', 45), row('dep', 'PD 2370', 'Ottawa', 'YOW', '3', 'Cancelled', 60), row('dep', 'AC 659', 'Montréal', 'YUL', '4', 'OnTime', 180)],
+      arrivals: [row('arr', 'AC 7992', 'Montréal', 'YUL', '2', 'Arrived', -20), row('arr', 'PD 2293', 'Toronto', 'YTZ', '2', 'Delayed', 15), row('arr', 'AC 656', 'Montréal', 'YUL', '2', 'OnTime', 40)]
+    });
+  };
+  window.fetch = function (address) {
+    var u = String(address), wanted = /\\/api\\/studio\\/live\\/YQM\\/([\\w-]+)/.exec(u);
+    if (wanted) { pub = pub || designs(); return says(pub[wanted[1]]); }
+    if (u.indexOf('/wxcurrent?') === 0) return says({ current: { temperature_2m: -10, weather_code: 73 } });
+    return real.apply(this, arguments);
+  };
 })()`;
 
 export const SURFACES = {
@@ -1350,8 +1370,8 @@ export const SURFACES = {
   'phone-gate': { url: (port) => `http://127.0.0.1:${port}/gids.html?ap=YQM&mode=${MODE}&gate=4`, ready: BOARD_UP, phone: true, sets: SINGLES, chunk: 3, alarm: 200 },
   'phone-departures': { url: (port) => `http://127.0.0.1:${port}/fids.html?ap=YQM&mode=${MODE}`, ready: BOARD_UP, phone: true, sets: SINGLES, chunk: 3, alarm: 200 },
   // the Studio player, one language at a time (?lang=), three families
-  studio: { url: (port, set, fam) => `http://127.0.0.1:${port}/studio/player.html?ap=YQM&doc=lang-check-${fam}&lang=${set[0]}`,
-    seed: (port) => `http://127.0.0.1:${port}/studio/player.html?ap=YQM`, families: ['fids', 'gids', 'bids'], ready: PLAYER_UP, sets: SINGLES, chunk: 2, perSet: true, alarm: 240 },
+  studio: { url: (port, set, fam) => `http://127.0.0.1:${port}/studio/player.html?ap=YQM&design=lang-check-${fam}&lang=${set[0]}`,
+    stub: STUDIO_STUB, families: ['fids', 'gids', 'bids'], ready: PLAYER_UP, sets: SINGLES, chunk: 2, perSet: true, alarm: 240 },
   // the arrivals board (the departures board's other side)
   arrivals: { url: (port) => `http://127.0.0.1:${port}/fids.html?ap=YQM&mode=${MODE}`, ready: BOARD_UP, setLangs: true, feed: true, prep: `(function () { try { setViewMode('arr'); return 1; } catch (e) { return 0; } })()`,
     sets: [['en', 'fr'], ['fr'], ['de', 'pt'], ['ar', 'ja'], ['es', 'zh'], ['it']], chunk: 3, alarm: 240 },
@@ -1409,7 +1429,7 @@ async function runChunk(port, name, spec, sets) {
       await S('Page.navigate', { url });
       return evalv(spec.ready, 70000);
     };
-    if (spec.seed) { await go(spec.seed(port)).catch(() => 0); await evalv(SETTLE(1500)); await evalv(STUDIO_SEED); }
+    if (spec.stub) await S('Page.addScriptToEvaluateOnNewDocument', { source: spec.stub });
     if (!spec.perSet && !spec.phone) {
       const up = await go(spec.url(port));
       if (!up) { lines.push(`✖ ${name}: the board never came up`); return { lines, failed: 1 }; }

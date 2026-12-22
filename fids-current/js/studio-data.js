@@ -10,26 +10,13 @@
   // them into the screen's language (statusText) only when it draws them.
   // THE EXAMPLE FLIGHTS OF THE STUDIO (js/studio-examples.js): those of the
   // airport it is open for, the same as in the previews of the real boards.
-  // The Studio's page has the file beside this one; the player asks for it when
-  // it previews a design for the staff, so a TV never has it at all.
+  // Only the Studio's page has that file, beside this one: the player shows
+  // the live flights or none, and never an example.
   const root = typeof globalThis !== 'undefined' ? globalThis : {};
-  const ownAddress = root.document && root.document.currentScript && root.document.currentScript.src || '';
   let previewAirport = 'YQM';
-  let asking = null;
   function exampleTable() {
     if (root.OrionStudioExamples) return root.OrionStudioExamples;
     return typeof module === 'object' && module.exports && typeof require === 'function' ? require('./studio-examples.js') : null;
-  }
-  function exampleTableAsked() {
-    if (exampleTable() || !/\/studio-data\.js/.test(ownAddress)) return Promise.resolve(exampleTable());
-    if (!asking) asking = new Promise(function (done) {
-      const script = root.document.createElement('script');
-      script.src = ownAddress.replace('studio-data.js', 'studio-examples.js');
-      script.onload = function () { done(exampleTable()); };
-      script.onerror = function () { asking = null; done(null); };
-      root.document.head.appendChild(script);
-    });
-    return asking;
   }
   // the city of a code as the boards name it (shared-names.js), in the letters
   // a feed writes it in: Port of Spain, Val-d'Or, Fort McMurray
@@ -62,15 +49,6 @@
   }
 
   function clone(value) { return JSON.parse(JSON.stringify(value)); }
-
-  function runtimeMode(search) {
-    try {
-      const params = new URLSearchParams(search || '');
-      return params.get('data') === 'pilot' || params.get('pilot') === '1' ? 'pilot' : 'preview';
-    } catch (error) {
-      return 'preview';
-    }
-  }
 
   function readableTime(value) {
     const match = String(value || '').match(/[T\s](\d{1,2}):(\d{2})/);
@@ -265,10 +243,8 @@
     return {
       id: 'preview',
       mode: 'preview',
-      async flights(direction) { await exampleTableAsked(); return exampleRows(iata, direction); },
-      async weather() { await exampleTableAsked(); return exampleWeather(iata, airport && airport.timezone); },
-      async checkin() { return { counters: ['01', '02', '03', '04'], airline: 'Air Canada', state: 'Open' }; }, // i18n-ok: data
-      async baggage() { return { belt: '1', unloaded: 98, expected: 146, transfers: 12, priority: 4, health: 'Online' }; }, // i18n-ok: data
+      async flights(direction) { return exampleRows(iata, direction); },
+      async weather() { return exampleWeather(iata, airport && airport.timezone); },
       async health() { return { ok: true, source: 'preview', checkedAt: new Date().toISOString() }; }
     };
   }
@@ -283,8 +259,6 @@
         return Array.isArray(values) ? values.map(normalizeFlight) : [];
       },
       async weather() { return clone(source.currentWeather || source.weatherData || null); },
-      async checkin() { return null; },
-      async baggage() { return null; },
       async health() { return { ok: true, source: 'legacy-read-only', checkedAt: new Date().toISOString() }; }
     };
   }
@@ -360,8 +334,6 @@
         }
       },
       async weather() { return null; },
-      async checkin() { return null; },
-      async baggage() { return null; },
       async health() { return clone(lastHealth); }
     };
   }
@@ -393,8 +365,6 @@
       mode: 'pilot',
       flights(direction) { return request('flights', [direction]); },
       weather() { return request('weather'); },
-      checkin() { return request('checkin'); },
-      baggage() { return request('baggage'); },
       async health() { return clone(lastHealth); }
     };
   }
@@ -402,7 +372,7 @@
   function httpAdapter(fetchFunction, airport, endpoints) {
     if (typeof fetchFunction !== 'function') throw new Error('A fetch function is required.');
     const context = airport || {};
-    const routes = Object.assign({ flights: '/api/studio/flights', weather: '/api/studio/weather', checkin: '/api/studio/checkin', baggage: '/api/studio/baggage', health: '/api/studio/health' }, endpoints || {});
+    const routes = Object.assign({ flights: '/api/studio/flights', weather: '/api/studio/weather', health: '/api/studio/health' }, endpoints || {});
     async function request(route, params) {
       const query = new URLSearchParams(Object.assign({ airport: context.iata || '' }, params || {}));
       const response = await fetchFunction(route + '?' + query.toString(), { headers: { Accept: 'application/json' } });
@@ -414,8 +384,6 @@
       mode: 'live',
       async flights(direction) { const data = await request(routes.flights, { direction: direction || 'departures' }); return (Array.isArray(data) ? data : data.flights || []).map(normalizeFlight); },
       async weather() { return request(routes.weather); },
-      async checkin() { return request(routes.checkin); },
-      async baggage() { return request(routes.baggage); },
       async health() { return request(routes.health); }
     };
   }
@@ -431,9 +399,7 @@
         primary = {
           id: 'operational-read-only',
           async flights() { throw error; },
-          async weather() { throw error; },
-          async checkin() { throw error; },
-          async baggage() { throw error; }
+          async weather() { throw error; }
         };
       }
       return fallbackAdapter(primary, previewAdapter(settings.airport));
@@ -445,7 +411,6 @@
 
   return {
     PREVIEW_FLIGHTS,
-    runtimeMode,
     readableTime,
     readableStatus,
     stampOf,

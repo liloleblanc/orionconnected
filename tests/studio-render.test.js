@@ -51,8 +51,6 @@ function context(overrides) {
     language: 'en',
     direction: 'ltr',
     scene: 'default',
-    sceneLabel: 'Default',
-    dataBadge: 'PREVIEW',
     clock: { time: '9:21 PM', date: 'Tuesday, August 18' },
     weather: { temperature: 22, unit: 'C', condition: 'Clear' },
     rows: {
@@ -61,10 +59,16 @@ function context(overrides) {
     },
     nextLanguage: 'FR in 12s',
     selectedId: null,
-    editing: false,
-    showGrid: false,
-    showSafe: false
+    editing: false
   }, overrides || {});
+}
+
+// A design as one was saved to v24278, with the three ready states and their
+// rules: a TV plays them as before, and a new design has none of them.
+function savedDesign(family) {
+  const document = Schema.newDocument({ family });
+  delete document.scenes;
+  return Schema.normalizeDocument(document);
 }
 
 // the words of a piece of a page, without its tags
@@ -133,7 +137,7 @@ test('scene emphasis reaches flight rows through data, not extra CSS files', () 
 });
 
 test('a state is its own design — overrides change layout, visibility and props per state', () => {
-  const document = Schema.newDocument({ family: 'fids' });
+  const document = savedDesign('fids');
   const table = document.modules.find((module) => module.type === 'flight-table');
   const advertisement = document.modules.find((module) => module.type === 'advertisement');
   const delay = document.scenes.find((scene) => scene.id === 'delay');
@@ -153,7 +157,8 @@ test('a state is its own design — overrides change layout, visibility and prop
 });
 
 test('state rules pick the layout from live data, honouring priority, defaulting otherwise', () => {
-  const document = Schema.newDocument({ family: 'fids' });
+  const document = savedDesign('fids');
+  assert.equal(Render.evaluateStateRules(Schema.newDocument({ family: 'fids' }), context()), 'default', 'a new design has the usual look alone');
   assert.equal(Render.evaluateStateRules(document, context()), 'delay');
   const calm = context({ rows: { departures: [['AC 1', 'X', '1', '5:00 AM', 'On time']], arrivals: [] } });
   assert.equal(Render.evaluateStateRules(document, calm), 'default');
@@ -329,17 +334,32 @@ test('departure boards sort by time, offer manual order, and show cancelled in r
   assert.ok(manual.indexOf('AC 2') < manual.indexOf('AC 1'));
 });
 
-test('editing mode tags rows with stored indices and cells with fields for direct editing', () => {
-  const document = Schema.newDocument({ family: 'fids' });
-  const rows = [['AC 2', 'B', '1', '11:05 AM', 'On time'], ['AC 1', 'A', '1', '5:30 AM', 'On time']];
-  const html = Render.canvasHTML(document, context({ rows: { departures: rows, arrivals: [] }, editing: true, nowMs: 0, selectedId: document.modules.find((m) => m.type === 'flight-table').id }));
-  const sortedFirst = html.indexOf('data-flight-index="1"');
-  const sortedSecond = html.indexOf('data-flight-index="0"');
-  assert.ok(sortedFirst !== -1 && sortedSecond !== -1 && sortedFirst < sortedSecond);
-  assert.ok(html.includes('data-field="city"'));
-  assert.ok(html.includes('cm-edit-pill'));
-  const viewer = Render.canvasHTML(document, context({ rows: { departures: rows, arrivals: [] }, editing: false, nowMs: 0 }));
-  assert.ok(!viewer.includes('data-flight-index') && !viewer.includes('cm-edit-pill'));
+test('the picture in the Studio is the one of the TV: no grid, no safe line, no button and no name of a state on it', () => {
+  const document = savedDesign('fids');
+  const given = { rows: { departures: [['AC 2', 'B', '1', '11:05 AM', 'On time'], ['AC 1', 'A', '1', '5:30 AM', 'On time']], arrivals: [] }, nowMs: 0, scene: 'delay', sceneLabel: 'Delay emphasis', dataBadge: 'PREVIEW', showGrid: true, showSafe: true };
+  const draw = (more) => Render.canvasHTML(document, context(Object.assign({}, given, more)));
+  assert.equal(draw({ editing: true }), draw({ editing: false }));
+  // picked, it has its frame and nothing else more
+  const table = document.modules.find((module) => module.type === 'flight-table');
+  const picked = draw({ editing: true, selectedId: table.id });
+  assert.equal(picked.slice(0, picked.indexOf('<div class="cm-frame"')).replace(' is-selected', ''), draw({ editing: false }));
+  assert.doesNotMatch(picked, /<button|Delay emphasis|PREVIEW|cm-grid|cm-safe/);
+});
+
+// The baggage office is gone. One that was saved is still read, and nothing of
+// it throws: its parts draw nothing, in the Studio and anywhere else.
+test('a saved baggage office screen draws nothing of its own and throws nowhere', () => {
+  const layout = { x: 2, y: 21, w: 44, h: 60 };
+  const saved = Schema.normalizeDocument({ schema: 'orion.airport-display-studio', schemaVersion: 1, id: 'ramp', name: 'Ramp', family: 'baggage', canvas: { width: 2560, height: 1080 },
+    modules: ['ramp-milestones', 'transfer-bags', 'belt-health', 'passenger-preview'].map((type, i) => ({ id: 'm' + i, type, enabled: true, order: i, props: {}, layout })) });
+  for (const scene of saved.scenes) for (const editing of [false, true]) for (const language of NINE) {
+    const given = context({ family: 'baggage', canvas: saved.canvas, scene: scene.id, editing, language, nowMs: 0 });
+    const html = Render.canvasHTML(saved, given);
+    assert.deepEqual([...html.matchAll(/data-module-type="([^"]+)" style="[^"]*"><\/div>/g)].map((m) => m[1]), ['ramp-milestones', 'transfer-bags', 'belt-health', 'passenger-preview']);
+    assert.equal(Render.evaluateStateRules(saved, given), 'delay');
+    assert.deepEqual(Object.keys(Render.partsSince({}, saved, scene.id, 5)), ['m0', 'm1', 'm2', 'm3']);
+  }
+  for (const word of ['Ramp milestones', 'BELT HEALTH', 'ops-panel']) for (const file of ['js/studio-render.js', 'css/studio-modules.css', 'js/studio-schema.js']) assert.ok(!read('fids-current/' + file).includes(word), file + ': ' + word);
 });
 
 test('time-window rules match daily windows, including overnight wrap', () => {
@@ -378,7 +398,7 @@ function desk(props, overrides) {
 // design goes on a TV; the airport or the TV can have others afterwards.
 test('a screen in languages its words do not have: the words are shown in the ones they have, marked as such, and no place is empty', () => {
   const said = { en: 'Keep left!', fr: 'Serrez à gauche!' }, only = { ar: 'ابق على اليسار!' };
-  const kinds = [['fids', 'text', ['text']], ['fids', 'advertisement', ['headline', 'body']], ['fids', 'airport-header', ['title', 'brandName']], ['fids', 'weather', ['ticker']], ['gids', 'boarding-state', ['body']], ['baggage', 'oversize-message', ['title', 'body']]];
+  const kinds = [['fids', 'text', ['text']], ['fids', 'advertisement', ['headline', 'body']], ['fids', 'airport-header', ['title', 'brandName']], ['fids', 'weather', ['ticker']], ['gids', 'boarding-state', ['body']], ['bids', 'oversize-message', ['title', 'body']]];
   const drawn = (family, type, props, over) => Render.moduleContent({ id: 'w', type, props }, context(Object.assign({ family, strictWords: true }, over)));
   for (const [family, type, keys] of kinds) {
     const own = (words) => Object.fromEntries(keys.map((key) => [key, words]));
@@ -568,7 +588,7 @@ test('Surface is behind words and a clock too, and is offered only for the parts
     assert.ok(Render.takesSurface(type), type);
     assert.notEqual(draw('solid'), draw(''), type + ' is drawn with it');
   }
-  for (const type of ['airport-header', 'ramp-milestones', 'box', 'image', 'weather']) assert.ok(!Render.takesSurface(type), type);
+  for (const type of ['airport-header', 'advertisement', 'box', 'image', 'weather']) assert.ok(!Render.takesSurface(type), type);
 });
 
 test('a French screen writes the airport in French, from the store of the boards; a name of its own stays', () => {

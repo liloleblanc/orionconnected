@@ -5,11 +5,9 @@
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Orion Airport Display Studio</title>
-  <link rel="stylesheet" href="../css/studio.css?v=11">
-  <link rel="stylesheet" href="../css/studio-modules.css?v=8">
-  <link rel="stylesheet" href="../css/studio-sections.css?v=10">
-  <link rel="stylesheet" href="../css/studio-pilot.css?v=2">
-  <link rel="stylesheet" href="../css/studio-canvas.css?v=9">
+  <link rel="stylesheet" href="../css/studio.css?v=24284">
+  <link rel="stylesheet" href="../css/studio-modules.css?v=24284">
+  <link rel="stylesheet" href="../css/studio-canvas.css?v=24284">
 </head>
 <body>
   <!-- v24278: what the page opens on: what to make, and the designs there are -->
@@ -22,7 +20,11 @@
     <main class="easy-page">
       <h1 id="easyStartTitle" tabindex="-1">What do you want to make?</h1>
       <div class="easy-kinds" id="easyKinds"></div>
-      <p class="easy-line easy-empty"><button type="button" class="easy-link" id="easyBlank">Or start with an empty screen</button></p>
+      <!-- two more ways to begin, in a smaller row -->
+      <div class="easy-slims">
+        <button type="button" class="easy-kind easy-slim" id="easyEmergency"></button>
+        <button type="button" class="easy-kind easy-slim" id="easyBlank">Empty screen</button>
+      </div>
       <h2>Your designs</h2>
       <div id="easyDesigns"></div>
     </main>
@@ -30,7 +32,6 @@
 
   <div class="studio-app" id="studioApp" hidden>
 
-    <!-- the simple view's one bar; the full view has the bars below -->
     <header class="easy-bar">
       <button type="button" class="easy-link" id="easyHome">← All screens</button>
       <label class="easy-name"><input id="easyName" maxlength="80" aria-label="Name of this screen" title="Click to change the name" spellcheck="false"></label>
@@ -45,97 +46,20 @@
       <p class="easy-line" id="easyBehind" role="status" style="flex:1 0 100%;order:9" hidden><span id="easyBehindText"></span> <button type="button" class="easy-link" id="easyBehindGo"></button></p>
     </header>
 
-    <header class="studio-topbar">
-      <button type="button" class="easy-button" id="studioSimple">← Simple view</button>
-      <a class="studio-brand" href="../index.html" aria-label="Return to Orion Connected">
-        <span class="studio-orbit" aria-hidden="true"></span>
-        <span>ORION <b>DISPLAY STUDIO</b></span>
-      </a>
-      <nav class="studio-nav" aria-label="Studio sections">
-        <button class="rail-item is-active" data-section="studio">Studio</button>
-        <button class="rail-item" data-section="templates">Templates</button>
-        <button class="rail-item" data-section="assets">Assets</button>
-        <button class="rail-item" data-section="displays">Displays</button>
-        <button class="rail-item" data-section="live">Live</button>
-      </nav>
-      <div class="studio-document">
-        <small>DISPLAY DOCUMENT</small>
-        <input id="studioName" aria-label="Display document name">
-      </div>
-    </header>
-
-    <div class="studio-toolbar" role="toolbar" aria-label="Designer tools">
-      <button class="tool" id="studioAddScene"><i>＋</i><span>Add state</span></button>
-      <span class="tool-sep"></span>
-      <button class="tool" id="studioUndo" disabled><i>↶</i><span>Undo</span></button>
-      <button class="tool" id="studioRedo" disabled><i>↷</i><span>Redo</span></button>
-      <span class="tool-sep"></span>
-      <button class="tool" id="studioPreview"><i>▶</i><span>Preview</span></button>
-      <span class="tool-sep"></span>
-      <button class="tool" data-add-block="text"><i>T</i><span>Text</span></button>
-      <button class="tool" data-add-block="box"><i>▬</i><span>Box</span></button>
-      <button class="tool" data-add-block="image"><i>▣</i><span>Media</span></button>
-      <button class="tool" data-add-block="clock"><i>◔</i><span>Clock</span></button>
-      <button class="tool" id="studioAddModule"><i>⊞</i><span>Modules</span></button>
-      <button class="tool" id="studioFlights"><i>✈</i><span>Flights</span></button>
-      <span class="tool-sep"></span>
-      <button class="tool" id="studioForward"><i>⤒</i><span>Forward</span></button>
-      <button class="tool" id="studioBackward"><i>⤓</i><span>Backward</span></button>
-      <button class="tool" id="studioDelete"><i>✕</i><span>Delete</span></button>
-      <span class="tool-sep"></span>
-      <button class="tool" id="studioRules"><i>⚡</i><span>Rules</span></button>
-    </div>
-
     <div class="studio-workspace">
-      <aside class="studio-states" aria-label="Template states">
-        <div class="states-heading"><strong>States</strong><span class="scene-hint" id="studioSceneHint"></span></div>
-        <div class="scene-list" id="studioScenes"></div>
-      </aside>
-
       <main class="studio-main">
-        <div class="canvas-toolbar">
-          <div><i></i><strong id="studioFamilyTitle">Flight information</strong><span id="studioFormat">1920 × 1080</span></div>
-          <div class="family-tabs" id="studioFamilies"></div>
-        </div>
         <section class="canvas-area">
           <div class="display-canvas" id="studioCanvas"></div>
           <!-- a design on the real board: the board itself, in a frame -->
           <div class="board-stage" id="boardStage" hidden></div>
+          <!-- which look is being changed, and the language to look at -->
+          <div class="easy-under-picture" id="easyUnder" hidden></div>
           <p class="easy-example">Example flights. The TV shows the real ones.</p>
         </section>
-        <section class="studio-section-view" id="studioSectionView" hidden></section>
       </main>
-
-      <aside class="studio-inspector">
-        <div class="selected-module"><span class="module-code" id="studioSelectedCode">FT</span><div><small>SELECTED MODULE</small><strong id="studioSelectedLabel">Departures table</strong></div></div>
-        <div class="inspector-tabs" id="studioInspectorTabs"><button data-tab="build">Build</button><button class="is-active" data-tab="design">Design</button><button data-tab="data">Data</button><button data-tab="languages">Lang</button><button data-tab="motion">Motion</button></div>
-        <div id="studioBuildPane" hidden>
-          <div class="library-tabs" role="tablist"><button class="is-active" data-library-tab="modules">Modules</button><button data-library-tab="blocks">Blocks</button><button data-library-tab="layers">Layers</button></div>
-          <label class="search-field"><span>⌕</span><input id="studioSearch" placeholder="Search here" aria-label="Search the modules and blocks"></label>
-          <div class="module-list" id="studioModules"></div>
-          <button class="create-module" id="studioAddHere"><span>＋</span><strong>Add to this display</strong></button>
-        </div>
-        <div id="studioInspectorBody"></div>
-      </aside>
 
       <aside class="easy-panel" id="easyPanel" aria-label="Change the screen"></aside>
     </div>
-
-    <footer class="studio-bottombar">
-      <button type="button" class="exit-designer" id="studioExit">← All screens</button>
-      <span class="data-status is-preview" id="studioDataStatus"><i></i><span>Preview data</span></span>
-      <span class="bottom-meta" id="studioSiteStatus">9 languages · YQM</span>
-      <span class="bottom-meta" id="studioAutosave">Autosaved just now</span>
-      <div class="bottom-tools">
-        <button id="studioZoomOut" title="Zoom out">−</button><span id="studioZoomLabel">—</span><button id="studioZoomIn" title="Zoom in">＋</button>
-        <button id="studioGrid" class="is-active">Grid</button><button id="studioSafe">Safe area</button>
-        <label>Snap <select id="studioSnap" title="Snap step while dragging"><option value="0.5%">0.5 %</option><option value="off">Off</option><option value="5">5 px</option><option value="10">10 px</option><option value="20">20 px</option><option value="50">50 px</option></select></label>
-        <label>State <select id="studioState"><option value="default">Default</option></select></label>
-      </div>
-      <button class="button button-secondary studio-cloud" id="studioCloud" type="button">Sign in</button>
-      <span class="studio-save-state" id="studioSaveState">Draft</span>
-      <button class="button button-primary" id="studioPublish">Save &amp; publish</button>
-    </footer>
   </div>
 
   <!-- the window of the easy way: one question at a time -->
@@ -152,22 +76,22 @@
   <div class="studio-toast" id="studioToast" role="status"></div>
 
   <!-- the one store for passenger words: a screen speaks the language it shows -->
-  <script src="../js/board-strings.js?v=24283"></script>
-  <script src="../js/studio-airports.js?v=24283"></script>
+  <script src="../js/board-strings.js?v=24284"></script>
+  <script src="../js/studio-airports.js?v=24284"></script>
   <!-- the example flights of the previews: the airport's own airlines, cities and gates (a TV never loads them) -->
-  <script src="../js/studio-examples.js?v=24283"></script>
-  <script src="../js/studio-data.js?v=24283"></script>
-  <script src="../js/studio-schema.js?v=11"></script>
+  <script src="../js/studio-examples.js?v=24284"></script>
+  <script src="../js/studio-data.js?v=24284"></script>
+  <script src="../js/studio-schema.js?v=24284"></script>
   <!-- the tables of the boards (fids-core.js AIRLINE_NAME and the art of its rows): a Studio row names its airline as the boards do -->
-  <script src="../js/shared-names.js?v=24283"></script>
+  <script src="../js/shared-names.js?v=24284"></script>
   <!-- the places of the boards (fids-core.js COORDS), for the example weather of the airport -->
-  <script src="../js/airport-coords.js?v=24283"></script>
-  <script src="../js/airport-colours.js?v=24283"></script>
-  <script src="../js/studio-render.js?v=24283"></script>
+  <script src="../js/airport-coords.js?v=24284"></script>
+  <script src="../js/airport-colours.js?v=24284"></script>
+  <script src="../js/studio-render.js?v=24284"></script>
   <!-- the editor of the designs on the real boards -->
-  <script src="../js/studio-board.js?v=24283"></script>
+  <script src="../js/studio-board.js?v=24284"></script>
   <!-- the sign-in of the boards: designs are saved for the airport (v24254) -->
-  <script src="../js/auth.js?v=24283"></script>
-  <script src="../js/studio.js?v=24283"></script>
+  <script src="../js/auth.js?v=24284"></script>
+  <script src="../js/studio.js?v=24284"></script>
 </body>
 </html>

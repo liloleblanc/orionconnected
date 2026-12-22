@@ -55,10 +55,11 @@ test('all display entry points load the date-context helper before core', () => 
     }
   }
   // v23925 — and every other page that loads the shared router: the companion
-  // app (which reads the router's new 'final' word) and the studio editor and
-  // player (studio-data.js reads it too). A router change that left one of
-  // them on a cached old copy would print the old words there.
-  for (const file of ['app.html', 'js/studio.js', 'js/studio-player.js']) {
+  // app (which reads the router's new 'final' word) and the studio player
+  // (studio-data.js reads it too). A router change that left one of them on a
+  // cached old copy would print the old words there. (The studio editor shows
+  // example flights and has no router: tests/studio-easy.test.js.)
+  for (const file of ['app.html', 'js/studio-player.js']) {
     const src = fs.readFileSync(path.join(root, file), 'utf8');
     const all = src.match(/feed-router\.js\?v=(\d+)/g) || [];
     assert.ok(all.length > 0, `${file} must load feed-router.js with a cache buster`);
