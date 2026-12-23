@@ -506,37 +506,32 @@ test('a turned gate reads its boxes, stylesheets and media checks as on a tall s
   assert.match(over, /html\.fids-rot270 body\.fids-feed-notice-fixed-on #baggageView \{\s*height: calc\(100vw - var\(--ffn-h, 46px\)\) !important;/);
 });
 
-/** gids-layout.js on a stubbed window. */
+/** gids-layout.js on a stubbed window, with what this browser may still hold for the old menu. */
 function blocks(choice, keptHere) {
-  const win = {
-    fidsScreenChoices: { blocks: () => choice },
-    fidsDeviceValue: () => keptHere || null, fidsCanEdit: () => true, fidsDeviceMark() {},
-    saved: null
+  const win = { fidsScreenChoices: { blocks: () => choice } };
+  const localStorage = {
+    getItem: (k) => (k === 'fids_gids_blocks' ? keptHere || null : null),
+    setItem() { throw new Error('the blocks write nothing to this browser'); }, removeItem() {}
   };
-  const localStorage = { setItem: (k, v) => { win.saved = v; }, removeItem() {} };
   new Function('window', 'localStorage', BLOCKS)(win, localStorage);
   return win;
 }
 
-test('a gate TV leaves out the blocks its line leaves out, in the order this browser keeps', () => {
+// v24285 — the blocks the old menu kept in one browser (fids_gids_blocks) are
+// read by no board: the line of the TV, else the usual three in their order.
+test('a gate TV leaves out the blocks its line leaves out, in the order of its line, else the usual order; what this browser kept is not read', () => {
   const parts = { aircraft: 'A', media: 'M', map: 'P' };
   assert.equal(blocks(null).GIDSBlocks.assemble(parts), 'AMP');
-  const off = blocks({ aircraft: true, media: true, map: false });
-  assert.equal(off.GIDSBlocks.assemble(parts), 'AM');
-  assert.equal(off.GIDSBlocks.fromScreen(), true);
+  assert.equal(blocks({ aircraft: true, media: true, map: false }).GIDSBlocks.assemble(parts), 'AM');
   const order = JSON.stringify({ order: ['map', 'media', 'aircraft'], enabled: { aircraft: true, media: false, map: true } });
-  assert.equal(blocks(null, order).GIDSBlocks.assemble(parts), 'PA', 'the old menu, as before');
-  assert.equal(blocks({ aircraft: true, media: true, map: false }, order).GIDSBlocks.assemble(parts), 'MA', 'the line over the old menu, its order kept');
+  assert.equal(blocks(null, order).GIDSBlocks.assemble(parts), 'AMP', 'the copy of the old menu: not read');
+  assert.equal(blocks({ aircraft: true, media: true, map: false }, order).GIDSBlocks.assemble(parts), 'AM', 'the line, in the usual order');
+  assert.equal(blocks({ aircraft: true, media: true, map: true, order: ['map', 'media', 'aircraft'] }, order).GIDSBlocks.assemble(parts), 'PMA', 'the order of the line');
   assert.equal(blocks({ aircraft: false, media: false, map: false }).GIDSBlocks.assemble(parts), 'AMP', 'never an empty gate');
-  // a save from the old menu keeps what this browser had, not the line's
-  const w = blocks({ aircraft: false, media: true, map: true }, order);
-  w.GIDSBlocks.set({ order: ['aircraft', 'media', 'map'] });
-  assert.deepEqual(JSON.parse(w.saved).enabled, { aircraft: true, media: false, map: true });
-  // and the old menu says where they are set, with its tick boxes switched off
-  const from = MENU.indexOf('(function _cuGidsBlocksUI()');
-  const ui = MENU.slice(from, MENU.indexOf('\n})();', from));
-  assert.match(ui, /fromScreen\(\)[\s\S]*its gate blocks are set on its line there[\s\S]*listed \? ' disabled' : ''/);
-  assert.match(ui, /cuToggleGidsBlock = function \(name\) \{\s*if \(!window\.GIDSBlocks\) return;\s*if \(typeof window\.GIDSBlocks\.fromScreen === 'function' && window\.GIDSBlocks\.fromScreen\(\)\) return;/);
+  // nothing of the old menu is left to write them
+  const w = blocks(null).GIDSBlocks;
+  for (const k of ['set', 'reset', 'fromScreen', 'orderFromScreen']) assert.equal(w[k], undefined, k);
+  assert.doesNotMatch(MENU, /_cuGidsBlocksUI|cuToggleGidsBlock|cuMoveGidsBlock/);
 });
 
 /** _fidsScreenChoicesTake, run with the real helper of a TV that started with `start`. */

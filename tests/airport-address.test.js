@@ -52,26 +52,21 @@ test('the old backdrop is the airport choice only: classic in the cloud config, 
   for (const cfg of [null, undefined, {}, { floor: '' }, { floor: 'earth' }, { floor: 'Classic' }, { floor: 'old' }]) {
     assert.equal(box.f(cfg), '', JSON.stringify(cfg));
   }
-  // read from the KV copy itself, never getAirportConfig (whose per-browser
-  // fids_airport_override_ would win) and never _pref (the device copy)
+  // read from the KV copy itself, never getAirportConfig and never _pref
+  // (v24285: neither reads a copy of one browser any more)
   const fn = liftCore('function _fidsAirportFloor(code)');
   assert.match(fn, /_airportConfigCache\[norm\]/);
   assert.doesNotMatch(fn, /getAirportConfig|_pref|localStorage/);
   assert.doesNotMatch(CORE, /_pref\('floor'\)/);
 });
 
-test('a device copy of the floor is read by nothing, and Customize has no floor control: the settings page does', () => {
-  // v24260 — the copy of one browser (fidsDeviceLook) hands over no floor any
-  // more, signed in or not, so nothing has to take it out of the store
-  const box = {
-    document: { body: { dataset: { page: '' } } }, JSON,
-    localStorage: { getItem: () => JSON.stringify({ savedAt: 5, floor: 'classic', logoPosition: 'right' }) },
-    fidsSignedIn: () => true
-  };
-  vm.runInNewContext(liftCore('function fidsDeviceLook(iata)') + '\nthis.f = fidsDeviceLook;', box);
-  assert.deepEqual(JSON.parse(JSON.stringify(box.f('YYG'))), { savedAt: 5, logoPosition: 'right' });
+test('a device copy of the floor is read by nothing, and the board menu has no floor control: the settings page does', () => {
+  // v24285 — no copy of one browser is read at all (fidsDeviceLook is gone
+  // with the old menu); the floor is the airport record only
+  assert.doesNotMatch(CORE, /function fidsDeviceLook\(/, 'no reader of the copy of one browser');
+  assert.doesNotMatch(CORE, /fids_customize_' \+/, 'nor any read of it');
   const MENU_HTML = noHtmlComments(rd('menu.html'));
-  assert.doesNotMatch(MENU_HTML, /cuFloor/, 'no control in the old menu');
+  assert.doesNotMatch(MENU_HTML, /cuFloor/, 'no control in the board menu');
   assert.doesNotMatch(MENU, /cuFloor|\bfloor\b\s*[:=]/, 'and nothing of it in menu.js');
   const PAGE = fs.readFileSync(path.join(ROOT, 'settings-site', 'public', 'settings.js'), 'utf8');
   assert.match(PAGE, /simpleCard\(\{ key: 'floor', title: 'Bottom of the board', field: 'floor', options: FLOORS/);

@@ -210,9 +210,10 @@ test('the menu: a visitor button only at an airport with a screen, and its own a
   assert.ok(MENU.includes("var tHas = !!(window.FIDS_TRAFFIC_AIRPORTS || {})[tAp];"));
   assert.ok(MENU.includes("var tBtn = document.getElementById('mbarTraffic');"));
   assert.ok(MENU.includes("if (tBtn) tBtn.style.display = tHas ? '' : 'none';"));
-  assert.ok(MENU.includes("BoardStrings.bs('trafficTitle'"), 'the console label is the store word');
+  // v24285 — the console and its label of the screen shown are gone
+  assert.ok(!MENU.includes('menuDisplayLabel'), 'no console label');
   assert.ok(MENU.includes("var targetMap = { main: 'fids', gate: 'gids', baggage: 'bids', traffic: 'traffic' };"));
-  assert.ok(MENU.includes("if (currentPage === 'traffic' && target === 'traffic') {"));
+  assert.ok(MENU.includes("if (currentPage === 'traffic' && target === 'traffic') return;"));
   assert.ok(MENU.includes('_menuBoardUrl(ap, target, { mode: mode })'));
   const BAR = rd('js/menubar.js');
   assert.ok(BAR.includes("if (document.body.getAttribute('data-page') !== 'traffic') {"));

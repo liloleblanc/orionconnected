@@ -178,16 +178,14 @@ function settingsFn(sig) {
   return SETTINGS.slice(at, SETTINGS.indexOf('\n  }\n', at) + 4);
 }
 
-test('the old menu holds no dry dock panel, and the Airport tab says where it went', () => {
-  const at = MENU_HTML.indexOf('<div id="smTab_airport"');
-  const end = MENU_HTML.indexOf('<div id="smTab_media"', at);
-  assert.ok(at > 0 && end > at, 'the airport pane must be readable');
-  const pane = MENU_HTML.slice(at, end);
-  assert.doesNotMatch(pane, /id="ddList"|id="ddCode"|ddDock\(\)|ddUndock\(/, 'no dock list or buttons');
-  assert.match(pane, /href="https:\/\/settings\.orionconnected\.com\/#airport"[^>]*>Airport<\/a>: the airport name, the airport logo and dry dock\./);
+test('the board menu holds no dry dock panel and no Airport tab: the settings page has the dock', () => {
+  // v24285 — the Airport tab of the old menu is gone with its words
+  assert.equal(MENU_HTML.indexOf('id="smTab_airport"'), -1, 'no Airport tab');
+  assert.doesNotMatch(MENU_HTML, /id="ddList"|id="ddCode"|ddDock\(\)|ddUndock\(/, 'no dock list or buttons');
   for (const gone of ['async function _ddSave', 'async function ddLoad', 'function ddDock(', 'function ddUndock(', '// DRY DOCK (v23797)', "'/api/dry-dock'"]) {
     assert.equal(MENU_JS.indexOf(gone), -1, gone + ' is gone from menu.js');
   }
+  assert.ok(SETTINGS.indexOf('function dockCard() {') >= 0, 'the settings page has the dock');
 });
 
 test('the settings page dock: Admins only write, and a refused write is reported, not faked', () => {

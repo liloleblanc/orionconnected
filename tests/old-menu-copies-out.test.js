@@ -23,6 +23,11 @@
 // And the two board changes that go with them: the airline logo overrides
 // are read again every 5 minutes, and the airport logo of one browser
 // (fids_airport_logo_IATA) is read by no board.
+// v24285 — the board menu keeps only what works and is needed: the console
+// with its Airport tab, Customize, the Users and Media links and Options is
+// gone, and so are the lines that said where each copy went. The Settings
+// page link, first in the bar, is the way to all of it. The airline logo
+// overrides moved to the settings page (the window of a logo of the library).
 // ═══════════════════════════════════════════════════════════════════════════
 
 const test = require('node:test');
@@ -39,7 +44,6 @@ const MENU = read('fids-current', 'js', 'menu.js');
 const BAR = read('fids-current', 'js', 'menubar.js');
 const CORE = read('fids-current', 'js', 'fids-core.js');
 const TRAFFIC = read('fids-current', 'js', 'traffic.js');
-const ROLES = read('fids-current', 'js', 'editor-roles.js');
 const SETTINGS_HERE = read('settings-site', 'public', 'settings.js');
 
 // HTML comments are stripped until none is left (a marker split around a
@@ -149,19 +153,14 @@ const SETTINGS_COPIES = [
   }
 ];
 
-test('the old menu: every copy of the settings page is gone, and a line says where it went', () => {
+test('the old menu: every copy of the settings page is gone, with the Airport tab and its lines', () => {
   for (const c of SETTINGS_COPIES) {
     for (const re of c.gone) assert.doesNotMatch(HTML, re, c.what + ': gone from menu.html');
     for (const s of c.goneJs) assert.equal(MENU_CODE.indexOf(s), -1, c.what + ': ' + s + ' gone from menu.js');
-    assert.match(HTML, c.pointer, c.what + ': the line that says where it went');
   }
-  // the box of lines at the top of the Airport tab, staff only like the tab
-  const tab = HTML.slice(HTML.indexOf('<div id="smTab_airport"'), HTML.indexOf('<div id="smTab_media"'));
-  assert.match(tab, /^<div id="smTab_airport" class="sm-tab-content" data-operator>/);
-  assert.match(tab, /<div class="sm-label"[^>]*>Moved to the settings page<\/div>\s*<div id="acMoved"/);
-  for (const a of tab.matchAll(/<a href="https:\/\/settings\.orionconnected\.com\/[^"]*"([^>]*)>/g)) {
-    assert.match(a[1], /target="_blank" rel="noopener noreferrer"/, 'a new tab, no opener');
-  }
+  // v24285 — no tab and no line of it: the Settings page link of the bar, in a new tab
+  assert.doesNotMatch(HTML, /smTab_airport|acMoved|class="sm-moved"|settings\.orionconnected\.com/);
+  assert.match(BAR, /settingsPage\.target = '_blank';\s*settingsPage\.rel = 'noopener noreferrer';/);
 });
 
 for (const [name, src] of [['this tree', SETTINGS_HERE], ['the live copy (' + LIVE_COMMIT + ')', SETTINGS_LIVE]]) {
@@ -183,29 +182,21 @@ for (const [name, src] of [['this tree', SETTINGS_HERE], ['the live copy (' + LI
   });
 }
 
-test('the old menu gave those copies to Admins only, from the token', () => {
-  const sync = lift(MENU, '_menuSyncAdminTabs');
-  assert.match(sync, /\['smTabAirport', 'smMediaMoved', 'smTabMedia', 'smUsersMoved', 'smSectionAdmin'\]/);
+test('the old menu gave those copies to Admins only, from the token; no tab waits on that check now', () => {
   assert.match(lift(MENU, '_menuIsAdmin'), /fidsSignedInRole\(\) === 'admin'/);
-  // the airport logo of one browser sat under Logos, a look-adv part of Customize
-  assert.match(ROLES, /'look-adv':\s+RANK\.operator/);
+  assert.doesNotMatch(MENU_CODE, /_menuSyncAdminTabs|smTabAirport|smUsersMoved|smMediaMoved|smSectionAdmin/);
 });
 
-// ── the Users tab: a link to People ─────────────────────────────────────────
-test('Users is a link to People on the settings page, in the rail and in the bar, for Admins', () => {
-  assert.match(HTML, /<a class="sm-tab sm-tab-admin" id="smUsersMoved" data-operator href="https:\/\/settings\.orionconnected\.com\/#people" target="_blank" rel="noopener noreferrer"[^>]*style="display:none;[^"]*">Users ↗<\/a>/);
-  assert.match(BAR, /\{ title: 'Users',\s+tab: 'mbarUsersMoved', gateBtn: 'smUsersMoved', href: SETTINGS_PAGE \+ '#people' \}/);
-  const link = BAR.slice(BAR.indexOf('function movedLink(s) {'), BAR.indexOf('function buildSections() {'));
-  assert.match(link, /a\.target = '_blank';\s*a\.rel = 'noopener noreferrer';/);
-  assert.doesNotMatch(link, /VISITOR|mbar-visitor/, 'a staff part of the bar');
-  assert.match(BAR, /made\[s\.tab\]\.root\.style\.display = 'none'; \/\/ until the gate says visible/, 'hidden until the Admin check shows it');
+// ── the Users tab: People on the settings page ──────────────────────────────
+test('no Users link on a board: People is on the settings page, which the first link of the bar opens', () => {
+  for (const src of [HTML, MENU_CODE, BAR_CODE]) assert.doesNotMatch(src, /smUsersMoved|mbarUsersMoved|movedLink|#people/);
+  assert.match(BAR, /var SETTINGS_PAGE = 'https:\/\/settings\.orionconnected\.com\/';/);
 });
 
 // ── Board, Display and Options: copies of the board ─────────────────────────
 test('Board: the display-type pills and the second gate list are gone; Display in the bar has each job, for everyone', () => {
   assert.doesNotMatch(HTML, /id="smDisplay_(main|gate|baggage|traffic)"|id="menuSubScreen"|id="smSubScreenWrap"/);
   assert.doesNotMatch(MENU_CODE, /function menuChangeSubScreen\(|smDisplay_|menuSubScreen/);
-  assert.match(HTML, /<div data-operator[^>]*>Screen type, gate or carousel, and Air traffic: <b>Display<\/b>, in the bar\.<\/div>/);
   // the visitor Display: the screen type, the gate or belt, Air traffic
   assert.match(BAR, /move\('screenTypeSel', gDisplay\.panel, 'Screen type', true, 'barScreenType'\);/);
   assert.match(BAR, /move\('subScreenSel', gDisplay\.panel, '', true\);/);
@@ -216,58 +207,32 @@ test('Board: the display-type pills and the second gate list are gone; Display i
   assert.match(CORE, /onchange="changeScreenType\(this\.value\)"|getElementById\('screenTypeSel'\)/);
 });
 
-test('Display: Font and the Background squares are gone; Customize has the second for Managers and Admins, the settings page the first', () => {
-  assert.doesNotMatch(BAR_CODE, /move\('ctrlBgGroup'|'Font'|cuFontSelect/);
-  // v24260 — the font left Customize too (tests/old-customize-look-moves.test.js)
-  assert.match(BAR, /note\(gDisplay\.panel, 'Font: the ', ' \(Look\)\. Background: Customize \(Managers and Admins\)\.'\);/);
+test('Display: Font and the Background squares are gone, and so is the Background of Customize; the board follows its TV line', () => {
+  assert.doesNotMatch(BAR_CODE, /move\('ctrlBgGroup'|'Font'|cuFontSelect|note\(/);
   for (const f of ['fids.html', 'gids.html', 'bids.html', 'traffic.html']) assert.doesNotMatch(read('fids-current', f), /id="ctrlBgGroup"/, f);
-  assert.doesNotMatch(noComments(CORE), /ctrlBgGroup|ctrl-bg-btn/);
+  assert.doesNotMatch(noComments(CORE), /ctrlBgGroup|ctrl-bg-btn|function setGateBgMode\(|fids_gate_bg_mode/);
   assert.doesNotMatch(noComments(read('fids-current', 'css', 'fids.css')), /\.ctrl-bg-(group|btn)/);
-  // Customize keeps Background in display-opts, Manager and up; the squares of
-  // the bar did nothing for anyone else (setGateBgMode returns unless fidsCanEdit)
-  const section = (id) => {
-    const at = HTML.indexOf('id="' + id + '"');
-    assert.ok(at > 0, id);
-    const label = HTML.lastIndexOf('<div class="sm-label" data-sec="', at);
-    return /data-sec="([a-z-]+)"/.exec(HTML.slice(label, label + 60))[1];
-  };
-  for (const id of ['smBg_photo', 'smBg_airline', 'smBg_custom', 'smBgManage']) assert.equal(section(id), 'display-opts', id);
-  assert.match(ROLES, /'display-opts':\s+RANK\.operator/);
-  assert.match(lift(CORE, 'setGateBgMode'), /if \(!fidsCanEdit\(\)\) return;/);
+  assert.doesNotMatch(HTML, /smBg_(photo|airline|custom)|smBgManage/);
 });
 
-test('Options: Quick theme and Custom colours are gone, and a line says where the theme is; a narrow screen keeps its way to the console', () => {
-  assert.doesNotMatch(BAR_CODE, /Quick theme|Custom colours|cuThemeSelect|mbar-theme/);
-  assert.match(BAR, /note\(gOptions\.panel, 'Theme: the ', ' \(Look\)\.'\);/);
-  // at 700 px and under no staff section is in the bar: the Customize link of
-  // Options opens the console there, and steps aside where Customize is built
-  assert.match(BAR, /var custLink = link\(gOptions\.panel, 'Customize', function \(\) \{/);
-  assert.match(BAR, /window\.openOverlayMenu\(\);\s*if \(typeof window\.smSwitchTab === 'function'\) \{ try \{ window\.smSwitchTab\('customize'\); \}/);
-  assert.match(BAR, /if \(made\['smTab_customize'\]\) custLink\.style\.display = 'none';/);
-  // and it is the one way: nothing else opens the console on a phone
-  const opens = [];
+test('Options is gone, with Quick theme, Custom colours and its way to the console', () => {
+  assert.doesNotMatch(BAR_CODE, /Quick theme|Custom colours|cuThemeSelect|mbar-theme|gOptions|'Options'|custLink/);
   for (const f of ['js/menu.js', 'js/menubar.js', 'js/fids-core.js']) {
-    for (const m of noComments(read('fids-current', f)).matchAll(/openOverlayMenu\(\)/g)) opens.push(f + '@' + m.index);
+    assert.doesNotMatch(noComments(read('fids-current', f)), /openOverlayMenu|smSwitchTab|id="overlayMenu"/, f);
   }
-  assert.ok(opens.some((x) => x.startsWith('js/menubar.js')), 'the bar opens it');
 });
 
 // ── the airline logo overrides: kept, read again every 5 minutes ────────────
-test('the airline logo overrides stay in the Airport tab, labelled gate screens only', () => {
-  const tab = HTML.slice(HTML.indexOf('<div id="smTab_airport"'), HTML.indexOf('<div id="smTab_media"'));
-  assert.match(tab, /Airline Logo Overrides <span[^>]*>\(gate screens only\)<\/span>/);
-  assert.match(tab, /The departures, arrivals and baggage rows keep the airline's own logo\. Gate screens take a change within 5 minutes\./);
-  // it says where an override shows, and that art made for an airline comes first, as the gate does
-  assert.match(tab, /on its gate screens, where they draw its ordinary logo file: the banner of an airline with no banner art of its own, and the picture behind the gate \(Background, Airline\)\. Art made for an airline's banner or background stays\./);
+test('the airline logo overrides are set on the settings page; the gate screens draw them as before', () => {
+  for (const fn of ['acLoadOverrideList', 'acPickAirlineOverrideFromLibrary', 'acDeleteAirlineOverride']) {
+    assert.equal(MENU.includes('function ' + fn + '('), false, fn + ' is gone from the board');
+  }
+  assert.doesNotMatch(HTML, /acOverrideList|Airline Logo Overrides/);
+  assert.match(SETTINGS_HERE, /\/api\/airline-override\//, 'the settings page reads and writes them');
   assert.match(lift(CORE, 'airlineWatermarkUrl'), /return WATERMARK_OVERRIDE\[code\] \|\| carrierLogoUrl\(code\);/, 'the background: its own art first');
   const gate = lift(CORE, 'uxgGateHtml');
   assert.match(gate, /if \(!_useOverrideFile && _lightLogo\) \{\s*[\s\S]{0,300}r1LogoSrc = /, 'the banner: art made for it replaces the file');
   assert.match(gate, /var r1LogoSrc = _bannerOverrideFile \|\| carrierLogoUrl\(_bannerBrandCode \|\| airlineCode\);/);
-  assert.match(tab, /onclick="acPickAirlineOverrideFromLibrary\(\)"/);
-  assert.match(tab, /id="acOverrideList"/);
-  for (const fn of ['acLoadOverrideList', 'acPickAirlineOverrideFromLibrary', 'acDeleteAirlineOverride']) {
-    assert.ok(MENU.includes('function ' + fn + '('), fn + ' stays');
-  }
   // the rows never read an override: only carrierLogoUrl does, for the gate
   const calls = [...noComments(CORE).matchAll(/getAirlineLogoOverride\(/g)].length;
   assert.equal(calls, 2, 'its definition and the one call in carrierLogoUrl');
@@ -401,63 +366,22 @@ test('no board reads the airport logo one browser kept; only the airport record 
   // the baggage and traffic bands take the logo the board resolved, nothing else
   assert.match(CORE, /try \{ _lg = window\._fidsResolvedAirportLogo \|\| ''; \} catch \(e\) \{\}/);
   assert.match(TRAFFIC, /try \{ lg = root\._fidsResolvedAirportLogo \|\| ''; \} catch \(e\) \{ lg = ''; \}/);
-  // the note to visitors no longer counts it as a difference of this browser
-  assert.doesNotMatch(noComments(lift(MENU, '_cuDeviceKeys')), /airport logo|fids_airport_logo_/);
+  // v24285 — and the note to visitors that counted the differences of this browser is gone
+  assert.doesNotMatch(MENU_CODE, /_cuDeviceKeys/);
 });
 
-// ── the lines that say where a part went: legible in either console ────────
-test('the where-it-went lines and the overrides note take the console colours, so they read in the light console of a phone', () => {
+// ── the lines that said where a part went: gone with the console ───────────
+test('no where-it-went line is left, and no style of the console', () => {
   const CSS = read('fids-current', 'css', 'menu.css');
-  const lines = [
-    ['Board', /<div data-operator class="sm-moved" style="([^"]*)">Screen type, gate or carousel, and Air traffic:/],
-    ['Theme', /<div class="sm-moved" style="([^"]*)">The theme, your own colours and the colour sets: the <a ([^>]*)>settings page<\/a>/],
-    ['Font', /<div class="sm-moved" style="([^"]*)">The font of every screen of the airport: the <a ([^>]*)>settings page<\/a>/],
-    ['Row size', /<div class="sm-moved" style="([^"]*)">The departures and arrivals boards: the <a ([^>]*)>settings page<\/a>/],
-    ['Logos', /<div class="sm-moved" style="([^"]*)">The airport logo: the <a ([^>]*)>settings page<\/a>/],
-    ['Airport tab', /<div id="acMoved" class="sm-field sm-moved" style="([^"]*)">/],
-    ['Overrides note', /<div class="sm-moved" style="([^"]*)">\s*Override an airline's logo only at this airport/]
-  ];
-  for (const [what, re] of lines) {
-    const m = HTML.match(re);
-    assert.ok(m, what + ': the line carries sm-moved');
-    assert.doesNotMatch(m[1], /(^|;)\s*color:/, what + ': no colour of its own');
-    if (m[2]) assert.doesNotMatch(m[2], /style=/, what + ': its link has no colour of its own');
-  }
-  const box = HTML.slice(HTML.indexOf('<div id="acMoved"'), HTML.indexOf('</div>\n', HTML.indexOf('who can sign in, and what they may do.</div>') + 10));
-  assert.doesNotMatch(box, /style="color:/, 'no link of the box carries its own colour');
-  // the bar dropdown (dark) keeps its grey and amber; the console takes its tokens
-  assert.match(CSS, /\.sm-moved \{ color: #9ca3af; \}\s*\.sm-moved a \{ color: #f0b429; \}\s*#overlayMenu \.sm-moved \{ color: var\(--console-text-3\); \}\s*#overlayMenu \.sm-moved a \{ color: var\(--console-accent-tx\); \}/);
-  // measured on the light console tokens (the first block of menu.css is light)
-  const tok = (name) => CSS.match(new RegExp('--' + name + ':\\s+(#[0-9a-f]{6});'))[1];
-  const lum = (h) => { const c = h.slice(1).match(/../g).map((x) => parseInt(x, 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4))); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
-  const ratio = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
-  // and the line under Current Airport, in the same Airport tab
-  assert.match(HTML, /<div class="sm-moved" style="font-size:11px;margin-top:4px;">Switch airport with Picker,/);
-  // the airport code under Current Airport: white in the bar, the console ink in the console
-  assert.match(HTML, /<span id="acAirportCode" style="font-size:18px;font-weight:600;letter-spacing:1px;">/);
-  assert.match(CSS, /#acAirportCode \{ color: #fff; \}\s*#overlayMenu #acAirportCode \{ color: var\(--console-text\); \}/);
-  for (const bg of [tok('console-bg-1'), tok('console-bg-2')]) {
-    assert.ok(ratio(tok('console-text-3'), bg) >= 4.2, 'the words on ' + bg + ': ' + ratio(tok('console-text-3'), bg).toFixed(2));
-    assert.ok(ratio(tok('console-accent-tx'), bg) >= 4.2, 'the links on ' + bg + ': ' + ratio(tok('console-accent-tx'), bg).toFixed(2));
-    assert.ok(ratio('#9ca3af', bg) < 2.5 && ratio('#f0b429', bg) < 2, 'what they had: about 2:1 and under');
-  }
+  assert.doesNotMatch(HTML, /sm-moved|acAirportCode|Current Airport/);
+  // the pills and fields of Board keep their tokens; the console, its rail and its lines are gone
+  assert.doesNotMatch(CSS, /\.sm-moved|#overlayMenu|#smUsersMoved|#acAirportCode|--console-accent-tx|--console-bg-/);
 });
 
-test('the Airport tab says to pick the airport on the settings page, which opens on the one last picked there', () => {
-  const box = HTML.slice(HTML.indexOf('<div id="acMoved"'), HTML.indexOf('<div class="sm-label">Current Airport</div>'));
-  assert.match(box, /<div>On the settings page, pick the airport at the top first\.<\/div>/);
-  // the live settings page: the airport finder is the first thing of its top bar, and it opens on the one kept
-  if (SETTINGS_LIVE) {
-    assert.match(SETTINGS_LIVE, /el\('header', \{ class: 'top' \},[\s\S]{0,200}finder\(\{\s*id: 'airport'/);
-    assert.match(SETTINGS_LIVE, /var kept = String\(root\.localStorage\.getItem\(AIRPORT_KEY\) \|\| ''\);/);
-  }
-});
-
-test('the Users link of the rail has its own icon, not a blank square', () => {
-  const CSS = read('fids-current', 'css', 'menu.css');
-  const rule = CSS.slice(CSS.indexOf('#smUsersMoved::before {'), CSS.indexOf('}', CSS.indexOf('#smUsersMoved::before {')));
-  assert.match(rule, /-webkit-mask-image: url\("data:image\/svg\+xml;utf8,<svg [^"]+<\/svg>"\);\s*mask-image: url\("data:image\/svg\+xml;utf8,<svg [^"]+<\/svg>"\);/);
-  assert.match(HTML, /<a class="sm-tab sm-tab-admin" id="smUsersMoved"/, 'it is a .sm-tab, whose ::before draws the icon');
+test('the settings page opens on the airport last picked there', (t) => {
+  if (!SETTINGS_LIVE) { t.skip('git does not hold ' + LIVE_COMMIT + ' here (a shallow checkout)'); return; }
+  assert.match(SETTINGS_LIVE, /el\('header', \{ class: 'top' \},[\s\S]{0,200}finder\(\{\s*id: 'airport'/);
+  assert.match(SETTINGS_LIVE, /var kept = String\(root\.localStorage\.getItem\(AIRPORT_KEY\) \|\| ''\);/);
 });
 
 test('screen.html sends the installer to Screens on the settings page', () => {

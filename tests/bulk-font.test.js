@@ -173,11 +173,12 @@ test('the cloud stamp moves past any copy a screen saved, even a stamp from the 
   const again = await w.call('POST', '/api/bulk-font', { font: 'cabinet', airports: ['ABC'] }, w.admin);
   assert.equal(again.json.results[0].from, 'cabinet');
   assert.ok(w.cfg('ABC').updatedAt > t);
-  // The board side of that rule: what a screen keeps of its own gives way to a
-  // newer stamp. A font is no such thing any more (v24260): the font of the
-  // airport is the only one a board reads.
-  assert.match(CORE, /\(\+_userCfg\.savedAt \|\| 0\) < \+_adminCfg\.updatedAt\)/);
-  assert.match(CORE, /var _own = \['logoPosition', 'logoSize'\]/);
+  // The board side of that rule: a font is no copy of a screen any more
+  // (v24260), and v24285 took the last copy a screen kept of its own (the
+  // logo position and the row size of the old menu): a board reads the
+  // record of the airport alone.
+  assert.doesNotMatch(CORE, /_userCfg|var _own = \['logoPosition', 'logoSize'\]/);
+  assert.match(CORE, /const _layout = _pref\('logoPosition'\)\n\s*\|\| \(_adminCfg && _adminCfg\.logo && _adminCfg\.logo\.position\)/);
 });
 
 test('bad input refuses the whole change before anything is written', async () => {
@@ -301,9 +302,9 @@ test('the old menu holds no font-for-many-airports panel, and says where it went
     assert.equal(MENU_JS.indexOf(gone), -1, gone + ' is gone from menu.js');
   }
   assert.doesNotMatch(MENU_HTML, /id="bf[A-Z]|bfApply\(|bfUndo\(|cuBulkFontLink/, 'no panel, no Customize link to it');
-  // the pointers: the Airport tab and Customize, Font
-  assert.match(MENU_HTML, /href="https:\/\/settings\.orionconnected\.com\/#look"[^>]*>Look, Font<\/a>: one font for many airports at once\./);
-  assert.match(MENU_HTML, /The font of every screen of the airport: the <a href="https:\/\/settings\.orionconnected\.com\/#look"[^>]*>settings page<\/a> \(Look, Font\)\. One font for many airports at once is there too, for Admins\./);
+  // v24285 — the pointers of the Airport tab and of Customize, Font went with
+  // them: the Settings page link, first in the bar, is the way there
+  assert.doesNotMatch(MENU_HTML, /smTab_airport|smTab_customize|Look, Font/);
 });
 
 test('the settings page does the same job for the same people: Admins, with the way back', () => {

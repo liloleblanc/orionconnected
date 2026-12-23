@@ -21,6 +21,11 @@
 //      list built by hand stays as it was saved and plays in the same order;
 //   5. what has no copy on the settings page stays where it was: the library
 //      picker window, and the framing of the ads of one browser.
+// v24285 — the board menu keeps only what works and is needed: Stock
+// pictures (the stock search and the sort), the Media link, the library
+// picker and the media of one browser with its framing are gone from the
+// boards. The settings page has the stock search, the kind of each item and
+// the framing of an ad (fit, posY), saved on the server for every TV.
 // ═══════════════════════════════════════════════════════════════════════════
 
 const test = require('node:test');
@@ -43,15 +48,6 @@ const WORKER = read('workers', 'fids-proxy.js');
 const noHtmlComments = (s) => { let prev; do { prev = s; s = s.replace(/<!--[\s\S]*?-->/g, ''); } while (s !== prev); return s; };
 const noComments = (src) => noHtmlComments(src).replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:'"\\])\/\/.*$/gm, '$1');
 const HTML = noHtmlComments(read('fids-current', 'menu.html'));
-const PANEL = (() => {
-  const at = HTML.indexOf('<div id="smTab_media"');
-  return HTML.slice(at, HTML.indexOf('\n    </div>\n', at));
-})();
-const MODULE = (() => {
-  const at = MENU.indexOf('(function _initStockPictures() {');
-  assert.ok(at > 0, 'menu.js has the Stock pictures part');
-  return MENU.slice(at, MENU.indexOf('\n})();', at) + 6);
-})();
 
 const LIVE_COMMIT = '51885aa7';
 const at51 = (file) => {
@@ -120,176 +116,27 @@ test('the server takes those writes from an Admin alone, as it did: nobody loses
 });
 
 // ── the way there ───────────────────────────────────────────────────────────
-test('Media is a link to Media on the settings page, in the rail and in the bar, for Admins', () => {
-  assert.match(HTML, /<a class="sm-tab sm-tab-admin" id="smMediaMoved" data-operator href="https:\/\/settings\.orionconnected\.com\/#media" target="_blank" rel="noopener noreferrer"[^>]*style="display:none;[^"]*">Media ↗<\/a>/);
-  assert.match(BAR, /\{ title: 'Media',\s+tab: 'mbarMediaMoved', gateBtn: 'smMediaMoved', href: SETTINGS_PAGE \+ '#media' \}/);
-  assert.match(MENU, /\['smTabAirport', 'smMediaMoved', 'smTabMedia', 'smUsersMoved', 'smSectionAdmin'\]/, 'the Admin check shows it');
-  assert.match(CSS, /#smMediaMoved::before,\n\.sm-tab\[data-tab="media"\]::before \{/, 'with its icon');
-});
-
-test('Stock pictures opens on two plain lines that say where the rest went', () => {
-  assert.match(HTML, /<button class="sm-tab sm-tab-admin" data-tab="media" id="smTabMedia" onclick="smSwitchTab\('media'\)" style="display:none;">Stock pictures<\/button>/);
-  assert.match(BAR, /\{ title: 'Stock pictures', tab: 'smTab_media', gateBtn: 'smTabMedia' \}/);
-  assert.match(PANEL, /^<div id="smTab_media" class="sm-tab-content" data-operator>\s*<div class="sm-label"[^>]*>Moved to the settings page<\/div>\s*<div id="mlMoved"/, 'the lines come first');
-  const links = [...PANEL.matchAll(/<a href="([^"]+)" ([^>]*)>([^<]+)<\/a>/g)];
-  assert.deepEqual(links.map((l) => l[3]), ['Media, Ads by airline', 'Media, Library']);
-  for (const l of links) {
-    assert.equal(l[1], 'https://settings.orionconnected.com/#media');
-    assert.match(l[2], /target="_blank" rel="noopener noreferrer"/, 'a new tab, no opener');
+test('no Media link and no Stock pictures on a board: the Settings page link of the bar is the way to Media', () => {
+  for (const src of [HTML, noComments(MENU), noComments(BAR), noComments(CSS)]) {
+    assert.doesNotMatch(src, /smMediaMoved|mbarMediaMoved|smTabMedia|smTab_media|Stock pictures|_initStockPictures|mlLibraryList|mlVz|mlBulk/);
   }
+  assert.match(BAR, /var SETTINGS_PAGE = 'https:\/\/settings\.orionconnected\.com\/';/);
+  assert.doesNotMatch(noComments(BAR), /#ml[A-Z]/, 'no light-board rule for parts that are gone');
 });
 
-// ── Stock pictures, run ─────────────────────────────────────────────────────
-const LIB = () => ({ items: [
-  { id: 'yt', type: 'video', source: 'youtube', ytType: 'playlist', ytId: 'PLabc', label: 'Summer', category: 'ads' },
-  { id: 'vz', type: 'image', source: 'vecteezy', url: 'https://example.com/v.jpg', sizeBytes: 2048, label: 'Harbour <b>"x"', category: 'ads', attribution: { required: true } },
-  { id: 'up', type: 'image', source: 'upload', url: 'https://example.com/u.png', sizeBytes: 900, label: 'Tail', category: 'airline-logo' }
-] });
-function stock(o) {
-  const els = {}, calls = [], asked = [];
-  const el = (id) => els[id] || (els[id] = { id, style: {}, value: '', textContent: '', innerHTML: '' });
-  el('mlBulkCategory').options = [...PANEL.slice(PANEL.indexOf('<select id="mlBulkCategory"')).split('</select>')[0].matchAll(/<option value="([^"]+)">([^<]+)</g)].map((m) => ({ value: m[1], text: m[2].replace('&amp;', '&') }));
-  Object.defineProperty(els.mlBulkCategory, 'selectedIndex', { get() { return this.options.findIndex((o) => o.value === this.value); } });
-  ['mlLibraryList', 'mlItemCount', 'mlBulkCount', 'mlBulkCategory', 'mlBulkFlash', 'mlVzTerm', 'mlVzType', 'mlVzResults', 'mlVzStatus', 'mlLibFlash', 'mlFilterAll', 'mlFilterVideo', 'mlFilterImage'].forEach(el);
-  // fail: the server does not answer. The boards then get an empty list that is
-  // not the one they keep (loadMediaLibrary, fids-core.js).
-  let lib = o && o.nothingYet ? null : LIB(), fail = false;
-  const refuse = (what) => () => { throw new Error('Stock pictures touched ' + what); };
-  const ctx = {
-    document: { getElementById: (id) => els[id] || null },
-    console: { error() {}, warn() {}, log() {} }, setTimeout() {}, confirm: (m) => { asked.push(m); return true; },
-    localStorage: new Proxy({}, { get: refuse('localStorage') }), fetch: refuse('the network itself')
-  };
-  ctx.window = ctx;
-  ctx.smSwitchTab = (t) => calls.push(['tab', t]);
-  ctx.FIDS_MEDIA = {
-    loadLibrary: async (fresh) => { calls.push(['load', fresh]); if (fail) return { items: [] }; lib = lib || LIB(); return lib; }, getLibrary: () => lib,
-    loadAssignments: refuse('the airline lists'), getAssignments: refuse('the airline lists'),
-    updateItem: async (id, patch) => {
-      calls.push(['update', id, JSON.stringify(patch)]);
-      lib = { items: lib.items.map((i) => (i.id === id ? Object.assign({}, i, patch) : i)) };
-      return lib.items.find((i) => i.id === id);
-    },
-    vecteezySearch: async () => ({ resources: [], totalResources: 0 }),
-    vecteezyImport: async (...a) => { calls.push(['import', ...a]); lib = { items: lib.items.concat({ id: 'new', type: 'image', source: 'vecteezy', label: a[1], category: a[2] }) }; return lib.items[3]; }
-  };
-  vm.createContext(ctx);
-  vm.runInContext(MODULE, ctx);
-  return { ctx, els, calls, asked, down: (v) => { fail = v; } };
-}
-const settle = () => new Promise((r) => setImmediate(r));
-
-test('an old way to the Media tab opens Stock pictures, which reads the library and no airline list', async () => {
-  const S = stock();
-  S.ctx.smSwitchTab('media');
-  await settle();
-  assert.deepEqual(S.calls, [['tab', 'media'], ['load', true]]);
-  assert.equal(S.els.mlItemCount.textContent, '3 items');
-  const list = S.els.mlLibraryList.innerHTML;
-  assert.equal((list.match(/class="ml-bulk-cb"/g) || []).length, 3, 'a tick box on every item');
-  assert.match(list, /credit required/, 'a stock picture that needs a credit says so');
-  assert.match(list, /Harbour &lt;b&gt;&quot;x&quot;/, 'a name is written as text');
-  assert.doesNotMatch(list, /Edit|Delete/, 'neither is here any more');
-  S.ctx.smSwitchTab('customize');
-  await settle();
-  assert.equal(S.calls.filter((c) => c[0] === 'load').length, 1, 'another tab reads nothing');
+const SETTINGS = PAGES[0][1];
+test('the settings page does what Stock pictures did: the stock search, and the kind of an item, for an Admin', () => {
+  // the stock search: photos, pictures without ground and videos, copied into the library
+  assert.match(SETTINGS, /path: '\/api\/vecteezy\/import', body: \{ id: String\(r\.id\), label: label, category: forWhat \}/);
+  // the sort: what an item is for, in its window
+  assert.match(SETTINGS, /choice\(\{ id: 'item-kind', label: 'What it is for', options: kinds, value: f\.kind, disabled: !admin/);
+  assert.match(SETTINGS, /if \(f\.kind !== was\.kind\) body\.category = f\.kind;/);
 });
 
-test('the sort moves one item, or all that show, to another kind, and writes nothing else', async () => {
-  const S = stock();
-  S.ctx.smSwitchTab('media');
-  await settle();
-  S.ctx.mediaLibBulkSelect('up', true);
-  assert.equal(S.els.mlBulkCount.textContent, 1);
-  S.els.mlBulkCategory.value = 'ads';
-  await S.ctx.mediaLibBulkApply();
-  assert.deepEqual(S.calls.filter((c) => c[0] === 'update'), [['update', 'up', '{"category":"ads"}']]);
-  assert.deepEqual(S.asked, ['Move 1 item to Ads & Slides?'], 'it asks first, with the kind by its name');
-  assert.match(S.els.mlBulkFlash.textContent, /Moved 1 item\./);
-  // all that show: the pictures, not the playlist
-  S.ctx.mediaLibFilter('image');
-  assert.equal(S.els.mlItemCount.textContent, '2 items');
-  S.ctx.mediaLibBulkSelectAll(true);
-  S.els.mlBulkCategory.value = 'background';
-  await S.ctx.mediaLibBulkApply();
-  assert.deepEqual(S.calls.filter((c) => c[0] === 'update').slice(1).map((c) => c[1]).sort(), ['up', 'vz']);
-  S.ctx.mediaLibBulkSelectAll(false);
-  assert.equal(S.els.mlBulkCount.textContent, 0);
-});
-
-test('a tick on an item that is gone from the library is dropped when the part opens again', async () => {
-  const S = stock();
-  S.ctx.smSwitchTab('media');
-  await settle();
-  S.ctx.mediaLibBulkSelect('gone-since', true);
-  S.ctx.mediaLibBulkSelect('yt', true);
-  S.ctx.smSwitchTab('media');
-  await settle();
-  assert.equal(S.els.mlBulkCount.textContent, 1);
-});
-
-test('a ticked item that the filter hides moves too, and the question says so', async () => {
-  const S = stock();
-  S.ctx.smSwitchTab('media');
-  await settle();
-  S.ctx.mediaLibBulkSelect('yt', true);
-  S.ctx.mediaLibBulkSelect('up', true);
-  S.ctx.mediaLibFilter('image');
-  S.els.mlBulkCategory.value = 'background';
-  await S.ctx.mediaLibBulkApply();
-  assert.deepEqual(S.asked, ['Move 2 items to Background? The filter hides 1 of them now.']);
-});
-
-test('a library that cannot be read is not an empty one: the list and the ticks stay, and a line says so', async () => {
-  const S = stock();
-  S.ctx.smSwitchTab('media');
-  await settle();
-  S.ctx.mediaLibBulkSelect('yt', true);
-  S.ctx.mediaLibBulkSelect('up', true);
-  S.down(true);
-  S.ctx.smSwitchTab('media');
-  await settle();
-  assert.equal(S.els.mlBulkCount.textContent, 2, 'the ticks stay');
-  assert.equal(S.els.mlItemCount.textContent, '3 items');
-  assert.match(S.els.mlLibraryList.innerHTML, /^<div role="status"[^>]*>The library could not be read just now\. This is the list from before\. Close this and open it again\.<\/div>/);
-  assert.equal((S.els.mlLibraryList.innerHTML.match(/data-item-id="\w+" checked/g) || []).length, 2);
-  // and it goes with the next good read
-  S.down(false);
-  S.ctx.smSwitchTab('media');
-  await settle();
-  assert.doesNotMatch(S.els.mlLibraryList.innerHTML, /could not be read/);
-  assert.equal(S.els.mlBulkCount.textContent, 2);
-});
-
-test('with nothing read yet, a failed read never says the library is empty', async () => {
-  const S = stock({ nothingYet: true });
-  S.down(true);
-  S.ctx.smSwitchTab('media');
-  await settle();
-  assert.match(S.els.mlLibraryList.innerHTML, />The library could not be read\. Close this and open it again\.</);
-  assert.doesNotMatch(S.els.mlLibraryList.innerHTML, /Nothing here/);
-  assert.equal(S.els.mlItemCount.textContent, '', 'and no count of 0');
-  // the boards do hand back such a list: not the one they keep
+test('a failed read of the library on a board is not the list it keeps', () => {
   const load = CORE.slice(CORE.indexOf('async function loadMediaLibrary('), CORE.indexOf('function getMediaLibrary('));
   assert.equal((load.match(/return \{ items: \[\] \};/g) || []).length, 2);
   assert.match(CORE, /function getMediaLibrary\(\) \{ return _mediaLibCache; \}/);
-});
-
-test('on a light board the boxes that stay dark have white ink', () => {
-  // menubar.js paints every word of a dropdown navy on a light board; these
-  // selectors carry an id, so they win over that rule
-  assert.match(BAR, /'body\.fids-light-board \.mbar-panel \.sm-tab-content \*\{color:#16283C !important;\}'/);
-  for (const id of ['#mlLibraryList \\*', '#mlVzResults \\*', '#mlLibFlash', '#mlFilterAll', '#mlFilterVideo',
-    '#mlBulkPanel \\*:not\\(select\\):not\\(option\\):not\\(\\.sm-btn\\)']) assert.match(BAR, new RegExp("'body\\.fids-light-board \\.mbar-panel " + id + ",'"));
-  assert.match(BAR, /'body\.fids-light-board \.mbar-panel #mlFilterImage\{color:#ffffff !important;\}'/);
-});
-
-test('the four kinds of the sort are the kinds the server knows, and the stock search keeps its four kinds', () => {
-  const opts = (id) => [...PANEL.slice(PANEL.indexOf('<select id="' + id + '"')).split('</select>')[0].matchAll(/<option value="([^"]+)"/g)].map((m) => m[1]);
-  assert.deepEqual(opts('mlBulkCategory'), ['ads', 'airport-logo', 'airline-logo', 'background']);
-  assert.deepEqual(opts('mlVzType'), ['video', 'photo', 'png', 'vector']);
-  // every function the panel calls is there
-  for (const m of PANEL.matchAll(/on(?:click|keydown)="(?:if\([^"]*\))?(\w+)\(/g)) assert.ok(MODULE.includes('window.' + m[1] + ' = '), m[1]);
 });
 
 // ── what an airline plays ───────────────────────────────────────────────────
@@ -308,16 +155,16 @@ test('a list built by hand in the old menu plays as saved: the same items in the
   assert.equal(JSON.stringify(ctx._mediaAssignCache), before, 'and reading it changes nothing');
 });
 
-// ── what stays ──────────────────────────────────────────────────────────────
-test('the library picker stays for its callers, and the framing of the ads of one browser stays in Customize', () => {
-  assert.match(MENU, /window\.FIDS_MEDIA_PICKER = \(function\(\) \{/);
-  assert.match(noComments(MENU), /FIDS_MEDIA_PICKER\.open\(\{\s*category: 'airline-logo'/, 'the airline logo overrides');
-  assert.match(noComments(CORE), /FIDS_MEDIA_PICKER\.open\(\{\s*category: 'background'/, 'the background addresses');
-  for (const k of ['uploadFile', 'updateItem', 'vecteezySearch', 'vecteezyImport', 'loadLibrary', 'getLibrary']) assert.match(CORE, new RegExp('\\n  ' + k + ': '), k);
-  // Middle-Screen Media, with Adjust (fit, zoom, position, full length): the
-  // settings page has none of it, and no other page writes fids_local_media
-  const customize = HTML.slice(HTML.indexOf('<div id="smTab_customize"'), HTML.indexOf('<div id="smTab_airport"'));
-  assert.match(customize, /id="lmUrl"[\s\S]*id="lmList"/);
-  assert.match(MENU, /MediaAdjust\.open\(/);
+// ── what is left ────────────────────────────────────────────────────────────
+test('the library picker and the media of one browser are gone; the boards read the library and the lists alone', () => {
+  assert.doesNotMatch(noComments(MENU) + noComments(CORE), /FIDS_MEDIA_PICKER|MediaAdjust|LocalMedia/);
+  assert.doesNotMatch(HTML, /id="lmUrl"|id="lmList"|smTab_customize/);
+  for (const f of ['local-media.js', 'media-adjust.js']) assert.equal(fs.existsSync(path.join(ROOT, 'fids-current', 'js', f)), false, f);
+  // what a board keeps of FIDS_MEDIA: reading, no writing
+  const media = CORE.slice(CORE.indexOf('window.FIDS_MEDIA = {'), CORE.indexOf('};', CORE.indexOf('window.FIDS_MEDIA = {')));
+  for (const k of ['loadLibrary', 'getLibrary', 'loadAssignments', 'getAssignments']) assert.match(media, new RegExp('\\n  ' + k + ': '), k);
+  for (const k of ['uploadFile', 'updateItem', 'vecteezySearch', 'vecteezyImport']) assert.doesNotMatch(media, new RegExp('\\n  ' + k + ': '), k);
+  // no board reads the media one browser kept
+  assert.doesNotMatch(noComments(CORE), /fids_local_media/);
   assert.doesNotMatch(PAGES[0][1], /fids_local_media/);
 });

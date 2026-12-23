@@ -296,6 +296,7 @@ function makeDom() {
   const document = {
     readyState: 'complete', documentElement: html, head, body,
     createElement: (t) => new El(t),
+    createComment: () => new El('#comment'),
     getElementById: (id) => { for (const n of html.walk()) if (n.id === id) return n; return null; },
     querySelector: (s) => html.querySelector(s), querySelectorAll: (s) => html.querySelectorAll(s),
     addEventListener() {}
@@ -368,7 +369,7 @@ function findAFlight(langs) {
     SEARCH_CORE(), ESC,
     ...['fidsBarLang', 'fidsBarResult', 'fidsBarNoMatch', 'fidsBarNotYet'].map((n) => lift(CORE, n)),
     ...['_menuEsc', '_menuBarLangOn', 'menuSearchFlight', '_searchFlightNow', 'menuSearchPickFirst', 'menuSearchPick',
-      '_navigateToFlight', '_menuBoardUrl', '_flightToast', 'closeOverlayMenu'].map((n) => lift(MENU, n))
+      '_navigateToFlight', '_menuBoardUrl', '_flightToast'].map((n) => lift(MENU, n))
   ].join('\n'));
   const field = d.getElementById('menuFlightSearch');
   const type = (q) => { field.value = q; p.ctx.menuSearchFlight(); };

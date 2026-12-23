@@ -99,6 +99,7 @@ function makeDom() {
   const document = {
     readyState: 'complete', documentElement: html, head, body,
     createElement: (t) => new El(t),
+    createComment: () => new El('#comment'),
     getElementById: (id) => { for (const n of html.walk()) if (n.id === id) return n; return null; },
     querySelector: (s) => html.querySelector(s), querySelectorAll: (s) => html.querySelectorAll(s),
     addEventListener() {}
@@ -188,19 +189,22 @@ test('the guard reads the visitor words: menu.html is a passenger page, its staf
     for (const id of ['btnAirport', 'testFlightBtn', 'overrideBtn', 'lastUp', 'apiLabel', 'modeBadge']) {
       assert.match(bar, new RegExp('id="' + id + '"[^>]*data-operator|data-operator[^>]*id="' + id + '"'), f + ': ' + id + ' is staff-only');
     }
-    // v24250 — the Background squares are gone from the bar (Customize > Background)
+    // v24250 — the Background squares are gone from the bar (since v24285 a
+    // gate TV takes its background from its line on the settings page)
     assert.doesNotMatch(bar, /id="ctrlBgGroup"/, f + ': no Background squares');
     assert.match(bar, /<div class="live-pill" data-operator>/, f + ': the live pill is staff-only');
   }
   // v24236 — the gear (#menuTrigger) is gone from menu.html (tests/q12-leftovers-and-fonts.test.js)
-  // v24250 — the Users page is a link to People on the settings page (smUsersMoved),
-  // v24260 — and Media a link to Media there (smMediaMoved)
+  // v24285 — and the whole console with it: Board and Search are what is left
   for (const m of ['id="smTab_customize"', 'id="smTab_airport"', 'id="smTab_media"', 'id="smMediaMoved"', 'id="smUsersMoved"', 'class="sm-header"', 'class="sm-tabs"', 'class="sm-footer"', 'class="sm-status"']) {
-    const at = MENU_HTML.indexOf(m);
-    assert.ok(at > 0, m);
-    const tag = MENU_HTML.slice(MENU_HTML.lastIndexOf('<', at), MENU_HTML.indexOf('>', at));
-    assert.match(tag, /data-operator/, m + ' is staff-only');
+    assert.equal(MENU_HTML.indexOf(m), -1, m + ' is gone');
   }
+  // every part of Board is for visitors (mbar-visitor) or marked staff-only (data-operator)
+  const board = MENU_HTML.slice(MENU_HTML.indexOf('<div id="smTab_display"'), MENU_HTML.indexOf('<div id="smTab_search"'));
+  const parts = board.split('\n').filter((l) => /^      <div /.test(l));
+  assert.ok(parts.length >= 10, 'the parts of Board: ' + parts.length);
+  for (const l of parts) assert.match(l, /data-operator|mbar-visitor/, l.trim());
+  assert.match(board, /<button class="sm-pill" data-operator onclick="menuCopyScreenUrl\(\)" id="menuCopyUrlBtn">Copy Screen URL<\/button>/);
 });
 
 test('at an airport of Quebec the bar leads in French; elsewhere in English; never in the rotation', () => {
@@ -256,27 +260,26 @@ test('the menu bar titles and the Screen type label follow the languages of the 
   every.forEach((fn) => fn());
   // the dropdown titles carry a caret (innerHTML); Sign in is a plain word (textContent)
   const titles = () => d.querySelectorAll('.mbar-title').map((b) => String(b.innerHTML || b.textContent).split('<')[0]);
-  // v24250 — Users is a plain link to People on the settings page, not a dropdown title
-  assert.deepEqual(titles(), ['Affichage', 'Operations', 'Tableau', 'Recherche', 'Customize', 'Airport', 'Stock pictures', 'Options', 'Se connecter'],
-    'the visitor titles lead in French; staff titles stay English; Sign in ends the bar (v24204)');
-  const users = d.getElementById('mbarUsersMoved');
-  assert.ok(users && String(users.textContent).indexOf('Users') === 0, 'the Users link, in English');
-  assert.ok(!String(users.className).includes('mbar-visitor'), 'a staff part of the bar');
+  // v24285 — the bar has only what works and is needed; Sign out is the staff end of it
+  assert.deepEqual(titles(), ['Affichage', 'Operations', 'Tableau', 'Recherche', 'Se connecter', 'Sign out'],
+    'the visitor titles lead in French; staff titles stay English; Sign in ends the visitor bar (v24204)');
+  assert.equal(d.getElementById('mbarUsersMoved'), null, 'no Users link');
+  const out = d.getElementById('mbarSignOut');
+  assert.ok(out && !String(out.className).includes('mbar-visitor'), 'Sign out is a staff part of the bar, in English');
   const signIn = d.querySelector('#mbarSignIn');
   assert.ok(signIn && String(signIn.className).includes('mbar-visitor'), 'Sign in is a visitor part of the bar');
   assert.equal(signIn.getAttribute('lang'), 'fr');
   const sec = d.querySelectorAll('.mbar-sec').map((s) => s.textContent);
   assert.ok(sec.includes('Type d’écran'), 'the Screen type label in French: ' + sec.join(', '));
-  // v24250 — Background and Font left Display; the staff lines that say where they went stay English
+  // v24250 — Background and Font left Display; v24285 — and the lines that said where they went
   assert.ok(!sec.includes('Background') && !sec.includes('Font'), 'no Background or Font label in the bar');
-  const moved = d.querySelectorAll('.mbar-moved').map((s) => s.textContent);
-  assert.deepEqual(moved, ['Font: the settings page (Look). Background: Customize (Managers and Admins).', 'Theme: the settings page (Look).'], 'staff lines stay English');
+  assert.deepEqual(d.querySelectorAll('.mbar-moved').map((s) => s.textContent), [], 'no where-it-went line');
   assert.equal(d.querySelector('.mbar-title').getAttribute('lang'), 'fr');
   // the board changes languages (toggleLang, the airport config): painted again
   p.set(['en', 'fr']);
   p.ctx.BoardStrings.langsChanged();
   assert.deepEqual(titles().slice(0, 4), ['Display', 'Operations', 'Board', 'Search']);
-  assert.equal(titles()[titles().length - 1], 'Sign in');
+  assert.deepEqual(titles().slice(-2), ['Sign in', 'Sign out']);
   assert.ok(d.querySelectorAll('.mbar-sec').map((s) => s.textContent).includes('Screen type'));
   assert.equal(d.querySelector('.mbar-title').getAttribute('lang'), 'en');
 });

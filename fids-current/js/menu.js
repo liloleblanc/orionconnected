@@ -1,29 +1,24 @@
 /* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-   FIDS v11p — Sidebar Settings JS (Push Layout)
+   THE BOARD MENU — what the Board and Search dropdowns of the menu bar do.
+   v24285 — only what works and is needed: the console (FIDS Console) and
+   its Customize, Airport, Media, Stock pictures and Users parts are gone,
+   with their code; the settings page has what they did.
    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */
 
 // ── Load menu.html into the page ──────────────────────────────────────────
 // Fetch-based loader. Init runs after the fragment is in the DOM — no timeout races.
 (async function loadMenuFragment() {
   try {
-    // v23800 — THE MARKUP IS BUSTED LIKE EVERYTHING ELSE.
-    // menu.js carries ?v=<build tag> from the HTML; this fragment carried
-    // nothing. The two are one unit — the script reads elements the fragment
-    // declares — so a stale fragment against a fresh script is a console whose
-    // newest controls simply are not there, with no error to explain it. That
-    // is the shape of the report that led here: a field that had shipped, on a
-    // page that had not.
-    //
-    // no-cache already asks for a revalidation, and must-revalidate is set at
-    // the edge, so this is usually survivable. Usually is not a guarantee, and
-    // the cost of the guarantee is nine characters.
+    // v23800 — THE MARKUP IS BUSTED LIKE EVERYTHING ELSE. menu.js carries
+    // ?v=<build tag> from the HTML, and the fragment it reads goes with it:
+    // a stale fragment against a fresh script is a menu whose newest
+    // controls are not there, with no error to explain it.
     const _mv = (typeof FIDS_BUILD_TAG !== 'undefined') ? FIDS_BUILD_TAG : Date.now();
     const res = await fetch('menu.html?v=' + encodeURIComponent(_mv), { cache: 'no-cache' });
     if (!res.ok) throw new Error('HTTP ' + res.status);
     const html = await res.text();
     const container = document.createElement('div');
     container.innerHTML = html;
-    // Insert before first child so the menu trigger/sidebar wrap the board
     document.body.insertBefore(container, document.body.firstChild);
     // v24200 (review) — the words a visitor reads in it (Board, Search) from
     // the store, in the lead language of the board, as the boards fill their
@@ -31,187 +26,33 @@
     // paints them again with the rest of the page (BoardStrings.langsChanged)
     try { if (typeof BoardStrings !== 'undefined' && BoardStrings.applyStatic) BoardStrings.applyStatic(container); } catch (e) {}
     // Initialize after insertion — menu elements now exist
-    _cuWireStudioLink(container);
     if (typeof _syncMenu === 'function') _syncMenu();
-    // Late repaint: the airport code resolves after boot, so Customize is
-    // painted again once it is known.
-    setTimeout(function () {
-      try { if (typeof _cuPaintForm === 'function') _cuPaintForm(); } catch (e) {}
-    }, 2500);
   } catch (err) {
     console.error('[menu] Failed to load menu.html:', err);
   }
 })();
 
-// v24238 — THE DISPLAY STUDIO, the one designer. The Template Designer
-// (designer.html), its board side (template-renderer.js) and its screen copy
-// (screen-capture.js) are retired: Customize carries one link, which opens
-// the Studio for the airport this board shows. Its ?ap= is written when the
-// link is pressed, so a board that changed airport since the menu loaded
-// opens the right one. The Studio decides who may change a design (Admin, or
-// a Manager of that airport); everyone else looks.
-// v24278 — and where it was opened from (from=, and the gate of a gate board):
-// the way back of the Studio leads to this board again (studio.js backAddress).
-function cuStudioAddress() {
-  var ap = '';
-  try {
-    ap = String((document.getElementById('apSel') || {}).value || sessionStorage.getItem('fids_airport') || localStorage.getItem('fids_airport') || '');
-  } catch (e) {}
-  ap = ap.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4);
-  var here = [];
-  if (ap.length >= 3) here.push('ap=' + encodeURIComponent(ap));
-  try {
-    var page = (/(?:^|\/)(fids|gids|bids)(?:\.html)?\/?$/i.exec(location.pathname) || [])[1];
-    if (page) {
-      page = page.toLowerCase();
-      here.push('from=' + page);
-      if (page === 'gids') {
-        // the gate on the screen, as the gate box of Display has it: the board
-        // may have picked it itself, or moved on from the one in its address
-        var isGate = /^[A-Za-z]?[0-9]{1,3}[A-Za-z]?$/;
-        var gate = [(document.getElementById('subScreenSel') || {}).value, new URLSearchParams(location.search).get('gate')].filter(function (g) { return isGate.test(String(g || '')); })[0];
-        if (gate) here.push('gate=' + encodeURIComponent(gate));
-      }
-    }
-  } catch (e) {}
-  return 'studio/' + (here.length ? '?' + here.join('&') : '');
-}
-function _cuWireStudioLink(root) {
-  var a = root && root.querySelector ? root.querySelector('#cuStudioLink') : null;
-  if (!a || a._studioWired) return;
-  a._studioWired = true;
-  var paint = function () { a.setAttribute('href', cuStudioAddress()); };
-  paint();
-  // before the browser follows it (the bar's dropdown keeps its own clicks)
-  a.addEventListener('pointerdown', paint);
-  a.addEventListener('focus', paint);
-  a.addEventListener('click', paint);
-}
-
-// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-// TAB SWITCHING
-// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-function smSwitchTab(tabId) {
-  document.querySelectorAll('.sm-tab').forEach(function(t) {
-    t.classList.toggle('active', t.getAttribute('data-tab') === tabId);
-  });
-  document.querySelectorAll('.sm-tab-content').forEach(function(c) {
-    c.classList.toggle('active', c.id === 'smTab_' + tabId);
-  });
-}
-
-// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-// v24250 — DRY DOCK, SCREENS AND ONE FONT FOR MANY AIRPORTS ARE GONE FROM
-// THE AIRPORT TAB. They were Admin copies of what the settings page does for
-// the same people: Airport (dry dock), Screens, and Look, Font (The same font
-// at other airports). The worker routes they used (/api/dry-dock,
-// /api/screens, /api/bulk-font) stay, and still refuse anyone they refused:
-// the settings page uses them. The Airport tab says where each one went
-// (menu.html, acMoved).
-// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-
-// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-// THEME (v218.99.11)
-// Light is the default — it is the mode used during the day. Dark is a toggle
-// for nighttime. Auto-pick on first open based on local time (6am-7pm =
-// light, else dark). Manual toggle wins and persists in localStorage.
-// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-function _smGetSavedTheme() {
-  try { return localStorage.getItem('fids_console_theme') || ''; } catch (e) { return ''; }
-}
-function _smTimeOfDayTheme() {
-  var h = new Date().getHours();
-  return (h >= 6 && h < 19) ? 'light' : 'dark';
-}
-function smApplyTheme(theme) {
-  if (theme !== 'light' && theme !== 'dark') theme = 'light';
-  var panel = document.getElementById('overlayMenu');
-  if (panel) panel.setAttribute('data-theme', theme);
-  // v23478 — AND EVERYTHING THE CONSOLE OPENS OUTSIDE ITSELF. The dark tokens
-  // were scoped to .settings-sidebar[data-theme], but the pickers append their
-  // modal to document.body, outside that element — so they never saw the theme
-  // at all and sat on whatever they had hardcoded. Stamping the root as well
-  // lets menu.css hand the same tokens to anything the console opens.
-  try { document.documentElement.setAttribute('data-console-theme', theme); } catch (e) {}
-  var icon = document.getElementById('smThemeToggleIcon');
-  if (icon) icon.textContent = theme === 'dark' ? '☀' : '☾';
-  var btn = document.getElementById('smThemeToggle');
-  if (btn) btn.title = theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme';
-}
-function smToggleTheme() {
-  var panel = document.getElementById('overlayMenu');
-  var current = (panel && panel.getAttribute('data-theme')) || 'light';
-  var next = current === 'dark' ? 'light' : 'dark';
-  smApplyTheme(next);
-  try { localStorage.setItem('fids_console_theme', next); } catch (e) {}
-}
-function _smInitTheme() {
-  var saved = _smGetSavedTheme();
-  var theme = saved || _smTimeOfDayTheme();
-  smApplyTheme(theme);
-}
-
-// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-// OPEN / CLOSE — push layout
-// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-function openOverlayMenu() {
-  var m = document.getElementById('overlayMenu');
-  if (!m) return;
-  if (!_acGetToken()) return;   // v24200 — the console is for signed-in staff only
-  _smInitTheme();
-  m.classList.add('open');
-  document.body.classList.add('sidebar-open');
-  _syncMenu();
-}
-
-function closeOverlayMenu() {
-  var m = document.getElementById('overlayMenu');
-  if (!m) return;
-  m.classList.remove('open');
-  document.body.classList.remove('sidebar-open');
-}
-
-// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-// SYNC MENU STATE WITH BOARD
-// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-// v24200 (review) — the console label of the screen type, a staff word:
-// painted here, for _syncMenu and for changeScreenType (fids-core.js) when the
-// type changes. v24250 — the display-type pills of Board are gone (Display in
-// the bar switches the screen type, for everyone), so there are none to light.
+// The air traffic screen (traffic.html) is offered only at an airport that
+// has one (window.FIDS_TRAFFIC_AIRPORTS, fids-core.js): its button on the
+// visitor bar (menubar.js). Called here and by changeScreenType (fids-core.js).
 function _menuSyncDisplay(val) {
-  // The air traffic screen (traffic.html) is offered only at an airport that
-  // has one (window.FIDS_TRAFFIC_AIRPORTS, fids-core.js): its button on the
-  // visitor bar (menubar.js).
   var tAp = String((document.getElementById('apSel') || {}).value || '').toUpperCase();
   var tHas = !!(window.FIDS_TRAFFIC_AIRPORTS || {})[tAp];
   var tBtn = document.getElementById('mbarTraffic');
   if (tBtn) tBtn.style.display = tHas ? '' : 'none';
-  var dLabel = document.getElementById('menuDisplayLabel');
-  if (dLabel) {
-    if (val === 'traffic') {
-      var tWord = '';
-      try { tWord = BoardStrings.bs('trafficTitle', BoardStrings.bootLangs()[0] || 'en'); } catch (e) {}
-      dLabel.textContent = String(tWord || '').toUpperCase();
-    } else {
-      dLabel.textContent = ({ main: 'FIDS', gate: 'GIDS', baggage: 'BIDS' })[val] || 'FIDS';
-    }
-  }
 }
 
 function _syncMenu() {
-  // The console label of the screen type, and Air traffic in the bar
+  // Air traffic in the bar
   _menuSyncDisplay(typeof screenType !== 'undefined' ? screenType : 'main');
 
-  // v24250 — the second gate list of Board (Gate / Carousel) is gone: the
-  // gate or belt box of Display (subScreenSel) is the one, for everyone.
-
-  // View mode
+  // Departures or arrivals
   ['dep','arr','rotate'].forEach(function(m) {
     var btn = document.getElementById('menuMode_' + m);
     if (btn) btn.classList.toggle('active', (typeof viewMode !== 'undefined' ? viewMode : 'rotate') === m);
   });
 
-  // Screen setup — orientation pills + the three filter selects
+  // How the screen stands, and the three Show only lists
   try { _menuFillScreenFilters(); } catch (e) {}
 
   // Languages
@@ -222,48 +63,10 @@ function _syncMenu() {
     });
   }
 
-  // Airport label
-  var apLabel = document.getElementById('menuApLabel');
-  var apSel = document.getElementById('apSel');
-  if (apLabel && apSel) apLabel.textContent = apSel.value;
-
-  // v24236 — the LIVE / DEMO word of the console, its dot and its header
-  // badge are gone (menu.html): nothing to paint.
-
-  // Background mode pills
-  var bgMode = (typeof GATE_BG_MODE !== 'undefined') ? GATE_BG_MODE : (typeof gateBgMode !== 'undefined' ? gateBgMode : 'photo');
-  ['light','dark','sky','photo','airline','custom','sunset','storm','space','aurora'].forEach(function(m) {
-    var btn = document.getElementById('smBg_' + m);
-    if (btn) btn.classList.toggle('active', bgMode === m);
-  });
-  // v24246 — switched off where the line of this TV in the Screens list decides
-  try { _cuTvChoiceLocks(); } catch (e) {}
+  // The colour sets this browser holds that the airport does not
+  try { _cuPaintKeptSets(); } catch (e) {}
 }
 
-// v24246 — A TV IN THE SCREENS LIST WITH ITS OWN BACKGROUND. Its line there
-// decides it (fids-core.js _fidsTvBg), as it decides its languages, its turn
-// and its gate blocks (v24231), so the controls for it here are switched off
-// on that TV and say where it is set. The gate blocks and their order say so
-// in their own panel (cuRenderGidsBlocks). A TV with none keeps every control
-// as before.
-var _CU_TV_SET = 'Set for this TV on the settings page.';
-function _cuTvLock(id, locked) {
-  var b = document.getElementById(id);
-  if (!b) return;
-  b.disabled = !!locked;
-  b.style.opacity = locked ? '0.4' : '';
-  b.style.cursor = locked ? 'not-allowed' : '';
-  if (locked) b.setAttribute('title', _CU_TV_SET);
-  else if (b.getAttribute('title') === _CU_TV_SET) b.removeAttribute('title');
-}
-function _cuTvChoiceLocks() {
-  var bg = false;
-  try { bg = typeof _fidsTvBg === 'function' && !!_fidsTvBg(); } catch (e) {}
-  ['smBg_photo', 'smBg_airline', 'smBg_custom', 'smBgManage'].forEach(function (id) { _cuTvLock(id, bg); });
-  var bn = document.getElementById('smBgTv');
-  if (bn) bn.style.display = bg ? '' : 'none';
-  return { bg: bg };
-}
 
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 // MENU ACTIONS
@@ -295,10 +98,7 @@ function menuChangeDisplay(type) {
   var target = targetMap[type] || 'fids';
 
   // the air traffic screen is a page of its own, with no screen type to switch to here
-  if (currentPage === 'traffic' && target === 'traffic') {
-    closeOverlayMenu();
-    return;
-  }
+  if (currentPage === 'traffic' && target === 'traffic') return;
   if (currentPage === target) {
     var sel = document.getElementById('screenTypeSel');
     if (sel) sel.value = type;
@@ -309,7 +109,6 @@ function menuChangeDisplay(type) {
 
   var ap = (document.getElementById('apSel') || {}).value || 'YQM';
   var mode = (typeof LIVE_MODE !== 'undefined' && LIVE_MODE) ? 'live' : 'demo';
-  closeOverlayMenu();
   setTimeout(function() {
     window.location.href = _menuBoardUrl(ap, target, { mode: mode });
   }, 200);
@@ -375,7 +174,6 @@ function menuSetOrientation(rot) {
   // its pre-rotation size. Auto-detection cannot see any of those; an
   // explicit flag can.
   else if (rot === 'up') u.searchParams.set('orient', 'portrait');
-  if (typeof closeOverlayMenu === 'function') closeOverlayMenu();
   setTimeout(function () { window.location.href = u.toString(); }, 200);
 }
 
@@ -586,22 +384,8 @@ function menuToggleLang(l) {
   _syncMenu();
 }
 
-function menuSetBg(mode) {
-  if (typeof setDedicatedBgMode === 'function') {
-    setDedicatedBgMode(mode);
-  } else {
-    try {
-      if (typeof setGateBgMode === 'function') setGateBgMode(mode);
-      if (typeof dedicatedRenderKey !== 'undefined') dedicatedRenderKey = '';
-      if (typeof renderDedicatedScreen === 'function') renderDedicatedScreen();
-      else if (typeof render === 'function') render();
-    } catch (e) { console.error('[menu] menuSetBg failed:', e); }
-  }
-  _syncMenu();
-}
-
+// The Back of the phone gate and belt screens (gidsNavBack, fids-core.js)
 function menuGoToPicker() {
-  closeOverlayMenu();
   window.location.href = 'picker.html';
 }
 
@@ -612,7 +396,6 @@ function menuGoToPicker() {
 // auth.js clears; the page then reloads as itself, signed out, without the
 // login or live words in its address that would open the login dialog again.
 function menuLogout() {
-  try { closeOverlayMenu(); } catch (e) {}
   if (typeof fidsSignOut === 'function') {
     fidsSignOut();
   } else {
@@ -642,65 +425,12 @@ function _menuReloadSignedOut() {
   window.location.replace(next);
 }
 
-// v24260 — THE COLOUR PRESETS AND THE FONT OF ONE BROWSER ARE GONE. The old
-// preset grid had left menu.html long ago, and its last pick (or an old font
-// pick) was still put back on the board 300 ms after every signed-in load,
-// with nothing left to undo it. The theme, the colours, the colour sets and
-// the font of an airport are set on the settings page (Look). What this
-// browser saved before stays where it is: fids_active_preset and fids_font
-// are read by nothing, and Customize offers the colour sets this browser
-// still holds to the airport (_cuKeptSets).
-
-// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-// ESC KEY
-// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-// v24232 — a press the board already used to close something on top
-// (_fidsEscape in fids-core.js marks it defaultPrevented) is not used here
-// again: one press of Esc closes one layer.
-document.addEventListener('keydown', function(e) {
-  if (e.key === 'Escape' && !e.defaultPrevented) {
-    var m = document.getElementById('overlayMenu');
-    if (m && m.classList.contains('open')) {
-      closeOverlayMenu();
-      e.stopPropagation();
-      e.preventDefault();
-    }
-  }
-});
-
-// v24236 — the old airline logo size of this browser (menuSetLogoSize, and
-// its replay of fids_logo_size at load) is gone: no control set it any more,
-// and the sizes of the logos are the row size and the airport logo size of
-// the airport (#1255). A saved fids_logo_size is left where it is, unread.
-
-// v24250 — THE AIRPORT LOGO OF ONE BROWSER IS GONE (menuSetAirportLogo, its
-// restore at load, and the small logo it put beside the airport name). It was
-// kept in this browser only (fids_airport_logo_IATA), showed twice after a
-// reload, and fought the logo of the airport: a TV holding one kept showing
-// it after the logo was taken off on the settings page. No board reads that
-// key now (fids-core.js); the airport logo is the one of the airport record,
-// set on the settings page (Airport, Airport logo).
-
-/* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-   PHASE 3 — AIRPORT ADMIN PANEL (admin-only)
-   Wire up the "Airport" tab inserted in menu.html.
-   Saves airport config + airline logo overrides via the new Worker endpoints.
-   Uses _acFetch() for admin-gated requests.
-   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */
-
-// v24200 — THE ADMIN TABS FOLLOW THE SESSION TOKEN, ALL THE TIME.
-// Airport, Stock pictures (Media until v24260) and Users showed from browser state anyone can type
-// (sessionStorage fids_user.role, Auth.isAdmin, or a token payload read with
-// no expiry check), and were checked for eight seconds after load, then never
-// again. They follow fidsSignedInRole now (fids-core.js): the role named by a
-// valid, unexpired session token, checked whenever the session changes and
-// every two seconds. The worker still refuses every write but an admin one.
-function _menuIsAdmin() {
-  try { return typeof fidsSignedInRole === 'function' && fidsSignedInRole() === 'admin'; } catch (e) { return false; }
-}
 // v24227 — the look of an airport is saved by an Admin, or by a Manager of
 // that airport (the airports of their account, fidsCanChangeAirport in
 // fids-core.js). The worker decides each save from the account itself.
+function _menuIsAdmin() {
+  try { return typeof fidsSignedInRole === 'function' && fidsSignedInRole() === 'admin'; } catch (e) { return false; }
+}
 function _menuMayPublish(code) {
   try {
     if (_menuIsAdmin()) return true;
@@ -708,45 +438,6 @@ function _menuMayPublish(code) {
       typeof fidsCanChangeAirport === 'function' && fidsCanChangeAirport(code);
   } catch (e) { return false; }
 }
-function _menuSyncAdminTabs() {
-  var admin = _menuIsAdmin();
-  // v24250 — the Users tab is a link to People on the settings page (smUsersMoved).
-  // v24260 — so is Media (smMediaMoved); smTabMedia is Stock pictures, what is
-  // left of it
-  ['smTabAirport', 'smMediaMoved', 'smTabMedia', 'smUsersMoved', 'smSectionAdmin'].forEach(function (id) {
-    var el = document.getElementById(id);
-    if (el) el.style.display = admin ? '' : 'none';
-  });
-  // An admin tab left open when the session ends goes back to Customize
-  // (v24236: the first tab of the console; it has no Display tab any more).
-  if (!admin) {
-    var open = document.querySelector('.sm-tab-content.active');
-    if (open && /^smTab_(airport|media)$/.test(open.id || '') && typeof window.smSwitchTab === 'function') window.smSwitchTab('customize');
-  }
-  return admin;
-}
-
-(function setupAirportAdminTab() {
-  try { _menuSyncAdminTabs(); } catch (e) {}
-  try { window.addEventListener('fids-signed-in-change', function () { try { _menuSyncAdminTabs(); } catch (e) {} }); } catch (e) {}
-  setInterval(function () { try { _menuSyncAdminTabs(); } catch (e) {} }, 2000);
-
-  // Hook into smSwitchTab so we refresh the panel state when user opens it.
-  // We wrap the existing smSwitchTab without breaking it for the other tabs.
-  var _originalSwitch = window.smSwitchTab;
-  window.smSwitchTab = function(tabId) {
-    if (typeof _originalSwitch === 'function') _originalSwitch(tabId);
-    if (tabId === 'airport') {
-      try { acRefreshPanel(); } catch (e) { console.error('[airport admin]', e); }
-    }
-  };
-})();
-
-// v24250 — THE USERS TAB IS GONE. Its list, Add User and Delete were an Admin
-// copy of People on the settings page, which also changes a role, the
-// airports of a Manager and a password. The worker routes (/auth/users) stay,
-// Admin only, as before. The nav rail and the bar link to People
-// (smUsersMoved, menubar.js).
 
 // ── Helper: get the airport code currently selected on the board ─────
 function _acCurrentCode() {
@@ -766,8 +457,8 @@ var _AC_WORKER_URL = 'https://fids-proxy.n-leblanc1984.workers.dev';
 // ── Token getter ─────────────────────────────────────────────────────
 // v24200 — the one session helper (fidsSession in fids-core.js): the token of
 // a valid, unexpired session, or null. An expired or unreadable token is not
-// handed out, so every signed-in check of the menu (the cloud save, the
-// floor control, the console) agrees with what the boards show.
+// handed out, so the one save of the menu (the colour sets this browser
+// holds, Save to the airport) agrees with what the boards show.
 function _acGetToken() {
   try {
     if (typeof fidsSession === 'function') { var s = fidsSession(); return s ? s.token : null; }
@@ -838,333 +529,13 @@ async function _acFetch(url, opts) {
         try { if (typeof Auth !== 'undefined' && Auth.logout) Auth.logout(); } catch (e) {}
       }
       try { if (typeof showLoginModal === 'function') showLoginModal(); } catch (e) {}
-      try {
-        _acFlash('Your login expired — sign in, then hit Save again / Session expirée — reconnectez-vous puis sauvegardez', true);
-      } catch (e) {}
-    } else {
-      // Session is fine — this request was refused on its own merits.
-      try {
-        _acFlash('That action was refused (401) — your login is still active / Action refusée (401) — votre session est toujours active', true);
-      } catch (e) {}
     }
+    // (any other 401: the session is fine, this request was refused on its
+    // own merits; the caller says so)
   }
   return res;
 }
 
-// ── Show/hide a small flash message in the admin panel ────────────────
-function _acFlash(msg, isError) {
-  var el = document.getElementById('acFlash');
-  if (!el) return;
-  el.textContent = msg;
-  el.style.display = msg ? 'block' : 'none';
-  el.style.background = isError ? '#7f1d1d' : '#064e3b';
-  el.style.color = '#fff';
-  if (msg) {
-    setTimeout(function() {
-      if (el.textContent === msg) { el.style.display = 'none'; el.textContent = ''; }
-    }, 4000);
-  }
-}
-
-// ── Refresh the Airport tab for the current airport ──────────────────
-// v24250 — the header and the airline logo overrides: Display Name, Airport
-// Logo (Pick from Library, Remove), the logo position and Save airport config
-// are gone (the settings page, Airport). The airport record is read for the
-// header only, from the public route.
-async function acRefreshPanel() {
-  var code = _acCurrentCode();
-  var codeEl = document.getElementById('acAirportCode');
-  if (codeEl) codeEl.textContent = code;
-  var statusEl = document.getElementById('acAirportStatus');
-  try {
-    var res = await fetch(_AC_WORKER_URL + '/api/airport-config/' + encodeURIComponent(code), { cache: 'no-cache' });
-    if (res.status === 404) {
-      if (statusEl) { statusEl.textContent = 'no config'; statusEl.style.background = '#374151'; statusEl.style.color = '#9ca3af'; }
-    } else if (res.ok) {
-      if (statusEl) { statusEl.textContent = 'configured'; statusEl.style.background = '#065f46'; statusEl.style.color = '#d1fae5'; }
-    }
-  } catch (e) {
-    if (statusEl) { statusEl.textContent = 'load failed'; statusEl.style.background = '#7f1d1d'; statusEl.style.color = '#fecaca'; }
-  }
-  // Refresh airline overrides
-  await acLoadOverrideList();
-}
-
-// v24226 — Delete config is gone: one click wiped the airport's whole look
-// (theme, colours, font, row size, weather, gate blocks, ticker, logo and its
-// file) while its warning spoke of the name, logo and position only. The
-// worker refuses the request as well (fids-proxy.js).
-
-// ── Airline overrides ─────────────────────────────────────────────────
-async function acLoadOverrideList() {
-  var code = _acCurrentCode();
-  var listEl = document.getElementById('acOverrideList');
-  if (!listEl) return;
-  listEl.innerHTML = '<div style="font-size:11px;color:#9ca3af;">Loading…</div>';
-  try {
-    var res = await fetch(_AC_WORKER_URL + '/api/airline-override/' + encodeURIComponent(code), { cache: 'no-cache' });
-    var body = res.ok ? await res.json() : { overrides: {} };
-    var overrides = body.overrides || {};
-    var keys = Object.keys(overrides).sort();
-    if (!keys.length) {
-      listEl.innerHTML = '<div style="font-size:11px;color:#9ca3af;font-style:italic;">No airline overrides set for ' + code + '.</div>';
-      return;
-    }
-    var html = '';
-    keys.forEach(function(al) {
-      var ov = overrides[al] || {};
-      html += '<div style="display:flex;align-items:center;gap:8px;padding:6px 8px;border:1px solid #374151;border-radius:4px;margin-bottom:4px;background:#1f2937;">'
-            + '<img src="' + (ov.url || '') + '" alt="" style="width:36px;height:36px;object-fit:contain;background:#fff;border-radius:3px;">'
-            + '<span style="font-weight:600;color:#fff;letter-spacing:1px;width:48px;">' + al + '</span>'
-            + '<span style="flex:1;font-size:11px;color:#9ca3af;text-overflow:ellipsis;overflow:hidden;white-space:nowrap;">' + (ov.url || '—') + '</span>'
-            + '<button class="sm-btn sm-btn-danger sm-btn-sm" onclick="acDeleteAirlineOverride(\'' + al + '\')">Remove</button>'
-            + '</div>';
-    });
-    listEl.innerHTML = html;
-  } catch (e) {
-    listEl.innerHTML = '<div style="font-size:11px;color:#fecaca;">Load failed: ' + e.message + '</div>';
-  }
-}
-
-// v218.99.14 — Pick airline override logo from Media Library (replaces the
-// old direct-upload flow). Uses the library's airline-logo category.
-function acPickAirlineOverrideFromLibrary() {
-  var alInput = document.getElementById('acAirlineCode');
-  var al = (alInput.value || '').toUpperCase().trim();
-  if (!al || al.length < 2 || al.length > 3) {
-    _acFlash('Enter a 2-3 letter airline IATA code first.', true);
-    if (alInput) alInput.focus();
-    return;
-  }
-  if (!window.FIDS_MEDIA_PICKER) return;
-  window.FIDS_MEDIA_PICKER.open({
-    category: 'airline-logo',
-    type: 'image',
-    title: 'Pick override logo for ' + al,
-    allowUpload: true,
-    onPick: async function(item) {
-      var code = _acCurrentCode();
-      _acFlash('Saving override for ' + al + '…', false);
-      try {
-        var res = await _acFetch(_AC_WORKER_URL + '/api/airline-override/' + encodeURIComponent(code) + '/' + encodeURIComponent(al), {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ url: item.url, library_id: item.id })
-        });
-        if (!res.ok) {
-          var err = await res.json().catch(function() { return {}; });
-          throw new Error(err.error || ('HTTP ' + res.status));
-        }
-        _acFlash('Override saved.', false);
-        alInput.value = '';
-        try { delete window.FIDS_AIRPORT._airlineCache[code]; window.FIDS_AIRPORT.loadAirlineOverrides(code); } catch (e) {}
-        await acLoadOverrideList();
-      } catch (e) {
-        _acFlash('Save failed: ' + e.message, true);
-      }
-    }
-  });
-}
-
-async function acDeleteAirlineOverride(airlineCode) {
-  var code = _acCurrentCode();
-  if (!confirm('Remove override for ' + airlineCode + ' at ' + code + '?')) return;
-  try {
-    var res = await _acFetch(_AC_WORKER_URL + '/api/airline-override/' + encodeURIComponent(code) + '/' + encodeURIComponent(airlineCode), { method: 'DELETE' });
-    if (!res.ok) throw new Error('HTTP ' + res.status);
-    _acFlash('Override removed.', false);
-    try { delete window.FIDS_AIRPORT._airlineCache[code]; window.FIDS_AIRPORT.loadAirlineOverrides(code); } catch (e) {}
-    await acLoadOverrideList();
-  } catch (e) {
-    _acFlash('Remove failed: ' + e.message, true);
-  }
-}
-
-// v24250 — the drag-drop wiring of the old airport logo upload (its drop
-// zone left menu.html long ago) is gone with the Airport Logo card.
-
-/* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-   CUSTOMIZE TAB
-   v24260 — THE LOOK OF AN AIRPORT IS SET ON THE SETTINGS PAGE (Look): the
-   theme, the colours and the colour sets, the font, the row size of the
-   departures and arrivals, the weather icons and the bottom of the board.
-   They were here too, twice over. What stays here is what one screen has of
-   its own (the gate blocks, the background) and the link to the Display
-   Studio.
-   v24267 — the logo position and the row size of a baggage screen are gone
-   too: neither changed a picture on any screen. A value saved before stays
-   where it is (the airport record, or this browser) and draws the same.
-   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */
-
-// Storage key — per-airport so different airports can have different prefs
-function _cuStorageKey() {
-  var code = _acCurrentCode();   // reuses the helper from the airport admin section
-  return 'fids_customize_' + code;
-}
-
-// Paint Customize from what this browser holds and what the airport has.
-// Painting saves nothing.
-function _cuPaintForm() {
-  try { _cuTvChoiceLocks(); } catch (eL) {}
-  // Day & night: the airport's, shown (v24234)
-  try { _cuPaintDayNight(); } catch (e) {}
-  try { _cuPaintVisitorNote(); } catch (e) {}
-  try { _cuPaintKeptSets(); } catch (e) {}
-}
-
-// v24234 — THE NIGHT LOOK OF THE AIRPORT, SHOWN HERE AND CHOSEN ON THE
-// SETTINGS PAGE. Until v24234 this panel kept a Day & night schedule in this
-// browser only (Customize copy, fids_daynight_IATA), so no other screen had it
-// and a TV holding one ignored the colours saved for the airport. The schedule
-// is the airport record now (dayNight, read by fids-core.js fidsDayNight on
-// every board), and this line says what it is, with the settings page linked
-// beside it (menu.html).
-var _CU_DN_LOOK_NAMES = { '': 'the look chosen for the airport', 'tus-teal': 'Teal', 'tus-teal-deep': 'Deep teal', 'mist': 'Mist (light)', 'custom': 'its own colours' };
-function _cuPaintDayNight() {
-  var el = document.getElementById('cuDnSummary');
-  if (!el) return;
-  var code = (typeof _acCurrentCode === 'function') ? _acCurrentCode() : '';
-  var dn = (code && typeof fidsDayNight === 'function') ? fidsDayNight(code) : null;
-  var name = function (v) { return _CU_DN_LOOK_NAMES[v] || _CU_DN_LOOK_NAMES['']; };
-  el.textContent = dn
-    ? 'On at ' + code + ': ' + name(dn.day) + ' from ' + dn.dayStart + ', ' + name(dn.night) + ' from ' + dn.nightStart + ', airport time.'
-    : 'Off at ' + (code || 'this airport') + ': the boards keep one look all day.';
-}
-
-// v24236 — "Clear what this screen keeps for itself" (it was named Reset all
-// to airport default, which it never did): clears what this browser keeps for
-// the airport, its own copy of the look, its day and night schedule and the
-// baggage row size an older menu kept, so the airport settings show here
-// again. The airport itself is not changed.
-function cuResetAll() {
-  if (!_acGetToken()) return;   // v24200 — staff only
-  try { localStorage.removeItem(_cuStorageKey()); } catch (e) {}
-  // v24267 — and the row size of a baggage screen kept for visitors, with its
-  // signature (fids_bag_size_IATA, fidsBagRowSize in fids-core.js): no button
-  // saves one any more, and this is still the way to take an old one out
-  try {
-    var bagKey = 'fids_bag_size_' + _acCurrentCode();
-    if (typeof fidsCanEdit === 'function' && fidsCanEdit()) {
-      localStorage.removeItem(bagKey);
-      if (typeof fidsDeviceUnmark === 'function') fidsDeviceUnmark(bagKey);
-    }
-  } catch (e) {}
-  _cuPaintForm();
-  try {
-    var code = _acCurrentCode();
-    if (typeof applyAirportConfigToBoard === 'function') applyAirportConfigToBoard(code);
-  } catch (e) {}
-}
-
-// Initial paint — when the Customize tab opens
-(function _cuInitOnTabOpen() {
-  var prevSwitch = window.smSwitchTab;
-  window.smSwitchTab = function(tab) {
-    if (typeof prevSwitch === 'function') prevSwitch(tab);
-    if (tab === 'customize') { try { _cuPaintForm(); } catch (e) {} }
-  };
-  // and again when the airport record arrives or changes, once the board has
-  // taken it (applyAirportConfigToBoard, which runs right after the event)
-  try { window.addEventListener('fids-airport-config-ready', function () { setTimeout(function () { try { _cuPaintForm(); } catch (e) {} }, 0); }); } catch (e) {}
-})();
-
-// Expose the read function so fids-core.js can merge prefs at render time.
-// v24200 — through fidsDeviceLook (fids-core.js): the copy of this browser
-// layers over the airport look only while someone is signed in. On a
-// signed-out screen the airport look, the cloud copy, is the look.
-window.FIDS_CUSTOMIZE = {
-  load: function(code) {
-    try { return (typeof fidsDeviceLook === 'function') ? fidsDeviceLook(code) : null; } catch (e) { return null; }
-  }
-};
-
-// v24200 — WHAT VISITORS SEE, SAID IN THE PANEL. Signed in, this screen shows
-// the settings this browser keeps (fidsDeviceLook, fidsDeviceValue). Signed
-// out, it shows the airport look and only the settings an editor saved while
-// signed in. The note names the settings kept here that visitors do not get
-// until an editor saves them again.
-// v24260 — the theme, the colours, the font and the weather icons kept in a
-// browser show on no screen any more, signed in or not, so there is nothing
-// left to publish from here and Publish this look is gone: the settings page
-// saves for the whole airport.
-// v24236 — the media host, its layout and the airline logos of one browser
-// left this list with Media source and the airline logo override: nothing
-// reads them any more, so the note never names a setting that shows nowhere.
-function _cuDeviceKeys(code) {
-  var c = String(code || '').toUpperCase();
-  return [
-    // v24234 — no ticker text: one typed here before is shown nowhere now
-    ['fids_gids_blocks', 'gate blocks'],
-    ['fids_local_media', 'middle-screen media'], ['fids_gate_bg_mode', 'background mode'],
-    // v24250 — no airport logo: no board reads the one of this browser now
-    ['fids_custom_bg_urls', 'custom backgrounds'],
-    // v24246 — the airline scene is signed for now, like the mode: one picked
-    // before (or while signed out) is Auto for visitors until it is picked
-    // again while signed in. Auto itself is what visitors get anyway.
-    ['fids_airline_bg_pick', 'airline scene', 'auto']
-  ];
-}
-function _cuVisitorDiff(code) {
-  var out = { keys: [] };
-  var c = String(code || '').toUpperCase();
-  if (!c) return out;
-  var marked = null;
-  try { marked = JSON.parse(localStorage.getItem('fids_signed_in_keys') || 'null'); } catch (e) {}
-  if (!marked || typeof marked !== 'object') marked = {};
-  var has = function (k) { return Object.prototype.hasOwnProperty.call(marked, k); };
-  _cuDeviceKeys(c).forEach(function (pair) {
-    var v = null;
-    try { v = localStorage.getItem(pair[0]); } catch (e) {}
-    if (v !== null && v !== '' && v !== pair[2] && !has(pair[0])) out.keys.push(pair[1]);
-  });
-  return out;
-}
-function _cuPaintVisitorNote() {
-  var el = document.getElementById('cuVisitorNote');
-  if (!el) return;
-  var code = _acCurrentCode();
-  if (!_acGetToken() || !code) { el.style.display = 'none'; return; }
-  var d = _cuVisitorDiff(code);
-  if (!d.keys.length) { el.style.display = 'none'; return; }
-  var txt = document.getElementById('cuVisitorNoteText');
-  if (txt) txt.textContent = 'Visitors do not see all you see here. Kept here but not shown to visitors until an editor saves it again while signed in: ' + d.keys.join(', ') + '.';
-  el.style.display = '';
-}
-
-// v218.37: force a re-apply of the airport config NOW that FIDS_CUSTOMIZE
-// is available. Without this, if menu.js loaded after fids-core.js's first
-// applyAirportConfigToBoard() call (which is the normal load order),
-// _userCfg was null at that moment and the theme fell back to the builtin
-// default (navy) — staying that way until a user interaction triggered
-// another apply. Symptom: page opens navy, switches to correct theme
-// only when the user clicks Customize. This re-apply runs once on
-// menu.js load and once on DOMContentLoaded for safety.
-(function _ensureThemeReapplyAfterCustomizeReady() {
-  function _reapply() {
-    try {
-      var _code = null;
-      var _sel = document.getElementById('apSel');
-      if (_sel && _sel.value) _code = _sel.value.trim().toUpperCase();
-      if (!_code) {
-        try {
-          var _params = new URLSearchParams(window.location.search);
-          _code = (_params.get('ap') || _menuHostAirport() || '').toUpperCase();
-        } catch (e) {}
-      }
-      if (!_code) _code = (window._gateIata || 'YQM').toUpperCase();
-      if (typeof applyAirportConfigToBoard === 'function') {
-        applyAirportConfigToBoard(_code);
-      }
-    } catch (e) {}
-  }
-  // Fire immediately (menu.js is loaded — this very file is running)
-  _reapply();
-  // Also fire on DOMContentLoaded if it hasn't happened yet, just in case
-  // the apSel value gets populated slightly later.
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', _reapply, { once: true });
-  }
-})();
 
 
 /* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -1350,7 +721,6 @@ function menuSearchPickFirst() {
 function menuSearchPick(idx) {
   var m = (window._searchMatches || [])[idx];
   if (!m) return;
-  closeOverlayMenu();
   _navigateToFlight(m.f, m.dir);
 }
 
@@ -1406,21 +776,18 @@ function _flightToast(msg) {
   setTimeout(function() { if (t) t.style.display = 'none'; }, 4000);
 }
 
-
 /* ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-   COLOUR SETS THIS BROWSER HOLDS (Customize)
+   COLOUR SETS THIS BROWSER HOLDS (Board)
    v24260 — the colour sets of an airport are made, used and removed on the
    settings page (Look, Colours), by an Admin or a Manager of the airport.
    Until v24227 a set a Manager saved here stayed in this browser, and so did
    the sets of the older preset grid and the own colours of one screen. The
    settings page cannot see them, so the ones that are not in the list of this
-   airport are offered here, to whoever may change it, each with one button
-   that adds it to that list. That is all the list says of them: the old menu
-   also copied the sets of every airport opened in this browser, so one of
-   them may be in the list of another airport, or have been taken off this
-   one since. Remove takes a set out of this browser alone, after a question.
-   Nothing is sent before Add is pressed, the look of the boards does not
-   change, and with nothing to offer nothing shows.
+   airport are offered here, to whoever may change it.
+   v24285 — as one line, Colour sets in this browser, with one button, Save to
+   the airport, which adds them all to the list of the airport. Nothing is sent
+   before it is pressed, the look of the boards does not change, and with
+   nothing to offer nothing shows.
    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ */
 
 // The seven colours of a set, as the boards drew a set with some missing (the
@@ -1435,6 +802,9 @@ function _cuSetColours(p) {
   };
 }
 function _cuSetName(v) { return String(v || '').replace(/\s+/g, ' ').trim().slice(0, 40); }
+// The sets this browser holds that the list of the airport does not have,
+// by id and by name and colours. The old menu copied the sets of every
+// airport opened in this browser, so one may belong to another airport.
 function _cuKeptSets(code) {
   var cfg = null;
   try { cfg = (typeof getAirportConfig === 'function') ? getAirportConfig(code) : null; } catch (e) {}
@@ -1475,78 +845,36 @@ function _cuPaintKeptSets() {
   var sets = (code && _acGetToken() && _menuMayPublish(code)) ? _cuKeptSets(code) : [];
   var said = (_cuKeptSaid && _cuKeptSaid.code === code) ? _cuKeptSaid : null;
   host.style.display = (sets.length || said) ? '' : 'none';
-  var wasOpen = !!(host.querySelector && host.querySelector('details[open]'));
   host.textContent = '';
   var make = function (tag, css, text) { var e = document.createElement(tag); if (css) e.style.cssText = css; if (text) e.textContent = text; return e; };
   if (sets.length) {
-    var box = make('details');
-    if (wasOpen) box.open = true;
-    box.appendChild(make('summary', 'cursor:pointer;', (sets.length === 1 ? 'This browser holds one colour set' : 'This browser holds ' + sets.length + ' colour sets') + ' that ' + (sets.length === 1 ? 'is' : 'are') + ' not in the list of ' + code + '.'));
-    sets.forEach(function (p) {
-      var row = make('div', 'display:flex;align-items:center;gap:8px;margin-top:6px;');
-      var bar = make('span', 'display:inline-flex;flex:0 0 auto;border:1px solid #6b7280;border-radius:4px;overflow:hidden;');
-      [p.colors.bg, p.colors.rowOdd, p.colors.rowEven, p.colors.text].forEach(function (c) { bar.appendChild(make('span', 'width:12px;height:16px;background:' + c + ';')); });
-      row.appendChild(bar);
-      row.appendChild(make('span', 'flex:1;font-size:13px;overflow-wrap:anywhere;', p.name));
-      var add = make('button', '', 'Add to ' + code);
-      add.type = 'button';
-      add.className = 'sm-btn sm-btn-sm';
-      add.disabled = _cuKeptBusy;
-      add.onclick = function () { cuAddKeptSet(p.id); };
-      row.appendChild(add);
-      // in the ink of the words beside it: it reads on the bar and in either console
-      var drop = make('button', 'background:transparent;color:inherit;border:1px solid currentColor;', 'Remove');
-      drop.type = 'button';
-      drop.className = 'sm-btn sm-btn-sm';
-      drop.title = 'From this browser only';
-      drop.disabled = _cuKeptBusy;
-      drop.onclick = function () { cuDropKeptSet(p.id); };
-      row.appendChild(drop);
-      box.appendChild(row);
-    });
-    host.appendChild(box);
+    var row = make('div', 'display:flex;align-items:center;gap:8px;flex-wrap:wrap;');
+    var line = make('span', 'flex:1;min-width:0;', 'Colour sets in this browser');
+    line.title = sets.map(function (p) { return p.name; }).join(', ');
+    row.appendChild(line);
+    var save = make('button', '', 'Save to the airport');
+    save.type = 'button';
+    save.id = 'cuKeptSave';
+    save.className = 'sm-pill';
+    save.disabled = _cuKeptBusy;
+    save.onclick = function () { cuSaveKeptSets(); };
+    row.appendChild(save);
+    host.appendChild(row);
   }
   if (said) host.appendChild(make('div', 'margin-top:6px;color:' + (said.bad ? '#f87171' : '#34d399') + ';', said.text));
 }
-// v24277 — how often a video plays on the gate screens of an airport (the
-// Videos at the gates choice of the Display menu, menubar.js). What its record
-// says, '' for the usual, or null while this board has not read it.
-function menuVideoEvery(code) {
-  try {
-    if (!(code in _airportConfigCache)) return null;
-    var v = (_airportConfigCache[code] || {}).videoEvery;
-    return ['always', '10', '30', '60', 'off'].indexOf(v) >= 0 ? v : '';
-  } catch (e) { return null; }
-}
-// Save it: '' when the server kept it, or why not, in a few plain words.
-function menuSaveVideoEvery(code, value) {
-  if (!_acGetToken()) return Promise.resolve('you are signed out. Sign in, then pick it again.');
-  if (!_menuMayPublish(code)) return Promise.resolve('only an Admin, or a Manager of ' + code + ', can change this.');
-  return _acFetch(_AC_WORKER_URL + '/api/airport-config/' + encodeURIComponent(code), { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ videoEvery: value }) })
-    .then(function (res) {
-      return res.json().catch(function () { return {}; }).then(function (out) {
-        if (res.status === 401) return 'you were signed out. Sign in, then pick it again.';
-        if (res.status === 403) return 'only an Admin, or a Manager of ' + code + ', can change this.';
-        if (res.status === 400 && out && out.error) return out.error + '.';
-        if (!res.ok || !out || !out.config || out.config.videoEvery !== value) return 'something went wrong on the server. Try again in a minute.';
-        // this board reads its airport again, and shows what was kept
-        return Promise.resolve(typeof refreshAirportConfig === 'function' ? refreshAirportConfig(code) : null).then(function () { return ''; });
-      });
-    }, function () { return 'cannot reach the server. Check the connection, then pick it again.'; });
-}
-// The sets of an airport are one list, sent whole: read it, add this one.
-function cuAddKeptSet(id) {
+// The sets of an airport are one list, sent whole: read it, add these.
+function cuSaveKeptSets() {
   var code = _acCurrentCode();
   if (_cuKeptBusy || !_acGetToken() || !_menuMayPublish(code)) return;
-  var set = _cuKeptSets(code).filter(function (p) { return p.id === id; })[0];
-  if (!set) return;
+  var sets = _cuKeptSets(code);
+  if (!sets.length) return;
   var url = _AC_WORKER_URL + '/api/airport-config/' + encodeURIComponent(code);
   var end = function (text, bad) {
     _cuKeptBusy = false;
     _cuKeptSaid = { code: code, text: text, bad: !!bad };
     try { _cuPaintKeptSets(); } catch (e) {}
   };
-  var asked = set.name, name = asked;
   _cuKeptBusy = true;
   _cuPaintKeptSets();
   return fetch(url, { cache: 'no-cache' })
@@ -1556,902 +884,33 @@ function cuAddKeptSet(id) {
       return res.json();
     })
     .then(function (cfg) {
-      var list = (cfg && Array.isArray(cfg.presets) ? cfg.presets : []).filter(function (p) { return p && p.id !== set.id; });
+      var mineIds = sets.map(function (p) { return p.id; });
+      var list = (cfg && Array.isArray(cfg.presets) ? cfg.presets : []).filter(function (p) { return p && mineIds.indexOf(p.id) < 0; });
       // one name, one set, as on the settings page: a name in use gets a number
       var used = list.map(function (p) { return _cuSetName(p.name).toLowerCase(); });
-      for (var n = 2; used.indexOf(name.toLowerCase()) >= 0; n++) name = asked.slice(0, 36) + ' ' + n;
-      set.name = name;
-      return _acFetch(url, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ presets: list.concat(set) }) });
+      sets.forEach(function (set) {
+        var asked = set.name, name = asked;
+        for (var n = 2; used.indexOf(name.toLowerCase()) >= 0; n++) name = asked.slice(0, 36) + ' ' + n;
+        set.name = name;
+        used.push(name.toLowerCase());
+      });
+      return _acFetch(url, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ presets: list.concat(sets) }) });
     })
     .then(function (res) { return res.ok ? res.json() : null; })
     .then(function (out) {
-      var kept = out && out.config && Array.isArray(out.config.presets) && out.config.presets.some(function (p) { return p && p.id === set.id; });
+      var kept = out && out.config && Array.isArray(out.config.presets) && sets.every(function (set) {
+        return out.config.presets.some(function (p) { return p && p.id === set.id; });
+      });
       if (!kept) throw new Error('not kept');
-      // this screen reads the airport again, so the set leaves this list
+      // this screen reads the airport again, so the sets leave this line
       return (typeof refreshAirportConfig === 'function') ? refreshAirportConfig(code) : null;
     })
-    .then(function () { end('✓ "' + name + '" is now one of the colour sets of ' + code + ' on the settings page (Look, Colours). The boards did not change.'); })
-    .catch(function () { end('⚠ "' + asked + '" was not added. Check the connection or sign in again, then press it once more.', true); });
+    .then(function () { end('Saved: the colour sets of ' + code + ' on the settings page (Look, Colours) have them now. The boards did not change.'); })
+    .catch(function () { end('Not saved. Check the connection or sign in again, then press it once more.', true); });
 }
-// Take one out of this browser: the set, the repeats of it that the list does
-// not show, and the own colours of this screen when they are the same seven.
-// Nothing is sent, and no board reads what goes.
-function cuDropKeptSet(id) {
-  var code = _acCurrentCode();
-  if (_cuKeptBusy || !_acGetToken() || !_menuMayPublish(code)) return;
-  var set = _cuKeptSets(code).filter(function (p) { return p.id === id; })[0];
-  if (!set || !confirm('Remove "' + set.name + '" from this browser? It cannot be brought back here. The colour sets of the airports and the boards stay as they are.')) return;
-  var look = function (p) { return JSON.stringify([_cuSetName(p.name).toLowerCase() || 'no name', _cuSetColours(p)]); };
-  var gone = look(set), read = function (key) { try { return JSON.parse(localStorage.getItem(key) || 'null'); } catch (e) { return null; } };
-  var text = '"' + set.name + '" is no longer in this browser.', bad = false;
-  try {
-    var mine = 'fids_customize_' + code, own = read(mine);
-    if (own && own.customColors && JSON.stringify(_cuSetColours(own.customColors)) === JSON.stringify(set.colors)) {
-      delete own.customColors;
-      localStorage.setItem(mine, JSON.stringify(own));
-    }
-    ['fids_presets', 'fids_user_presets'].forEach(function (key) {
-      var list = read(key);
-      if (!Array.isArray(list)) return;
-      var left = list.filter(function (p) { return !p || !p.id || (String(p.id) !== id && look(p) !== gone); });
-      if (left.length !== list.length) localStorage.setItem(key, JSON.stringify(left));
-    });
-  } catch (e) { bad = true; text = '⚠ "' + set.name + '" was not removed: this browser did not save the change.'; }
-  _cuKeptSaid = { code: code, text: text, bad: bad };
-  _cuPaintKeptSets();
-}
-
-// When the Customize tab opens, draw what is set elsewhere and shown here
-(function _cuInitPanels() {
-  var prevSwitch = window.smSwitchTab;
-  window.smSwitchTab = function(tab) {
-    if (typeof prevSwitch === 'function') prevSwitch(tab);
-    if (tab === 'customize') {
-      try {
-        if (typeof cuRenderGidsBlocks === 'function') cuRenderGidsBlocks();
-        if (typeof cuRenderTicker === 'function') cuRenderTicker();
-        if (typeof lmRenderList === 'function') lmRenderList();
-        if (window.EditorRoles && typeof window.EditorRoles.apply === 'function') window.EditorRoles.apply();
-        // (cuVideoStatus updater removed in v113 — widget gone)
-      } catch (e) {}
-    }
-  };
-})();
-
-// ─── GIDS GATE BLOCKS UI (decoration layer for the gate screen) ───────────
-// Thin UI over window.GIDSBlocks. Toggles/reorders the aircraft, ad, and
-// map columns and asks the engine to rebuild. Fully self-contained and
-// fails silently if the blocks module isn't present.
-(function _cuGidsBlocksUI() {
-  var LABELS = { aircraft: 'Aircraft info', media: 'Advertisement', map: 'Map & weather' };
-
-  function _gateRebuild() {
-    try { if (typeof requestGateRebuild === 'function') requestGateRebuild(); } catch (e) {}
-  }
-
-  window.cuRenderGidsBlocks = function () {
-    var host = document.getElementById('cuGidsBlocks');
-    if (!host || !window.GIDSBlocks) return;
-    var cfg = window.GIDSBlocks.get();
-    // v24231 — a paired TV with its own blocks on its line in the Screens
-    // list: they are shown, and changed there (the tick boxes here wait).
-    // v24246 — and their order, when its line has one (the arrows wait too)
-    var listed = typeof window.GIDSBlocks.fromScreen === 'function' && window.GIDSBlocks.fromScreen();
-    var ordered = listed && typeof window.GIDSBlocks.orderFromScreen === 'function' && window.GIDSBlocks.orderFromScreen();
-    var html = listed
-      ? '<div id="cuGidsBlocksTv" style="font-size:12px;color:#9ca3af;margin-bottom:6px;">' + _CU_TV_SET +
-          (ordered ? ' This TV is in the Screens list: its gate blocks and their order are set on its line there.'
-            : ' This TV is in the Screens list: its gate blocks are set on its line there. The arrows here still order them.') + '</div>'
-      : '';
-    var arrowOff = ordered ? ' disabled title="' + _CU_TV_SET + '"' : '';
-    cfg.order.forEach(function (name, i) {
-      var on = !!cfg.enabled[name];
-      html +=
-        '<div style="display:flex;align-items:center;gap:8px;padding:7px 10px;margin-bottom:6px;' +
-          'background:var(--console-surface,#1f2430);border:1px solid var(--console-border,#374151);border-radius:6px;">' +
-          '<label style="display:flex;align-items:center;gap:8px;flex:1;cursor:pointer;font-size:13px;">' +
-            '<input type="checkbox" ' + (on ? 'checked' : '') + (listed ? ' disabled' : '') +
-              ' style="width:16px;height:16px;cursor:pointer;"' +
-              ' onchange="cuToggleGidsBlock(\'' + name + '\')">' +
-            '<span>' + (LABELS[name] || name) + '</span>' +
-          '</label>' +
-          '<button class="sm-pill"' + (ordered ? arrowOff : ' title="Move up" ' + (i === 0 ? 'disabled' : '')) +
-            ' onclick="cuMoveGidsBlock(\'' + name + '\',-1)" style="padding:2px 8px;' + (ordered ? 'opacity:0.4;' : '') + '">▲</button>' +
-          '<button class="sm-pill"' + (ordered ? arrowOff : ' title="Move down" ' + (i === cfg.order.length - 1 ? 'disabled' : '')) +
-            ' onclick="cuMoveGidsBlock(\'' + name + '\',1)" style="padding:2px 8px;' + (ordered ? 'opacity:0.4;' : '') + '">▼</button>' +
-        '</div>';
-    });
-    host.innerHTML = html;
-  };
-
-  window.cuToggleGidsBlock = function (name) {
-    if (!window.GIDSBlocks) return;
-    if (typeof window.GIDSBlocks.fromScreen === 'function' && window.GIDSBlocks.fromScreen()) return;
-    var cfg = window.GIDSBlocks.get();
-    cfg.enabled[name] = !cfg.enabled[name];
-    window.GIDSBlocks.set(cfg);
-    window.cuRenderGidsBlocks();
-    _gateRebuild();
-  };
-
-  window.cuMoveGidsBlock = function (name, dir) {
-    if (!window.GIDSBlocks) return;
-    // v24246 — the order of a TV that has its own on its line in the Screens list waits
-    if (typeof window.GIDSBlocks.orderFromScreen === 'function' && window.GIDSBlocks.orderFromScreen()) return;
-    var cfg = window.GIDSBlocks.get();
-    var i = cfg.order.indexOf(name);
-    var j = i + dir;
-    if (i < 0 || j < 0 || j >= cfg.order.length) return;
-    var tmp = cfg.order[i];
-    cfg.order[i] = cfg.order[j];
-    cfg.order[j] = tmp;
-    // the blocks a TV has on its line are not this browser's to keep: its order only
-    var listed = typeof window.GIDSBlocks.fromScreen === 'function' && window.GIDSBlocks.fromScreen();
-    window.GIDSBlocks.set(listed ? { order: cfg.order } : cfg);
-    window.cuRenderGidsBlocks();
-    _gateRebuild();
-  };
-
-  window.cuResetGidsBlocks = function () {
-    if (!window.GIDSBlocks) return;
-    window.GIDSBlocks.reset();
-    window.cuRenderGidsBlocks();
-    _gateRebuild();
-  };
-})();
-
-// ─── TICKER MESSAGES (v24234: the airport record, shown here) ─────────────
-// Until v24234 this panel let staff type one message for the scrolling bar,
-// kept in this browser (fids_ticker_custom) in one language. The messages of
-// an airport are picked on the settings page now, from ready-made ones in all
-// nine board languages (tickerMessages in the airport record, fids-core.js
-// _fidsTickerPicks), and this line says how many are on. A message typed
-// before is left where it was kept, and shown nowhere.
-var _CU_TICKER_NAMES = {
-  'winter-delays': 'Winter weather may cause delays', 'de-icing': 'De-icing may delay departures',
-  'flight-delays': 'Some flights may be delayed', 'welcome-city': 'Welcome to the city',
-  'security-time': 'Allow extra time for security', 'belongings-check': 'Check you have your belongings',
-  'thanks-patience': 'Thank you for your patience', 'pleasant-journey': 'Have a pleasant journey'
-};
-window.cuRenderTicker = function () {
-  var el = document.getElementById('cuTickerSummary');
-  if (!el) return;
-  var code = (typeof _acCurrentCode === 'function') ? _acCurrentCode() : '';
-  var ids = (code && typeof _fidsTickerPicks === 'function') ? _fidsTickerPicks(code) : [];
-  el.textContent = ids.length
-    ? 'On at ' + code + ': ' + ids.map(function (id) { return _CU_TICKER_NAMES[id] || id; }).join('; ') + '.'
-    : 'None at ' + (code || 'this airport') + ': the boards show the standard lines only.';
-};
-
-// ─── MIDDLE-SCREEN MEDIA UI (decoration layer, admin) ─────────────────────
-// Thin UI over window.LocalMedia — paste YouTube / video / image URLs that
-// the existing gate player picks up via the wrapped FIDS_MEDIA seam.
-(function _lmUI() {
-  function _flash(msg, bad) {
-    var f = document.getElementById('lmFlash');
-    if (!f) return;
-    f.textContent = msg || '';
-    f.style.color = bad ? '#f87171' : '#4ade80';
-    if (msg) setTimeout(function () { if (f.textContent === msg) f.textContent = ''; }, 3000);
-  }
-
-  window.lmRenderList = function () {
-    var host = document.getElementById('lmList');
-    if (!host || !window.LocalMedia) return;
-    var items = window.LocalMedia.list();
-    if (!items.length) {
-      host.innerHTML = '<div style="font-size:11px;color:#6b7280;font-style:italic;">No middle-screen media yet.</div>';
-      return;
-    }
-    host.innerHTML = items.map(function (r) {
-      var kind = (window.LocalMedia.parseUrl(r.url) || {});
-      var tag = kind.source === 'youtube' ? (kind.ytType === 'playlist' ? 'YouTube playlist' : 'YouTube') : (kind.type === 'image' ? 'Image' : 'Video');
-      var name = (r.label || r.url).replace(/</g, '&lt;');
-      return '<div style="display:flex;align-items:center;gap:8px;padding:7px 10px;margin-bottom:6px;' +
-        'background:var(--console-surface,#1f2430);border:1px solid var(--console-border,#374151);border-radius:6px;">' +
-        '<div style="flex:1;min-width:0;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' +
-        name + ' <span style="color:#9ca3af;font-size:10px;">· ' + tag + ' · ' + (r.airline || 'ALL') + (r.loop ? ' · loop' : '') + '</span></div>' +
-        '<button class="sm-pill" style="padding:2px 8px;" onclick="lmAdjust(\'' + r.id + '\')">Adjust</button>' +
-        '<button class="sm-pill" style="padding:2px 8px;" onclick="lmRemove(\'' + r.id + '\')">Remove</button>' +
-        '</div>';
-    }).join('');
-  };
-
-  window.lmAdjust = function (id) {
-    if (window.MediaAdjust && window.MediaAdjust.open) window.MediaAdjust.open(id);
-    else alert('Adjust panel not loaded.');
-  };
-
-  window.lmAdd = function () {
-    if (!window.LocalMedia) return;
-    var url = (document.getElementById('lmUrl') || {}).value || '';
-    var label = (document.getElementById('lmLabel') || {}).value || '';
-    var airline = (document.getElementById('lmAirline') || {}).value || 'ALL';
-    var loop = !!(document.getElementById('lmLoop') || {}).checked;
-    var res = window.LocalMedia.add(url, { label: label, airline: airline, loop: loop });
-    if (!res.ok) { _flash(res.error || 'Could not add', true); return; }
-    var u = document.getElementById('lmUrl'); if (u) u.value = '';
-    var l = document.getElementById('lmLabel'); if (l) l.value = '';
-    _flash('Added.');
-    window.lmRenderList();
-  };
-
-  window.lmRemove = function (id) {
-    if (!window.LocalMedia) return;
-    window.LocalMedia.remove(id);
-    window.lmRenderList();
-  };
-})();
-
-// ─── LOGOS ─── v24250: the airport logo box of this browser (luSaveAirport,
-// luClearAirport, luRender) is gone, with menuSetAirportLogo. Customize >
-// Logos says where the airport logo is set: the settings page (Airport,
-// Airport logo). v24236 — the airline logo override of this browser went
-// before it; the Airport tab keeps the override for the whole airport, for
-// its gate screens (/api/airline-override).
-
-// v24236 — the Media source part of Customize (another address for the
-// logos, Flat, Save, Use this site) is gone with js/media-base.js, which
-// pointed the logos of one browser at that address (fids_media_base,
-// fids_media_flat). Every logo loads from this site; a saved address is left
-// where it is, unread.
-
-// ── STOCK PICTURES (v24260) ─────────────────────────────────────────────
-// What is left of the Media tab. Its Library (add a file, add a YouTube video
-// or playlist, the name, the time on screen and the loop of an item, delete)
-// and its Airlines part (which items the gate screens of an airline play, in
-// which order, one ad only or taking turns, the main ad) were copies of Media
-// on the settings page, for the same people, and are gone from here. Two jobs
-// the settings page does not have stay:
-//   1. the Vecteezy stock search, which copies a picture or a video into the
-//      library;
-//   2. sorting the library: moving many items, or one, to another kind (an
-//      ad, an airport logo, an airline logo, a background).
-// Nothing here reads or writes the lists of the airlines
-// (/api/media-assignments): what each airline plays stays as it was saved.
-// The worker takes the search, the copy and a new kind from an Admin alone,
-// and the tab shows for an Admin alone (_menuSyncAdminTabs, above). The tab
-// keeps its old name in the code (media), so whatever opened Media opens this
-// part, whose first lines say where the rest went.
-(function _initStockPictures() {
-  var _libCache = null;          // full library doc { items: [...] }
-  var _libFilter = 'all';        // 'all' | 'video' | 'image'
-  var _bulkSelected = {};        // itemId -> true
-  var _libUnread = false;        // the last read of the library failed
-
-  // Hook into tab switch — read the library when the tab opens
-  var _origSwitch = window.smSwitchTab;
-  window.smSwitchTab = function(tabId) {
-    if (typeof _origSwitch === 'function') _origSwitch(tabId);
-    if (tabId === 'media') _onStockTabOpen();
-  };
-
-  async function _onStockTabOpen() {
-    // v24260 — A READ THAT FAILED IS NOT AN EMPTY LIBRARY. loadLibrary gives an
-    // empty list when the server does not answer, and keeps what it last read:
-    // only a read it kept is a real one. After a failed read the list and the
-    // ticks from before stay, and a line says so.
-    var read = null;
-    try {
-      read = await window.FIDS_MEDIA.loadLibrary(true);
-    } catch (e) {
-      console.error('[stock pictures open]', e);
-    }
-    var kept = window.FIDS_MEDIA.getLibrary();
-    _libUnread = !read || read !== kept;
-    if (kept) _libCache = kept;
-    if (!_libUnread) {
-      // a tick on an item that has been deleted since is dropped
-      var here = {};
-      _libItems().forEach(function(it) { here[it.id] = true; });
-      Object.keys(_bulkSelected).forEach(function(id) { if (!here[id]) delete _bulkSelected[id]; });
-    }
-    _bulkUpdateCount();
-    _renderLibrary();
-  }
-
-  // ── HTML escaping helpers ──
-  function _esc(s) {
-    return String(s == null ? '' : s)
-      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-  }
-  function _bytesH(b) {
-    if (!b) return '';
-    if (b < 1024) return b + ' B';
-    if (b < 1024*1024) return (b/1024).toFixed(1) + ' KB';
-    return (b/1024/1024).toFixed(1) + ' MB';
-  }
-
-  // ── THE LIBRARY, TO SORT IT ──
-  function _libItems() { return (_libCache && Array.isArray(_libCache.items)) ? _libCache.items : []; }
-  function _libShown() {
-    return _libItems().filter(function(it) { return _libFilter === 'all' || it.type === _libFilter; });
-  }
-
-  window.mediaLibFilter = function(kind) {
-    _libFilter = kind;
-    ['mlFilterAll','mlFilterVideo','mlFilterImage'].forEach(function(id) {
-      var el = document.getElementById(id);
-      if (el) {
-        el.style.background = '#27272a';
-        el.style.color = '#9ca3af';
-      }
-    });
-    var active = { all:'mlFilterAll', video:'mlFilterVideo', image:'mlFilterImage' }[kind];
-    var ae = document.getElementById(active);
-    if (ae) { ae.style.background = '#3b82f6'; ae.style.color = '#fff'; }
-    _renderLibrary();
-  };
-
-  function _renderLibrary() {
-    var list = document.getElementById('mlLibraryList');
-    var count = document.getElementById('mlItemCount');
-    if (!list) return;
-    var filtered = _libShown();
-    if (count) count.textContent = (_libUnread && !_libCache) ? '' : filtered.length + ' item' + (filtered.length === 1 ? '' : 's');
-    var unread = !_libUnread ? '' : '<div role="status" style="font-size:12px;color:#fca5a5;line-height:1.4;padding:8px 10px;">'
-      + (_libCache ? 'The library could not be read just now. This is the list from before.' : 'The library could not be read.')
-      + ' Close this and open it again.</div>';
-    if (_libUnread && !_libCache) {
-      list.innerHTML = unread;
-      return;
-    }
-    if (filtered.length === 0) {
-      list.innerHTML = unread + '<div style="font-size:12px;color:#9ca3af;font-style:italic;padding:16px;text-align:center;">Nothing here.</div>';
-      return;
-    }
-    list.innerHTML = unread + filtered.map(function(it) {
-      var thumb;
-      if (it.type === 'video') {
-        if (it.source === 'youtube' && it.ytType === 'video') {
-          thumb = '<div style="width:48px;height:32px;background:#ef4444;color:#fff;display:flex;align-items:center;justify-content:center;border-radius:3px;font-size:9px;font-weight:700;">YT</div>';
-        } else if (it.source === 'youtube' && it.ytType === 'playlist') {
-          thumb = '<div style="width:48px;height:32px;background:#dc2626;color:#fff;display:flex;align-items:center;justify-content:center;border-radius:3px;font-size:9px;font-weight:700;">PL</div>';
-        } else {
-          thumb = '<div style="width:48px;height:32px;background:#3b82f6;color:#fff;display:flex;align-items:center;justify-content:center;border-radius:3px;font-size:9px;font-weight:700;">VID</div>';
-        }
-      } else {
-        thumb = '<img src="' + _esc(it.url || '') + '" loading="lazy" style="width:48px;height:32px;object-fit:contain;border-radius:3px;background:#374151;" onerror="this.style.opacity=0.3">';
-      }
-      var meta = it.source === 'youtube'
-        ? (it.ytType === 'playlist' ? 'YouTube Playlist' : 'YouTube Video') + ' · ' + (it.ytId || '').slice(0, 14)
-        : (it.source === 'vecteezy' ? 'Vecteezy' : 'Upload') + ' · ' + _bytesH(it.sizeBytes || 0);
-      if (it.source === 'vecteezy' && it.attribution && it.attribution.required) meta += ' · credit required';
-      var label = it.label || '(no label)';
-      var category = it.category || 'ads';
-      var catLabels = { 'ads': 'Ads', 'airport-logo': 'Airport Logo', 'airline-logo': 'Airline Logo', 'background': 'Background' };
-      var catColors = { 'ads': '#3b82f6', 'airport-logo': '#10b981', 'airline-logo': '#a855f7', 'background': '#f59e0b' };
-      var catBadge = '<span style="font-size:9px;font-weight:700;letter-spacing:0.05em;padding:2px 6px;border-radius:3px;'
-        + 'background:' + (catColors[category] || '#374151') + '22;'
-        + 'color:' + (catColors[category] || '#9ca3af') + ';'
-        + 'border:1px solid ' + (catColors[category] || '#374151') + '55;'
-        + 'text-transform:uppercase;white-space:nowrap;">'
-        + _esc(catLabels[category] || category) + '</span>';
-      return '<label style="display:flex;align-items:center;gap:8px;padding:6px 8px;background:#1f2937;border-radius:4px;margin-bottom:4px;cursor:pointer;">'
-        + '<input type="checkbox" class="ml-bulk-cb" data-item-id="' + _esc(it.id) + '" '
-        +   (_bulkSelected[it.id] ? 'checked' : '')
-        +   ' onchange="mediaLibBulkSelect(this.getAttribute(\'data-item-id\'), this.checked)" '
-        +   'style="margin:0;flex-shrink:0;">'
-        + thumb
-        + '<div style="flex:1;min-width:0;">'
-        + '<div style="display:flex;align-items:center;gap:6px;">'
-        +   '<div style="font-size:12px;color:#e5e7eb;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;">' + _esc(label) + '</div>'
-        +   catBadge
-        + '</div>'
-        + '<div style="font-size:10px;color:#9ca3af;">' + _esc(meta) + '</div>'
-        + '</div>'
-        + '</label>';
-    }).join('');
-  }
-
-  // ── Vecteezy stock search — worker-proxied (/api/vecteezy/*), admin-only.
-  // Results render as a card list under the search box; "Add" asks the worker
-  // to download the file into R2 and append it to the library. Thumbnail URLs
-  // come fresh from each search and are never persisted (Vecteezy requires
-  // that), which is why import copies the file instead of hotlinking.
-  var _vzResults = [];
-  var _vzPage = 1;
-  var _vzLastQuery = null;
-
-  function _vzStatus(msg, isError) {
-    var el = document.getElementById('mlVzStatus');
-    if (!el) return;
-    if (!msg) { el.style.display = 'none'; return; }
-    el.style.display = '';
-    el.style.color = isError ? '#fca5a5' : '#93c5fd';
-    el.textContent = msg;
-  }
-
-  function _vzRenderResults(total) {
-    var box = document.getElementById('mlVzResults');
-    if (!box) return;
-    box.style.display = '';
-    if (!_vzResults.length) {
-      box.innerHTML = '<div style="font-size:12px;color:#6b7280;font-style:italic;padding:12px;text-align:center;">No results.</div>';
-      return;
-    }
-    var html = _vzResults.map(function(r, i) {
-      var thumb = r.thumbnailUrl
-        ? '<img src="' + _esc(r.thumbnailUrl) + '" loading="lazy" style="width:72px;height:48px;object-fit:cover;border-radius:3px;background:#374151;flex-shrink:0;" onerror="this.style.opacity=0.3">'
-        : '<div style="width:72px;height:48px;background:#374151;border-radius:3px;flex-shrink:0;"></div>';
-      var dims = r.dimensions && r.dimensions.width ? r.dimensions.width + '×' + r.dimensions.height : '';
-      return '<div style="display:flex;align-items:center;gap:8px;padding:6px 8px;background:#1f2937;border-radius:4px;margin-bottom:4px;">'
-        + thumb
-        + '<div style="flex:1;min-width:0;">'
-        + '<div style="font-size:12px;color:#e5e7eb;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + _esc(r.title || ('Vecteezy #' + r.id)) + '</div>'
-        + '<div style="font-size:10px;color:#6b7280;">' + _esc(r.contentType || '') + (dims ? ' · ' + dims : '') + ' · #' + _esc(String(r.id)) + '</div>'
-        + '</div>'
-        + '<button id="mlVzAdd' + i + '" onclick="mediaLibVecteezyImport(' + i + ')" style="background:#3b82f6;color:#fff;border:none;padding:4px 10px;border-radius:3px;font-size:10px;cursor:pointer;flex-shrink:0;">Add</button>'
-        + '</div>';
-    }).join('');
-    if (typeof total === 'number' && _vzResults.length < Math.min(total, 200)) {
-      html += '<button onclick="mediaLibVecteezySearch(true)" style="display:block;width:100%;background:#27272a;color:#9ca3af;border:1px solid #374151;padding:6px;border-radius:4px;font-size:11px;cursor:pointer;margin-top:2px;">Load more (' + _vzResults.length + ' of ' + total + ')</button>';
-    }
-    box.innerHTML = html;
-  }
-
-  window.mediaLibVecteezySearch = async function(loadMore) {
-    var termEl = document.getElementById('mlVzTerm');
-    var typeEl = document.getElementById('mlVzType');
-    var term = termEl ? termEl.value.trim() : '';
-    var contentType = typeEl ? typeEl.value : 'video';
-    if (loadMore && _vzLastQuery) {
-      term = _vzLastQuery.term;
-      contentType = _vzLastQuery.contentType;
-      _vzPage++;
-    } else if (!term) {
-      return _vzStatus('Type a search term first.', true);
-    } else {
-      _vzPage = 1;
-      _vzResults = [];
-      _vzLastQuery = { term: term, contentType: contentType };
-    }
-    _vzStatus('Searching…');
-    try {
-      var json = await window.FIDS_MEDIA.vecteezySearch({
-        term: term, contentType: contentType, page: _vzPage, perPage: 20
-      });
-      _vzResults = _vzResults.concat(json.resources || []);
-      _vzRenderResults(json.totalResources);
-      _vzStatus(json.totalResources ? json.totalResources + ' result' + (json.totalResources === 1 ? '' : 's') + ' on Vecteezy.' : '');
-    } catch (e) {
-      if (!loadMore) { _vzResults = []; _vzRenderResults(); }
-      _vzStatus('Search failed: ' + e.message, true);
-    }
-  };
-
-  window.mediaLibVecteezyImport = async function(idx) {
-    var r = _vzResults[idx];
-    if (!r) return;
-    var btn = document.getElementById('mlVzAdd' + idx);
-    if (btn) { btn.disabled = true; btn.textContent = 'Adding…'; btn.style.background = '#374151'; }
-    _vzStatus('Downloading "' + (r.title || ('#' + r.id)) + '" into the library — videos can take a moment…');
-    try {
-      await window.FIDS_MEDIA.vecteezyImport(r.id, r.title || '', 'ads', r.contentType === 'video' ? 'video' : '');
-      _libCache = window.FIDS_MEDIA.getLibrary();
-      _libUnread = false;
-      _renderLibrary();
-      if (btn) { btn.textContent = 'Added ✓'; btn.style.background = '#166534'; btn.style.color = '#bbf7d0'; }
-      _vzStatus('');
-      _libFlash('Added to the library, as an ad. Pick an airline for it on the settings page: Media, Ads by airline.', 'success');
-    } catch (e) {
-      if (btn) { btn.disabled = false; btn.textContent = 'Add'; btn.style.background = '#3b82f6'; btn.style.color = '#fff'; }
-      _vzStatus('Import failed: ' + e.message, true);
-    }
-  };
-
-  // ─── SORT THE LIBRARY (bulk recategorize, v218.99.17) ─────────────────
-  // Moves the ticked items, one or many, to another kind. v24260 — the list
-  // always has its tick boxes: Edit and Delete, the other things it offered,
-  // are on the settings page. The kind of an item is changed here only.
-
-  function _bulkUpdateCount() {
-    var n = Object.keys(_bulkSelected).filter(function(k) { return _bulkSelected[k]; }).length;
-    var el = document.getElementById('mlBulkCount');
-    if (el) el.textContent = n;
-  }
-
-  function _bulkFlash(msg, kind) {
-    var el = document.getElementById('mlBulkFlash');
-    if (!el) return;
-    var colors = { info: '#9ca3af', success: '#6ee7b7', error: '#fca5a5' };
-    el.style.color = colors[kind] || colors.info;
-    el.textContent = msg || '';
-  }
-
-  window.mediaLibBulkSelect = function(itemId, checked) {
-    if (checked) _bulkSelected[itemId] = true;
-    else delete _bulkSelected[itemId];
-    _bulkUpdateCount();
-  };
-
-  window.mediaLibBulkSelectAll = function(select) {
-    if (!select) {
-      _bulkSelected = {};
-    } else {
-      // Select all VISIBLE items (i.e., matching the current filter)
-      _libShown().forEach(function(it) { _bulkSelected[it.id] = true; });
-    }
-    _bulkUpdateCount();
-    _renderLibrary();
-  };
-
-  window.mediaLibBulkApply = async function() {
-    var catEl = document.getElementById('mlBulkCategory');
-    if (!catEl) return;
-    var target = catEl.value;
-    var ids = Object.keys(_bulkSelected).filter(function(k) { return _bulkSelected[k]; });
-    if (!ids.length) return _bulkFlash('Nothing selected.', 'error');
-    // v24260 — the kind by its name, not its code, and the number of ticked
-    // items the filter hides: they move too
-    var opt = catEl.options && catEl.options[catEl.selectedIndex];
-    var shown = {};
-    _libShown().forEach(function(it) { shown[it.id] = true; });
-    var hidden = ids.filter(function(id) { return !shown[id]; }).length;
-    if (!confirm('Move ' + ids.length + ' item' + (ids.length === 1 ? '' : 's') + ' to ' + ((opt && opt.text) || target) + '?'
-      + (hidden ? ' The filter hides ' + hidden + ' of them now.' : ''))) return;
-
-    // ─── Probe worker on first item ───
-    // The OLD worker (pre-categorize support) returns 200 OK on PATCH but
-    // silently ignores unknown fields. We detect that by comparing the
-    // returned item's category against the requested target.
-    _bulkFlash('Verifying worker support…', 'info');
-    var firstItem;
-    try {
-      firstItem = await window.FIDS_MEDIA.updateItem(ids[0], { category: target });
-    } catch (e) {
-      _bulkFlash('Network error: ' + e.message, 'error');
-      return;
-    }
-    if (!firstItem || firstItem.category !== target) {
-      // v24252 — said in plain words: staff cannot run a programmer command
-      _bulkFlash('Nothing was moved: the server did not take the new category. Reload this page and try once more. If it still does not move, tell the person who looks after the boards.', 'error');
-      return;
-    }
-
-    // Worker supports category — process the rest
-    var ok = 1, failed = 0;
-    for (var i = 1; i < ids.length; i++) {
-      try {
-        var r = await window.FIDS_MEDIA.updateItem(ids[i], { category: target });
-        if (r && r.category === target) ok++;
-        else failed++;
-      } catch (e) {
-        failed++;
-        console.warn('[bulk recategorize] failed for', ids[i], e.message);
-      }
-      _bulkFlash('Applying… ' + (i + 1) + '/' + ids.length, 'info');
-    }
-    _libCache = window.FIDS_MEDIA.getLibrary();
-    _libUnread = false;
-    _bulkSelected = {};
-    _bulkUpdateCount();
-    _renderLibrary();
-    if (failed) {
-      _bulkFlash('Done. ' + ok + ' updated, ' + failed + ' failed.', 'error');
-    } else {
-      _bulkFlash('✓ Moved ' + ok + ' item' + (ok === 1 ? '' : 's') + '.', 'success');
-    }
-  };
-
-  function _libFlash(msg, kind) {
-    var el = document.getElementById('mlLibFlash');
-    if (!el) return;
-    el.style.display = '';
-    el.textContent = msg;
-    var bg = '#1f2937', fg = '#9ca3af';
-    if (kind === 'success') { bg = '#064e3b'; fg = '#6ee7b7'; }
-    if (kind === 'error') { bg = '#7f1d1d'; fg = '#fca5a5'; }
-    el.style.background = bg;
-    el.style.color = fg;
-    if (kind === 'success') {
-      setTimeout(function() { if (el) el.style.display = 'none'; }, 8000);
-    }
-  }
-})();
-
-
-
-// ════════════════════════════════════════════════════════════════════════════
-// MEDIA PICKER (v218.99.14) — Universal "Pick from Library" widget
-//
-// One reusable picker that any tab can call to choose an image/video from the
-// Media Library. Replaces the scattered upload dropzones throughout the app.
-// Its callers: the background addresses window (fids-core.js) and Airline Logo
-// Overrides (the Airport tab, above).
-//
-// Usage:
-//   FIDS_MEDIA_PICKER.open({
-//     category: 'airport-logo',           // filter library to this category
-//     type: 'image',                      // 'image' | 'video' | 'any'
-//     title: 'Pick airport logo',
-//     onPick: function(item) { ... },     // called with the chosen item
-//     allowUpload: true                   // shows the inline upload form
-//   });
-//
-// Items returned have shape: { id, type, category, url, label, source, ... }
-// ════════════════════════════════════════════════════════════════════════════
-window.FIDS_MEDIA_PICKER = (function() {
-  var CAT_LABELS = {
-    'ads':           'Ads & Slides',
-    'airport-logo':  'Airport Logos',
-    'airline-logo':  'Airline Logos',
-    'background':    'Backgrounds'
-  };
-
-  var _state = { open: false, onPick: null, options: null };
-
-  // v24252 — what a library item says (its label, a stock search title, its
-  // address) goes into the grid as text, never as markup
-  function _fmpEsc(s) {
-    return String(s == null ? '' : s)
-      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-  }
-
-  // v24252 — only an Admin may add a file to the library (the worker answers
-  // anyone else 403, handleUploadLibraryItem), so only an Admin sees the
-  // upload strip; anyone else is told who can upload
-  function _fmpMayUpload() {
-    try { return typeof _menuIsAdmin === 'function' && _menuIsAdmin() === true; } catch (e) { return false; }
-  }
-  var FMP_ADMIN_ONLY = 'Only an Admin can add a new file to the library. Pick one that is here, or ask an Admin to upload it.';
-
-  function _ensureModal() {
-    var existing = document.getElementById('fmpModal');
-    if (existing) return existing;
-    var modal = document.createElement('div');
-    modal.id = 'fmpModal';
-    modal.style.cssText = 'position:fixed;inset:0;z-index:10000;display:none;'
-      + 'align-items:center;justify-content:center;'
-      + 'background:rgba(5,8,14,0.6);backdrop-filter:blur(8px);';
-    modal.innerHTML =
-      '<div class="fmp-panel" style="'
-      +   'background:var(--console-bg-2, #fff);'
-      +   'border:1px solid var(--console-border-hi, #d1d5db);'
-      +   'border-radius:14px;width:min(720px,92vw);max-height:84vh;'
-      +   'display:flex;flex-direction:column;overflow:hidden;'
-      +   'box-shadow:var(--console-shadow, 0 32px 80px rgba(0,0,0,0.4));'
-      +   'color:var(--console-text, #0f172a);font-family:var(--font-body, Bricolage Grotesque, system-ui, sans-serif);">'
-      +   '<div style="display:flex;align-items:center;justify-content:space-between;'
-      +        'padding:16px 20px;border-bottom:1px solid var(--console-border, #e5e7eb);">'
-      +     '<div id="fmpTitle" style="font-family:var(--font-display, Bricolage Grotesque);font-size:16px;font-weight:600;">Pick from Library</div>'
-      +     '<button onclick="FIDS_MEDIA_PICKER.close()" style="background:transparent;border:1px solid var(--console-border-hi);border-radius:6px;padding:6px 12px;font-size:12px;color:var(--console-text-3);cursor:pointer;">Cancel</button>'
-      +   '</div>'
-      +   '<div style="padding:12px 20px;border-bottom:1px solid var(--console-border, #e5e7eb);display:flex;gap:8px;align-items:center;flex-wrap:wrap;">'
-      +     '<input id="fmpSearch" type="text" placeholder="Search by label…" style="flex:1;min-width:160px;background:var(--console-surface);border:1px solid var(--console-border);padding:7px 10px;border-radius:8px;font-size:12px;color:var(--console-text);">'
-      +     '<span id="fmpCount" style="font-family:var(--font-mono, monospace);font-size:11px;color:var(--console-text-3);"></span>'
-      +   '</div>'
-      +   '<div id="fmpGrid" style="flex:1;overflow-y:auto;padding:14px 20px;display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px;"></div>'
-      +   '<div id="fmpUploadStrip" style="display:none;border-top:1px solid var(--console-border);padding:14px 20px;background:var(--console-surface-lo);">'
-      +     '<div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:8px;">'
-      +       '<div style="font-family:var(--font-mono);font-size:10px;font-weight:700;letter-spacing:0.14em;color:var(--console-text-3);text-transform:uppercase;white-space:nowrap;margin-right:12px;">Upload new</div>'
-      +       '<div id="fmpUploadHint" style="font-size:10px;color:var(--console-text-muted);font-style:italic;"></div>'
-      +     '</div>'
-      +     '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">'
-      +       '<input id="fmpUploadFile" type="file" style="flex:1;min-width:160px;font-size:11px;color:var(--console-text-2);">'
-      +       '<input id="fmpUploadLabel" type="text" placeholder="Label" style="flex:1;min-width:120px;background:var(--console-surface);border:1px solid var(--console-border);padding:7px 10px;border-radius:8px;font-size:12px;color:var(--console-text);">'
-      +       '<button id="fmpUploadBtn" onclick="FIDS_MEDIA_PICKER._submitUpload()" style="background:var(--console-accent);color:var(--console-btn-text);border:none;padding:8px 14px;border-radius:8px;font-size:12px;font-weight:600;cursor:pointer;">Upload</button>'
-      +     '</div>'
-      +     '<div id="fmpUploadFlash" style="font-size:11px;margin-top:6px;min-height:14px;color:var(--console-text-3);"></div>'
-      +   '</div>'
-      +   '<div id="fmpUploadWho" style="display:none;border-top:1px solid var(--console-border);padding:12px 20px;background:var(--console-surface-lo);font-size:12px;line-height:1.5;color:var(--console-text-2);"></div>'
-      + '</div>';
-    // v24223 — a click inside it must not shut the menu bar dropdown it came
-    // from. v23484 — it lives on the body, not in the panel: .ctrl.show has a
-    // transform, which makes it the containing block of anything fixed in it,
-    // so a window inside the panel hung off the top edge of the screen.
-    modal.setAttribute('data-mbar-keep', '');
-    document.body.appendChild(modal);
-    modal.addEventListener('click', function(e) {
-      if (e.target === modal) close();
-    });
-    var sBox = modal.querySelector('#fmpSearch');
-    if (sBox) sBox.addEventListener('input', _refreshGrid);
-    return modal;
-  }
-
-  // v24251 — what an upload may be for each kind of the library, as the
-  // worker takes it (UPLOAD_USES in workers/fids-proxy.js, which reads the
-  // kind from the file itself): said in the upload hint, offered by the chooser
-  var FMP_UPLOAD_TYPES = {
-    ads: { accept: 'image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm', words: 'PNG, JPEG, WebP or GIF, 25 MB at most; MP4 or WebM, 100 MB at most' },
-    logo: { accept: 'image/png,image/jpeg,image/webp,image/gif,image/svg+xml', words: 'PNG, JPEG, WebP or GIF, 25 MB at most; SVG, 5 MB at most, with no script and no link to another file' },
-    background: { accept: 'image/png,image/jpeg,image/webp,image/gif', words: 'PNG, JPEG, WebP or GIF, 25 MB at most' },
-    video: { accept: 'video/mp4,video/webm', words: 'MP4 or WebM, 100 MB at most' }
-  };
-
-  async function open(options) {
-    options = options || {};
-    _state.options = options;
-    _state.onPick = options.onPick || null;
-    var modal = _ensureModal();
-    // v24232 — last on the page, so it is drawn over the window it was opened
-    // from (the background addresses window has the same z-index), and Esc,
-    // which closes the picker first, closes what is seen on top
-    try { if (document.body && modal.parentNode === document.body && document.body.lastElementChild !== modal) document.body.appendChild(modal); } catch (e) {}
-    modal.style.display = 'flex';
-    _state.open = true;
-
-    // Title
-    var titleEl = modal.querySelector('#fmpTitle');
-    if (titleEl) {
-      titleEl.textContent = options.title
-        || ('Pick from ' + (CAT_LABELS[options.category] || 'Library'));
-    }
-
-    // Upload strip visibility. v24252 — for an Admin only: the worker takes
-    // a library upload from an Admin alone, so a Manager who chose a file
-    // (a background, say) was always refused. Anyone else reads who can.
-    var upStrip = modal.querySelector('#fmpUploadStrip');
-    var upWho = modal.querySelector('#fmpUploadWho');
-    var upAsked = options.allowUpload !== false;
-    var upMay = upAsked && _fmpMayUpload();
-    _state.mayUpload = upMay;
-    if (upStrip) upStrip.style.display = upMay ? 'block' : 'none';
-    if (upWho) {
-      upWho.textContent = FMP_ADMIN_ONLY;
-      upWho.style.display = (upAsked && !upMay) ? 'block' : 'none';
-    }
-
-    // v218.99.15 — Upload-destination hint so users know the file goes to the
-    // Media Library, not "just this tab"
-    var hintEl = modal.querySelector('#fmpUploadHint');
-    var upCat = options.category || 'ads';
-    var upKind = /logo$/.test(upCat) ? 'logo' : upCat === 'background' ? 'background' : options.type === 'video' ? 'video' : options.type === 'image' ? 'background' : 'ads';
-    if (hintEl) {
-      var catLabel = CAT_LABELS[options.category] || 'the Library';
-      hintEl.textContent = '→ Goes to Media Library under "' + catLabel + '" · ' + FMP_UPLOAD_TYPES[upKind].words;
-    }
-    var upFile = modal.querySelector('#fmpUploadFile');
-    if (upFile) upFile.setAttribute('accept', FMP_UPLOAD_TYPES[upKind].accept);
-
-    // Load library and render
-    await _refreshGrid();
-  }
-
-  async function _refreshGrid() {
-    var modal = document.getElementById('fmpModal');
-    if (!modal) return;
-    var grid = modal.querySelector('#fmpGrid');
-    var countEl = modal.querySelector('#fmpCount');
-    var search = (modal.querySelector('#fmpSearch') || {}).value || '';
-    grid.innerHTML = '<div style="grid-column:1/-1;text-align:center;padding:30px;color:var(--console-text-3);font-size:13px;">Loading…</div>';
-
-    var lib = null;
-    try {
-      lib = await window.FIDS_MEDIA.loadLibrary(true);
-    } catch (e) {
-      grid.innerHTML = '<div style="grid-column:1/-1;text-align:center;padding:30px;color:var(--console-danger);font-size:13px;">Could not load library: ' + _fmpEsc(e && e.message || e) + '</div>';
-      return;
-    }
-    var items = (lib && Array.isArray(lib.items)) ? lib.items : [];
-    var opts = _state.options || {};
-    var filtered = items.filter(function(it) {
-      if (opts.category && (it.category || 'ads') !== opts.category) return false;
-      if (opts.type && opts.type !== 'any' && it.type !== opts.type) return false;
-      if (search) {
-        var s = search.toLowerCase();
-        var label = (it.label || '').toLowerCase();
-        if (label.indexOf(s) < 0) return false;
-      }
-      return true;
-    });
-
-    if (countEl) countEl.textContent = filtered.length + ' item' + (filtered.length === 1 ? '' : 's');
-
-    if (!filtered.length) {
-      grid.innerHTML = '<div style="grid-column:1/-1;text-align:center;padding:30px;color:var(--console-text-3);font-size:13px;">'
-        + 'No items in this category yet.' + (_state.mayUpload ? '<br><span style="font-size:11px;">Use the upload strip below to add one.</span>' : (opts.allowUpload !== false ? '<br><span style="font-size:11px;">An Admin can upload one.</span>' : ''))
-        + '</div>';
-      return;
-    }
-
-    // v24252 — every value an item carries is escaped (_fmpEsc): a label with
-    // angle brackets or quotes broke its card. The id goes in data-item-id
-    // alone, and the click reads it back from there.
-    grid.innerHTML = filtered.map(function(it) {
-      var thumb;
-      if (it.type === 'image' && it.url) {
-        thumb = '<img src="' + _fmpEsc(it.url) + '" style="width:100%;height:100px;object-fit:contain;background:var(--console-surface-lo);" alt="">';
-      } else if (it.source === 'youtube') {
-        var ytId = /^[A-Za-z0-9_-]+$/.test(String(it.ytId || '')) ? it.ytId : '';
-        thumb = '<div style="width:100%;height:100px;background:#000 url(\'https://img.youtube.com/vi/' + ytId + '/mqdefault.jpg\') center/cover;"></div>';
-      } else if (it.url) {
-        thumb = '<video src="' + _fmpEsc(it.url) + '" style="width:100%;height:100px;object-fit:cover;background:#000;" muted></video>';
-      } else {
-        thumb = '<div style="width:100%;height:100px;background:var(--console-surface);display:flex;align-items:center;justify-content:center;color:var(--console-text-3);font-size:11px;">no preview</div>';
-      }
-      return '<button class="fmp-card" data-item-id="' + _fmpEsc(it.id) + '" onclick="FIDS_MEDIA_PICKER._select(this.getAttribute(\'data-item-id\'))" style="'
-        + 'appearance:none;background:var(--console-card,#fff);border:1px solid var(--console-border);border-radius:8px;'
-        + 'padding:0;cursor:pointer;overflow:hidden;text-align:left;transition:all .15s ease;display:flex;flex-direction:column;">'
-        + thumb
-        + '<div style="padding:8px 10px;font-size:11px;color:var(--console-text-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + _fmpEsc(it.label || '(unlabeled)') + '</div>'
-        + '</button>';
-    }).join('');
-
-    // Hover effect
-    grid.querySelectorAll('.fmp-card').forEach(function(card) {
-      card.addEventListener('mouseenter', function() { card.style.borderColor = 'var(--console-accent)'; card.style.transform = 'translateY(-1px)'; });
-      card.addEventListener('mouseleave', function() { card.style.borderColor = 'var(--console-border)'; card.style.transform = 'none'; });
-    });
-  }
-
-  function _select(itemId) {
-    var lib = window.FIDS_MEDIA && window.FIDS_MEDIA.getLibrary && window.FIDS_MEDIA.getLibrary();
-    var items = (lib && Array.isArray(lib.items)) ? lib.items : [];
-    var item = items.find(function(x) { return x.id === itemId; });
-    if (!item) return;
-    var cb = _state.onPick;
-    close();
-    if (typeof cb === 'function') {
-      try { cb(item); } catch (e) { console.error('[FMP] onPick threw:', e); }
-    }
-  }
-
-  function _flashUpload(msg, kind) {
-    var fl = document.querySelector('#fmpUploadFlash');
-    if (!fl) return;
-    var colors = { error: 'var(--console-danger)', success: 'var(--console-success)', info: 'var(--console-text-3)' };
-    fl.style.color = colors[kind] || colors.info;
-    fl.textContent = msg || '';
-  }
-
-  async function _submitUpload() {
-    var opts = _state.options || {};
-    // v24252 — the worker takes a library upload from an Admin only
-    if (!_fmpMayUpload()) return _flashUpload(FMP_ADMIN_ONLY, 'error');
-    var fileInput = document.querySelector('#fmpUploadFile');
-    var labelInput = document.querySelector('#fmpUploadLabel');
-    if (!fileInput || !fileInput.files || !fileInput.files[0]) {
-      return _flashUpload('Pick a file first.', 'error');
-    }
-    var file = fileInput.files[0];
-    var label = (labelInput && labelInput.value || '').trim() || file.name.replace(/\.[^.]+$/, '');
-
-    // Optional type guard
-    if (opts.type === 'image' && !/^image\//.test(file.type)) {
-      return _flashUpload('This picker only accepts images.', 'error');
-    }
-    if (opts.type === 'video' && !/^video\//.test(file.type)) {
-      return _flashUpload('This picker only accepts videos.', 'error');
-    }
-
-    _flashUpload('Uploading…', 'info');
-    try {
-      var item = await window.FIDS_MEDIA.uploadFile(file, label, opts.category || 'ads');
-      _flashUpload('✓ Uploaded — pick it from the grid above.', 'success');
-      fileInput.value = '';
-      if (labelInput) labelInput.value = '';
-      await _refreshGrid();
-      // Auto-scroll to the new item if present
-      setTimeout(function() {
-        var card = null;
-        try { card = document.querySelector('.fmp-card[data-item-id="' + ((window.CSS && CSS.escape) ? CSS.escape(String(item.id)) : String(item.id)) + '"]'); } catch (e2) {}
-        if (card) card.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-      }, 100);
-    } catch (e) {
-      _flashUpload('Upload failed: ' + (e.message || e), 'error');
-    }
-  }
-
-  function close() {
-    var modal = document.getElementById('fmpModal');
-    if (modal) modal.style.display = 'none';
-    _state.open = false;
-    _state.onPick = null;
-  }
-
-  // ESC to close. v24232 — on the four boards fids-core.js loads before this
-  // file, so the board (_fidsEscape) hears Esc first, closes this window
-  // itself and marks the press used; this listener then leaves it alone and
-  // does nothing. It only matters on a page that loads this file without
-  // fids-core.js (none today), where it closes the picker and marks the press.
-  document.addEventListener('keydown', function(e) {
-    if (_state.open && e.key === 'Escape' && !e.defaultPrevented) { close(); e.preventDefault(); }
+// and again when the airport record arrives or changes, or the session does
+try {
+  ['fids-airport-config-ready', 'fids-signed-in-change'].forEach(function (t) {
+    window.addEventListener(t, function () { setTimeout(function () { try { _cuPaintKeptSets(); } catch (e) {} }, 0); });
   });
-
-  return { open: open, close: close, _select: _select, _submitUpload: _submitUpload };
-})();
-
+} catch (e) {}

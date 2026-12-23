@@ -88,25 +88,19 @@ test('the three Display Options tick boxes are gone from Customize, and the sect
   assert.doesNotMatch(html, /Hide airline code in flight #|Hide weather column|Airline column: emblem only/);
   // v24260 — the two lists beside them (Weather icons, Bottom of the board)
   // went to the settings page too: tests/old-customize-look-moves.test.js
-  const at = html.indexOf('data-sec="display-opts">Display Options</div>');
-  assert.ok(at > 0, 'the Display Options section stays');
-  const sec = html.slice(at, html.indexOf('data-sec=', at + 30));
-  assert.match(sec, /Flight numbers, the airline column, the weather column, the weather icons and the bottom of the board: the <a href="https:\/\/settings\.orionconnected\.com\/#look" target="_blank" rel="noopener noreferrer"/);
+  // v24285 — and the section itself with Customize: the settings page, Look, has them all
+  assert.doesNotMatch(html, /display-opts|Display Options/);
+  assert.match(PAGE, /\{ id: 'look', label: 'Look'/);
 });
 
 test('Customize sends none of the three, nor a display mode, and a copy one browser kept of them shows nowhere', () => {
-  // v24267 — what the old menu sends to the airport record: a colour set of
-  // this browser when its button is pressed, and nothing else (the logo
-  // position went with its buttons)
+  // v24267 — what the old menu sends to the airport record: the colour sets
+  // of this browser when its button is pressed, and nothing else (v24285: one
+  // button, Save to the airport, for all of them)
   const bodies = [...noComments(MENU).matchAll(/body: JSON\.stringify\((\{[^}]*\})\)/g)].map((m) => m[1].replace(/\s+/g, ' '));
-  assert.ok(bodies.includes('{ presets: list.concat(set) }'), bodies.join(' | '));
-  for (const b of bodies) assert.doesNotMatch(b, /hideAirlinePrefix|hideWeather|airlineStyle|displayMode|logoPosition|logoSize/);
-  // the copy of one browser hands none of them to a board, and stays stored
-  const kept = { savedAt: 5, hideAirlinePrefix: true, hideWeather: true, airlineStyle: 'emblem', displayMode: 'dark' };
-  const ctx = { document: { body: { dataset: {} } }, fidsSignedIn: () => true, localStorage: { getItem: () => JSON.stringify(kept) } };
-  vm.createContext(ctx);
-  vm.runInContext(lift(CORE, 'fidsDeviceLook') + ';this.look = fidsDeviceLook;', ctx);
-  assert.deepEqual(JSON.parse(JSON.stringify(ctx.look('YQM'))), { savedAt: 5 });
+  assert.deepEqual(bodies, ['{ presets: list.concat(sets) }']);
+  // v24285 — no board reads the copy one browser kept at all (fidsDeviceLook is gone)
+  assert.doesNotMatch(noComments(CORE), /function fidsDeviceLook\(|'fids_customize_'/);
   // the board still reads them: they are set on the settings page and kept per airport
   assert.match(CORE, /var _hideWx = _pref\('hideWeather'\);/);
 });
@@ -118,7 +112,7 @@ test('Delete config is gone from the Airport tab, and so is Save airport config:
   assert.doesNotMatch(noComments(MENU_HTML), /acDeleteAirportConfig|>Delete config</);
   assert.doesNotMatch(noComments(MENU_HTML), /acSaveAirportConfig|>Save airport config</);
   assert.doesNotMatch(noComments(MENU), /function acSaveAirportConfig\(/);
-  assert.match(MENU_HTML, /<a href="https:\/\/settings\.orionconnected\.com\/#airport"[^>]*>Airport<\/a>: the airport name, the airport logo and dry dock\./);
+  assert.doesNotMatch(MENU_HTML, /smTab_airport/, 'v24285: the Airport tab is gone too');
   assert.match(PAGE, /save\(airportChange\('name', code, \{ displayName: name \}/, 'the settings page saves the name');
   for (const f of boardFiles()) assert.doesNotMatch(noComments(fs.readFileSync(f, 'utf8')), /acDeleteAirportConfig/, path.relative(ROOT, f));
   assert.doesNotMatch(MENU, /method: 'DELETE'[^\n]*airport-config|airport-config[^\n]*method: 'DELETE'/);

@@ -240,7 +240,6 @@
 
   // ── WHAT THE HOOKS ASK ───────────────────────────────────────────────────
   function cfg(norm, base) {
-    if (STUDIO && base && base._source === 'local') base = kept(norm);   // the record, not the copy of one browser
     if (!live(norm)) return base;
     var c = D.changes, o = null;
     var put = function (k, v) { if (!o) o = Object.assign({}, base || {}); o[k] = v; };
@@ -267,9 +266,6 @@
     if (c.tickerMessages !== undefined) put('tickerMessages', c.tickerMessages.slice());
     if (c.dayNight !== undefined) { put('dayNight', copy(c.dayNight)); put('rowPalette', ''); put('rowColours', null); }
     return o || base;
-  }
-  function kept(norm) {
-    try { return _airportConfigCache[norm] ? Object.assign({}, _airportConfigCache[norm], { _source: 'kv' }) : null; } catch (e) { return null; }
   }
   function langsOf() { return here() && D.changes.langs ? D.changes.langs.join(',') : ''; }
   function blocks() { return here() && FAMILY === 'gids' && D.changes.blocks ? D.changes.blocks : null; }
@@ -1011,8 +1007,9 @@
   function backgroundMode() {
     if (FAMILY !== 'gids') return;
     try {
-      // the rule of the load (GATE_BG_MODE in fids-core.js)
-      var b = _fidsTvBg(), m = b ? b.mode : (STUDIO ? '' : fidsDeviceValue('fids_gate_bg_mode'));
+      // the rule of the load (GATE_BG_MODE in fids-core.js): the line of the
+      // TV, else the design, else the city photo (v24285: no mode of a browser)
+      var b = _fidsTvBg(), m = b ? b.mode : '';
       GATE_BG_MODE = ['photo', 'airline', 'custom'].indexOf(m) !== -1 ? m : 'photo';
       var paint = function () { ['gateBgEmpty', 'gateBgArr'].forEach(function (id) { var e = doc.getElementById(id); if (e) setGateBg(e, APT); }); };
       var own = bg();
@@ -1592,7 +1589,7 @@
     root.addEventListener('message', onMessage);
     root.addEventListener('resize', sayParts);
     var st = doc.createElement('style');
-    st.textContent = '#ocAdminLogin,#fidsBuildTag,#mbarHotzone,#overlayMenu,.ctrl,.ap-panel,#fidsFeedNotice{display:none !important}html,body,body *{cursor:default !important}';
+    st.textContent = '#ocAdminLogin,#fidsBuildTag,#mbarHotzone,.ctrl,.ap-panel,#fidsFeedNotice{display:none !important}html,body,body *{cursor:default !important}';
     doc.head.appendChild(st);
     root.addEventListener('fids:ready', function () {
       // no reload of any kind in a preview

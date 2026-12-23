@@ -11,17 +11,18 @@
 // Held here:
 //   1. the buttons, their notes, their handlers and their styles are gone, and
 //      no handler of the menu is left without its button, nor the reverse;
-//   2. nothing else left Customize: its sections, in order;
+//   2. v24285 — Customize is gone with the old menu; Board has its parts, in
+//      order;
 //   3. why a value saved before does no harm, so that a later change of the
 //      band, or of the baggage screens, is checked against it;
-//   4. Clear what this screen keeps for itself takes the old values out.
+//   4. v24285 — a value saved before is not read at all any more, so Clear
+//      what this screen keeps for itself went with Customize.
 // ═══════════════════════════════════════════════════════════════════════════
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const vm = require('node:vm');
 
 const ROOT = path.resolve(__dirname, '..');
 const FC = path.join(ROOT, 'fids-current');
@@ -74,26 +75,23 @@ test('every press in the menu has its function, and every function made for a pr
     + pages.map((f) => noComments(read(f))).join('\n');
   const called = new Set();
   for (const m of HTML.matchAll(/\son(?:click|change|input|keydown|submit)="([^"]*)"/g)) for (const c of m[1].matchAll(/(?<![.\w$])([A-Za-z_$][\w$]*)\s*\(/g)) if (!/^(if|typeof|return|function)$/.test(c[1])) called.add(c[1]);
-  assert.ok(called.size > 15, 'the menu has presses: ' + [...called].join(', '));
+  assert.ok(called.size >= 8, 'the menu has presses: ' + [...called].join(', '));
   for (const n of called) assert.match(js, new RegExp('function ' + n + '\\(|window\\.' + n + '\\s*='), n + ' is called by a control of the menu');
-  // the reverse, for the functions of Customize with a name of their own (cu...)
+  // the reverse, for the functions of the menu with a name of their own (cu...)
   const made = [...CODE.matchAll(/function (cu[A-Z]\w*)\(/g)].map((m) => m[1]);
-  assert.ok(made.includes('cuResetAll'));
+  assert.deepEqual(made, ['cuSaveKeptSets'], 'Save to the airport of the colour sets is the one left');
   for (const n of made) {
     const used = called.has(n) || (js.match(new RegExp('(?<![\\w$])' + n + '(?![\\w$])', 'g')) || []).length > 1;
     assert.ok(used, n + ' has no control and no caller left');
   }
 });
 
-test('nothing else left Customize: the same sections, in the same order, and the line that says where the row size is', () => {
-  const tab = HTML.slice(HTML.indexOf('<div id="smTab_customize"'), HTML.indexOf('<div id="smTab_airport"'));
-  const labels = [...tab.matchAll(/<div class="sm-label"[^>]*>([\s\S]*?)<\/div>/g)].map((m) => m[1].split('<')[0].replace(/\s+/g, ' ').trim());
-  assert.deepEqual(labels, ['Theme and colours', 'Day &amp; night', 'Font', 'Row size', 'GIDS Gate Blocks', 'Ticker Messages', 'Logos', 'Middle-Screen Media', 'Display Options', 'Background']);
-  const at = tab.indexOf('>Row size</div>');
-  assert.match(tab.slice(at), /^>Row size<\/div>\s*<div class="sm-moved"[^>]*>The departures and arrivals boards: the <a href="https:\/\/settings\.orionconnected\.com\/#look"[^>]*>settings page<\/a> \(Look, Row size\), for every screen of the airport\.<\/div>\s*<div class="sm-label" data-sec="blocks">/);
-  // a section goes to the roles of the last data-sec before it (editor-roles.js):
-  // the row size line is for the same people as the Font line above it, as before
-  assert.equal([...tab.slice(0, at).matchAll(/data-sec="([\w-]+)"/g)].pop()[1], 'look-adv');
+test('Customize is gone, and Board has its parts in order: languages, departures or arrivals, the way it stands, Show only', () => {
+  assert.equal(HTML.indexOf('id="smTab_customize"'), -1, 'no Customize');
+  const tab = HTML.slice(HTML.indexOf('<div id="smTab_display"'), HTML.indexOf('<div id="smTab_search"'));
+  const labels = [...tab.matchAll(/<div class="sm-label[^"]*"[^>]*>([\s\S]*?)<\/div>/g)].map((m) => m[1].split('<')[0].replace(/\s+/g, ' ').trim());
+  assert.deepEqual(labels, ['Languages', 'Departures or arrivals', 'How the screen stands', 'Show only']);
+  assert.doesNotMatch(tab, /pick 1 or 2/i, 'no Pick 1 or 2');
 });
 
 test('a logo position saved before draws nothing else: over 700 px the band sets its three parts itself', () => {
@@ -123,16 +121,10 @@ test('a row size saved on a baggage screen before draws nothing else: no style o
   assert.match(CORE, /const _rows = bView\.querySelectorAll\('\.b3-row, \.bidsv2-flight-row'\);/, 'and the page is then measured on the rows drawn');
 });
 
-test('Clear what this screen keeps for itself takes an old position and an old row size out of this browser', () => {
-  const run = (o) => {
-    const store = { fids_customize_YQM: '{"logoPosition":"right","logoSize":"large","savedAt":5}', fids_bag_size_YQM: 'large', fids_customize_YHZ: '{"logoSize":"large"}', fids_bag_size_YHZ: 'large' };
-    const seen = { unmarked: [], painted: 0, applied: [] };
-    vm.runInNewContext(lift(MENU, '_cuStorageKey') + lift(MENU, 'cuResetAll') + ';cuResetAll();', {
-      localStorage: { removeItem: (k) => { delete store[k]; } }, _acGetToken: () => (o.signed ? 'tok' : null), _acCurrentCode: () => 'YQM',
-      fidsCanEdit: () => o.edit, fidsDeviceUnmark: (k) => seen.unmarked.push(k), _cuPaintForm() { seen.painted++; }, applyAirportConfigToBoard: (c) => seen.applied.push(c)
-    });
-    return [Object.keys(store).sort(), seen];
-  };
-  assert.deepEqual(run({ signed: true, edit: true }), [['fids_bag_size_YHZ', 'fids_customize_YHZ'], { unmarked: ['fids_bag_size_YQM'], painted: 1, applied: ['YQM'] }], 'of this airport, and no other');
-  assert.deepEqual(run({ signed: false, edit: false }), [['fids_bag_size_YHZ', 'fids_bag_size_YQM', 'fids_customize_YHZ', 'fids_customize_YQM'], { unmarked: [], painted: 0, applied: [] }], 'signed out: nothing');
+test('an old position and an old row size kept in this browser are read by nothing, so nothing has to clear them', () => {
+  // v24285 — the boards follow the airport record (logoPosition, logoSize)
+  // and the line of a baggage TV; the copy of one browser is not read
+  assert.doesNotMatch(CORE, /fids_customize_' \+|fids_bag_size_' \+|function fidsDeviceLook\(|function fidsBagRowSize\(/);
+  assert.doesNotMatch(CODE, /function cuResetAll\(|function _cuStorageKey\(/, 'Clear what this screen keeps for itself is gone');
+  assert.match(lift(CORE, '_fidsRowSize'), /^function _fidsRowSize\(iata, adminCfg\)/, 'the row size of a board is the one of its airport');
 });

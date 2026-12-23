@@ -26,6 +26,12 @@
 // 700 px wide: the screen type, the gate or belt, search, and the Show only
 // filters. Nothing else of the menu changed for visitors (see the visitor
 // tests at the end).
+//
+// v24285 — only what works and is needed: signed in, the bar is the Settings
+// page link, Display, Operations, Board, Search and Sign out. Customize,
+// Airport, Media, Stock pictures, Users, Options and the console are gone
+// (the settings page has what they did), with the editor roles of Customize
+// (editor-roles.js) and every setting a browser kept for itself.
 // ═══════════════════════════════════════════════════════════════════════════
 
 const test = require('node:test');
@@ -38,7 +44,6 @@ const JS = path.resolve(__dirname, '..', 'fids-current', 'js');
 const CORE = fs.readFileSync(path.join(JS, 'fids-core.js'), 'utf8');
 const MENU = fs.readFileSync(path.join(JS, 'menu.js'), 'utf8');
 const MENUBAR = fs.readFileSync(path.join(JS, 'menubar.js'), 'utf8');
-const ROLES = fs.readFileSync(path.join(JS, 'editor-roles.js'), 'utf8');
 const UIOPT = fs.readFileSync(path.join(JS, 'ui-options.js'), 'utf8');
 const LAYOUT = fs.readFileSync(path.join(JS, 'gids-layout.js'), 'utf8');
 const MENU_CSS = fs.readFileSync(path.resolve(JS, '..', 'css', 'menu.css'), 'utf8');
@@ -76,7 +81,6 @@ function SESSION() {
   const optional = (re) => { const m = re.exec(CORE); return m ? m[0] : ''; };
   SESSION_ = [
     line(CORE, /var FIDS_ROLES = \[[^\]]*\];/, 'FIDS_ROLES'),
-    line(CORE, /var FIDS_SIGNED_KEYS = '[^']+';/, 'FIDS_SIGNED_KEYS'),
     optional(/var FIDS_EDITOR_ROLES = \[[^\]]*\];/),
     optional(/var FIDS_SIGNED_OUT_KEY = '[^']+';/),
     optional(/var FIDS_FLIGHT_KEEP_MS = [^;]+;/),
@@ -87,8 +91,7 @@ function SESSION() {
     ...['_fidsTokenExpired', '_fidsTokenPayload', '_fidsSignedOutIat', '_fidsTokenEndedBy', '_fidsTokenSession', '_fidsAirportList',
       'fidsSession', 'fidsSignedIn', 'fidsSignedInRole', 'fidsSignedInAirports', 'fidsCanEdit', 'fidsCanChangeAirport',
       '_fidsAccountFor', '_fidsAccountCheck', '_fidsTokenDead', '_fidsPruneDeadTokens',
-      'fidsSignOut', '_fidsSignedInSync', '_fidsSignedInRepaint', '_fidsSignedKeys', 'fidsDeviceMark', 'fidsDeviceUnmark',
-      'fidsDeviceApplies', 'fidsDeviceValue', 'fidsDeviceLook', '_fidsDayNightOf', 'fidsDayNight', 'fidsFlightExpiry', 'fidsEndOfDay']
+      'fidsSignOut', '_fidsSignedInSync', '_fidsSignedInRepaint', '_fidsDayNightOf', 'fidsDayNight', 'fidsFlightExpiry', 'fidsEndOfDay']
       .filter((n) => defines(CORE, n)).map((n) => lift(CORE, n, 'fids-core.js'))
   ].join('\n');
   return SESSION_;
@@ -189,6 +192,7 @@ function makeDom() {
   const document = {
     readyState: 'complete', documentElement: html, head, body,
     createElement: (t) => new El(t),
+    createComment: () => new El('#comment'),
     getElementById: (id) => { for (const n of html.walk()) if (n.id === id) return n; return null; },
     querySelector: (s) => html.querySelector(s),
     querySelectorAll: (s) => html.querySelectorAll(s),
@@ -277,9 +281,11 @@ test('menu.css draws no part of the menu on a page that is not signed in, but th
   assert.ok(at >= 0, 'the gate rule exists');
   const rule = MENU_CSS.slice(at, MENU_CSS.indexOf('}', at) + 1);
   // v24236 — #menuTrigger is gone from menu.html (tests/q12-leftovers-and-fonts.test.js)
-  for (const sel of ['.ap-panel', '#apPanel', '#overlayMenu', '#overridePanel', '#testFlightModal', '#fmpModal', '#mediaAdjustOverlay', '#customBgManager', '#customBgBackdrop']) {
+  for (const sel of ['.ap-panel', '#apPanel', '#overridePanel', '#testFlightModal']) {
     assert.ok(rule.includes('html:not(.fids-signed-in) body ' + sel + ',') || rule.includes('html:not(.fids-signed-in) body ' + sel + ' {'), sel + ' is gated');
   }
+  // v24285 — the console and the windows of the old menu are gone, and their rules with them
+  assert.doesNotMatch(MENU_CSS, /#overlayMenu|#fmpModal|#mediaAdjustOverlay|#customBgManager|#customBgBackdrop/);
   // v24200 (visitors): of the bar, everything not marked mbar-visitor, at every level a visitor control sits
   for (const sel of ['.ctrl > :not(.mbar-visitor)', '.ctrl .mbar-panel > :not(.mbar-visitor)',
     '.ctrl .mbar-panel > .sm-tab-content > :not(.mbar-visitor)', '.ctrl .mbar-panel > .sm-tab-content > .sm-pills > :not(.mbar-visitor)']) {
@@ -306,7 +312,6 @@ test('Logout empties the session from both stores and reloads this screen signed
   const went = [];
   p.ctx.location = { href, search: '?gate=4&login', hash: '', reload: () => went.push('reload'), replace: (u) => went.push(u) };
   Object.defineProperty(p.ctx.location, 'href', { get: () => href, set: (v) => went.push('href=' + v) });
-  p.ctx.closeOverlayMenu = () => {};
   p.run(lift(MENU, 'menuLogout', 'menu.js') + '\n' + (/function _menuReloadSignedOut\(/.test(MENU) ? lift(MENU, '_menuReloadSignedOut', 'menu.js') : ''));
   p.ctx.menuLogout();
   for (const k of ['fids_token', 'fids_user']) {
@@ -323,6 +328,17 @@ test('Logout empties the session from both stores and reloads this screen signed
 function menuBarPage(local, width) {
   const p = page({ local, width });
   menuBarMarkup(p.dom);
+  p.run(MENUBAR);
+  return p;
+}
+// v24285 — the bar with what Operations asks: the airport of the board (apSel)
+// and who may change it (_fidsOpsMay in fids-core.js), on a board of a kind
+function opsBarPage(local, kind, ap) {
+  const p = page({ local });
+  menuBarMarkup(p.dom);
+  p.dom.make('input', 'apSel').value = ap || 'YQM';
+  p.ctx.screenType = kind || 'main';
+  p.run(['_pageAirport', '_fidsOpsMay'].map((n) => lift(CORE, n, 'fids-core.js')).join('\n'));
   p.run(MENUBAR);
   return p;
 }
@@ -352,10 +368,12 @@ test('signed in, the same bar works, and folds the moment the session ends', () 
   const p = menuBarPage({ fids_token: OPERATOR });
   const body = p.dom.body;
   assert.equal(body.classList.contains('mbar-hidden'), false, 'shown at load, folding after 8 s');
-  const ops = titleOf(p.dom, 'Operations');
-  ops.click();
-  assert.equal(ops.parentNode.classList.contains('open'), true, 'Operations opens');
-  assert.ok(p.dom.document.querySelectorAll('.mbar-link').some((b) => b.textContent === 'Sign out'), 'and there is a way out');
+  const disp = titleOf(p.dom, 'Display');
+  disp.click();
+  assert.equal(disp.parentNode.classList.contains('open'), true, 'Display opens');
+  const out = p.dom.document.getElementById('mbarSignOut');
+  assert.equal(out && out.textContent, 'Sign out', 'and there is a way out, at the right end of the bar');
+  assert.equal(p.dom.document.querySelector('.ctrl').lastElementChild || p.dom.document.querySelector('.ctrl').children.slice(-1)[0], out);
   p.ctx.localStorage.removeItem('fids_token');
   p.ctx._fidsSignedInSync();
   assert.equal(body.classList.contains('mbar-hidden'), true, 'folded');
@@ -365,7 +383,7 @@ test('signed in, the same bar works, and folds the moment the session ends', () 
 // v24260 — the titles of an Admin reach far enough right that a dropdown opened
 // from the left edge of its title ran off a screen 1280 wide.
 test('a dropdown that would pass the right edge of the screen moves left by what is missing', () => {
-  const p = menuBarPage({ fids_token: OPERATOR });
+  const p = opsBarPage({ fids_token: ADMIN }, 'main');
   p.dom.document.documentElement.clientWidth = 1280;
   const open = (name, at, width) => {
     const title = titleOf(p.dom, name);
@@ -375,9 +393,9 @@ test('a dropdown that would pass the right edge of the screen moves left by what
     assert.equal(title.parentNode.classList.contains('open'), true, name + ' opens');
     return panel.style.left;
   };
-  assert.equal(open('Options', 1063, 250), '-41px', '1313 becomes 1272, 8 px inside');
+  assert.equal(open('Display', 1063, 250), '-41px', '1313 becomes 1272, 8 px inside');
   assert.equal(open('Operations', 248, 250), '0px', 'one that fits stays under its title');
-  assert.equal(open('Options', 900, 250), '0px', 'and the next opening measures from the title again');
+  assert.equal(open('Display', 900, 250), '0px', 'and the next opening measures from the title again');
   assert.equal(open('Operations', 40, 1300), '-32px', 'never past the left edge');
 });
 
@@ -394,7 +412,7 @@ function opsPage(local, answer) {
   const d = p.dom;
   const panel = d.make('div', 'overridePanel', 'gate-override-panel');
   const modal = d.make('div', 'testFlightModal'); modal.style.display = 'none';
-  for (const id of ['govGate', 'govAircraft', 'govReg', 'govEquipCode', 'govStatus', 'govRevisedTime', 'govMessage', 'govFlightTag', 'govStatusMsg', 'tfTime']) d.make('input', id, 'gov-input');
+  for (const id of ['govGate', 'govAircraft', 'govReg', 'govStatus', 'govRevisedTime', 'govMessage', 'govFlightTag', 'govStatusMsg', 'tfTime']) d.make('input', id, 'gov-input');
   const ap = d.make('input', 'apSel'); ap.value = 'YQM';
   const sent = [];
   Object.assign(p.ctx, {
@@ -488,88 +506,52 @@ test('an override kept in this browser before v24230 applies nowhere, its typed 
   }
 });
 
-// ═══ the admin tabs and the Customize sections ══════════════════════════════
+// ═══ the admin tabs and the Customize sections (gone, v24285) ═══════════════
 
-test('the admin tabs follow the token role, not a role anyone can type', () => {
-  // v24250 — the Users tab is a link to People on the settings page (smUsersMoved);
-  // v24260 — so is Media (smMediaMoved), and smTabMedia is Stock pictures
-  const ids = ['smTabAirport', 'smMediaMoved', 'smTabMedia', 'smUsersMoved', 'smSectionAdmin'];
+test('the admin tabs and Customize are gone, with the roles that showed them; the admin check follows the token role', () => {
+  const html = fs.readFileSync(path.resolve(JS, '..', 'menu.html'), 'utf8');
+  for (const id of ['smTabAirport', 'smMediaMoved', 'smTabMedia', 'smUsersMoved', 'smSectionAdmin', 'smTab_customize', 'smTab_airport', 'smTab_media', 'overlayMenu']) {
+    assert.equal(html.indexOf('id="' + id + '"'), -1, id + ' is gone from menu.html');
+  }
+  assert.doesNotMatch(html, /data-sec=/, 'no section of Customize, so nothing for the roles to show or hide');
+  assert.equal(defines(MENU, '_menuSyncAdminTabs'), false);
+  assert.ok(!fs.existsSync(path.join(JS, 'editor-roles.js')), 'editor-roles.js is gone');
+  for (const f of ['fids.html', 'gids.html', 'bids.html', 'traffic.html']) {
+    assert.doesNotMatch(fs.readFileSync(path.resolve(JS, '..', f), 'utf8'), /editor-roles\.js/, f);
+  }
+  // the one admin check left (the save of the colour sets) is the role of the token
   const run = (local, session) => {
     const p = page({ local, session });
-    ids.forEach((id) => { const e = p.dom.make('button', id); e.style.display = ''; });
-    p.ctx.smSwitchTab = () => {};
-    p.run(lift(MENU, '_menuIsAdmin', 'menu.js') + '\n' + lift(MENU, '_menuSyncAdminTabs', 'menu.js'));
-    p.ctx._menuSyncAdminTabs();
-    return ids.map((id) => p.dom.document.getElementById(id).style.display);
+    p.run(lift(MENU, '_menuIsAdmin', 'menu.js'));
+    return p.ctx._menuIsAdmin();
   };
-  const hidden = ids.map(() => 'none'), shown = ids.map(() => '');
-  assert.deepEqual(run({}, { fids_user: JSON.stringify({ role: 'admin' }) }), hidden, 'sessionStorage fids_user.role is not a session');
-  assert.deepEqual(run({ fids_token: EXPIRED_ADMIN }), hidden, 'an expired admin token is not one');
-  assert.deepEqual(run({ fids_token: OPERATOR }), hidden, 'an operator is not an admin');
-  assert.deepEqual(run({ fids_token: ADMIN }), shown, 'an admin sees them');
-  // and it is checked for as long as the page is up, not for 8 s after load
-  assert.match(MENU, /setInterval\(function \(\) \{ try \{ _menuSyncAdminTabs\(\); \} catch \(e\) \{\} \}, 2000\);/);
-  assert.match(MENU, /addEventListener\('fids-signed-in-change', function \(\) \{ try \{ _menuSyncAdminTabs\(\); \}/);
-  assert.doesNotMatch(MENU, /setTimeout\(function\(\) \{ clearInterval\(_adminTabSyncTimer\)/);
-});
-
-function customizePanel(p) {
-  const panel = p.dom.make('div', 'smTab_customize');
-  const secs = ['look-basic', null, 'look-adv', 'blocks', 'display-opts', 'admin', null];
-  return secs.map((sec) => { const e = p.dom.make('div', '', 'sm-label', panel); if (sec) e.setAttribute('data-sec', sec); return e; });
-}
-
-test('Customize with no token is no editing at all, never the old admin lock', () => {
-  const p = page({ local: { fids_editor_lock: 'admin' } });
-  const els = customizePanel(p);
-  p.run(ROLES);
-  assert.equal(p.ctx.EditorRoles.current(), null, 'no token: no role (it said admin)');
-  p.ctx.EditorRoles.apply();
-  assert.deepEqual(els.map((e) => e.style.display), els.map(() => 'none'), 'every section hidden');
-  // signed in, the role decides
-  p.ctx.localStorage.setItem('fids_token', OPERATOR);
-  p.ctx.EditorRoles.apply();
-  assert.equal(p.ctx.EditorRoles.current(), 'operator');
-  assert.deepEqual(els.map((e) => e.style.display), ['', '', '', '', '', 'none', 'none'], 'an operator: all but the admin section');
-  p.ctx.localStorage.setItem('fids_token', ADMIN);
-  p.ctx.EditorRoles.apply();
-  assert.deepEqual(els.map((e) => e.style.display), els.map(() => ''), 'an admin: everything');
+  assert.equal(run({}, { fids_user: JSON.stringify({ role: 'admin' }) }), false, 'sessionStorage fids_user.role is not a session');
+  assert.equal(run({ fids_token: EXPIRED_ADMIN }), false, 'an expired admin token is not one');
+  assert.equal(run({ fids_token: OPERATOR }), false, 'an operator is not an admin');
+  assert.equal(run({ fids_token: ADMIN }), true, 'an admin is');
 });
 
 // ═══ what a signed-out save left behind ═════════════════════════════════════
 
-test('on a signed-out screen the airport look is the look, and browser settings apply only when staff saved them', () => {
-  const look = JSON.stringify({ theme: 'custom', customColors: { bg: '#ff00ff' }, logoPosition: 'right', savedAt: 5 });
-  // the look
-  let p = page({ local: { fids_customize_YQM: look } });
-  p.run(MENU.slice(MENU.indexOf('window.FIDS_CUSTOMIZE = {'), MENU.indexOf('};', MENU.indexOf('window.FIDS_CUSTOMIZE = {')) + 2));
-  assert.equal(p.ctx.FIDS_CUSTOMIZE.load('YQM'), null, 'signed out: the device copy does not layer over the airport');
-  p.ctx.localStorage.setItem('fids_token', ADMIN);
-  // v24260 — signed in, only the two picks of one screen (v24267: one saved
-  // before, the menu sets neither any more): the theme and the colours are the
-  // airport's (tests/old-customize-look-moves.test.js)
-  assert.deepEqual(JSON.parse(JSON.stringify(p.ctx.FIDS_CUSTOMIZE.load('YQM'))), { logoPosition: 'right', savedAt: 5 }, 'signed in: the logo position does');
-  // the gate blocks, saved before v24200 (no signature). v24234: and a ticker
-  // text typed here is shown nowhere, signed for or not: the messages of the
-  // scrolling bar are the airport's, picked on the settings page
-  // (tests/airport-ticker-night.test.js)
-  p = page({ local: { fids_ticker_custom: 'Free upgrades at the desk', fids_gids_blocks: JSON.stringify({ order: ['map', 'media', 'aircraft'], enabled: { aircraft: false, media: true, map: true } }) } });
-  const drawn = [];
-  const draw = function () { drawn.push('standard'); };
-  p.ctx.updateTicker = draw;
-  p.run(UIOPT); p.run(LAYOUT);
-  assert.equal(p.ctx.updateTicker, draw, 'the ticker is not wrapped with typed words');
-  assert.equal(p.ctx.UIOptions.ticker, undefined, 'there is no ticker text to get or set');
-  assert.deepEqual(Array.from(p.ctx.GIDSBlocks.get().order), ['aircraft', 'media', 'map'], 'nor a gate layout');
-  // staff save one: it is signed for, and stays on this screen once signed out
-  p.ctx.localStorage.setItem('fids_token', OPERATOR);
-  p.ctx.GIDSBlocks.set({ order: ['map', 'media', 'aircraft'], enabled: { aircraft: true, media: true, map: true } });
-  p.ctx.localStorage.setItem('fids_signed_in_keys', JSON.stringify({ fids_ticker_custom: 1, fids_gids_blocks: 1 }));
-  p.ctx.localStorage.removeItem('fids_token');
-  p.ctx.UIOptions.applyTicker();
-  assert.deepEqual(drawn, ['standard'], 'drawn again from the airport record, the typed words left where they were kept');
-  assert.equal(p.ctx.localStorage.getItem('fids_ticker_custom'), 'Free upgrades at the desk', 'nothing a browser holds is removed');
-  assert.deepEqual(Array.from(p.ctx.GIDSBlocks.get().order), ['map', 'media', 'aircraft'], 'a layout staff saved stays');
+test('the airport look is the look on every screen: what a browser kept for itself is read by nobody, signed in or out', () => {
+  // v24285 — the look of one browser (FIDS_CUSTOMIZE), a gate layout kept in
+  // a browser and the list of the keys staff signed for are read nowhere
+  assert.doesNotMatch(MENU, /FIDS_CUSTOMIZE|fids_signed_in_keys|fids_gids_blocks/);
+  assert.doesNotMatch(CORE, /FIDS_CUSTOMIZE\b|'fids_signed_in_keys'|function fidsDevice/);
+  const blocks = JSON.stringify({ order: ['map', 'media', 'aircraft'], enabled: { aircraft: false, media: true, map: true } });
+  for (const tok of [null, OPERATOR, ADMIN]) {
+    const local = { fids_ticker_custom: 'Free upgrades at the desk', fids_gids_blocks: blocks, fids_signed_in_keys: JSON.stringify({ fids_gids_blocks: 1, fids_ticker_custom: 1 }) };
+    if (tok) local.fids_token = tok;
+    const p = page({ local });
+    const draw = function () {};
+    p.ctx.updateTicker = draw;
+    p.run(UIOPT); p.run(LAYOUT);
+    assert.equal(p.ctx.updateTicker, draw, String(tok) + ': the ticker is not wrapped with typed words');
+    assert.equal(p.ctx.UIOptions.ticker, undefined, 'there is no ticker text to get or set');
+    assert.deepEqual(JSON.parse(JSON.stringify(p.ctx.GIDSBlocks.get())), { order: ['aircraft', 'media', 'map'], enabled: { aircraft: true, media: true, map: true } }, String(tok) + ': nor a gate layout');
+    assert.equal(p.ctx.GIDSBlocks.set, undefined, 'and nothing to save one with');
+    assert.equal(p.ctx.localStorage.getItem('fids_ticker_custom'), 'Free upgrades at the desk', 'nothing a browser holds is removed');
+  }
 });
 
 // ═══ review fixes (v24200) ══════════════════════════════════════════════════
@@ -660,9 +642,7 @@ test('the Day and night schedule is the airport record on every screen, and no b
   assert.equal(defines(MENU, '_cuSaveDayNight'), false);
   assert.doesNotMatch(MENU, /localStorage\.setItem\(['"]fids_daynight_/);
   const html = fs.readFileSync(path.resolve(JS, '..', 'menu.html'), 'utf8');
-  assert.doesNotMatch(html, /id="cuDnEnabled"|id="cuDnDay"|id="cuDnNight"|cuDayNightChanged/);
-  assert.match(html, /<div id="cuDnSummary"/);
-  assert.match(html, /href="https:\/\/settings\.orionconnected\.com\/#look" target="_blank" rel="noopener noreferrer"/);
+  assert.doesNotMatch(html, /id="cuDnEnabled"|id="cuDnDay"|id="cuDnNight"|cuDayNightChanged|cuDnSummary/, 'v24285: and Customize, which showed it, is gone');
 });
 
 // F3 and F6 — Sign out ends the session in every tab; a dead copy hides nothing.
@@ -744,8 +724,7 @@ test('Sign out on a screen opened with #login or #live reloads it once, without 
     const went = [];
     p.ctx.location = { href, search: '?gate=4', hash, reload: () => went.push('reload'), replace: (u) => went.push(u) };
     Object.defineProperty(p.ctx.location, 'href', { get: () => href });
-    p.ctx.closeOverlayMenu = () => {};
-    p.run(lift(MENU, 'menuLogout', 'menu.js') + '\n' + lift(MENU, '_menuReloadSignedOut', 'menu.js'));
+      p.run(lift(MENU, 'menuLogout', 'menu.js') + '\n' + lift(MENU, '_menuReloadSignedOut', 'menu.js'));
     p.ctx.menuLogout();
     assert.deepEqual(went, ['https://yqm.orionconnected.com/gids?gate=4'],
       hash + ': one navigation; a reload after it went back to ' + hash + ' and cancelled it');
@@ -763,20 +742,18 @@ test('a viewer account changes nothing visitors see: no Operations, no override,
   await p.ctx.saveOverride();
   assert.equal(sent.length, 0, 'no correction is sent');
   assert.equal(p.ctx.localStorage.getItem('fids_gate_overrides'), null, 'no override is saved');
-  assert.equal(p.ctx.fidsDeviceMark('fids_ticker_custom'), false, 'nothing is signed for by a viewer');
+  assert.equal(p.ctx.fidsDeviceMark, undefined, 'nothing is signed for: v24285, for anyone');
   p.ctx.updateTicker = function () {};
   p.run(UIOPT); p.run(LAYOUT);
   assert.equal(p.ctx.UIOptions.ticker, undefined, 'no ticker text either (v24234: for anyone; the airport picks its messages)');
   assert.equal(p.ctx.localStorage.getItem('fids_ticker_custom'), null);
-  // the menu bar hides Operations from a viewer, and shows it to an operator
-  const bar = (tok) => { const q = menuBarPage({ fids_token: tok }); return titleOf(q.dom, 'Operations').parentNode.style.display; };
+  // the menu bar hides Operations from a viewer, and shows it to a Manager of this airport
+  const bar = (tok) => { const q = opsBarPage({ fids_token: tok }, 'gate'); return titleOf(q.dom, 'Operations').parentNode.style.display; };
   assert.equal(bar(VIEWER), 'none');
-  assert.equal(bar(OPERATOR), '');
-  // the ticker section of Customize is an editor section (v24234: it shows the
-  // messages of the airport and links the settings page; nothing to type)
+  assert.equal(bar(MONCTON_MANAGER), '');
+  // v24285 — the ticker section of Customize went with Customize
   const menuHtml = fs.readFileSync(path.resolve(JS, '..', 'menu.html'), 'utf8');
-  assert.match(menuHtml, /<div class="sm-label" data-sec="display-opts">Ticker Messages/);
-  assert.doesNotMatch(menuHtml, /id="cuTickerText"|cuSaveTicker|cuResetTicker|<textarea[^>]*cuTicker/);
+  assert.doesNotMatch(menuHtml, /Ticker Messages|id="cuTickerText"|cuSaveTicker|cuResetTicker|<textarea[^>]*cuTicker/);
 });
 
 // v24227 — a Manager saves their own airports, and no other. (v24267 — the one
@@ -916,27 +893,11 @@ test('typing login on a board opens the dialog, for a kiosk without an address b
   assert.match(CORE, /document\.addEventListener\('keydown', _fidsLoginKey\)/);
 });
 
-// F10 — what visitors see. v24260: a look kept in one browser shows on no screen
-// any more, so the note names only the settings not signed for, and there is
-// nothing to publish from here.
-test('Customize says what visitors do not get of the settings kept in this browser', () => {
-  const look = { theme: 'custom', customColors: { bg: '#102030' }, font: 'ac-nord-display-bold', logoPosition: 'right', savedAt: 5 };
-  const p = page({ local: { fids_token: ADMIN, fids_customize_YQM: JSON.stringify(look), fids_ticker_custom: 'Old text', fids_gids_blocks: '{}' } });
-  p.ctx.getAirportConfig = () => ({ theme: 'mist', updatedAt: 9 });
-  ['cuVisitorNote', 'cuVisitorNoteText'].forEach((id) => p.dom.make('div', id));
-  p.ctx._acCurrentCode = () => 'YQM';
-  p.run(['_acGetToken', '_cuDeviceKeys', '_cuVisitorDiff', '_cuPaintVisitorNote'].map((n) => lift(MENU, n, 'menu.js')).join('\n'));
-  const note = p.dom.document.getElementById('cuVisitorNote');
-  // the ticker was signed for; the gate blocks were not
-  p.ctx.localStorage.setItem('fids_signed_in_keys', JSON.stringify({ fids_ticker_custom: 1 }));
-  assert.deepEqual(JSON.parse(JSON.stringify(p.ctx._cuVisitorDiff('YQM'))), { keys: ['gate blocks'] }, 'kept here, not signed for; the older look is no difference');
-  p.ctx._cuPaintVisitorNote();
-  assert.equal(note.style.display, '', 'the note shows');
-  assert.match(p.dom.document.getElementById('cuVisitorNoteText').textContent, /gate blocks\.$/);
-  p.ctx.localStorage.setItem('fids_signed_in_keys', JSON.stringify({ fids_gids_blocks: 1 }));
-  p.ctx._cuPaintVisitorNote();
-  assert.equal(note.style.display, 'none', 'nothing to say: no note');
-  for (const src of [MENU, fs.readFileSync(path.resolve(JS, '..', 'menu.html'), 'utf8')]) assert.doesNotMatch(src, /cuPublishLook/, 'no Publish this look');
+// F10 — what visitors see. v24285: nothing a browser kept for itself is read
+// any more, so there is nothing to tell, and the note went with Customize.
+test('no note says what visitors do not get of a browser: nothing kept in one is read', () => {
+  const html = fs.readFileSync(path.resolve(JS, '..', 'menu.html'), 'utf8');
+  for (const src of [MENU, html]) assert.doesNotMatch(src, /cuVisitorNote|_cuVisitorDiff|_cuDeviceKeys|cuPublishLook/);
 });
 
 // ═══ visitors: the screen, the gate, search and filters (v24200) ════════════
@@ -1015,9 +976,8 @@ function boardPage(o) {
   const box = p.dom.document.createElement('div');
   p.dom.body.insertBefore(box, p.dom.body.firstChild);
   parseHtmlInto(p.dom, box, MENU_HTML);
-  // the dialogs the menu makes when it opens them: stand-ins where the markup has none
-  ['fmpModal', 'mediaAdjustOverlay', 'customBgManager', 'customBgBackdrop']
-    .forEach((id) => { if (!p.dom.document.getElementById(id)) p.dom.make('div', id); });
+  // who may use Operations here (fids-core.js), as the board has it
+  p.run(['_pageAirport', '_fidsOpsMay'].map((n) => lift(CORE, n, 'fids-core.js')).join('\n'));
   p.ctx._fidsSignedInSync();
   p.run(MENUBAR);
   p.intervals.slice().forEach((t) => t.fn());
@@ -1080,7 +1040,7 @@ function selectorMatches(el, steps, k) {
 // el => true when menu.css does not draw it (it, or an ancestor, is taken out)
 function cssHides(width) {
   const sels = hidingSelectors(MENU_CSS, width).map(compileSelector);
-  assert.ok(sels.length > 10, 'menu.css has its signed-in rules');
+  assert.ok(sels.length >= 8, 'menu.css has its signed-in rules');
   return (el) => { for (let n = el; n; n = n.parentNode) if (sels.some((s) => selectorMatches(n, s))) return true; return false; };
 }
 
@@ -1091,10 +1051,8 @@ function barControls(p) {
   const title = (t) => { const e = titleOf(p.dom, t); assert.ok(e, 'the ' + t + ' dropdown is built'); return e; };
   const named = (sel, text) => { const e = d.querySelectorAll(sel).find((x) => x.textContent === text); assert.ok(e, sel + ' ' + text); return e; };
   const calling = (fn) => { for (const n of p.dom.html.walk()) if (n.getAttribute('onclick') === fn) return n; return assert.fail(fn + ' is on the page'); };
-  const display = title('Display').parentNode;
-  const options = title('Options').parentNode;
-  // (a RegExp for words with markup in them: this page keeps the text of each element alone)
-  const inside = (root, sel, text) => { const e = root.querySelectorAll(sel).find((x) => (text instanceof RegExp ? text.test(x.textContent) : x.textContent === text)); assert.ok(e, sel + ' ' + text); return e; };
+  const board = id('smTab_display');
+  const line = (re) => { const e = board.children.find((x) => re.test(x.textContent)); assert.ok(e, 'a line ' + re); return e; };
   return {
     visitor: {
       'the bar': d.querySelector('.ctrl'), 'its hot zone': id('mbarHotzone'),
@@ -1104,36 +1062,40 @@ function barControls(p) {
       'Search': title('Search'), 'the Find a Flight label': named('.sm-label', 'Find a flight'), 'Find a Flight': id('menuFlightSearch'),
       'its results': id('menuFlightResult'), 'its empty note': id('menuFlightEmpty'),
       'Board': title('Board'), 'the Show Only label': named('.sm-label', 'Show only'), 'the terminal filter': id('menuFilterTerminal'),
-      'the airline filter': id('menuFilterAirline'), 'the traffic filter': id('menuFilterRegion'), 'Clear Filters': calling('menuClearScreenFilters()')
+      'the airline filter': id('menuFilterAirline'), 'the traffic filter': id('menuFilterRegion'), 'Clear Filters': calling('menuClearScreenFilters()'),
+      'Sign in': id('mbarSignIn')
     },
     staff: {
-      'Operations': title('Operations'), 'Options': title('Options'), 'Customize': title('Customize'), 'Airport': title('Airport'),
-      // v24250 — Users is a link to People on the settings page, not a dropdown
-      'the Media link': id('mbarMediaMoved'), 'Stock pictures': title('Stock pictures'), 'the Users link': id('mbarUsersMoved'),
+      'Operations': title('Operations'), 'Add flight': id('testFlightBtn'), 'Gate correction': id('overrideBtn'),
       'the Airport button': id('btnAirport'), 'the airport panel': id('apPanel'), 'its airport search': id('apSelInput'),
-      // v24250 — the Background squares, the Font list of Display and the Quick
-      // theme of Options are gone: one staff line each says where they are
-      // (v24260: the font and the theme on the settings page)
-      'the line in Display': inside(display, '.mbar-moved', /^Font: the /),
-      // v24277 — how often a video plays at the gates of this airport
-      'the Videos at the gates label': inside(display, '.mbar-sec', 'Videos at the gates'), 'the videos choice': id('mbarVideos'),
-      'what became of it': id('mbarVideosSaid'), 'the link to the videos': inside(display, '.mbar-videos-more', 'Choose the videos'),
-      'the line in Options': inside(options, '.mbar-moved', /^Theme: the /), 'the Customize link of Options': inside(options, '#mbarCustomize', 'Customize'),
-      'Add flight': id('testFlightBtn'), 'Override': id('overrideBtn'),
-      'Refresh live data': named('.mbar-link', 'Refresh live data'), 'Sign out': named('.mbar-link', 'Sign out'),
-      // v24250 — the display-type pills and the second gate list of Board are
-      // gone (Display in the bar has them, for everyone): a staff line says so
-      'the airport search of Board': id('menuApInput'), 'the line in Board': inside(id('smTab_display'), 'div', /^Screen type, gate or carousel, and Air traffic:/),
-      'Languages': id('smLangPills'),
-      'View Mode': id('menuMode_dep'), 'Orientation': id('menuRot_0'), 'Copy Screen URL': id('menuCopyUrlBtn'),
-      'the Customize theme line': inside(id('smTab_customize'), 'div', /^The theme, your own colours and the colour sets:/), 'the Customize row size line': inside(id('smTab_customize'), 'div', /^The departures and arrivals boards: the/),
+      'Sign out': id('mbarSignOut'), 'the Settings page link': id('mbarSettingsPage'),
+      // Board, for staff: the languages, departures or arrivals, how the screen
+      // stands and the copy of its address, one short line at most each
+      'the Languages label': named('.sm-label', 'Languages'), 'Languages': id('menuLang_en').parentNode,
+      'the Departures or arrivals label': named('.sm-label', 'Departures or arrivals'), 'Departures or arrivals': id('menuMode_dep'),
+      'the How the screen stands label': named('.sm-label', 'How the screen stands'), 'How the screen stands': id('menuRot_0'),
+      'its line': line(/^Auto suits nearly every screen/), 'Copy Screen URL': id('menuCopyUrlBtn'), 'the line of the copy': line(/^Paste the copied address/),
+      'the colour sets of this browser': id('cuKeptSets'),
       'the time of the last update': id('lastUp'), 'the feed': id('apiLabel'), 'the mode badge': id('modeBadge'), 'the live pill': d.querySelector('.live-pill'),
-      // v24226 — the links to the settings page: the bar, and the head of the console
-      'the Settings page link': id('mbarSettingsPage'), 'the Settings page link of the console': id('smSettingsPage'),
-      'the console': id('overlayMenu'), 'the override panel': id('overridePanel'), 'the added-flight dialog': id('testFlightModal'),
-      'the media framing': id('mediaAdjustOverlay'), 'the custom backgrounds': id('customBgManager')
+      'the override panel': id('overridePanel'), 'the added-flight dialog': id('testFlightModal')
     }
   };
+}
+// v24285 — what the bar is, in its order: its links and the titles of its
+// dropdowns and buttons, as drawn (not display none, and no rule of the bar
+// itself takes it out for this person)
+function barEntries(p) {
+  const signed = p.ctx.fidsSignedIn();
+  const ctrl = p.dom.document.querySelector('.ctrl');
+  const out = [];
+  for (const el of ctrl.children) {
+    if (el.style.display === 'none') continue;
+    if (el.classList.contains('mbar-signin') && signed) continue;     // html.fids-signed-in .ctrl .mbar-signin: none
+    if ((el.classList.contains('mbar-signout') || el.classList.contains('mbar-settings-page')) && !signed) continue;
+    if (el.tagName === 'A' || el.classList.contains('mbar-title')) out.push(String(el.textContent).replace(/↗/, '').trim());
+    else if (el.classList.contains('mbar-group')) out.push(String(el.querySelector('.mbar-title').innerHTML).split('<')[0]);
+  }
+  return out;
 }
 const openTitles = (p) => p.dom.document.querySelectorAll('.mbar-group.open').map((g) => String(g.querySelector('.mbar-title').innerHTML).split('<')[0]);
 
@@ -1154,10 +1116,56 @@ test('signed in, the visitor rules take nothing out: the staff bar is as it was'
   const hides = cssHides(1200);
   const c = barControls(p);
   for (const [what, el] of Object.entries(Object.assign({}, c.visitor, c.staff))) assert.equal(hides(el), false, what + ' is drawn for staff');
-  for (const t of ['Display', 'Board', 'Search', 'Customize', 'Operations', 'Options']) {
+  for (const t of ['Display', 'Operations', 'Board', 'Search']) {
     titleOf(p.dom, t).click();
     assert.deepEqual(openTitles(p), [t], t + ' opens for staff');
   }
+});
+
+test('signed in, the bar is the Settings page, Display, Operations, Board, Search and Sign out, and nothing else', () => {
+  for (const file of ['fids.html', 'gids.html', 'bids.html', 'traffic.html']) {
+    const p = boardPage({ file, local: { fids_token: ADMIN } });
+    const kind = { 'fids.html': 'main', 'gids.html': 'gate', 'bids.html': 'baggage', 'traffic.html': 'traffic' }[file];
+    const want = ['Settings page', 'Display', 'Operations', 'Board', 'Search', 'Sign out'];
+    // Operations is there where one of its two applies: the departures board and a gate
+    const ops = kind === 'main' || kind === 'gate';
+    assert.deepEqual(barEntries(p), ops ? want : want.filter((x) => x !== 'Operations'), file);
+    // the titles of the bar, built or not: no other dropdown is made at all
+    const titles = p.dom.document.querySelectorAll('.mbar-title').map((b) => String(b.innerHTML).split('<')[0] || b.textContent);
+    assert.deepEqual(titles, ['Display', 'Operations', 'Board', 'Search', 'Sign in', 'Sign out'], file + ': every title made');
+    // and one airport search: the one of Display
+    assert.equal(p.dom.document.querySelectorAll('#apSelInput').length, 1);
+    assert.equal(p.dom.document.getElementById('menuApInput'), null, file + ': no second airport search in Board');
+    assert.equal(p.dom.document.getElementById('btnAirport').parentNode, titleOf(p.dom, 'Display').parentNode.querySelector('.mbar-panel'), 'the Airport button is in Display');
+  }
+  // signed out: the visitor bar is Display, Board, Search and Sign in
+  assert.deepEqual(barEntries(boardPage({})), ['Display', 'Board', 'Search', 'Sign in']);
+});
+
+test('Operations shows to who may use it at the airport of the board, where one of its two applies', () => {
+  const MANAGER = jwtWith({ role: 'operator', airports: ['YQM'] });
+  const shown = (tok, kind, ap) => {
+    const p = opsBarPage(tok ? { fids_token: tok } : {}, kind, ap);
+    const g = titleOf(p.dom, 'Operations').parentNode;
+    const tf = p.dom.document.getElementById('testFlightBtn'), ov = p.dom.document.getElementById('overrideBtn');
+    return [g.style.display !== 'none', !tf.classList.contains('mbar-off'), !ov.classList.contains('mbar-off')];
+  };
+  assert.deepEqual(shown(ADMIN, 'main'), [true, true, false], 'an Admin, the departures board: the test flight');
+  assert.deepEqual(shown(ADMIN, 'gate'), [true, true, true], 'an Admin, a gate: both');
+  assert.deepEqual(shown(MANAGER, 'gate', 'YQM'), [true, true, true], 'a Manager of this airport: both');
+  assert.equal(shown(MANAGER, 'gate', 'YHZ')[0], false, 'a Manager of another airport: no Operations');
+  assert.equal(shown(jwt('viewer', 3600), 'gate')[0], false, 'a User: none');
+  assert.equal(shown(null, 'gate')[0], false, 'a visitor: none');
+  assert.equal(shown(ADMIN, 'baggage')[0], false, 'the baggage hall: neither applies, so no Operations');
+  // a button that does not apply is taken out by the rule of the bar
+  assert.match(MENUBAR, /'\.ctrl \.mbar-off,\.ctrl\[data-mbar-screen\]:not\(\[data-mbar-screen="main"\]\) \.mbar-main-only\{display:none !important;\}'/);
+  // no VIEW ALL and no Refresh live data in it
+  for (const f of ['fids.html', 'gids.html', 'bids.html', 'traffic.html']) {
+    const html = BOARD(f);
+    assert.doesNotMatch(html, /VIEW ALL|showAllOverrides\(true\)|govEquipCode/, f);
+    assert.match(html, /id="overrideBtn"[^>]*>⚙ Gate correction</, f);
+  }
+  assert.doesNotMatch(MENUBAR, /Refresh live data/);
 });
 
 test('signed out at 700 px and under, no bar and no hot zone are drawn, as before', () => {
@@ -1171,18 +1179,17 @@ test('signed out at 700 px and under, no bar and no hot zone are drawn, as befor
     d.querySelector('.search-wrap'), board, search, d.getElementById('menuFlightSearch'), d.getElementById('menuFilterTerminal')]) {
     assert.equal(hides(el), true, (el.id || el.className) + ' is not drawn');
   }
-  assert.equal(titleOf(p.dom, 'Customize'), undefined, 'a staff section is built on a wide screen only, as before');
+  assert.equal(titleOf(p.dom, 'Customize'), undefined, 'no Customize at any width (v24285)');
   assert.equal(cssHides(701)(d.querySelector('.ctrl')), false, 'over 700 px the bar is drawn');
 });
 
 // v24200 (review) — a window opened narrow and made wider has the whole visitor
-// bar: its sections were built at load. Staff get theirs when it becomes wide.
-test('a window opened at 700 px or under and made wider has the whole visitor bar; staff sections come with the width', () => {
+// bar: its sections were built at load. v24285 — staff have the same short
+// list at every width: on a narrow screen it is drawn as a sheet.
+test('a window opened at 700 px or under and made wider has the whole visitor bar; staff have the same list at every width', () => {
   const p = boardPage({ width: 600 });
   const d = p.dom.document;
   assert.ok(titleOf(p.dom, 'Board') && titleOf(p.dom, 'Search'), 'the visitor sections are built at load');
-  assert.equal(titleOf(p.dom, 'Customize'), undefined, 'the staff sections wait');
-  assert.ok(d.getElementById('smTab_customize').parentNode, 'Customize stays where it is');
   p.ctx.innerWidth = 1200;
   p.ctx.dispatchEvent({ type: 'resize' });
   const hides = cssHides(1200);
@@ -1195,40 +1202,26 @@ test('a window opened at 700 px or under and made wider has the whole visitor ba
     titleOf(p.dom, t).click();
     assert.deepEqual(openTitles(p), [t], t + ' opens for a visitor');
   }
-  // staff in a window made wide: their sections join the bar then, once
+  // staff at 600 px: the same short list, each part once, and it opens
   const q = boardPage({ width: 600, local: { fids_token: ADMIN } });
-  assert.equal(titleOf(q.dom, 'Customize'), undefined);
+  assert.deepEqual(barEntries(q), ['Settings page', 'Display', 'Operations', 'Board', 'Search', 'Sign out']);
   q.ctx.innerWidth = 1200;
   q.ctx.dispatchEvent({ type: 'resize' });
-  q.ctx.dispatchEvent({ type: 'resize' });
-  const titles = q.dom.document.querySelectorAll('.mbar-title').map((b) => String(b.innerHTML).split('<')[0]);
-  for (const t of ['Board', 'Search', 'Customize', 'Airport', 'Stock pictures']) assert.equal(titles.filter((x) => x === t).length, 1, t + ' is in the bar once');
-  // v24250 — Users is a link to People on the settings page now, in the bar once, and no dropdown
-  assert.equal(titles.filter((x) => x === 'Users').length, 0, 'no Users dropdown');
-  assert.equal(q.dom.document.querySelectorAll('#mbarUsersMoved').length, 1, 'the Users link is in the bar once');
-  titleOf(q.dom, 'Customize').click();
-  assert.deepEqual(openTitles(q), ['Customize']);
+  assert.deepEqual(barEntries(q), ['Settings page', 'Display', 'Operations', 'Board', 'Search', 'Sign out'], 'the same made wide');
+  titleOf(q.dom, 'Board').click();
+  assert.deepEqual(openTitles(q), ['Board']);
 });
 
-// v24250 — Quick theme and Custom colours left Options. On a screen of 700 px
-// or less a staff section is not built in the bar, so the plain Customize
-// link of Options is the way to the console there; where Customize is in the
-// bar, the link steps aside.
-test('on a narrow screen staff reach the console from Options, Customize; on a wide one the link steps aside', () => {
-  const q = boardPage({ width: 600, local: { fids_token: ADMIN } });
-  const link = q.dom.document.getElementById('mbarCustomize');
-  assert.ok(link, 'the link is in Options');
-  assert.equal(titleOf(q.dom, 'Customize'), undefined, 'no Customize dropdown at 600 px');
-  assert.notEqual(link.style.display, 'none', 'so the link is shown');
-  const seen = [];
-  q.ctx.openOverlayMenu = () => seen.push('open');
-  q.ctx.smSwitchTab = (t) => seen.push(t);
-  link.click();
-  assert.deepEqual(seen, ['open', 'customize'], 'it opens the console on Customize');
-  q.ctx.innerWidth = 1200;
-  q.ctx.dispatchEvent({ type: 'resize' });
-  assert.ok(titleOf(q.dom, 'Customize'), 'wide: Customize is in the bar');
-  assert.equal(link.style.display, 'none', 'and the link steps aside');
+test('on a narrow screen staff get the short list as a simple sheet down the screen', () => {
+  const at = MENUBAR.indexOf("'@media (max-width:' + WIDE_PX + 'px){'");
+  assert.ok(at > 0, 'a rule for 700 px and under');
+  const rule = MENUBAR.slice(at, MENUBAR.indexOf("+ '}';", at));
+  assert.match(rule, /html\.fids-signed-in body \.ctrl\.show\{flex-direction:column !important;/, 'the bar runs down the screen');
+  assert.match(rule, /html\.fids-signed-in \.ctrl \.mbar-panel\{position:static;/, 'each part in the flow of the sheet, under its title');
+  // the sheet is for staff: a visitor at 700 px and under has no bar (menu.css)
+  assert.doesNotMatch(rule, /html:not\(\.fids-signed-in\)/);
+  // and a dropdown of the sheet is not pushed sideways
+  assert.match(MENUBAR, /if \(!wide\(\)\) return;   \/\/ the sheet of a narrow screen: in the flow/);
 });
 
 test('signed out on a wide screen, the top edge brings the visitor bar: Display, Search and Board open, no staff dropdown does', () => {
@@ -1246,11 +1239,10 @@ test('signed out on a wide screen, the top edge brings the visitor bar: Display,
   }
   d.querySelector('.ctrl').fire('mouseleave');
   assert.deepEqual(openTitles(p), ['Board'], 'and stays open when the pointer leaves the bar');
-  // v24250 — Users is a link now, not a dropdown (barControls: never drawn for a visitor)
-  for (const t of ['Operations', 'Options', 'Customize', 'Airport', 'Stock pictures']) {
-    titleOf(p.dom, t).click();
-    assert.deepEqual(openTitles(p), [], t + ' never opens for a visitor');
-  }
+  // v24285 — Operations is the one staff dropdown left
+  titleOf(p.dom, 'Operations').click();
+  assert.deepEqual(openTitles(p), [], 'Operations never opens for a visitor');
+  for (const t of ['Options', 'Customize', 'Airport', 'Stock pictures']) assert.equal(titleOf(p.dom, t), undefined, t + ' is gone');
   // it folds as the staff bar does: 8 s on, never while a dropdown is open
   const hideTimer = () => p.timers.filter((t) => t.ms === 8000).pop();
   titleOf(p.dom, 'Search').click();
@@ -1262,52 +1254,24 @@ test('signed out on a wide screen, the top edge brings the visitor bar: Display,
   assert.equal(body.classList.contains('mbar-hidden'), true, 'then it folds');
 });
 
-// The Studio card stood under everything else in Customize: the bottom of the
-// dropdown cut it, and a person who looked for the Studio did not find it.
-test('Customize begins with the Display Studio card, for Managers and Admins only, and the rest of the panel is seen by whom it was', () => {
-  const seen = (token) => {
-    const p = boardPage({ local: token ? { fids_token: token } : {} });
-    p.run(ROLES);
-    p.ctx.EditorRoles.apply();
-    const panel = p.dom.document.getElementById('smTab_customize');
-    const out = cssHides(1200);
-    const shown = panel.children.filter((e) => e.getAttribute('data-er-hidden') !== '1' && !out(e));
-    return { first: panel.children[0], has: (id) => shown.some((e) => e.id === id), labels: shown.filter((e) => e.classList.contains('sm-label')).map((e) => e.textContent.split(/ \(/)[0].trim()) };
-  };
-  const nobody = seen(''), viewer = seen(jwt('viewer', 3600)), manager = seen(OPERATOR), admin = seen(ADMIN);
-  for (const who of [nobody, viewer, manager, admin]) assert.equal(who.first.id, 'cuStudioLink', 'the card is first in the panel');
-  assert.equal(nobody.has('cuStudioLink'), false, 'a visitor');
-  assert.equal(viewer.has('cuStudioLink'), false, 'a viewer');
-  assert.equal(manager.has('cuStudioLink'), true, 'a Manager');
-  assert.equal(admin.has('cuStudioLink'), true, 'an Admin');
-  // what stands under it has kept its own rule
-  assert.deepEqual(nobody.labels, []);
-  assert.deepEqual(viewer.labels, ['Theme and colours']);
-  assert.deepEqual(manager.labels.slice(0, 3), ['Theme and colours', 'Font', 'Row size']);
-  assert.ok(admin.labels.length >= manager.labels.length);
-  // one line that says what it does
-  const line = /class="studio-menu-card-sub">([^<]*)</.exec(MENU_HTML)[1];
-  assert.equal(line, 'Change a screen, then put it on a TV.');
-  // on a light board the menu bar turns every word navy: not on the blue of the card
-  assert.match(MENUBAR, /body\.fids-light-board \.mbar-panel \.sm-tab-content \*\{color:#16283C !important;\}/);
-  assert.match(MENU_CSS, /body\.fids-light-board \.mbar-panel #cuStudioLink \* \{ color: #ffffff !important; \}/);
-});
+// (v24285 — the Studio card of Customize went with Customize: the Display
+// Studio is on the settings page, Design.)
 
 test('when the session ends every dropdown shuts and the bar folds, and no staff dropdown outlives it', () => {
   const p = boardPage({ local: { fids_token: ADMIN } });
   const d = p.dom.document, body = p.dom.body;
-  titleOf(p.dom, 'Customize').click();
+  titleOf(p.dom, 'Operations').click();
   d.getElementById('apPanel').classList.remove('hidden');
-  assert.deepEqual(openTitles(p), ['Customize']);
+  assert.deepEqual(openTitles(p), ['Operations']);
   p.ctx.localStorage.removeItem('fids_token');
   p.ctx._fidsSignedInSync();   // the two-second check, or a Sign out in another tab
-  assert.deepEqual(openTitles(p), [], 'Customize shut');
+  assert.deepEqual(openTitles(p), [], 'Operations shut');
   assert.equal(body.classList.contains('mbar-hidden'), true, 'the bar folded');
   assert.equal(d.getElementById('apPanel').classList.contains('hidden'), true, 'the airport panel shut');
   d.getElementById('mbarHotzone').fire('mouseenter');
   assert.equal(body.classList.contains('mbar-hidden'), false, 'the top edge brings the visitor bar');
-  titleOf(p.dom, 'Customize').click();
-  assert.deepEqual(openTitles(p), [], 'Customize does not open again');
+  titleOf(p.dom, 'Operations').click();
+  assert.deepEqual(openTitles(p), [], 'Operations does not open again');
   // a session that ends between two checks: the next move at the top shuts a staff dropdown
   const q = boardPage({ local: { fids_token: ADMIN } });
   titleOf(q.dom, 'Operations').click();
@@ -1359,7 +1323,7 @@ test('what a visitor does changes this screen and its address only: no request t
       CORE.slice(CORE.indexOf('function fidsEscHtml(v) {'), CORE.indexOf('\nif (typeof window !== \'undefined\') window.fidsEscHtml')),
       ...['menuSetScreenFilter', 'menuClearScreenFilters', '_menuScreenUrl', '_menuSyncUrl', '_syncMenu', '_menuSyncDisplay', '_menuFillScreenFilters', '_menuOption',
         '_menuFilterWord', '_menuEsc', '_menuBarLangOn',
-        'menuSearchFlight', '_searchFlightNow', 'menuSearchPickFirst', 'menuSearchPick', '_navigateToFlight', '_menuBoardUrl', '_flightToast', 'closeOverlayMenu']
+        'menuSearchFlight', '_searchFlightNow', 'menuSearchPickFirst', 'menuSearchPick', '_navigateToFlight', '_menuBoardUrl', '_flightToast']
         .map((n) => lift(MENU, n, 'menu.js'))
     ].join('\n'));
     // 1 and 2: the screen type, the gate or belt
@@ -1421,9 +1385,9 @@ test('Esc shuts every open dropdown and panel of the bar in one press and stays 
   const d = p.dom.document;
   const picker = [];
   p.ctx.returnToLobby = () => picker.push('picker.html');
-  p.run(lift(CORE, '_fidsEscape', 'fids-core.js') + '\n' + lift(MENU, 'closeOverlayMenu', 'menu.js'));
-  // a click anywhere on a board shuts the airport search lists (fids-core.js): the state of a board in use
-  for (const x of ['apDropdownCtrl', 'apDropdownMenu']) d.getElementById(x).style.display = 'none';
+  p.run(lift(CORE, '_fidsEscape', 'fids-core.js'));
+  // a click anywhere on a board shuts the airport search list (fids-core.js): the state of a board in use
+  d.getElementById('apDropdownCtrl').style.display = 'none';
   const esc = () => p.ctx._fidsEscape({ key: 'Escape', target: d.body });
   // a visitor with Find a Flight open
   d.getElementById('mbarHotzone').fire('mouseenter');
@@ -1432,16 +1396,14 @@ test('Esc shuts every open dropdown and panel of the bar in one press and stays 
   esc();
   assert.deepEqual(openTitles(p), [], 'one press shuts it');
   assert.deepEqual(picker, [], 'and the board stays');
-  // a dropdown, the airport panel, a search list and the console: one press for all
+  // a dropdown, the airport panel and its search list: one press for all
   titleOf(p.dom, 'Board').click();
   d.getElementById('apPanel').classList.remove('hidden');
-  d.getElementById('apDropdownMenu').style.display = 'block';
-  d.getElementById('overlayMenu').classList.add('open');
+  d.getElementById('apDropdownCtrl').style.display = 'block';
   esc();
   assert.deepEqual(openTitles(p), []);
   assert.equal(d.getElementById('apPanel').classList.contains('hidden'), true, 'the airport panel shut');
-  assert.equal(d.getElementById('apDropdownMenu').style.display, 'none', 'the search list shut');
-  assert.equal(d.getElementById('overlayMenu').classList.contains('open'), false, 'the console shut');
+  assert.equal(d.getElementById('apDropdownCtrl').style.display, 'none', 'the search list shut');
   assert.deepEqual(picker, [], 'all in one press, still on the board');
   // nothing open: a visitor is never taken off the board (v24200 review)
   esc();
@@ -1458,25 +1420,24 @@ function escPage(local) {
   const picker = [], cleared = [];
   p.ctx.returnToLobby = () => picker.push('picker.html');
   p.ctx.clearSearch = () => { cleared.push('searchInput'); p.dom.document.getElementById('searchInput').value = ''; };
-  p.run(lift(CORE, '_fidsEscape', 'fids-core.js') + '\n' + lift(MENU, 'closeOverlayMenu', 'menu.js'));
+  p.run(lift(CORE, '_fidsEscape', 'fids-core.js'));
   const esc = (target) => p.ctx._fidsEscape({ key: 'Escape', target: target || p.dom.document.body });
   return { p, d: p.dom.document, picker, cleared, esc };
 }
 
 test('Esc with nothing open: staff go to the picker on the first press after load, a visitor stays', () => {
-  // the board as it loads: no click yet, so the airport search list of the
-  // Board section has no inline display (the stylesheet keeps it out of sight)
+  // the board as it loads: no click yet, and the airport search list of
+  // Display is out of sight (v24285: the one airport search)
   const staff = escPage({ fids_token: ADMIN });
-  assert.equal(staff.d.getElementById('apDropdownMenu').style.display || '', '', 'the list has no inline display at load');
-  assert.equal(staff.d.getElementById('apDropdownMenu').offsetHeight, 0, 'and nobody sees it');
+  assert.equal(staff.d.getElementById('apDropdownCtrl').offsetHeight, 0, 'nobody sees the list');
   staff.esc();
   assert.deepEqual(staff.picker, ['picker.html'], 'staff: the first press goes to the picker, as before');
   // a list somebody sees is closed first, then the next press goes
   const again = escPage({ fids_token: ADMIN });
-  titleOf(again.p.dom, 'Board').click();
-  again.d.getElementById('apDropdownMenu').style.display = 'block';
+  titleOf(again.p.dom, 'Display').click();
+  again.d.getElementById('apDropdownCtrl').style.display = 'block';
   again.esc();
-  assert.equal(again.d.getElementById('apDropdownMenu').style.display, 'none');
+  assert.equal(again.d.getElementById('apDropdownCtrl').style.display, 'none');
   assert.deepEqual(again.picker, [], 'what was open is closed, nothing more');
   again.esc();
   assert.deepEqual(again.picker, ['picker.html']);
@@ -1519,9 +1480,9 @@ test('Esc in the search box or in Find a Flight empties that field and leaves it
 
 // ═══ the settings page, one click away (v24226) ═════════════════════════════
 // While settings move to the settings page, staff reach it from the menu in
-// one click: first in the bar (a wide screen) and in the head of the console
-// (the menu of a narrow screen), in a new tab. A visitor gets neither.
-test('staff find the Settings page first in the bar and in the head of the console, in a new tab; a visitor never sees it', () => {
+// one click: first in the bar, in a new tab (v24285: at every width; the
+// console that had a second link is gone). A visitor never gets it.
+test('staff find the Settings page first in the bar, in a new tab; a visitor never sees it', () => {
   const PAGE = 'https://settings.orionconnected.com/';
   const p = boardPage({ local: { fids_token: ADMIN } });
   const d = p.dom.document;
@@ -1534,124 +1495,33 @@ test('staff find the Settings page first in the bar and in the head of the conso
   assert.equal(bar.rel, 'noopener noreferrer');
   assert.equal(bar.classList.contains('mbar-visitor'), false, 'a staff part of the bar');
   assert.match(String(bar.textContent), /^Settings page/);
-  const head = d.getElementById('smSettingsPage');
-  assert.ok(head, 'the console has it');
-  assert.ok(head.parentNode.classList.contains('sm-header-right'), 'in the head of the console');
-  assert.equal(head.tagName, 'A');
-  assert.equal(head.getAttribute('href'), PAGE);
-  assert.equal(head.getAttribute('target'), '_blank');
-  assert.equal(head.getAttribute('rel'), 'noopener noreferrer');
+  assert.equal(d.getElementById('smSettingsPage'), null, 'no second link: the console is gone');
   assert.equal(cssHides(1200)(bar), false, 'drawn for staff');
   // signed out: menu.css draws neither, at any width, and the rule menubar.js adds says the same on its own
   const v = boardPage({});
   for (const w of [1200, 700]) {
     const hides = cssHides(w);
-    for (const id of ['mbarSettingsPage', 'smSettingsPage']) assert.equal(hides(v.dom.document.getElementById(id)), true, w + ' px: ' + id + ' is not drawn for a visitor');
+    assert.equal(hides(v.dom.document.getElementById('mbarSettingsPage')), true, w + ' px: the link is not drawn for a visitor');
   }
   assert.match(MENUBAR, /'html:not\(\.fids-signed-in\) \.ctrl \.mbar-settings-page\{display:none !important;\}'/);
   // a click closes an open dropdown and leaves the board where it is (the browser opens the tab)
-  titleOf(p.dom, 'Customize').click();
-  assert.deepEqual(openTitles(p), ['Customize']);
+  titleOf(p.dom, 'Board').click();
+  assert.deepEqual(openTitles(p), ['Board']);
   bar.click();
   assert.deepEqual(openTitles(p), [], 'the open dropdown closes');
 });
 
-// ── v24277: Videos at the gates, in Display ─────────────────────────────────
+// ── v24277: Videos at the gates, in Display. v24285: on the settings page only
 const SETTINGS_SRC = fs.readFileSync(path.resolve(JS, '..', '..', 'settings-site', 'public', 'settings.js'), 'utf8');
-// a board with the real choice and the real save; only the request is a stand-in
-function videosPage(o) {
-  const p = boardPage({ local: o.token ? { fids_token: o.token } : {}, file: o.file });
-  const sent = [];
-  p.ap = { value: o.ap || 'YQM' };
-  const by = p.dom.document.getElementById;
-  p.dom.document.getElementById = (id) => (id === 'apSel' ? p.ap : by(id));
-  p.ctx._airportConfigCache = o.cache || { YQM: { videoEvery: '30' }, YHZ: null };
-  p.ctx.refreshAirportConfig = async (code) => { p.ctx._airportConfigCache[code] = { videoEvery: JSON.parse(sent[sent.length - 1].body).videoEvery }; };
-  p.ctx.fetch = async (url, q) => {
-    sent.push({ url, method: q.method, auth: q.headers.Authorization, body: q.body });
-    const a = o.answer ? o.answer(JSON.parse(q.body)) : { status: 200, json: { success: true, config: JSON.parse(q.body) } };
-    if (a === 'offline') throw new TypeError('Failed to fetch');
-    return { ok: a.status < 400, status: a.status, json: async () => a.json, clone() { return this; } };
-  };
-  p.run([/\nvar _AC_WORKER_URL = [^;]+;/.exec(MENU)[0], 'var langs = [];', ...['_acGetToken', '_acFetch', '_menuIsAdmin', '_menuMayPublish', '_acCurrentCode', 'menuVideoEvery', 'menuSaveVideoEvery'].map((n) => lift(MENU, n, 'menu.js'))].join('\n'));
-  const d = p.dom.document, sel = d.getElementById('mbarVideos');
-  return Object.assign(p, { sent, sel, said: () => d.getElementById('mbarVideosSaid').textContent,
-    shown: () => [d.querySelectorAll('.mbar-sec').find((x) => x.textContent === 'Videos at the gates'), sel, d.querySelector('.mbar-videos-more')].map((x) => x.style.display !== 'none'),
-    open: () => { p.ctx._syncMenu = () => {}; titleOf(p.dom, 'Display').click(); },
-    async pick(v) { sel.value = v; sel.fire('change'); for (let i = 0; i < 20; i++) await Promise.resolve(); await new Promise((r) => setImmediate(r)); } });
-}
-
-test('Videos at the gates in Display: the words and the values of the settings page, the value of this airport, saved with one request', async () => {
-  for (const file of ['fids.html', 'gids.html', 'bids.html']) {
-    const p = videosPage({ token: ADMIN, file });
-    p.open();
-    assert.deepEqual(p.shown(), [true, true, true], file);
-    const list = /\n  var VIDEO_EVERY = \[\n([\s\S]*?)\n  \];/.exec(SETTINGS_SRC)[1];
-    const offered = [...list.matchAll(/\{ value: '([^']*)', label: '([^']*)'/g)].map((m) => [m[1], m[2]]);
-    assert.equal(offered.length, 6);
-    assert.deepEqual(p.sel.children.map((x) => [x.value, x.textContent]), offered, 'as on the settings page');
-    assert.equal(p.sel.value, '30', 'what the airport has');
-    assert.equal(p.said(), '');
-    await p.pick('off');
-    assert.equal(p.said(), 'Saved');
-    assert.equal(p.sent.length, 1);
-    assert.equal(new URL(p.sent[0].url).pathname, '/api/airport-config/YQM');
-    assert.deepEqual([p.sent[0].method, p.sent[0].auth, JSON.parse(p.sent[0].body)], ['PUT', 'Bearer ' + ADMIN, { videoEvery: 'off' }], 'that field alone');
-    assert.equal(p.sel.value, 'off');
-    const more = p.dom.document.querySelector('.mbar-videos-more');
-    assert.deepEqual([more.href, more.target, more.rel], ['https://settings.orionconnected.com/#media', '_blank', 'noopener noreferrer']);
-    // opened again: the line is gone, the value stays
-    p.open(); p.open();
-    assert.equal(p.said(), '');
-    assert.equal(p.sel.value, 'off');
-  }
-});
-
-test('Videos at the gates in Display: for an Admin, or a Manager of this airport; nobody else has it', () => {
-  const who = (token, ap) => { const p = videosPage({ token, ap }); p.open(); return p.shown(); };
-  const yes = [true, true, true], no = [false, false, false];
-  assert.deepEqual(who(ADMIN, 'YHZ'), yes);
-  assert.deepEqual(who(jwtWith({ role: 'operator', airports: ['YQM'] }), 'YQM'), yes);
-  assert.deepEqual(who(jwtWith({ role: 'operator', airports: ['YQM'] }), 'YHZ'), no, 'a Manager of another airport');
-  assert.deepEqual(who(jwtWith({ role: 'viewer' }), 'YQM'), no, 'a User');
-  assert.deepEqual(who('', 'YQM'), no, 'a visitor');
-  // the sign-in ends while the page is up
-  const p = videosPage({ token: ADMIN });
-  p.open();
-  p.ctx.localStorage.removeItem('fids_token');
-  p.ctx.dispatchEvent(new p.ctx.CustomEvent('fids-signed-in-change', { detail: {} }));
-  assert.deepEqual(p.shown(), no);
-});
-
-test('Videos at the gates in Display: not saved says why, and the value goes back to what the airport has', async () => {
-  const said = async (answer) => { const p = videosPage({ token: ADMIN, answer: () => answer }); p.open(); await p.pick('10'); assert.equal(p.sel.value, '30'); assert.ok(!p.sel.disabled); return p.said(); };
-  assert.equal(await said('offline'), 'Not saved: cannot reach the server. Check the connection, then pick it again.');
-  assert.equal(await said({ status: 403, json: {} }), 'Not saved: only an Admin, or a Manager of YQM, can change this.');
-  assert.equal(await said({ status: 400, json: { error: 'Pick how often a video plays at the gates' } }), 'Not saved: Pick how often a video plays at the gates.');
-  assert.equal(await said({ status: 500, json: {} }), 'Not saved: something went wrong on the server. Try again in a minute.');
-  assert.equal(await said({ status: 200, json: { success: true, config: { videoEvery: '30' } } }), 'Not saved: something went wrong on the server. Try again in a minute.', 'an older server that does not know the field');
-  // signed out by the time it is picked: nothing is sent
-  const p = videosPage({ token: ADMIN });
-  p.open();
-  p.ctx.localStorage.removeItem('fids_token');
-  await p.pick('10');
-  assert.equal(p.sent.length, 0);
-});
-
-test('Videos at the gates in Display: an airport not read yet is read first; one with no record has the usual; another airport of the board has its own', async () => {
-  const p = videosPage({ token: ADMIN, cache: {} });
-  p.ctx.loadAirportConfig = async () => { p.ctx._airportConfigCache.YQM = { videoEvery: 'always' }; };
-  p.open();
-  assert.equal(p.sel.disabled, true, 'nothing to choose from yet');
-  await new Promise((r) => setImmediate(r));
-  assert.equal(p.sel.disabled, false);
-  assert.equal(p.sel.value, 'always');
-  const q = videosPage({ token: ADMIN, ap: 'YHZ' });
-  q.open();
-  assert.deepEqual([q.sel.disabled, q.sel.value], [false, ''], 'the usual');
-  q.ap.value = 'YQM';
-  q.ctx.dispatchEvent(new q.ctx.CustomEvent('fids-airport-config-ready', { detail: { code: 'YQM' } }));
-  assert.equal(q.sel.value, '30');
+test('Videos at the gates is chosen on the settings page: the bar has no control of it', () => {
+  for (const n of ['menuVideoEvery', 'menuSaveVideoEvery']) assert.equal(defines(MENU, n), false, n + ' is gone');
+  assert.doesNotMatch(MENUBAR, /mbarVideos|Videos at the gates/);
+  const p = boardPage({ local: { fids_token: ADMIN } });
+  assert.equal(p.dom.document.getElementById('mbarVideos'), null);
+  // the settings page has the choice, with the same six values
+  const list = /\n  var VIDEO_EVERY = \[\n([\s\S]*?)\n  \];/.exec(SETTINGS_SRC);
+  assert.ok(list, 'the settings page offers it');
+  assert.equal([...list[1].matchAll(/\{ value: '([^']*)', label: '([^']*)'/g)].length, 6);
 });
 
 // v24266 — the settings page opens on the airport of the board the link is on
@@ -1669,10 +1539,9 @@ test('every link of the menu to the settings page names the airport and the boar
   new Function('document', 'SETTINGS_PAGE', 'sessionStorage', 'localStorage', 'shown', at[0].replace(/\bscreenType\b/g, 'shown.type'))(doc, PAGE, none, none, shown);
   assert.deepEqual(Object.keys(on), ['pointerdown', 'focusin', 'click']);
   const press = (href, t) => { const a = { href }; on[t || 'click']({ target: { closest: (s) => (s === 'a[href]' ? a : null) } }); return a.href; };
-  // the links that are there: the bar and the console
-  const links = [...MENU_HTML.matchAll(/href="(https:\/\/settings\.orionconnected\.com\/[^"]*)"/g)].map((m) => m[1])
-    .concat([d.getElementById('mbarSettingsPage').href, PAGE + '#media', PAGE + '#people']);
-  assert.ok(links.length > 15);
+  // the link that is there (the bar), and any part of the page a link may name
+  assert.doesNotMatch(MENU_HTML, /settings\.orionconnected\.com/, 'v24285: the sections of the menu link nothing');
+  const links = [d.getElementById('mbarSettingsPage').href, PAGE + '#look', PAGE + '#media', PAGE + '#people'];
   for (const href of links) {
     const hash = href.slice(PAGE.length);
     assert.match(hash, /^(#[a-z]+)?$/, href);

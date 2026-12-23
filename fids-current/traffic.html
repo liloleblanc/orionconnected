@@ -101,8 +101,8 @@ The loader's palette in shared.css is the
       /* v24248 — THE CONSOLE'S LIGHT OR DARK IS THE CONSOLE'S. The theme here
          was the console's moon/sun choice (fids_console_theme), else the hour.
          The board's ground below always decided in the end, but the screen's
-         first frame no longer reads the console at all: the console keeps that
-         choice for itself (menu.js). */
+         first frame no longer reads the console at all: the console kept that
+         choice for itself, and since v24285 the console is gone. */
       var t = 'dark';
       var r = document.documentElement;
       /* v23163 — A SCREEN WITH NO MEMORY MUST NOT GUESS WHITE. The theme here
@@ -628,14 +628,14 @@ v23166 — THE OLD CONSOLE-THEME INJECTOR IS REMOVED, NOT PATCHED.
     </select>
     <select id="subScreenSel" onfocus="blockRender()" onmousedown="blockRender()" style="display:none; width:130px; min-height:34px; font-size:14px; font-weight:700;" onchange="changeSubScreen(this.value)"></select>
     <button id="testFlightBtn" data-operator style="display: inline-block; background: rgb(30, 111, 80); color: rgb(255, 255, 255); border: 1px solid rgb(16, 185, 129); padding: 4px 10px; font-size: 11px; font-weight: 700; letter-spacing: 1px; cursor: pointer; border-radius: 4px;" onclick="openTestFlight()">✚ TEST FLIGHT</button>
-    <button id="overrideBtn" data-operator style="display:none; background:rgba(234,179,8,0.1); color:#eab308; border:1px solid #eab308; padding:4px 10px; font-size:11px; font-weight:700; letter-spacing:1px; cursor:pointer; border-radius:4px;" onclick="toggleOverridePanel()">⚙ OVERRIDE</button>
+    <button id="overrideBtn" data-operator style="display:none; background:rgba(234,179,8,0.1); color:#eab308; border:1px solid #eab308; padding:4px 10px; font-size:11px; font-weight:700; letter-spacing:1px; cursor:pointer; border-radius:4px;" onclick="toggleOverridePanel()">⚙ Gate correction</button>
   </div>
   <div class="search-wrap">
     <span class="search-icon">⌕</span>
     <input type="text" id="searchInput" placeholder="FLIGHT · CITY · AIRLINE" data-i18n="barSearchHint" data-i18n-one data-i18n-upper data-i18n-attr="placeholder" oninput="onSearch(this.value)" autocomplete="off" autocorrect="off" spellcheck="false">
     <button class="search-clear" id="searchClear" onclick="clearSearch()">✕</button>
   </div>
-  <!-- v24250 — the Background squares and their gear (moved into Display of the menu bar) are gone: Customize > Background has them -->
+  <!-- v24250 — the Background squares and their gear (moved into Display of the menu bar) are gone; v24285 — a gate TV takes its background from its line on the settings page (Screens) -->
   <div class="ctrl-spacer"></div>
   <span class="ctrl-info" id="lastUp" data-operator>LIVE · 11:40 a.m.</span>
   <span class="ctrl-info" id="apiLabel" data-operator></span>
@@ -661,7 +661,7 @@ v23166 — THE OLD CONSOLE-THEME INJECTOR IS REMOVED, NOT PATCHED.
 <div id="overridePanel" class="gate-override-panel" data-operator>
   <div class="gov-inner">
     <div style="display:flex;align-items:center;justify-content:space-between;">
-      <span class="gov-title">⚙ Gate Screen Overrides <span id="govFlightTag" style="color:#fff;font-weight:700;"></span></span>
+      <span class="gov-title">⚙ Gate correction <span id="govFlightTag" style="color:#fff;font-weight:700;"></span></span>
       <button onclick="toggleOverridePanel()" style="background:none;border:none;color:#71717a;font-size:18px;cursor:pointer;">✕</button>
     </div>
     <div class="gov-grid">
@@ -670,16 +670,12 @@ v23166 — THE OLD CONSOLE-THEME INJECTOR IS REMOVED, NOT PATCHED.
         <input id="govGate" class="gov-input" placeholder="e.g. 15B" maxlength="6" autocomplete="off">
       </div>
       <div class="gov-field">
-        <label class="gov-label">Aircraft Type (code)</label>
+        <label class="gov-label">Aircraft type</label>
         <input id="govAircraft" class="gov-input" placeholder="e.g. B38M" maxlength="8" autocomplete="off">
       </div>
       <div class="gov-field">
         <label class="gov-label">Registration</label>
         <input id="govReg" class="gov-input" placeholder="e.g. C-FSNQ" maxlength="10" autocomplete="off">
-      </div>
-      <div class="gov-field">
-        <label class="gov-label">Equipment Code</label>
-        <input id="govEquipCode" class="gov-input" placeholder="e.g. 7M8" maxlength="4" autocomplete="off">
       </div>
       <div class="gov-field">
         <label class="gov-label">Status Override</label>
@@ -716,11 +712,9 @@ v23166 — THE OLD CONSOLE-THEME INJECTOR IS REMOVED, NOT PATCHED.
       <button class="gov-btn gov-save" onclick="saveOverride()">SAVE OVERRIDE</button>
       <button class="gov-btn gov-clear" onclick="clearOverride()">CLEAR</button>
       <span class="gov-status" id="govStatusMsg">Saved!</span>
-      <div style="flex:1;"></div>
-      <button class="gov-btn" style="background:#27272a;color:#a1a1aa;border:1px solid #3f3f46;" onclick="showAllOverrides()">VIEW ALL</button>
     </div>
     <div id="govList" class="gov-list" style="max-height:160px;overflow-y:auto;"></div>
-    <div class="gov-hint">Saved for every screen at this airport (departures, gate screens, phones). It applies to this departure only and ends by itself when the flight leaves the board. CLEAR or Remove takes it off every screen. Only an Admin, or a Manager of this airport, can save one.</div>
+    <div class="gov-hint">Shown on every screen of the airport until the flight leaves.</div>
   </div>
 </div>
 
@@ -813,9 +807,8 @@ v23166 — THE OLD CONSOLE-THEME INJECTOR IS REMOVED, NOT PATCHED.
 <!-- Login Modal -->
 <div id="loginModal" data-operator style="display: none; position: fixed; inset: 0px; z-index: 9500; background: rgba(0, 0, 0, 0.85); align-items: center; justify-content: center;">
   <div style="background:#1e1e21;border:2px solid #eab308;border-radius:0;padding:40px;width:420px;max-width:94vw;color:#fff;text-align:center;">
-    <div style="font-size:13px;font-weight:700;letter-spacing:6px;color:rgba(255,255,255,0.25);margin-bottom:12px;">✈ FIDS</div>
-    <div style="font-size:24px;font-weight:900;letter-spacing:4px;color:#eab308;margin-bottom:6px;">LIVE ACCESS</div>
-    <div style="font-size:12px;font-weight:600;letter-spacing:2px;color:rgba(255,255,255,0.35);margin-bottom:32px;">ACCÈS EN DIRECT</div>
+    <div style="font-size:24px;font-weight:900;letter-spacing:2px;color:#eab308;margin-bottom:6px;">Sign in</div>
+    <div style="font-size:12px;font-weight:600;letter-spacing:1px;color:rgba(255,255,255,0.5);margin-bottom:32px;">Staff only</div>
     <div style="width:80px;height:3px;background:#eab308;margin:0 auto 32px;"></div>
     <div style="text-align:left;margin-bottom:16px;">
       <label style="font-size:10px;font-weight:700;letter-spacing:2px;color:rgba(255,255,255,0.4);display:block;margin-bottom:6px;">USERNAME · NOM D'UTILISATEUR</label>
@@ -830,7 +823,6 @@ v23166 — THE OLD CONSOLE-THEME INJECTOR IS REMOVED, NOT PATCHED.
       <button onclick="attemptLogin()" style="flex:1;padding:14px;background:#eab308;color:#18181b;border:none;font-size:15px;font-weight:900;letter-spacing:3px;cursor:pointer;">LOGIN</button>
       <button onclick="cancelLogin()" style="flex:1;padding:14px;background:#3f3f46;color:#fff;border:none;font-size:15px;font-weight:700;letter-spacing:2px;cursor:pointer;">CANCEL</button>
     </div>
-    <div style="margin-top:20px;font-size:10px;color:rgba(255,255,255,0.2);letter-spacing:1px;">STAFF ONLY — THE MENU OPENS ONCE SIGNED IN · RÉSERVÉ AU PERSONNEL</div>
   </div>
 </div>
 
@@ -838,7 +830,7 @@ v23166 — THE OLD CONSOLE-THEME INJECTOR IS REMOVED, NOT PATCHED.
 <div id="testFlightModal" data-operator style="display:none;position:fixed;inset:0;z-index:9000;background:rgba(0,0,0,0.7);align-items:center;justify-content:center;">
   <div style="background:#1e1e21;border:1px solid #3f3f46;border-radius:8px;padding:32px;width:520px;max-width:94vw;max-height:94vh;overflow-y:auto;color:#fff;">
     <div style="font-size:18px;font-weight:900;letter-spacing:3px;color:#eab308;margin-bottom:6px;">✚ TEST FLIGHT / VOL TEST</div>
-    <div style="font-size:11px;color:#a1a1aa;margin-bottom:16px;">Shown on every screen at this airport until its end time, never on the YouTube streams. Times are airport times.</div>
+    <div style="font-size:11px;color:#a1a1aa;margin-bottom:16px;">Shown on the TVs in your Screens list until its end time. Times are airport times.</div>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
       <div><label style="font-size:10px;font-weight:700;letter-spacing:2px;color:rgba(255,255,255,0.4);display:block;margin-bottom:4px;">GATE</label>
         <input id="tfGate" value="A3" maxlength="6" style="width:100%;background:#27272a;color:#fff;border:1px solid #52525b;padding:8px;font-size:14px;font-weight:700;border-radius:4px;"></div>
@@ -933,14 +925,11 @@ v23166 — THE OLD CONSOLE-THEME INJECTOR IS REMOVED, NOT PATCHED.
   })();
 </script>
 <script src="js/ui-options.js?v=24285"></script>
-<script src="js/local-media.js?v=24285"></script>
-<script src="js/media-adjust.js?v=9"></script>
 <script src="js/airport-coords.js?v=24285"></script>
 <script src="js/airport-runways.js?v=23035"></script>
 <script src="js/menu.js?v=24285"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script src="js/menubar.js?v=24285"></script>
-<script src="js/editor-roles.js?v=24285"></script>
 <script src="js/traffic.js?v=24285"></script>
 <script>
 window.addEventListener("DOMContentLoaded", async function() {

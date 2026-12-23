@@ -40,7 +40,6 @@ const FC = path.join(ROOT, 'fids-current');
 const read = (...p) => fs.readFileSync(path.join(ROOT, ...p), 'utf8');
 const CORE = read('fids-current', 'js', 'fids-core.js');
 const MENU = read('fids-current', 'js', 'menu.js');
-const LOCAL = read('fids-current', 'js', 'local-media.js');
 const PAGE = read('settings-site', 'public', 'settings.js');
 
 // every script, page and stylesheet of the boards
@@ -127,18 +126,18 @@ test('the break, its players, its stored key and the rules of its frame are gone
 test('the element it played into has not been on a gate page since v23168: why nothing played', () => {
   // No page, script or stylesheet makes it, whatever the way (an id in the
   // page, .id =, setAttribute): the name is in no board file but fids-core.js,
-  // and there only in the three lookups of the gate background photo, which
-  // fall back to the layers that are on the page (#gateWelcomePhotoBg,
-  // #gateBgDiv). A fourth mention is a new way to make it, or a new reader.
+  // and there only in the lookups of the gate background photo, which fall
+  // back to the layers that are on the page (#gateWelcomePhotoBg, #gateBgDiv).
+  // A third mention is a new way to make it, or a new reader. (v24285: the
+  // repaint of the airline picture pick, a third lookup, went with the pick.)
   const where = [];
   for (const f of boardFiles()) {
     const n = (fs.readFileSync(f, 'utf8').match(/gatePhotoBg/g) || []).length;
     if (n) where.push(path.relative(FC, f).split(path.sep).join('/') + ' ' + n);
   }
-  assert.deepEqual(where, ['js/fids-core.js 3']);
+  assert.deepEqual(where, ['js/fids-core.js 2']);
   const lookups = CORE.split('\n').filter((ln) => /gatePhotoBg/.test(ln)).map((ln) => ln.trim());
   assert.deepEqual(lookups, [
-    "var ids = ['gatePhotoBg','gateWelcomePhotoBg','gateBgDiv'];",
     "var ids = ['gatePhotoBg','gateWelcomePhotoBg','gateBgDiv'];",
     "var _photoBg = document.getElementById('gatePhotoBg') || document.getElementById('gateBgDiv');"
   ]);
@@ -207,13 +206,10 @@ test('the gate deck starts and stops without an interval, and never asks for a d
   assert.doesNotMatch(CORE, /DestinationVideo|60 \* 1000\);\s*\/\/ check every minute; the 5-min cooldown/);
 });
 
-test('the console no longer hides a video overlay when it opens, nor resets a video cooldown when it closes', () => {
-  const open = fnSource('openOverlayMenu', MENU);
-  const close = fnSource('closeOverlayMenu', MENU);
-  assert.doesNotMatch(open, /Video|Overlay\(/);
-  assert.doesNotMatch(close, /Video|cooldown/i);
-  assert.match(open, /document\.body\.classList\.add\('sidebar-open'\);\s*_syncMenu\(\);/, 'it still opens as before');
-  assert.match(close, /document\.body\.classList\.remove\('sidebar-open'\);\s*\}$/, 'and closes as before');
+test('the console that hid a video overlay is gone, and the menu touches no video and no cooldown', () => {
+  // v24285 — the console (openOverlayMenu, closeOverlayMenu) went with the old menu
+  assert.doesNotMatch(MENU, /function (openOverlayMenu|closeOverlayMenu)\(/);
+  assert.doesNotMatch(MENU, /DestinationVideo|videoCooldown|Overlay\(/);
 });
 
 // ── THE DECK STILL PLAYS THE AIRLINE VIDEOS ────────────────────────────────
@@ -288,10 +284,9 @@ test('loop and time on screen, the settings the break once read, are read by the
   assert.equal(box.fidsAdLoops({ playback: { loop: false } }), false);
   assert.equal(box.fidsAdLoops({}), true);
   assert.equal(box.fidsAdSeconds({ playback: { duration: '30s' } }), 30);
-  // the settings page (the edit window of the old menu moved there, v24260)
-  // and Middle-Screen Media
+  // the settings page (the edit window of the old menu moved there, v24260;
+  // Middle-Screen Media of one browser went with the old menu, v24285)
   assert.match(PAGE, /function adLoops\(i\)/);
   assert.match(PAGE, /id: 'item-loop'/);
   assert.match(PAGE, /id: 'item-seconds'/);
-  assert.match(LOCAL, /base\.playback = \{ loop: !!rec\.loop \};/);
 });

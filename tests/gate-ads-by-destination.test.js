@@ -34,7 +34,6 @@ const vm = require('node:vm');
 
 const ROOT = path.resolve(__dirname, '..');
 const CORE = fs.readFileSync(path.join(ROOT, 'fids-current', 'js', 'fids-core.js'), 'utf8');
-const LOCAL = fs.readFileSync(path.join(ROOT, 'fids-current', 'js', 'local-media.js'), 'utf8');
 
 // A top-level function of fids-core.js: one line, or to the closing brace at the start of a line.
 function topFn(name) {
@@ -257,17 +256,14 @@ test('the only ad of the gate is for the flight before: its turn ends and the We
 function near(a, b) { return Math.abs(a - b) <= 200; }
 
 // ── THE OTHER READERS OF THE LIBRARY ───────────────────────────────────────
-test('the item reaches the deck whole: the board hands it over as the server sent it, and local-media.js adds to it only', () => {
+test('the item reaches the deck whole: the board hands it over as the server sent it, and nothing wraps it', () => {
   const item = pic('moncton', ['YQM']);
   const G = gate({ items: [item], images: all(['moncton']), flight: TO_YQM });
-  assert.deepEqual(JSON.parse(JSON.stringify(G.ctx.getAssignedImagesForAirline('AC')[0].item)), JSON.parse(JSON.stringify(item)));
-  const win = { FIDS_MEDIA: { getAssignedVideosForAirline: () => [], getAssignedImagesForAirline: () => [{ item, mode: 'single', primaryId: 'moncton' }] } };
-  const ctx = { window: win, setInterval: () => 0, clearInterval() {} };
-  vm.createContext(ctx);
-  vm.runInContext(LOCAL, ctx);
-  assert.equal(win.FIDS_MEDIA.__localWrapped, true);
-  const got = win.FIDS_MEDIA.getAssignedImagesForAirline('AC');
+  const got = G.ctx.getAssignedImagesForAirline('AC');
   assert.equal(got.length, 1);
-  assert.equal(got[0].item, item, 'the same item, its playback untouched');
+  assert.deepEqual(JSON.parse(JSON.stringify(got[0].item)), JSON.parse(JSON.stringify(item)), 'the same item, its playback untouched');
   assert.deepEqual(item.playback, { to: ['YQM'] });
+  // v24285 — local-media.js, which wrapped the two readers to add the links
+  // pasted on one screen, went with the old menu
+  assert.ok(!fs.existsSync(path.join(ROOT, 'fids-current', 'js', 'local-media.js')));
 });
