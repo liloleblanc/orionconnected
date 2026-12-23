@@ -1706,7 +1706,7 @@
         coloursCard(), nightCard(), fontCard(), langsCard(), rowsCard(),
         simpleCard({
           key: 'icons', title: 'Weather icons', boards: 'gate screens, departures and arrivals', field: 'wxIcons', options: WEATHER_ICONS, where: 'the gate, departures and arrivals boards',
-          hint: 'Day and night is Colour by day, Solid at night. Only gate screens show it.'
+          hint: 'Day and night is Colour by day, Solid at night. On departures and arrivals, only Classic looks different.'
         }),
         simpleCard({ key: 'floor', title: 'Bottom of the board', field: 'floor', options: FLOORS, hint: 'Earth, now is the planet at this minute, with today\'s flights. Classic is the earlier picture.' }),
         tickerCard()))];
@@ -3474,6 +3474,8 @@
     var mine = Object.keys(box.data).filter(function (al) { return plainObject(box.data[al]).library_id === i.id; }).sort();
     return el('div', { class: 'ask', id: 'item-stands-for' },
       el('span', { class: 'over' }, say('At the gates of {airport}, it stands for', { airport: place(code) })),
+      // (the boards keep a band file or a lettering of their own first: fids-core.js, the band of the gate)
+      el('p', { class: 'hint' }, say('It shows where the gate screens have no logo of their own for that airline. Air Canada and most large airlines keep theirs.')),
       mine.length ? el('ul', { class: 'rows' }, mine.map(function (al) {
         return el('li', {}, el('span', { class: 'row-words' }, el('b', {}, airlineName(al))),
           admin ? button('Remove', { id: 'stands-off-' + al, 'aria-label': say('Remove {name}', { name: airlineName(al) }), on: { click: function () { standOff(code, al, i); } } }, 'quiet-danger') : null);
@@ -3492,7 +3494,7 @@
   function standFor(code, al, i) {
     save({
       line: 'override', record: 'overrides:' + code, what: later('The logo of {airline} at {airport}', { airline: airlineName(al), airport: placed(code) }),
-      words: later('Saved: {airline} shows "{name}" at the gates of {airport}. {when}', { airline: airlineName(al), name: itemCalled(i), airport: placed(code), when: later(GATE_LATER) }),
+      words: later('Saved: "{name}" stands for {airline} at the gates of {airport}. {when}', { airline: airlineName(al), name: itemCalled(i), airport: placed(code), when: later(GATE_LATER) }),
       send: function () { return { method: 'PUT', path: '/api/airline-override/' + encodeURIComponent(code) + '/' + encodeURIComponent(al), body: { library_id: i.id } }; },
       kept: function (a) { return a.success === true && plainObject(a.override).library_id === i.id; },
       done: function (a) { takeOverride(code, al, a.override); }

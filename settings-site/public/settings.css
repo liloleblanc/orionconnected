@@ -531,6 +531,8 @@ img.broken { visibility: hidden; }
 /* ── v24285: one window for a TV, an item, a role ───────────────────────── */
 .panel .pair { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .panel .ask .ask { margin-top: 8px; }
+/* a card with no Changes line under its title: the choices keep the same room below it */
+.card > h2 + .segments { margin-top: 14px; }
 .panel .actions.foot { flex-wrap: wrap; }
 .panel .actions.foot #delete-item { margin-right: auto; }
 .role-word { font-weight: 600; color: var(--ink); }

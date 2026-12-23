@@ -293,10 +293,10 @@ async function loadAirportConfig(code) {
 
 // Synchronous read of an airline-logo override for a given airport.
 // Returns the override URL, or null if no override is registered.
-// v24236 — the override of the airport only (the Airport tab of the old
-// menu, /api/airline-override). The copy one browser kept for itself
-// (fids_airline_override_AP_AL, Customize > Logos) is no longer read: it
-// changed the gate banner and watermark of that one screen only.
+// v24236 — the override of the airport only (/api/airline-override; since
+// v24285 set on the settings page, Media, in the window of an airline logo).
+// The copy one browser kept for itself (fids_airline_override_AP_AL) is no
+// longer read: it changed the gate banner and watermark of that one screen.
 function getAirlineLogoOverride(airportCode, airlineCode) {
   const ap = _normAirportCode(airportCode);
   const al = _normAirportCode(airlineCode);
@@ -7174,7 +7174,7 @@ function submitTestFlight() {
       if (at >= 0) window._testFlights.splice(at, 1);
       _fidsAirportOpsSync('test-flight-saved');
       _fidsOpsRepaint();
-      _fidsOpsToast('Test flight ' + t.flight + ' saved for every screen at ' + iata + ' until ' + _fidsOpsHm(t.until));
+      _fidsOpsToast('Test flight ' + t.flight + ' saved: on the TVs in the Screens list of ' + iata + ' until ' + _fidsOpsHm(t.until));
     } else if (r.offline) {
       // never answered: this tab only, as before v24230 (the 10:10 demo clock goes on)
       row._pending = false;

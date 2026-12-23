@@ -4600,9 +4600,9 @@ __name(handleListAirlineOverrides, "handleListAirlineOverrides");
 // v24285 — A LOGO OF THE LIBRARY STANDS FOR AN AIRLINE AT THE GATES OF ONE
 // AIRPORT (overrides:<AP>, { <airline code>: { url, library_id, ... } }; the
 // gates read url, getAirlineLogoOverride in fids-core.js). The settings page
-// picks it in the window of a library logo, the old menu from its Airport
-// tab. Body: { library_id } (a url sent with it, as the old menu does, is not
-// needed: the address is the one of the library item). The airport is an
+// picks it in the window of a library logo (the menu of the boards did, from
+// its Airport tab, until v24285). Body: { library_id } (a url sent with it is
+// not needed: the address is the one of the library item). The airport is an
 // airport code, the airline its two- or three-letter code, and the item a
 // picture of the library: anything else is refused with the reason.
 async function handlePutAirlineOverride(request, env, payload, origin, airport, airline) {
