@@ -205,3 +205,41 @@ test('scene overrides survive normalization and drop broken entries', () => {
   assert.deepEqual(invalidTime.rule, { kind: 'time', from: '22:00', to: '05:00' });
 });
 
+
+// v24287 — what staff may choose for the whole of a check-in screen, and the
+// places of its parts in each layout.
+test('a check-in screen: its corners, layout, letters and own colours as it is drawn, and its parts in each layout', () => {
+  assert.deepEqual(Schema.checkinLook(undefined), { corners: 'round', arrange: 'flights-top', font: '', paint: null }, 'none chosen: the screen as it was');
+  assert.deepEqual(Schema.checkinLook({ corners: 'square', arrange: 'side', font: 'ac-nord-text-bold', paint: { band: '#FFFFFF', rows: '#0B2545', words: '#F9C20B' } }),
+    { corners: 'square', arrange: 'side', font: 'ac-nord-text-bold', paint: { band: '#ffffff', rows: '#0b2545', words: '#f9c20b' } });
+  // what is not one of the lists is not drawn
+  assert.deepEqual(Schema.checkinLook({ corners: 'oval', arrange: 'up', font: 'comic', paint: { band: '#fff', rows: '#000000', words: '#ffffff' } }), { corners: 'round', arrange: 'flights-top', font: '', paint: null });
+  // the first of each list is the screen as it was
+  assert.deepEqual([Schema.CHECKIN_LOOK.corners[0], Schema.CHECKIN_LOOK.arrange[0], Schema.CHECKIN_VIEWS[0]], ['round', 'flights-top', 'rows']);
+  // the layout of a new screen is the first one
+  const made = Object.fromEntries(Schema.MODULE_REGISTRY.checkin.map((part) => [part.type, part.layout]));
+  for (const type of Object.keys(made)) assert.deepEqual(Schema.checkinSpot('flights-top', type), made[type], type);
+  assert.deepEqual(Schema.checkinSpot('nowhere', 'counter-status'), made['counter-status'], 'an unknown layout is the first');
+  assert.equal(Schema.checkinSpot('side', 'clock'), null, 'what staff added has no place of its own');
+  for (const arrange of Schema.CHECKIN_LOOK.arrange) {
+    const spots = Object.keys(made).map((type) => Schema.checkinSpot(arrange, type));
+    for (const spot of spots) assert.ok(spot.x >= 0 && spot.y >= 0 && spot.x + spot.w <= 100 && spot.y + spot.h <= 100, arrange);
+    spots.forEach((a, i) => spots.slice(i + 1).forEach((b) => assert.ok(!(a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h), arrange + ': nothing over another')));
+    // the header across the top, the messages along the foot, in all three
+    assert.deepEqual(Schema.checkinSpot(arrange, 'airline-brand'), made['airline-brand']);
+    assert.deepEqual(Schema.checkinSpot(arrange, 'passenger-message'), made['passenger-message']);
+    // a copy: changing it changes no layout
+    Schema.checkinSpot(arrange, 'flight-assignment').x = 50;
+  }
+  assert.deepEqual(Schema.checkinSpot('flights-top', 'flight-assignment'), made['flight-assignment']);
+  const side = (type) => Schema.checkinSpot('side', type);
+  assert.ok(side('flight-assignment').x + side('flight-assignment').w < side('counter-status').x && side('flight-assignment').y === side('counter-status').y, 'flights on the left, counters on the right');
+  assert.ok(Schema.checkinSpot('counters-top', 'counter-status').y < Schema.checkinSpot('counters-top', 'flight-assignment').y);
+  // the pieces of the next flights: false is left out
+  assert.deepEqual(Schema.checkinColumns({}), { time: true, destination: true, gate: true, status: true, heads: true });
+  assert.deepEqual(Schema.checkinColumns({ columns: { gate: false, heads: false, time: true, logo: false } }), { time: true, destination: true, gate: false, status: true, heads: false });
+  // the reasons a canvas is refused, '' when it is kept
+  assert.equal(Schema.checkinLookProblem({}), '');
+  assert.equal(Schema.checkinLookProblem({ corners: 'oval' }), 'The corners can only be round or square');
+  assert.equal(Schema.checkinLookProblem({ paint: { band: '#ffffff', rows: '#000000' } }), 'The words colour must be a colour like #1A2B3C');
+});

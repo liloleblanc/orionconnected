@@ -482,7 +482,8 @@ test('the simple panel speaks plainly: no pixels, percentages, tokens or Studio 
   assert.match(lift(STUDIO, 'screenPanel'), /<h3>Background<\/h3>/);
 });
 
-test('the counters and the band of the airline have no Copy, Hide, in front or behind: one of each, in its place; Delete can be taken back', () => {
+// v24287 — they can be hidden as every other part can: their room goes to the rest
+test('the counters and the band of the airline have no Copy, in front or behind: one of each, in its place; Hide and Delete can be taken back', () => {
   const doc = design('checkin', 'A', 'a');
   const foot = (type) => {
     const panel = { dataset: {}, contains: () => false, innerHTML: '' };
@@ -492,7 +493,7 @@ test('the counters and the band of the airline have no Copy, Hide, in front or b
     return [...panel.innerHTML.matchAll(/data-easy="(copy|hide|delete|front|behind)"/g)].map((m) => m[1]);
   };
   for (const type of ['airline-brand', 'counter-status']) {
-    assert.deepEqual(foot(type), ['delete'], type);
+    assert.deepEqual(foot(type), ['hide', 'delete'], type);
     const kept = doc.modules;
     doc.modules = kept.filter((m) => m.type !== type);
     assert.ok(plain(panelBox(doc).hiddenParts()).some((part) => part.type === type), 'deleted, it can be shown again');
@@ -2106,4 +2107,123 @@ test('new words start whole in nine languages, in front of what is there; a pict
   box.selectedScene = 'scene_night'; box.easyAdd('box');
   const own = doc.modules[doc.modules.length - 1];
   assert.deepEqual([own.enabled, plain(doc.scenes[1].overrides[own.id])], [false, { enabled: true }]);
+});
+
+// ═══ v24287 — A CHECK-IN SCREEN SHAPED BY STAFF ═══════════════════════════
+// Each piece of the header and of the next flights has a switch; the flights
+// are rows or boxes; the whole screen has a layout, corners, letters and
+// colours of its own. What the panel writes is what the TV draws and what the
+// server keeps.
+test('v24287: the header and the next flights have a switch for every piece; the airline and the flight number always stay', () => {
+  const on = (html, name) => { const m = new RegExp('data-onoff="' + name + '" aria-checked="(true|false)"[^>]*><i></i><span>([^<]*)<').exec(html); return m ? [m[2], m[1] === 'true'] : null; };
+  const head = panelOf('airline-brand', { airline: 'AC', showDate: false }, 'checkin');
+  assert.deepEqual(['showClock', 'showDate', 'showCounters', 'showTitle'].map((n) => on(head, n)), [['Clock', true], ['Date', false], null, ['The word Check-in', true]], 'no counters chosen: no counter numbers to leave out');
+  assert.match(head, /The airline always stays\./);
+  assert.deepEqual(on(panelOf('airline-brand', { counters: { en: 'Counters 1-4' }, showCounters: false }, 'checkin'), 'showCounters'), ['Counter numbers', false], 'typed ones');
+  const flights = panelOf('flight-assignment', { columns: { gate: false, heads: false } }, 'checkin');
+  assert.deepEqual(pressed(flights, 'view'), [['rows', 'Rows', true], ['boxes', 'Boxes', false]]);
+  assert.deepEqual(['time', 'destination', 'gate', 'status', 'heads'].map((n) => on(flights, 'col-' + n)), [['Time', true], ['City', true], ['Gate', false], ['Status', true], ['Column titles', false]]);
+  assert.match(flights, /The airline and the flight number always stay\./);
+  assert.deepEqual(on(panelOf('flight-assignment', { view: 'boxes' }, 'checkin'), 'col-heads'), ['The word Gate', true]);
+  // the switches write what the server keeps, and nothing when all is on
+  const doc = design('checkin', 'A', 'a'), module = doc.modules.find((m) => m.type === 'flight-assignment');
+  const box = studio(['setColumn'], [], { documentModel: doc });
+  box.setColumn(module, 'gate', false); box.setColumn(module, 'heads', false);
+  assert.deepEqual(plain(module.props.columns), { gate: false, heads: false });
+  box.setColumn(module, 'gate', true); box.setColumn(module, 'heads', true);
+  assert.equal(module.props.columns, undefined);
+  // in another look: what differs from the usual look, all five written so a piece comes back there too
+  module.props.columns = { time: false };
+  doc.scenes.push({ id: 'night', label: 'Night', priority: 40, rule: { kind: 'time', from: '22:00', to: '05:00' }, overrides: {} });
+  box.selectedScene = 'night';
+  box.setColumn(module, 'time', true);
+  assert.deepEqual(plain(doc.scenes.find((s) => s.id === 'night').overrides[module.id].props.columns), { time: true, destination: true, gate: true, status: true, heads: true });
+  box.setColumn(module, 'time', false);
+  assert.equal(doc.scenes.find((s) => s.id === 'night').overrides[module.id], undefined, 'as in the usual look: nothing of its own');
+  // the panel binds every switch and choice to them
+  const bind = lift(STUDIO, 'bindEasyPanel');
+  assert.match(bind, /name === 'showDate' \|\| name === 'showClock' \|\| name === 'showCounters' \|\| name === 'showTitle'\) commitChoice\(module, name, turned, true\)/);
+  assert.match(bind, /name\.indexOf\('col-'\) === 0\) setColumn\(module, name\.slice\(4\), turned\)/);
+  assert.match(bind, /name === 'view'\) commitChoice\(module, 'view', value, 'rows'\)/);
+});
+
+test('v24287: the whole check-in screen: its layout, corners, letters and colours, on the panel when nothing is picked, the same in every look', () => {
+  const panel = (family, scene, change) => {
+    const doc = design(family, 'A', 'a');
+    if (change) change(doc);
+    if (scene) doc.scenes.push({ id: scene, label: 'Night', priority: 40, rule: { kind: 'time', from: '22:00', to: '05:00' }, overrides: {} });
+    return studio(['checkinLookControls', 'screenPanel'], [], { documentModel: doc, escapeHTML: Render.escapeHTML, window: Object.assign({ BoardStrings: Strings }, SHARED), selectedScene: scene || 'default', foldsOpen: { 'ck-letters': true, 'ck-colours': true }, previewLanguage: 'en', airportContext: AIR }).screenPanel([]);
+  };
+  const desk = panel('checkin');
+  assert.deepEqual(pressed(desk, 'arrange'), [['flights-top', 'Flights on top', true], ['counters-top', 'Counters on top', false], ['side', 'Side by side', false]]);
+  assert.deepEqual(pressed(desk, 'corners'), [['round', 'Rounded', true], ['square', 'Square', false]]);
+  assert.deepEqual(pressed(desk, 'paintWay'), [['theirs', 'The airport’s', true], ['own', 'My own', false]]);
+  // the letters of the boards: the families of the Letters page of a board design, and the airport's
+  const fonts = [...desk.matchAll(/data-ck-font="([^"]*)" aria-pressed="(true|false)"[^>]*>([^<]*)</g)].map((m) => [m[1], m[3], m[2] === 'true']);
+  assert.deepEqual(fonts, [['', 'The airport’s', true]].concat(Boards.LETTERS.map((item) => [item.cuts[0][0], item.label, false])));
+  const cuts = panel('checkin', '', (doc) => { doc.canvas.font = 'cabinet-bold'; });
+  assert.match(cuts, /How heavy/);
+  assert.match(cuts, /data-ck-font="cabinet-bold" aria-pressed="true"/);
+  // colours of its own: three rows of colours, and a word when the words would not be read
+  const own = panel('checkin', '', (doc) => { doc.modules.find((m) => m.type === 'airline-brand').props.airline = 'AC'; doc.canvas.paint = { band: '#ffffff', rows: '#f0f0f0', words: '#ffffff' }; });
+  assert.deepEqual(pressed(own, 'paintWay'), [['theirs', 'The airline’s', false], ['own', 'My own', true]]);
+  for (const name of ['paint-band', 'paint-rows', 'paint-words']) assert.match(own, new RegExp('data-swatch="' + name + '"'), name);
+  assert.match(own, /Hard to read on these rows: the TV shows the words in black or white instead\./);
+  assert.doesNotMatch(panel('checkin', '', (doc) => { doc.canvas.paint = { band: '#ffffff', rows: '#0b2545', words: '#ffffff' }; }), /Hard to read/);
+  // only on a check-in screen, and not in another look
+  for (const html of [panel('fids'), panel('checkin', 'night')]) assert.doesNotMatch(html, /data-choice="arrange"|data-choice="corners"|data-ck-font|data-choice="paintWay"/);
+  // what the panel writes: nothing for the first of each, as the server keeps it
+  const doc = design('checkin', 'A', 'a');
+  const box = studio(['bindEasyPanel', 'setPaint'], [], { documentModel: doc, renderContext: () => ({ airport: AIR, scene: 'default', rows: { departures: [], arrivals: [] }, language: 'en' }) });
+  box.setPaint('rows', '#1FA65A');
+  assert.deepEqual(Object.keys(doc.canvas.paint).sort(), ['band', 'rows', 'words']);
+  assert.equal(doc.canvas.paint.rows, '#1fa65a');
+  assert.equal(Schema.checkinLookProblem(doc.canvas), '', 'the server keeps it');
+  const bind = lift(STUDIO, 'bindEasyPanel');
+  assert.match(bind, /name === 'corners'\) \{ if \(value === 'square'\) documentModel\.canvas\.corners = 'square'; else delete documentModel\.canvas\.corners; \}/);
+  assert.match(bind, /if \(font\) documentModel\.canvas\.font = font; else delete documentModel\.canvas\.font;/);
+  assert.match(bind, /if \(value !== 'own'\) delete documentModel\.canvas\.paint;/);
+  assert.match(bind, /name\.indexOf\('paint-'\) === 0\) setPaint\(name\.slice\(6\), value\)/);
+});
+
+test('v24287: a layout puts every part in its place; what was added finds room again; in each layout things are added and deleted without covering another', () => {
+  const ARRANGE = ['flights-top', 'counters-top', 'side'];
+  for (const arrange of ARRANGE) {
+    const d = desk({ toast: () => {} });
+    const box = studio(['arrangeScreen'].concat(ROOM_NAMES), ['ROOM', 'GIVES', 'WAS', 'NO_ROOM', 'WORD_SIZES', 'BOX_SIZES', 'CITY_IN_FRENCH'], d.box);
+    assert.equal(box.arrangeScreen(arrange), 0, arrange + ': nothing left without room');
+    assert.equal(d.doc.canvas.arrange, arrange === 'flights-top' ? undefined : arrange, 'the first layout is not written');
+    for (const m of d.doc.modules) assert.deepEqual(plain(m.layout), Schema.checkinSpot(arrange, m.type), arrange + ' ' + m.type);
+    // added until full, then deleted again: the screen it was
+    const before = d.places();
+    let added = 0;
+    for (const type of ['clock', 'text', 'image', 'text', 'text', 'text', 'text']) {
+      box.easyAdd(type);
+      assert.deepEqual(onEachOther(d.doc), [], arrange + ', then ' + type);
+      if (d.said.length) break;
+      added++;
+      assert.ok(d.part('flight-assignment')[0].layout.h >= 24 && d.part('counter-status')[0].layout.h >= 18, 'the flights and the counters stay readable');
+    }
+    assert.ok(added >= 2, arrange + ': ' + added + ' fit');
+    const ids = d.doc.modules.slice(before.length).map((m) => m.id);
+    for (const id of ids.reverse()) { box.removeModule(box.moduleById(id)); assert.deepEqual(onEachOther(d.doc), []); }
+    assert.deepEqual(d.places(), before, arrange + ': as it was');
+    // a clock added, then another layout: it finds room in it
+    box.easyAdd('clock');
+    const other = ARRANGE[(ARRANGE.indexOf(arrange) + 1) % 3];
+    assert.equal(box.arrangeScreen(other), 0);
+    assert.deepEqual(onEachOther(d.doc), [], arrange + ' to ' + other);
+  }
+  // side by side, the flights and the counters give their room as one row, and get it back
+  const d = desk();
+  const box = studio(['arrangeScreen'].concat(ROOM_NAMES), ['ROOM', 'GIVES', 'WAS', 'NO_ROOM', 'WORD_SIZES', 'BOX_SIZES', 'CITY_IN_FRENCH'], d.box);
+  box.arrangeScreen('side');
+  box.easyAdd('text');
+  const [f, c] = [d.part('flight-assignment')[0].layout, d.part('counter-status')[0].layout];
+  assert.deepEqual([f.y, f.h], [c.y, c.h], 'one row, as tall');
+  assert.deepEqual(plain(d.last().layout), { x: 2, y: 76, w: 96, h: 12 }, 'a row across the screen under both');
+  // deleted, the counters leave the flights the whole row
+  box.removeModule(d.part('counter-status')[0]);
+  assert.deepEqual([d.part('flight-assignment')[0].layout.x, d.part('flight-assignment')[0].layout.w], [2, 96]);
+  assert.deepEqual(onEachOther(d.doc), []);
 });

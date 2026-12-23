@@ -156,6 +156,7 @@ function withStates(doc) {
   return doc;
 }
 const at = (id, ap) => '/api/studio/designs/' + (ap || 'YQM') + '/' + id;
+const plain = (value) => JSON.parse(JSON.stringify(value));
 async function saveAndPublish(w, who, doc, ap) {
   const t = await w.token(who);
   const s = await w.call('PUT', at(doc.id, ap), { document: doc }, t);
@@ -980,6 +981,61 @@ test('the counters of a check-in design: 1 to 99, twelve at most, and the closed
     const r = Render.counterRange(p);
     assert.deepEqual([r.from, r.to], want, JSON.stringify(p));
   }
+});
+
+// v24287 — a check-in screen shaped by staff: the pieces of its header and of
+// its next flights, its flights as boxes, and for the whole screen its
+// corners, layout, letters and own colours. The server keeps what the Studio
+// may send, refuses anything else with a reason, and holds the same lists.
+test('a check-in design keeps its pieces, its boxes, its corners, layout, letters and own colours; anything else is refused, in the words the Studio has', async () => {
+  const w = await world();
+  const admin = await w.token('admin');
+  const send = async (change, family) => {
+    const doc = design('desk-shape', family || 'checkin');
+    change(doc);
+    const r = await w.call('PUT', at('desk-shape'), { document: doc }, admin);
+    return r.status === 200 ? r.json.document : r.json.error;
+  };
+  const part = (doc, type) => doc.modules.find((m) => m.type === type).props;
+  // the pieces, on and off
+  const kept = await send((doc) => {
+    Object.assign(part(doc, 'airline-brand'), { airline: 'AC', showClock: false, showDate: true, showCounters: false, showTitle: false });
+    Object.assign(part(doc, 'flight-assignment'), { view: 'boxes', columns: { time: false, destination: true, gate: false, status: false, heads: false } });
+  });
+  assert.deepEqual(plain(part(kept, 'airline-brand')), { airline: 'AC', showClock: false, showDate: true, showCounters: false, showTitle: false });
+  assert.deepEqual(plain(part(kept, 'flight-assignment')), { view: 'boxes', columns: { time: false, destination: true, gate: false, status: false, heads: false } });
+  assert.equal(part(await send((doc) => { part(doc, 'flight-assignment').view = 'rows'; }), 'flight-assignment').view, 'rows');
+  assert.match(await send((doc) => { part(doc, 'flight-assignment').view = 'grid'; }), /view cannot be grid/);
+  for (const key of ['showClock', 'showCounters', 'showTitle']) assert.match(await send((doc) => { part(doc, 'airline-brand')[key] = 'no'; }), new RegExp(key + ' must be true or false'), key);
+  // the whole screen: kept on its canvas, each only when set
+  const shaped = await send((doc) => Object.assign(doc.canvas, { corners: 'square', arrange: 'side', font: 'cabinet-bold', paint: { band: '#1A2B3C', rows: '#0b2545', words: '#FFFFFF' } }));
+  assert.deepEqual(plain(shaped.canvas), { width: 1920, height: 1080, safeArea: true, corners: 'square', arrange: 'side', font: 'cabinet-bold', paint: { band: '#1a2b3c', rows: '#0b2545', words: '#ffffff' } });
+  assert.deepEqual(plain((await send(() => {})).canvas), { width: 1920, height: 1080, safeArea: true }, 'a design that chose none has none');
+  assert.deepEqual(plain((await send((doc) => Object.assign(doc.canvas, { corners: '', font: null, paint: null }))).canvas), { width: 1920, height: 1080, safeArea: true });
+  // on another kind of screen they are not kept
+  assert.deepEqual(plain((await send((doc) => Object.assign(doc.canvas, { corners: 'square', arrange: 'side' }), 'fids')).canvas), { width: 1920, height: 1080, safeArea: true });
+  // one wrong value refuses the design, with the reason the Studio gives
+  const wrong = [{ corners: 'oval' }, { arrange: 'diagonal' }, { arrange: 7 }, { font: 'comic-sans' }, { font: 12 }, { paint: 'red' }, { paint: [] }, { paint: { band: '#fff', rows: '#000000', words: '#ffffff' } },
+    { paint: { band: '#ffffff', rows: 'blue', words: '#ffffff' } }, { paint: { band: '#ffffff', rows: '#000000' } }, { paint: { band: '#ffffff', rows: '#000000', words: '#12345' } }];
+  for (const canvas of wrong) {
+    const said = Schema.checkinLookProblem(canvas);
+    assert.ok(said, 'the Studio refuses ' + JSON.stringify(canvas));
+    assert.equal(await send((doc) => Object.assign(doc.canvas, canvas)), said, JSON.stringify(canvas));
+  }
+  for (const canvas of [{ corners: 'round' }, { arrange: 'flights-top' }, { arrange: 'counters-top' }, { font: 'bricolage' }, { paint: { band: '#000000', rows: '#FFFFFF', words: '#123abc' } }]) {
+    assert.equal(Schema.checkinLookProblem(canvas), '', JSON.stringify(canvas));
+    assert.equal(typeof await send((doc) => Object.assign(doc.canvas, canvas)), 'object', 'kept: ' + JSON.stringify(canvas));
+  }
+  // the same lists as the Studio
+  const look = workerConst('STUDIO_CHECKIN_LOOK');
+  for (const key of ['corners', 'arrange', 'paint']) assert.deepEqual(look[key], [...Schema.CHECKIN_LOOK[key]], key);
+  const fonts = new Function('return ' + /const BULK_FONT_KEYS = new Set\((\[[\s\S]*?\])\);/.exec(WORKER)[1])();
+  assert.deepEqual(fonts.slice().sort(), [...Schema.CHECKIN_LOOK.font].sort(), 'the letters are the typefaces of the boards');
+  assert.deepEqual(Object.keys(Render.checkinTables.fonts).sort(), [...Schema.CHECKIN_LOOK.font].sort(), 'and the renderer draws each');
+  const rules = workerConst('STUDIO_PROP_RULES');
+  for (const key of Schema.CHECKIN_COLUMNS) assert.ok(rules.columns.columns.includes(key), 'the server keeps the piece ' + key);
+  assert.deepEqual(rules.view.one.filter(Boolean), [...Schema.CHECKIN_VIEWS]);
+  for (const key of Schema.CHECKIN_HEAD_PIECES) assert.deepEqual(rules[key], { yes: true }, key);
 });
 
 test('a check-in TV with no design: every page that reads its line picks the departures board, so it never goes back and forth', () => {
