@@ -1140,6 +1140,11 @@ test('signed in, the bar is the Settings page, Display, Operations, Board, Searc
   }
   // signed out: the visitor bar is Display, Board, Search and Sign in
   assert.deepEqual(barEntries(boardPage({})), ['Display', 'Board', 'Search', 'Sign in']);
+  // Sign out is the last thing of the bar, at the right end of whatever row it
+  // lands on, as Sign in is; down the narrow sheet it keeps to its column
+  assert.match(MENUBAR, /'\.ctrl \.mbar-signin\{margin-left:auto;/);
+  assert.match(MENUBAR, /'\.ctrl \.mbar-signout\{margin-left:auto;/);
+  assert.match(MENUBAR, /'html\.fids-signed-in \.ctrl \.mbar-signout\{margin-left:0;\}'/);
 });
 
 test('Operations shows to who may use it at the airport of the board, where one of its two applies', () => {

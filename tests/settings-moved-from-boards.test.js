@@ -310,10 +310,24 @@ test('a logo of the library stands for an airline at one airport: a picture only
     ['/api/airline-override/YQM/PORTER', { library_id: 'svg-5555' }, /airline must be a two- or three-letter code/]
   ]) await refused(w, 'overrides:YQM', () => w.call('PUT', p, body, admin), why);
   assert.equal((await w.call('PUT', '/api/airline-override/YQM/AC', { library_id: 'svg-5555' }, await w.token('yqm'))).status, 403, 'an Admin only');
+  // while it stands for an airline it stays an airline logo: the settings
+  // page lists it, with Remove, in the window of an airline logo only
+  const before = w.kv.m.get('media-library');
+  r = await w.call('PATCH', '/api/media-library/svg-5555', { category: 'airport-logo' }, admin);
+  assert.equal(r.status, 409, JSON.stringify(r.json));
+  assert.deepEqual(r.json.airlines, [{ airline: 'PD', airport: 'YQM' }]);
+  assert.match(r.json.error, /^It is the airline logo of PD at YQM: take that off first$/);
+  assert.equal(w.kv.m.get('media-library'), before, 'nothing kept');
+  r = await w.call('PATCH', '/api/media-library/svg-5555', { label: 'Porter tail' }, admin);
+  assert.equal(r.status, 200, 'its name still changes');
   // taken off: the airline shows its usual logo again
   r = await w.call('DELETE', '/api/airline-override/YQM/PD', undefined, admin);
   assert.equal(r.status, 200);
   assert.deepEqual(Object.keys((await w.call('GET', '/api/airline-override/YQM')).json.overrides), ['WS']);
+  // and then it can be something else
+  r = await w.call('PATCH', '/api/media-library/svg-5555', { category: 'airport-logo' }, admin);
+  assert.equal(r.status, 200, JSON.stringify(r.json));
+  assert.equal(r.json.item.category, 'airport-logo');
 });
 
 test('a stock picture comes in as what it is for; one not known is refused before anything is asked', async () => {
@@ -428,10 +442,14 @@ function settingsLists() { return make({}).lists; }
 
 test('the settings page: the airline logos of an airport that could not be read can be read again, and a change that fails out of sight is said', async () => {
   const PICS = make({}).addresses.PICTURES + 'media-library/';
-  const ui = await open({ section: 'media', more: (put) => {
+  const ui = await open({ section: 'media', signIn: false, more: (put) => {
     put('media-library', { items: [{ id: 'tail', type: 'image', category: 'airline-logo', source: 'upload', r2Key: 'media-library/tail.png', url: PICS + 'tail.png', sizeBytes: 5000, label: 'Tail', uploadedAt: 1 }] });
   } });
+  // Media reads them as it opens (the other logos of the airport): that read fails
   ui.api.breaks((m, p) => (m === 'GET' && p.startsWith('/api/airline-override/') ? { status: 500, error: 'x' } : null));
+  await ui.signIn();
+  await ui.until(() => ui.has('kind-3'), 'the library');
+  assert.ok(!ui.has('other-logos'), 'nothing is listed that was not read');
   ui.choose('kind-3');   // the airline logos
   ui.click('item-tail');
   await ui.until(() => ui.has('stands-again'), 'the read to fail');
@@ -449,6 +467,60 @@ test('the settings page: the airline logos of an airport that could not be read 
   await ui.line('library', /^The logo of /);
   assert.match(ui.text('line-library'), /^The logo of .+ at .+: not saved/i);
   ui.api.breaks(null);
+});
+
+test('the settings page: an airline logo at the gates that no window of the library has is listed with Remove, which asks first', async () => {
+  const PICS = make({}).addresses.PICTURES;
+  const pic = (id, category, label, at) => ({ id, type: 'image', category, source: 'upload', r2Key: 'media-library/' + id + '.png', url: PICS + 'media-library/' + id + '.png', sizeBytes: 5000, label, uploadedAt: at });
+  const ui = await open({ section: 'media', more: (put) => {
+    put('media-library', { items: [pic('tail', 'airline-logo', 'Tail', 2), pic('sale', 'ads', 'Sale', 1)] });
+    put('overrides:YQM', {
+      AC: { url: PICS + 'media-library/tail.png', r2Key: null, library_id: 'tail', updatedAt: 1 },                    // in the window of Tail
+      PD: { url: PICS + 'airline-overrides/yqm/pd.png', r2Key: 'airline-overrides/yqm/pd.png', updatedAt: 1 },     // uploaded for Porter alone
+      WS: { url: PICS + 'media-library/sale.png', r2Key: null, library_id: 'sale', updatedAt: 1 }                     // a picture that is an ad now
+    });
+  } });
+  await ui.until(() => ui.has('other-logos'), 'the other logos of Moncton');
+  const words = ui.text('other-logos');
+  assert.match(words, /^Other airline logos at Moncton \(YQM\)Shown at the gates instead of the usual logo, and in no window of the library\./);
+  assert.match(words, /\(PD\)Not in the library\./);
+  assert.match(words, /\(WS\)From the library: "Sale"\./);
+  assert.ok(ui.has('other-off-PD') && ui.has('other-off-WS'));
+  assert.ok(!ui.has('other-off-AC'), 'the one of Tail is in the window of Tail');
+  // Remove asks first; an upload of its own says that its file goes with it
+  ui.click('other-off-PD');
+  assert.match(ui.text('layers'), /Remove this logo of .*\(PD\)\?.*At the gates of Moncton \(YQM\), .*\(PD\) shows its usual logo again\.Its file is deleted\. It is not in the library, so it cannot be brought back\./);
+  ui.click('answer-no');
+  assert.deepEqual(ui.api.writes(), [], 'nothing sent on No');
+  ui.click('other-off-PD'); ui.click('answer-yes');
+  assert.match(await ui.line('library', /shows its usual logo/), /^.*\(PD\) shows its usual logo at the gates of Moncton \(YQM\) again\./);
+  assert.deepEqual(ui.api.writes().map((x) => [x.method, x.path]), [['DELETE', '/api/airline-override/YQM/PD']]);
+  assert.deepEqual(Object.keys(ui.api.kept('overrides:YQM')).sort(), ['AC', 'WS']);
+  assert.ok(!ui.has('other-off-PD'));
+  ui.click('other-off-WS');
+  assert.doesNotMatch(ui.text('layers'), /Its file is deleted/, 'a picture of the library stays in the library');
+  ui.click('answer-yes');
+  await ui.until(() => !ui.has('other-logos'), 'nothing left to list');
+  assert.deepEqual(Object.keys(ui.api.kept('overrides:YQM')), ['AC']);
+  assert.ok(ui.api.kept('media-library').items.some((i) => i.id === 'sale'));
+
+  // an airline logo that stands for an airline stays one until that is removed:
+  // the server refuses, the window says why and keeps the airlines in view
+  ui.choose('kind-3');   // the airline logos
+  ui.click('item-tail');
+  ui.choose('item-kind-3');
+  await ui.until(() => ui.has('stands-off-AC'), 'Air Canada under it stands for, with another kind picked');
+  ui.click('save-item');
+  assert.equal(await ui.line('item', /^Not saved/), 'Not saved: at the gates, it stands for Air Canada (AC) at Moncton (YQM). Remove that first. Then it can be something else.');
+  assert.equal(ui.api.kept('media-library').items.find((i) => i.id === 'tail').category, 'airline-logo');
+  ui.click('stands-off-AC');
+  await ui.until(() => !ui.has('stands-off-AC'), 'Air Canada taken off');
+  ui.click('save-item');
+  await ui.line('item', /^Saved/);
+  assert.equal(ui.api.kept('media-library').items.find((i) => i.id === 'tail').category, 'background');
+  assert.deepEqual(ui.api.kept('overrides:YQM'), {});
+  ui.key('Escape');
+  assert.equal(ui.panels(), 0);
 });
 
 test('the settings page: an ad in the list for every airline says so, not as one more airline', async () => {

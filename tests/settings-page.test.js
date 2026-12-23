@@ -531,9 +531,10 @@ test('a save that fails after its panel closed says so on the section\'s own lin
   assert.equal(await ui.line('screens', /not saved/), 'Screen Gate 9 (ABC234): not saved: something went wrong on the server. Try again in a minute.');
   ui.click('nav-media'); await ui.until(() => ui.has('item-pic'), 'the library');
   ui.api.breaks((m) => (m === 'PATCH' ? 'offline' : m === 'PUT' ? { status: 400, error: 'no' } : null));
-  ui.click('item-pic'); ui.type('item-name', 'Spring'); ui.click('save-item'); ui.key('Escape');
+  // every window with something not saved in it asks first (v24285)
+  ui.click('item-pic'); ui.type('item-name', 'Spring'); ui.click('save-item'); ui.key('Escape'); ui.click('answer-yes');
   assert.match(await ui.line('library', /not saved/), /^"Spring": not saved: cannot reach the server/);
-  ui.click('ads-PD'); ui.click('add-ads'); ui.choose('ad-film'); ui.click('ads-go'); ui.key('Escape');
+  ui.click('ads-PD'); ui.click('add-ads'); ui.choose('ad-film'); ui.click('ads-go'); ui.key('Escape'); ui.click('answer-yes');
   assert.match(await ui.line('ads', /not saved/), /^The ads of Porter \(PD\): not saved: the server refused it/);
 });
 
@@ -1249,8 +1250,10 @@ test('People: adding someone, checked before it is sent, refused words in plain 
   ui.api.breaks((m) => (m === 'POST' ? { status: 400, body: { error: 'x', problem: 'password-spaces' } } : null));
   ui.type('person-name', 'another'); ui.type('pass-1', 'long enough pass'); ui.type('pass-2', 'long enough pass'); ui.click('save-person');
   assert.equal(await ui.line('person', /^Not saved/), 'Not saved: a password cannot start or end with a space.');
-  // Esc forgets what was typed
+  // Esc forgets what was typed, once that is said yes to
   ui.type('pass-1', 'typed then left'); ui.key('Escape');
+  assert.equal(ui.text('answer-yes'), 'Close without saving');
+  ui.click('answer-yes');
   ui.click('add-person');
   assert.equal(ui.$('pass-1').value, '');
   for (const v of ui.store.values()) assert.doesNotMatch(v, /long enough pass|typed then left/);
@@ -1759,7 +1762,8 @@ test('Board languages follow who can do what: a Manager of the airport yes, of a
 test('an Admin gives a Manager their airports on the People card', async () => {
   const ui = await open({ section: 'people', more: MANAGERS });
   assert.equal(ui.text('airports-of-desk'), 'No airport yet, so they can change nothing.');
-  assert.equal(ui.text('airports-of-yhz.manager'), 'Manager of Halifax (YHZ).');
+  assert.equal(ui.text('role-word-yhz.manager'), 'Manager');
+  assert.equal(ui.text('airports-of-yhz.manager'), 'Airport: Halifax (YHZ).', 'the role is said once');
   assert.ok(!ui.has('airports-of-lobby'), 'a User has no airports');
   // v24285 — in the window of the role
   ui.click('role-desk');
@@ -1769,7 +1773,7 @@ test('an Admin gives a Manager their airports on the People card', async () => {
   ui.click('save-role');
   assert.equal(await ui.line('people', /^Saved/), 'Saved: Desk is a Manager of Moncton (YQM). It applies from the next thing they do.');
   assert.deepEqual(ui.api.kept('user:desk').airports, ['YQM']);
-  assert.equal(ui.text('airports-of-desk'), 'Manager of Moncton (YQM).');
+  assert.equal(ui.text('airports-of-desk'), 'Airport: Moncton (YQM).');
   // lowering a role says what happens
   ui.click('role-yhz.manager'); ui.choose('role-of-yhz.manager-2');
   assert.ok(!ui.has('airports-find'), 'a User has no airports to pick');
@@ -1989,6 +1993,7 @@ test('leaving with something typed and not saved asks first: the airport name, a
     ['media', 'item-film', () => ui.choose('item-flights-1')],
     ['media', 'item-pic', () => ui.type('item-name', 'Winter sale')],
     ['people', 'add-person', () => ui.type('person-name', 'gate.two')],
+    ['people', 'role-desk', () => ui.choose('role-of-desk-2')],
     ['people', 'password-desk', () => ui.type('pass-1', 'x')]
   ];
   for (const [section, opens, fill] of panels) {
@@ -1998,13 +2003,22 @@ test('leaving with something typed and not saved asks first: the airport name, a
     fill();
     assert.equal(leaving(ui), true, opens + ': half filled');
     ui.key('Escape');
+    // v24285 — every window asks first; on that question, Esc is Stay here
+    assert.equal(ui.panels(), 2, opens + ': it asks'); assert.match(layerWords(ui), /It is lost if you close this window now\./);
+    ui.key('Escape'); assert.equal(ui.panels(), 1, opens + ': Stay here'); assert.equal(leaving(ui), true, opens + ': still filled in');
     if (opens === 'add-screen') {
-      // v24285 — the window of a TV asks first; on that question, Esc is Stay here
-      assert.equal(ui.panels(), 2, 'it asks'); assert.match(layerWords(ui), /It is lost if you close this window now\./);
-      ui.key('Escape'); assert.equal(ui.panels(), 1, 'Stay here'); assert.equal(ui.$('screen-name').value, 'Lobby');
+      assert.equal(ui.$('screen-name').value, 'Lobby');
       ui.click('cancel-screen'); assert.equal(ui.panels(), 2); ui.click('answer-no'); assert.equal(ui.panels(), 1);
-      ui.click('cancel-screen'); ui.click('answer-yes');
+      ui.click('cancel-screen');
+    } else {
+      // its Cancel asks too, and the X
+      const button = (is) => [...walk(ui.$('layers'))].find((n) => n instanceof Element && n.tagName === 'button' && is(n));
+      const cancel = button((b) => b.textContent === 'Cancel');
+      assert.ok(cancel, opens + ': a Cancel'); send(cancel, 'click'); assert.equal(ui.panels(), 2, opens + ': Cancel asks'); ui.click('answer-no');
+      send(button((b) => /(^| )x( |$)/.test(b.className)), 'click'); assert.equal(ui.panels(), 2, opens + ': the X asks');
     }
+    ui.click('answer-yes');
+    assert.equal(ui.panels(), 0, opens + ': closed');
     assert.equal(leaving(ui), false, opens + ': closed');
   }
   // a name typed back as it was is no change either
@@ -2307,7 +2321,7 @@ test('uploads: each hint says exactly what the server takes for that kind, the c
   ui.click('upload');
   assert.equal(ui.text('line-file'), 'That file is 6.0 MB. The most is 5 MB.');
   assert.equal(ui.api.writes().length, sent);
-  ui.key('Escape');
+  ui.key('Escape'); ui.click('answer-yes');
 
   // the logo on the Airport card
   ui.click('nav-airport'); await ui.until(() => ui.has('logo-file'), 'the Airport card');

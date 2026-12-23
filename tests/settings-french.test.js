@@ -469,10 +469,14 @@ both('Media, the library, the ads and the videos at the gates', {
       { id: 'tube', type: 'video', category: 'ads', source: 'youtube', ytType: 'video', ytId: 'abcDEF12345', label: 'One film', uploadedAt: 3 },
       { id: 'bad', type: 'image', category: 'ads', source: 'upload', url: 'javascript:alert(1)', label: 'Elsewhere', uploadedAt: 2 }, of('logo', 'image', 'Moncton', { category: 'airport-logo' }), of('tail', 'image', 'Fin', { category: 'airline-logo' }), of('none', 'image', '', { category: 'background' })] });
     put('airport:YUL', { logo: { url: PICTURES + 'logo.png', library_id: 'logo' } });
+    // airline logos at the gates of Moncton that no window of the library has
+    put('overrides:YQM', { WS: { url: PICTURES + 'ws.png', r2Key: 'airline-overrides/yqm/ws.png', updatedAt: 1 }, PJ: { url: PICTURES + 'logo.png', r2Key: null, library_id: 'logo', updatedAt: 1 } });
     put('screens', { v: 1, screens: { GATE44: { name: 'Blue gate', airport: 'YQM', board: 'gids', gate: '4', choices: { bg: { mode: 'custom', pics: ['pic'] } } } } });
     put('media-assignments', { airlines: { AC: { videos: { mode: 'rotate', itemIds: ['film', 'list', 'gone'], primaryId: 'film' }, images: { mode: 'single', itemIds: ['pic', 'bad'], primaryId: 'pic' } }, PD: { videos: { mode: 'rotate', itemIds: ['gone'], primaryId: null }, images: { mode: 'rotate', itemIds: ['pic', 'bad'], primaryId: 'pic' } } } });
   }
 }, ['Film', 'Town', 'A playlist', 'Second list', 'One film', 'Elsewhere', 'Moncton', 'Fin', 'Winter sale', 'winter sale', 'winter_sale.png', 'notes.txt', 'notes', 'badge.svg', 'badge', 'Talk', 'CUN', 'fin.svg', 'fin', 'back.png', 'back', 'port.png', 'port', 'Harbour at dawn', 'Blue gate', 'Bay view'], async (ui) => {
+  // (the airline logos of the airport cannot be read the first time: Media reads them as it opens)
+  ui.breaks('GET', '/api/airline-override/', { status: 500, error: 'x' });
   await ui.enter('admin', ui.password);
   // the list of TVs read once, for the pictures they have as a background
   ui.click('nav-screens'); await ui.rest(); ui.click('nav-media'); await ui.rest();
@@ -480,8 +484,6 @@ both('Media, the library, the ads and the videos at the gates', {
   for (const n of [1, 2, 3, 4, 0]) ui.choose('kind-' + n);
   ui.type('library-words', 'zzz'); ui.type('library-words', '');
   // an item: its name, what it is for, how it plays and sits, its flights, and deleting it
-  // (the airline logos of the airport cannot be read the first time)
-  ui.breaks('GET', '/api/airline-override/', { status: 500, error: 'x' });
   for (const id of ['film', 'town', 'list', 'once', 'tube', 'bad', 'logo', 'tail', 'none']) { ui.click('item-' + id); ui.key('Escape'); }
   await ui.rest(); ui.breaks(null);
   ui.click('item-pic'); ui.type('item-name', ' '); ui.click('save-item'); ui.type('item-name', 'Winter sale'); await ui.press('save-item');
@@ -498,8 +500,14 @@ both('Media, the library, the ads and the videos at the gates', {
   ui.click('item-tail'); await ui.rest(); await ui.press('stands-again');
   // a change that fails after its window closed is said on the line of the library
   ui.breaks('PUT', '/api/airline-override/', { status: 500, error: 'x' }); ui.find('stands-find', 'porter'); ui.key('Escape'); await ui.rest(); ui.breaks(null);
-  ui.click('item-tail'); await ui.rest(); ui.find('stands-find', 'porter'); await ui.rest(); await ui.press('stands-off-PD');
+  ui.click('item-tail'); await ui.rest(); ui.find('stands-find', 'porter'); await ui.rest();
+  // while it stands for an airline it stays an airline logo: said, and taken off first
+  ui.choose('item-kind-3'); await ui.press('save-item'); ui.choose('item-kind-2');
+  await ui.press('stands-off-PD');
   ui.click('delete-item'); await ui.press('answer-yes');
+  // airline logos at the gates that no window of the library has: Remove asks first
+  ui.click('other-off-WS'); ui.click('answer-no'); ui.click('other-off-WS'); await ui.press('answer-yes');
+  ui.click('other-off-PJ'); await ui.press('answer-yes');
   // a file of each kind, and what is wrong with it
   ui.click('add-file'); ui.click('upload');
   for (const n of [1, 2, 3, 0]) { ui.choose('file-kind-' + n); ui.file('file', 'notes.txt', 'text/plain'); ui.click('upload'); }

@@ -110,8 +110,8 @@ const FIDS_API_BASE = 'https://fids-proxy.n-leblanc1984.workers.dev';
 // v24248 — THE CONSOLE THEMES ONLY THE CONSOLE. This read the moon and sun of
 // the old staff menu (localStorage fids_console_theme) first, so one press of
 // it held the phone gate and baggage screens of that browser light or dark at
-// every hour, for visitors too and after sign-out. The menu keeps its choice
-// for itself (menu.js smApplyTheme); no screen reads it.
+// every hour, for visitors too and after sign-out. The console and its theme
+// went in v24285; no screen reads the key.
 function _gateDayNightTheme() {
   try {
     var _u = new URLSearchParams(window.location.search).get('theme');

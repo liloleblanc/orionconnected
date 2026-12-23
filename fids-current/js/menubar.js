@@ -188,8 +188,9 @@
       + '.ctrl .mbar-signin{margin-left:auto;border:1px solid rgba(255,255,255,.35);}'
       + 'body.fids-light-board .ctrl .mbar-signin{border-color:rgba(13,36,64,.35);}'
       + 'html.fids-signed-in .ctrl .mbar-signin{display:none !important;}'
-      // v24285 — Sign out: at the right end, and only while signed in
-      + '.ctrl .mbar-signout{border:1px solid rgba(255,255,255,.35);}'
+      // v24285 — Sign out: at the right end of whatever row it is on, and
+      // only while signed in
+      + '.ctrl .mbar-signout{margin-left:auto;border:1px solid rgba(255,255,255,.35);}'
       + 'body.fids-light-board .ctrl .mbar-signout{border-color:rgba(13,36,64,.35);}'
       + 'html:not(.fids-signed-in) .ctrl .mbar-signout{display:none !important;}'
       // v24226 — the Settings page link: a plain link that looks like a title
@@ -209,6 +210,7 @@
       +   'html.fids-signed-in body .ctrl.show{flex-direction:column !important;flex-wrap:nowrap !important;align-items:stretch !important;max-height:88vh;overflow-y:auto;overscroll-behavior:contain;}'
       +   'html.fids-signed-in .ctrl .mbar-group{display:flex;flex-direction:column;}'
       +   'html.fids-signed-in .ctrl .mbar-title,html.fids-signed-in .ctrl a.mbar-settings-page{text-align:left;padding:9px 11px;}'
+      +   'html.fids-signed-in .ctrl .mbar-signout{margin-left:0;}'
       +   'html.fids-signed-in .ctrl .mbar-panel{position:static;width:auto !important;max-width:none !important;min-width:0;max-height:none;margin:2px 0 6px;box-shadow:none;}'
       +   'html.fids-signed-in .ctrl .search-wrap{margin:4px 0;}'
       + '}';

@@ -1175,11 +1175,11 @@
     focusAgain(layer.from);
     root.setTimeout(keepStep, 0);
   }
-  // v24285 — Cancel, the X, Esc and a click beside a window: a window with
-  // askFirst and picks not saved asks before they are thrown away. On that
-  // question, Esc and a click beside it are Stay here. A save closes the
-  // window itself (close), with nothing to ask.
-  function losing(layer) { return !!(layer.askFirst && layer.typed && layer.typed()); }
+  // v24285 — Cancel, the X, Esc and a click beside a window: every window
+  // with picks or words not saved (typed) asks before they are thrown away.
+  // On that question, Esc and a click beside it are Stay here. A save closes
+  // the window itself (close), with nothing to ask.
+  function losing(layer) { return !!(layer.typed && layer.typed()); }
   function dismiss(layer) {
     if (!losing(layer)) { closeLayer(layer); return; }
     question({ title: 'Close without saving?', plain: true, body: 'You picked or typed something and did not save it. It is lost if you close this window now.', no: 'Stay here', yes: 'Close without saving', run: function () {} });
@@ -1249,9 +1249,8 @@
     layer.node = el('div', { class: 'shade', on: { pointerdown: function (e) { if (e.target === layer.node) dismissAll(); } } }, box);
     layer.closed = o.closed;
     // something filled in and not saved: leaving the page asks first (unsaved),
-    // and with askFirst, closing the window too (v24285: the window of a TV)
+    // and closing the window too (v24285)
     layer.typed = o.typed;
-    layer.askFirst = !!o.askFirst;
     layer.draw = function () {
       fill(title, ours(o.title)); close.setAttribute('aria-label', say('Close'));
       keepPlace(function () { fill(body, o.draw(layer)); });
@@ -3107,7 +3106,7 @@
       });
     };
     var panel = openPanel({
-      title: s ? later(may ? 'Change {name}' : 'See {name}', { name: s.called }) : 'Add a screen', focus: s ? 'screen-name' : 'screen-code', wide: true, askFirst: true,
+      title: s ? later(may ? 'Change {name}' : 'See {name}', { name: s.called }) : 'Add a screen', focus: s ? 'screen-name' : 'screen-code', wide: true,
       typed: function () { return may && JSON.stringify(f) !== first; },
       draw: function () {
         var c = f.choices, main = c.langs[0] || '', second = c.langs[1] || '', code = f.code || 'new';
@@ -3282,6 +3281,7 @@
       admin ? el('div', { class: 'actions left' }, button('Add a file', { id: 'add-file', on: { click: filePanel } }, 'primary'), button('Add a YouTube video or playlist', { id: 'add-youtube', on: { click: youtubePanel } }),
         button('Search stock pictures', { id: 'add-stock', on: { click: stockPanel } })) : null,
       line('library'),
+      otherLogos(admin),
       el('div', { class: 'filters' },
         choice({ id: 'kind', label: 'Kind', options: [{ value: '', label: 'All' }].concat(MEDIA_KINDS), value: f.kind, pick: function (v) { f.kind = v; f.shown = 24; draw(); } }),
         searchField({ id: 'library-words', placeholder: say('Find by name'), 'aria-label': say('Find in the library by name'), value: f.words }, function (t) { f.words = t; f.shown = 24; draw(); })),
@@ -3371,6 +3371,8 @@
         line: 'item', record: 'library', what: later('"{name}"', { name: label }),
         words: later(body.category ? 'Saved: "{name}" is {kind} now. {when}' : 'Saved: "{name}". {when}', { name: label, kind: function () { return small(sayLabel(UPLOAD_KINDS, f.kind)); }, when: later(GATE_LATER) }),
         send: function () { return { method: 'PATCH', path: '/api/media-library/' + encodeURIComponent(id), body: body }; },
+        // an airline logo that stands for an airline at the gates stays one
+        why: function (a) { var airlines = standingFor(a); return airlines ? later('Not saved: at the gates, it stands for {airlines}. Remove that first. Then it can be something else.', { airlines: airlines }) : ''; },
         kept: function (a) {
           var k = plainObject(a.item), now = itemForm(k);
           return k.id === id && now.name === label && now.kind === f.kind && (!ad || (adSeconds(k) === (secs || 0) && sameCities(adCities(k), sentCities)
@@ -3397,14 +3399,16 @@
           ad ? playControls(i, admin, keep) : null,
           ad && i.source !== 'youtube' ? frameControls(i, admin, keep) : null,
           ad ? flightControls(admin, keep) : null,
-          f.kind === 'airline-logo' ? standsFor(i, admin) : null,
+          // kept as an airline logo, the airlines it stands for stay in view
+          // while another kind is picked: they go first (handlePatchLibraryItem)
+          f.kind === 'airline-logo' || i.category === 'airline-logo' ? standsFor(i, admin) : null,
           el('p', { class: 'quiet' }, say(when(Number(i.uploadedAt)) ? '{what}. Added {date}.' : '{what}. Added some time ago.', { what: itemWords(i), date: when(Number(i.uploadedAt)) })),
           (i.category || 'ads') === 'ads' ? el('p', { class: 'quiet', id: 'item-used' }, usedWords(used)) : null,
           logos.length ? el('p', { class: 'quiet', id: 'item-logo-of' }, logoWords(logos)) : null,
           line('item'),
           el('div', { class: 'actions foot' },
             admin ? button('Delete it', { id: 'delete-item', on: { click: function () { deleteItem(i, used); } } }, 'quiet-danger') : null,
-            button(admin ? 'Cancel' : 'Close', { on: { click: function () { panel.close(); } } }),
+            button(admin ? 'Cancel' : 'Close', { on: { click: function () { panel.dismiss(); } } }),
             admin ? button('Save', { id: 'save-item', on: { click: press } }, 'primary') : null)
         ];
       }
@@ -3453,6 +3457,17 @@
     }
   }
   function sameCities(a, b) { return a.slice().sort().join() === b.slice().sort().join(); }
+  /** The airlines a logo stands for at the gates, as a refusal of the server
+   *  names them (409, airlines: [{ airline, airport }]), said when shown; or
+   *  null. */
+  function standingFor(a) {
+    var airlines = a.status === 409 && a.data && Array.isArray(a.data.airlines) ? a.data.airlines.filter(function (u) { return u && codesOf([u.airport]).length; }) : [];
+    return airlines.length ? function () {
+      return airlines.map(function (u) {
+        return say('{airline} at {airport}', { airline: u.airline ? airlineName(u.airline) : say('an airline'), airport: place(codesOf([u.airport])[0]) });
+      }).join(', ');
+    } : null;
+  }
 
   // ── AN AIRLINE LOGO OF THE LIBRARY AT THE GATES (v24285) ──────────────────
   // At the gates of one airport, an airline can show a logo of the library
@@ -3510,6 +3525,50 @@
     });
   }
 
+  // v24285 — AIRLINE LOGOS AT THE GATES THAT NO WINDOW OF THE LIBRARY HAS:
+  // one uploaded for the airline alone (r2Key, the old way: the menu of the
+  // boards, until v24285), or a picture of the library that is not an airline
+  // logo any more. The gates still draw them (getAirlineLogoOverride,
+  // fids-core.js), so they are listed here, with Remove, and only when there
+  // is one.
+  function otherLogos(admin) {
+    var code = state.airport, box = state.overrides[code];
+    if (!box) loadOverrides(code);
+    if (!ready(box)) return null;
+    var shown = function (al) {
+      var i = itemById(plainObject(box.data[al]).library_id);
+      return !!i && i.category === 'airline-logo' && !!pictureUrl(i.url);
+    };
+    var others = Object.keys(box.data).filter(function (al) { return !shown(al); }).sort();
+    if (!others.length) return null;
+    return el('div', { class: 'ask', id: 'other-logos' },
+      el('span', { class: 'over' }, say('Other airline logos at {airport}', { airport: place(code) })),
+      el('p', { class: 'hint' }, say('Shown at the gates instead of the usual logo, and in no window of the library.')),
+      el('ul', { class: 'rows' }, others.map(function (al) {
+        var ov = plainObject(box.data[al]), url = pictureUrl(ov.url), i = itemById(ov.library_id);
+        return el('li', {}, url ? el('span', { class: 'thumb' }, picture(url, airlineName(al))) : null,
+          el('span', { class: 'row-words' }, el('b', {}, airlineName(al)),
+            el('span', {}, i ? say('From the library: "{name}".', { name: itemName(i) }) : say('Not in the library.'))),
+          admin ? button('Remove', { id: 'other-off-' + al, 'aria-label': say('Remove {name}', { name: airlineName(al) }), on: { click: function () { otherOff(code, al, ov); } } }, 'quiet-danger') : null);
+      })));
+  }
+  function otherOff(code, al, ov) {
+    question({
+      title: later('Remove this logo of {airline}?', { airline: airlineName(al) }), yes: 'Remove it',
+      body: [later('At the gates of {airport}, {airline} shows its usual logo again.', { airline: airlineName(al), airport: placed(code) }),
+        ov.r2Key ? 'Its file is deleted. It is not in the library, so it cannot be brought back.' : ''].filter(Boolean),
+      run: function () {
+        save({
+          line: 'library', record: 'overrides:' + code, what: later('The logo of {airline} at {airport}', { airline: airlineName(al), airport: placed(code) }),
+          words: later('{airline} shows its usual logo at the gates of {airport} again. {when}', { airline: airlineName(al), airport: placed(code), when: later(GATE_LATER) }), busy: 'Removing...',
+          send: function () { return { method: 'DELETE', path: '/api/airline-override/' + encodeURIComponent(code) + '/' + encodeURIComponent(al) }; },
+          kept: function (a) { return a.success === true; },
+          done: function () { takeOverride(code, al, null); }
+        });
+      }
+    });
+  }
+
   // v24247 — THE LOGO OF AN AIRPORT IS NOT DELETED. The server refuses it
   // (handleDeleteLibraryItem, 409 with the airports); this page names them
   // first, and says what to do instead.
@@ -3537,12 +3596,8 @@
             var codes = a.status === 409 && a.data ? codesOf(a.data.airports) : [];
             if (codes.length) return function () { return say('Not deleted: {reason}', { reason: smallFirst(logoWords(codes)) }) + ' ' + say(logoInstead(codes)); };
             // an airline logo that stands for an airline at the gates of an airport
-            var airlines = a.status === 409 && a.data && Array.isArray(a.data.airlines) ? a.data.airlines.filter(function (u) { return u && codesOf([u.airport]).length; }) : [];
-            return airlines.length ? later('Not deleted: at the gates, it stands for {airlines}. Remove that first, in its window. Then this one can be deleted.', { airlines: function () {
-              return airlines.map(function (u) {
-                return say('{airline} at {airport}', { airline: u.airline ? airlineName(u.airline) : say('an airline'), airport: place(codesOf([u.airport])[0]) });
-              }).join(', ');
-            } }) : '';
+            var airlines = standingFor(a);
+            return airlines ? later('Not deleted: at the gates, it stands for {airlines}. Remove that first, in its window. Then this one can be deleted.', { airlines: airlines }) : '';
           },
           kept: function (a) { return a.success === true && !hasItem(a, i.id); },
           done: function (a) { takeLibrary(a); loadMedia(true); if (tvs.length) loadScreens(true); }
@@ -3566,7 +3621,7 @@
             el('p', { class: 'hint', id: 'file-words' }, fileWords(kind))),
           el('div', { class: 'ask' }, el('label', { for: 'file-name' }, say('Name')), el('input', { type: 'text', id: 'file-name', class: 'field', maxlength: '80', value: name, on: { input: function (e) { name = e.target.value; } } })),
           line('file'),
-          el('div', { class: 'actions' }, button('Cancel', { on: { click: function () { panel.close(); } } }), button('Upload', { id: 'upload', on: { click: send } }, 'primary'))
+          el('div', { class: 'actions' }, button('Cancel', { on: { click: function () { panel.dismiss(); } } }), button('Upload', { id: 'upload', on: { click: send } }, 'primary'))
         ];
       }
     });
@@ -3612,7 +3667,7 @@
             el('p', { class: 'hint' }, say('Playlist: one whole video each turn.'))),
           el('div', { class: 'ask' }, el('label', { for: 'youtube-name' }, say('Name')), el('input', { type: 'text', id: 'youtube-name', class: 'field', maxlength: '80', value: name, on: { input: function (e) { name = e.target.value; }, keydown: enter } })),
           line('youtube'),
-          el('div', { class: 'actions' }, button('Cancel', { on: { click: function () { panel.close(); } } }), button('Add it', { id: 'add-it', on: { click: send } }, 'primary'))
+          el('div', { class: 'actions' }, button('Cancel', { on: { click: function () { panel.dismiss(); } } }), button('Add it', { id: 'add-it', on: { click: send } }, 'primary'))
         ];
       }
     });
@@ -3839,7 +3894,7 @@
               thumb(i), el('span', { class: 'thumb-name' }, itemName(i)), el('span', { class: 'thumb-words' }, itemWords(i))));
           })) : el('p', { class: 'quiet' }, say('Nothing to add. Put a picture or a video in the library first.')),
           line('ads-add'),
-          el('div', { class: 'actions foot' }, button('Cancel', { on: { click: function () { panel.close(); } } }),
+          el('div', { class: 'actions foot' }, button('Cancel', { on: { click: function () { panel.dismiss(); } } }),
             button(picked.length ? later('Add {n}', { n: picked.length }) : 'Add', { id: 'ads-go', disabled: !picked.length, on: { click: go } }, 'primary'))
         ];
       }
@@ -3899,9 +3954,10 @@
     };
     return look();
   }
+  // the airports of a Manager, under the word Manager of the row (not said twice)
   function airportsWords(list) {
     var codes = codesOf(list);
-    return codes.length ? say('Manager of {airports}.', { airports: codes.map(place).join(', ') }) : say('No airport yet, so they can change nothing.');
+    return codes.length ? say(codes.length > 1 ? 'Airports: {airports}.' : 'Airport: {airports}.', { airports: codes.map(place).join(', ') }) : say('No airport yet, so they can change nothing.');
   }
   /** v24285 — the airports a Manager may change, picked in the window of
    *  their role (or of a new person): `list` is changed in place. */
@@ -3948,7 +4004,7 @@
           el('p', { class: 'hint' }, say(ROLE_WORDS)),
           f.role === 'operator' ? airportsPick(f.airports, layer, shown) : null,
           line('role'),
-          el('div', { class: 'actions foot' }, button('Cancel', { on: { click: function () { panel.close(); } } }), button('Save', { id: 'save-role', on: { click: press } }, 'primary'))
+          el('div', { class: 'actions foot' }, button('Cancel', { on: { click: function () { panel.dismiss(); } } }), button('Save', { id: 'save-role', on: { click: press } }, 'primary'))
         ];
       }
     });
@@ -4044,7 +4100,7 @@
           f.role === 'operator' ? airportsPick(f.airports, layer, tidy(f.shown) || tidy(f.name) || say('they')) : null,
           passwordFields(f, layer, say('Password')),
           line('person'),
-          el('div', { class: 'actions foot' }, button('Cancel', { on: { click: function () { panel.close(); } } }), button('Add', { id: 'save-person', type: 'submit', on: { click: function (e) { if (e && e.preventDefault) e.preventDefault(); press(); } } }, 'primary')));
+          el('div', { class: 'actions foot' }, button('Cancel', { on: { click: function () { panel.dismiss(); } } }), button('Add', { id: 'save-person', type: 'submit', on: { click: function (e) { if (e && e.preventDefault) e.preventDefault(); press(); } } }, 'primary')));
       }
     });
   }
@@ -4083,7 +4139,7 @@
           el('p', { class: 'quiet' }, say(mine ? 'Your other sign-ins end when it is saved. This one goes on.' : 'Their other sign-ins end when it is saved. Tell them the new password yourself.')),
           passwordFields(f, layer, say('New password')),
           line('password'),
-          el('div', { class: 'actions foot' }, button('Cancel', { on: { click: function () { panel.close(); } } }), button('Save', { id: 'save-password', type: 'submit', on: { click: function (e) { if (e && e.preventDefault) e.preventDefault(); press(); } } }, 'primary')));
+          el('div', { class: 'actions foot' }, button('Cancel', { on: { click: function () { panel.dismiss(); } } }), button('Save', { id: 'save-password', type: 'submit', on: { click: function (e) { if (e && e.preventDefault) e.preventDefault(); press(); } } }, 'primary')));
       }
     });
   }

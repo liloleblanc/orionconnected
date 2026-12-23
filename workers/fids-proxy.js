@@ -2204,6 +2204,23 @@ async function handlePatchLibraryItem(request, env, payload, origin, itemId) {
   }
   const frame = mediaFrameProblem(body, item, body.category !== undefined ? body.category : item.category);
   if (frame) return jsonResponse({ error: frame }, 400, origin);
+  // v24285 — an airline logo that stands for an airline at the gates of an
+  // airport stays one: the gates draw it by its address, and the settings
+  // page lists it (with Remove) in the window of an airline logo only.
+  // Refused (409) with the airlines, as a delete is; a record that could not
+  // be read refuses it too (503).
+  if (body.category !== undefined && body.category !== "airline-logo" && item.category === "airline-logo") {
+    const uses = await logoUsesOf(env, item);
+    if (uses.failed) {
+      return jsonResponse({ error: "Not saved: a record could not be read just now, so it is not known whether this logo stands for an airline. Try again in a minute" }, 503, origin);
+    }
+    if (uses.airlines.length) {
+      return jsonResponse({
+        error: "It is the airline logo of " + uses.airlines.map((u) => (u.airline || "an airline") + " at " + u.airport).join(", ") + ": take that off first",
+        airlines: uses.airlines
+      }, 409, origin);
+    }
+  }
   if (body.playback && typeof body.playback === "object") {
     // v24225 — the gate screens play these now (time on screen, loop), so
     // only what they can read is kept: see mediaPlaybackProblem.
