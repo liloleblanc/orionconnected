@@ -3432,7 +3432,7 @@
       return el('div', { class: 'ask', id: 'item-frame-part' },
         el('span', { class: 'over' }, say('In its place')),
         choice({ id: 'item-fit', label: 'In its place', options: AD_FITS, value: f.fit, disabled: !admin, pick: function (v) { f.fit = v; keep(); } }),
-        f.fit === 'cover' ? [el('span', { class: 'over' }, say('Keep in view')),
+        f.fit === 'cover' ? [el('span', { class: 'over over-gap' }, say('Keep in view')),
           choice({ id: 'item-pos', label: 'Keep in view', options: AD_PLACES, value: f.posY, disabled: !admin, pick: function (v) { f.posY = v; keep(); } })] : null);
     }
     // v24275 — which flights it plays on, by where they go (playback.to): a

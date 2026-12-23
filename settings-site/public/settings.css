@@ -172,6 +172,7 @@ select.field { padding-right: 8px; }
 .together .btn { flex: none; }
 .ask { margin-top: 16px; }
 .ask > label, .over { display: block; margin-bottom: 6px; font-size: 15px; font-weight: 600; }
+.over.over-gap { margin-top: 14px; }
 .ask .hint { margin-top: 6px; }
 .code-big { font: 700 22px/1.2 var(--body); letter-spacing: .16em; text-transform: uppercase; }
 
