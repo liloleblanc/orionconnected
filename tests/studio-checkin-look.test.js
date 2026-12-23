@@ -892,7 +892,7 @@ test('v24287: the letters of the boards and colours of its own; words that would
   assert.equal(value(rows, 'odd'), '#1fa65a');
   assert.equal(value(rows, 'band'), '#0b2545');
   const contrast = (a, b) => { const rel = (h) => { const c = [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255).map((x) => x <= 0.04045 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4)); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; }; const x = rel(a), y = rel(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
-  for (const [paint, ink] of [[{ band: '#ffffff', rows: '#0b2545', words: '#f9c20b' }, '#f9c20b'], [{ band: '#ffffff', rows: '#f0f0f0', words: '#ffffff' }, '#111111'], [{ band: '#ffffff', rows: '#0b2545', words: '#2f8df4' }, '#FFFFFF']]) {
+  for (const [paint, ink] of [[{ band: '#ffffff', rows: '#0b2545', words: '#f9c20b' }, '#f9c20b'], [{ band: '#ffffff', rows: '#f0f0f0', words: '#ffffff' }, '#000000'], [{ band: '#ffffff', rows: '#0b2545', words: '#2f8df4' }, '#FFFFFF']]) {
     const html = draw({ paint }).parts['flight-assignment'].html;
     assert.equal(value(html, 'odd-ink'), ink, JSON.stringify(paint));
     assert.ok(contrast(value(html, 'odd'), value(html, 'odd-ink')) >= 4.5 && contrast(value(html, 'even'), value(html, 'even-ink')) >= 4.5, 'read on both rows');
@@ -902,13 +902,14 @@ test('v24287: the letters of the boards and colours of its own; words that would
   const band = own.parts['airline-brand'].html;
   assert.match(band, /class="ck-band" style="color:#FFFFFF"/);
   const light = draw({ paint: { band: '#f9c20b', rows: '#0b2545', words: '#ffffff' } }, 'WS').parts['airline-brand'].html;
-  assert.match(light, /class="ck-band" style="color:#111111"/);
+  assert.match(light, /class="ck-band" style="color:#000000"/);
   const dark = draw({ paint: { band: '#0b2545', rows: '#0b2545', words: '#ffffff' } }, 'WS').parts['airline-brand'].html;
   const ws = SHARED.FIDS_SHARED_WORDMARK.WS;
   if (Array.isArray(ws) && ws[1]) assert.ok(dark.includes(ws[1]) && !dark.includes(ws[0]), 'the white cut on the dark band');
   // with no airline, the band of the list in that colour, the light behind the airport kept
   const list = draw({ paint: { band: '#d64545', rows: '#0b2545', words: '#ffffff' } }, '').parts['airline-brand'].html;
-  assert.match(list, /--ck-b1:#d64545;--ck-b2:#d64545;--ck-b3:#d64545;--ck-b4:#d64545;--ck-white:#ffffff;color:#FFFFFF;/);
+  // (white on this red would be 4.38 to 1: black reads)
+  assert.match(list, /--ck-b1:#d64545;--ck-b2:#d64545;--ck-b3:#d64545;--ck-b4:#d64545;--ck-white:#ffffff;color:#000000;/);
   // the status colours of the rows are those of the list, whatever is chosen
   const status = [...rows.matchAll(/<div class="ck-row([^"]*)"/g)].map((m) => m[1].trim());
   assert.deepEqual(status, ['is-final', 'is-late is-even', 'is-off'], 'the three of Air Canada');
@@ -918,6 +919,88 @@ test('v24287: the letters of the boards and colours of its own; words that would
   const start = Render.checkinColours(doc, { airport: YQM, scene: 'default', rows: { departures: ROWS, arrivals: [] }, language: 'en' });
   for (const key of ['band', 'rows', 'words']) assert.match(start[key], /^#[0-9a-f]{6}$/, key);
   assert.equal(Schema.checkinLookProblem({ paint: start }), '', 'and the server keeps them');
+});
+
+test('v24287: own colours on any ground: the words and the band words read at 4.5 to 1 or more, one colour on both rows where one reads on both', () => {
+  const contrast = (a, b) => { const rel = (h) => { const c = [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255).map((x) => x <= 0.04045 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4)); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; }; const x = rel(a), y = rel(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+  const value = (html, name) => new RegExp('--ck-' + name + ':([^;]+);').exec(html)[1];
+  // the swatches of the editor's red and grey, the mid tones where a soft black and white both fall under 4.5
+  const grounds = ['#d64545', '#6c6c6c', '#757575', '#7a7a7a', '#808080', '#e0484c', '#c2185b', '#1fa65a', '#2f8df4', '#f9c20b', '#0b2545', '#ffffff', '#000000', '#8a6d3b', '#5b8def', '#ff6f00'];
+  for (const ground of grounds) for (const words of ['#ffffff', '#000000', '#808080']) {
+    const parts = screen(Object.assign({ 'airline-brand': { airline: 'AC' } }, desks5to8), { change: (doc) => { doc.canvas.paint = { band: ground, rows: ground, words }; } }).parts;
+    const rows = parts['flight-assignment'].html;
+    const odd = value(rows, 'odd'), even = value(rows, 'even'), oddInk = value(rows, 'odd-ink'), evenInk = value(rows, 'even-ink');
+    const at = ground + ' ' + words;
+    assert.ok(contrast(odd, oddInk) >= 4.5 && contrast(even, evenInk) >= 4.5, at + ': ' + oddInk + ' ' + evenInk);
+    const one = ['#000000', '#FFFFFF', words].some((ink) => contrast(odd, ink) >= 4.5 && contrast(even, ink) >= 4.5);
+    if (one) assert.equal(oddInk, evenInk, at + ': one colour on both rows');
+    const band = /class="ck-band" style="color:(#[0-9A-Fa-f]{6})"/.exec(parts['airline-brand'].html)[1];
+    assert.ok(contrast(ground, band) >= 4.5, at + ': the band words ' + band);
+  }
+});
+
+test('v24287: upright, the counters staff typed stay with the word Check-in off: on the bar under the band; no bar stands empty', () => {
+  const typed = { en: 'Counters 5 to 8', fr: 'Comptoirs 5 à 8' };
+  const head = (props) => screen(Object.assign({ 'airline-brand': Object.assign({ airline: 'AC', counters: typed }, props) }, desks5to8), { change: (doc) => Object.assign(doc.canvas, { width: 1080, height: 1920 }) }).parts['airline-brand'].html;
+  const all = head({});
+  assert.match(all, /class="ck-head is-airline is-tall/);
+  // as before: the words under the title in the tab, the date on the bar
+  assert.match(all, /<div class="ck-datebar"><i class="ck-gap"><\/i><span class="ck-date"/);
+  assert.match(all, /<div class="ck-tab">[\s\S]*Counters 5 to 8[\s\S]*<\/div>/);
+  for (const props of [{ showTitle: false }, { showTitle: false, showDate: false }]) {
+    const html = head(props);
+    assert.match(words(html), /Counters 5 to 8/, JSON.stringify(props));
+    assert.match(html, /<div class="ck-datebar"><span class="ck-range" data-fit data-fit-group="[^"]*" style="font-size:([\d.]+)em">/, JSON.stringify(props));
+    assert.ok(Number(/class="ck-range"[^>]*font-size:([\d.]+)em/.exec(html)[1]) <= 2.15);
+    assert.doesNotMatch(html, /no-bar/, 'the bar has the counters on it');
+    assert.match(html, /class="ck-head is-airline is-tall[^"]* no-tab"/);
+  }
+  assert.match(head({ showTitle: false }), /<span class="ck-range"[^>]*>[\s\S]*<\/span><span class="ck-date"/, 'the counters, then the date');
+  // the date off and the title on: the counters in the tab, and no empty bar under the band
+  const dateless = head({ showDate: false });
+  assert.match(dateless, /no-bar"/);
+  assert.doesNotMatch(dateless, /class="ck-datebar"/);
+  assert.match(dateless, /<div class="ck-tab">[\s\S]*Counters 5 to 8/);
+});
+
+test('v24287: My own starts from the colours on the screen; with no airline, the band of the list, not white', () => {
+  const OCT5 = Date.parse('2026-10-05T15:00:00Z');   // no snow, no New Year, no Acadian day
+  const context = { nowMs: OCT5, clock: { time: '11:00am', time24: '11:00', date: 'Monday, October 5', minutes: 660 } };
+  const before = screen(desks5to8, { context });
+  const b1 = /--ck-b1:(#[0-9a-fA-F]{6});/.exec(before.parts['airline-brand'].html)[1].toLowerCase();
+  const start = Render.checkinColours(before.doc, { airport: YQM, scene: 'default', rows: { departures: ROWS, arrivals: [] }, language: 'en', nowMs: OCT5 });
+  assert.equal(start.band, b1);
+  assert.notEqual(start.band, '#ffffff');
+  const rows = before.parts['flight-assignment'].html, value = (html, name) => new RegExp('--ck-' + name + ':([^;]+);').exec(html)[1].toLowerCase();
+  assert.deepEqual([start.rows, start.words], [value(rows, 'odd'), value(rows, 'odd-ink')]);
+  // picked, nothing else changed: the band in that colour, words that read on it
+  const own = screen(desks5to8, { context, change: (doc) => { doc.canvas.paint = start; } }).parts['airline-brand'].html;
+  assert.match(own, new RegExp('--ck-b1:' + start.band + ';--ck-b2:' + start.band + ';--ck-b3:' + start.band + ';--ck-b4:' + start.band + ';--ck-white:#ffffff;color:#FFFFFF;'));
+  // with an airline, the band of its gate sign, as before
+  const ac = screen(Object.assign({ 'airline-brand': { airline: 'AC' } }, desks5to8), { context });
+  assert.equal(Render.checkinColours(ac.doc, { airport: YQM, scene: 'default', rows: { departures: ROWS, arrivals: [] }, language: 'en', nowMs: OCT5 }).band, value(ac.parts['airline-brand'].html, 'band'));
+});
+
+test('v24287: a header hidden in another look only leaves that look as it was before (no airline there); hidden in the usual look it still names the airline', () => {
+  const night = (where) => (doc) => {
+    doc.scenes.push(Schema.normalizeScene({ id: 'night', label: 'Night', priority: 11, rule: { kind: 'time', from: '22:00', to: '05:00' } }, 1));
+    const head = doc.modules.find((m) => m.type === 'airline-brand');
+    if (where === 'look') doc.scenes[1].overrides[head.id] = { enabled: false };
+    if (where === 'usual') head.enabled = false;
+    if (where === 'gone') doc.modules = doc.modules.filter((m) => m !== head);
+  };
+  const flights = (props, where) => screen(Object.assign({ 'airline-brand': props }, desks5to8), { change: night(where), context: { scene: 'night' } }).parts['flight-assignment'].html;
+  const numbers = (html) => [...html.matchAll(/data-field="flight"[^>]*>(?:<bdi[^>]*>)?([^<]*)</g)].map((m) => m[1]);
+  // the typeface and the colours (not the sizes, which follow the room)
+  const vars = (html) => /style="([^"]*--ck-odd[^"]*)"/.exec(html)[1].split(';--ck-px:')[0];
+  const look = flights({ airline: 'AC' }, 'look');
+  // as a v24286 TV drew it: the look without a header, so without an airline
+  assert.equal(vars(look), vars(flights({ airline: 'AC' }, 'gone')));
+  assert.deepEqual(numbers(look), ['8657', '2254', '8661', '651'], 'the flights of every airline, as before');
+  // hidden in the usual look (new with v24287): still the screen of its airline
+  const usual = flights({ airline: 'AC' }, 'usual');
+  assert.equal(vars(usual), vars(flights({ airline: 'AC' }, '')));
+  assert.deepEqual(numbers(usual), ['AC8657', 'AC8661', 'AC651'], 'the flights of its airline');
 });
 
 test('v24287: a check-in design that chose none of it is drawn exactly as before', () => {

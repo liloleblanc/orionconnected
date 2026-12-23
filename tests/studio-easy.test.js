@@ -601,7 +601,7 @@ test('something new lands beside the words that are there, not on them', () => {
 });
 
 // the Add buttons, Copy, Hide, Show and Delete on a check-in screen, as they are in studio.js
-const ROOM_NAMES = ['easyAdd', 'newWords', 'readyWords', 'topOrder', 'freePlace', 'sizedLayout', 'clampLayout', 'removeModule', 'duplicateModule', 'moduleById', 'overrideTargetScene', 'moduleKeepsSafe', 'moduleDefinition',
+const ROOM_NAMES = ['arrangeScreen', 'showAgain', 'easyAdd', 'newWords', 'readyWords', 'topOrder', 'freePlace', 'sizedLayout', 'clampLayout', 'removeModule', 'duplicateModule', 'moduleById', 'overrideTargetScene', 'moduleKeepsSafe', 'moduleDefinition',
   'checkinRoom', 'checkinClose', 'roomGivers', 'onPicture', 'boxesMeet', 'tidyBox', 'moveAll', 'makesRoom'];
 function desk(given) {
   const doc = design('checkin', 'A', 'a'), said = [];
@@ -654,9 +654,10 @@ test('words on a check-in screen are one more message, two things share a row, a
   const was = own.places(); own.box.easyAdd('text'); assert.deepEqual(own.places(), was); assert.equal(own.said.length, 1);
 });
 test('a part that is shown again on a check-in screen is not put over what took its place', () => {
-  const source = lift(STUDIO, 'bindEasyPanel');
+  assert.match(lift(STUDIO, 'bindEasyPanel'), /on\('\[data-show-part\]', 'click', function \(button\) \{ if \(showAgain\(hidden\[Number\(button\.dataset\.showPart\)\]\)\) shown\(\); \}\);/);
+  const source = lift(STUDIO, 'showAgain');
   assert.match(source, /boxesMeet\(module\.layout, at\)[\s\S]{0,80}checkinRoom\(placed\(\), back\.type\)/);
-  assert.match(source, /taken && !room && [^\n]*toast\(NO_ROOM\); return;/, 'on a full screen that is said');
+  assert.match(source, /taken && !room && [^\n]*toast\(NO_ROOM\); return false;/, 'on a full screen that is said');
   const d = desk(); d.box.easyAdd('clock'); const clock = d.last();
   // Hide gives the row back, as Delete does
   d.box.moveAll(d.box.checkinClose(d.doc.modules, clock)); clock.enabled = false;
@@ -2226,4 +2227,85 @@ test('v24287: a layout puts every part in its place; what was added finds room a
   box.removeModule(d.part('counter-status')[0]);
   assert.deepEqual([d.part('flight-assignment')[0].layout.x, d.part('flight-assignment')[0].layout.w], [2, 96]);
   assert.deepEqual(onEachOther(d.doc), []);
+});
+
+// v24287 — after the first look at the layouts: two or more things added all
+// find room in another layout (one was placed among the others still at their
+// old places, so none did); a part added in another look finds room in that
+// look; Show brings a deleted part back where the layout puts it.
+test('v24287: a layout picked after two or more things were added: each finds room again, in every look it stands in; the ones that find none are counted', () => {
+  const ARRANGE = ['flights-top', 'counters-top', 'side'];
+  const d = desk({ toast: () => {} }), box = d.box;
+  const fresh = () => { const doc = design('checkin', 'A', 'a'); box.documentModel = doc; box.selectedScene = 'default'; return doc; };
+  const standard = (doc, type) => doc.modules.find((m) => m.type === type);
+  for (const combo of [['text', 'clock'], ['text', 'image'], ['image', 'clock'], ['clock', 'text', 'text']]) {
+    for (const from of ARRANGE) for (const to of ARRANGE) {
+      if (from === to) continue;
+      const doc = fresh();
+      box.arrangeScreen(from);
+      combo.forEach((type) => box.easyAdd(type));
+      assert.equal(doc.modules.length, 5 + combo.length, combo.join('+') + ' fit in ' + from);
+      assert.equal(box.arrangeScreen(to), 0, combo.join('+') + ': ' + from + ' to ' + to);
+      assert.deepEqual(onEachOther(doc), [], combo.join('+') + ': ' + from + ' to ' + to);
+      assert.ok(standard(doc, 'flight-assignment').layout.h >= 24 && standard(doc, 'counter-status').layout.h >= 18, 'the flights and the counters stay readable');
+    }
+  }
+  // two things of one row stay in one row
+  let doc = fresh();
+  box.easyAdd('text'); box.easyAdd('clock');
+  box.arrangeScreen('counters-top');
+  const [words, clock] = doc.modules.slice(5);
+  assert.deepEqual([plain(words.layout), plain(clock.layout)], [{ x: 2, y: 76, w: 47.5, h: 12 }, { x: 50.5, y: 76, w: 47.5, h: 12 }]);
+  // more than the layout has room for: they are counted, they stay where they
+  // were (to be moved or hidden), and the others have places of their own
+  doc = fresh();
+  box.arrangeScreen('side');
+  for (let i = 0; i < 9; i++) box.easyAdd('text');
+  const added = doc.modules.slice(5), before = added.map((m) => plain(m.layout));
+  const lost = box.arrangeScreen('flights-top');
+  assert.ok(added.length >= 5 && lost >= 2 && lost < added.length, added.length + ' added, ' + lost + ' without room');
+  const subsets = (list, k) => (k === 0 ? [[]] : list.flatMap((m, i) => subsets(list.slice(i + 1), k - 1).map((rest) => [m].concat(rest))));
+  const out = subsets(added, lost).find((set) => set.every((m) => JSON.stringify(plain(m.layout)) === JSON.stringify(before[added.indexOf(m)])) &&
+    onEachOther({ modules: doc.modules.filter((m) => !set.includes(m)) }).length === 0);
+  assert.ok(out, 'the ' + lost + ' without room are where they were; nothing else stands on another');
+  // and the toast says how many
+  const bind = lift(STUDIO, 'bindEasyPanel');
+  assert.match(bind, /const lost = arrangeScreen\(value\);\s*if \(lost\) toast\(lost === 1 \? 'One part found no room in this layout\. Move it, or hide it\.' : lost \+ ' parts found no room in this layout\. Move them, or hide them\.'\);/);
+  // added in another look: it finds room in that look, and the usual look is as it should be
+  for (const to of ARRANGE) {
+    doc = fresh();
+    doc.scenes.push(Schema.normalizeScene({ id: 'night', label: 'Night', priority: 11, rule: { kind: 'time', from: '22:00', to: '05:00' } }, 1));
+    box.easyAdd('text');
+    box.selectedScene = 'night'; box.easyAdd('clock'); box.easyAdd('text'); box.selectedScene = 'default';
+    assert.deepEqual(onEachOther({ modules: Render.effectiveModules(doc, 'night') }), [], 'night, before');
+    for (const again of [to, to]) {
+      assert.equal(box.arrangeScreen(again), 0, to);
+      assert.equal(box.selectedScene, 'default', 'the look being changed is as it was');
+      for (const look of ['default', 'night']) assert.deepEqual(onEachOther({ modules: Render.effectiveModules(doc, look) }), [], to + ', ' + look);
+    }
+    const night = Render.effectiveModules(doc, 'night');
+    assert.equal(night.filter((m) => m.enabled !== false).length, 8, 'all three added stand in the night');
+  }
+});
+
+test('v24287: Show brings back deleted next flights or counters where the layout puts them, and not over the other', () => {
+  const d = desk(), box = d.box;
+  for (const arrange of ['flights-top', 'counters-top', 'side']) for (const type of ['flight-assignment', 'counter-status']) {
+    const doc = design('checkin', 'A', 'a');
+    box.documentModel = doc; d.said.length = 0;
+    box.arrangeScreen(arrange);
+    box.removeModule(doc.modules.find((m) => m.type === type));
+    assert.ok(!doc.modules.some((m) => m.type === type), 'deleted');
+    assert.equal(box.showAgain({ type, name: type }), true, arrange + ' ' + type);
+    assert.deepEqual(d.said, [], arrange + ' ' + type + ': nothing said');
+    const back = doc.modules.find((m) => m.type === type);
+    assert.deepEqual(plain(back.layout), Schema.checkinSpot(arrange, type), arrange + ' ' + type);
+    assert.equal(back.enabled, true);
+    assert.deepEqual(onEachOther(doc), [], arrange + ' ' + type);
+    // deleted again after something was added: it comes back with room of its own
+    box.easyAdd('text');
+    box.removeModule(back);
+    assert.equal(box.showAgain({ type, name: type }), true);
+    assert.deepEqual(onEachOther(doc), [], arrange + ' ' + type + ', after words were added');
+  }
 });

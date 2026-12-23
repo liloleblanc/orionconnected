@@ -3099,15 +3099,18 @@
     return '<h3>Layout</h3>' + choiceRow('arrange', LAYOUTS, look.arrange) + '<h3>Corners</h3>' + choiceRow('corners', [['round', 'Rounded'], ['square', 'Square']], look.corners) +
       fold('ck-letters', 'Letters', lettersHTML) + fold('ck-colours', 'Colours', colours);
   }
-  // Each part where the layout puts it; what staff added finds room in it again.
+  // Each part where the layout puts it; what staff added finds room in it
+  // again, in the usual look and in every other look it stands in. The number
+  // of parts that found none: they stay where they were, to be moved or hidden.
   function arrangeScreen(value) {
     const canvas = documentModel.canvas;
     if (value === 'flights-top') delete canvas.arrange; else canvas.arrange = value;
-    const put = {}, extra = [];
+    const put = {}, made = {}, extra = {};
     documentModel.modules.forEach(function (module) {
       const spot = Schema.checkinSpot(value, module.type);
-      if (!spot || put[module.type]) { extra.push(module); return; }
+      if (!spot || put[module.type]) { extra[module.id] = true; return; }
       put[module.type] = true;
+      made[module.id] = true;
       module.layout = spot;
       // a place it had in a look is of the layout before
       (documentModel.scenes || []).forEach(function (scene) {
@@ -3117,16 +3120,26 @@
         if (!Object.keys(entry).length) delete scene.overrides[module.id];
       });
     });
-    let lost = 0;
-    extra.filter(function (module) { return module.enabled !== false; }).forEach(function (module) {
-      const others = documentModel.modules.filter(function (other) { return other !== module; });
-      if (!onPicture(others).some(function (other) { return put[other.type] && other.type !== 'airline-brand' && boxesMeet(other.layout, module.layout); })) return;
-      const room = checkinRoom(others, module.type);
-      if (!room) { lost += 1; return; }
-      moveAll(room.moves);
-      module.layout = room.layout;
+    const lost = {};
+    const looks = ['default'].concat((documentModel.scenes || []).map(function (scene) { return scene.id; }).filter(function (id) { return id !== 'default'; }));
+    looks.forEach(function (id) { inLook(id, function () { roomAgain(made, extra, lost); }); });
+    return Object.keys(lost).length;
+  }
+  // In the look that is being changed: what staff added and the new places
+  // stand over gets a place again, the upper ones first. Each is placed among
+  // the parts in their new places and the ones placed before it; one that
+  // finds no room stays out of the way of the next (lost: by id).
+  function roomAgain(made, extra, lost) {
+    const over = function (module) { return onPicture(placed()).some(function (other) { return made[other.id] && other.type !== 'airline-brand' && boxesMeet(other.layout, module.layout); }); };
+    const waiting = onPicture(placed()).filter(function (module) { return extra[module.id] && over(module); })
+      .sort(function (a, b) { return a.layout.y - b.layout.y || a.layout.x - b.layout.x; }).map(function (module) { return module.id; });
+    const away = waiting.slice();
+    waiting.forEach(function (id) {
+      const room = checkinRoom(placed().filter(function (other) { return away.indexOf(other.id) === -1; }), moduleById(id).type);
+      if (!room) { lost[id] = true; return; }
+      moveAll(room.moves.concat([[moduleById(id), room.layout]]));
+      away.splice(away.indexOf(id), 1);
     });
-    return lost;
   }
   function setPaint(key, value) {
     const canvas = documentModel.canvas;
@@ -3286,7 +3299,10 @@
       const name = button.dataset.choice, value = button.dataset.value;
       if (name === 'direction') setDirection(module, value);
       else if (name === 'view') commitChoice(module, 'view', value, 'rows');
-      else if (name === 'arrange') { if (arrangeScreen(value)) toast('One part found no room in this layout. Move it, or hide it.'); }
+      else if (name === 'arrange') {
+        const lost = arrangeScreen(value);
+        if (lost) toast(lost === 1 ? 'One part found no room in this layout. Move it, or hide it.' : lost + ' parts found no room in this layout. Move them, or hide them.');
+      }
       else if (name === 'corners') { if (value === 'square') documentModel.canvas.corners = 'square'; else delete documentModel.canvas.corners; }
       // My own starts from the colours on the screen now
       else if (name === 'paintWay') { if (value !== 'own') delete documentModel.canvas.paint; else if (!Schema.checkinLook(documentModel.canvas).paint) documentModel.canvas.paint = Render.checkinColours(documentModel, renderContext()); }
@@ -3359,20 +3375,7 @@
       shown();
     });
     on('[data-easy-add]', 'click', function (button) { easyAdd(button.dataset.easyAdd); });
-    on('[data-show-part]', 'click', function (button) {
-      const part = hidden[Number(button.dataset.showPart)];
-      const back = part.id ? moduleById(part.id) : Schema.normalizeModule({ type: part.type, order: topOrder(), layout: Schema.moduleLayoutDefaults(documentModel.family, part.type) }, documentModel.family, documentModel.modules.length);
-      // its place was given away since: it gets a new one, not a place over another part
-      const at = (placed().find(function (module) { return module.id === back.id; }) || back).layout;
-      const taken = makesRoom() && onPicture(placed()).some(function (module) { return module.id !== back.id && boxesMeet(module.layout, at); });
-      const room = taken ? checkinRoom(placed(), back.type) : null;
-      if (taken && !room && roomGivers(placed()).length) { toast(NO_ROOM); return; }
-      if (!part.id) { back.enabled = !overrideTargetScene(); documentModel.modules.push(back); }
-      if (room) { moveAll(room.moves); commitLayout(back, room.layout); }
-      commitEnabled(back, true);
-      selectedModuleId = back.id;
-      shown();
-    });
+    on('[data-show-part]', 'click', function (button) { if (showAgain(hidden[Number(button.dataset.showPart)])) shown(); });
     on('[data-part]', 'click', function (button) { selectModule(button.dataset.part); });
     on('[data-pair]', 'change', function (select) { pickPair(Number(select.dataset.pair), select.value); shown(); again('[data-pair="' + select.dataset.pair + '"]'); });
     on('[data-easy]', 'click', function (button) {
@@ -3391,6 +3394,23 @@
       if (what === 'back-picture') { openAssetPicker(function (path) { documentModel.canvas.backgroundImage = path; documentModel.canvas.backgroundFit = documentModel.canvas.backgroundFit || 'cover'; shown(); }); return; }
       if (what === 'no-back') { delete documentModel.canvas.background; delete documentModel.canvas.backgroundImage; delete documentModel.canvas.backgroundFit; shown(); }
     });
+  }
+
+  // "Not on the picture" > Show: a part hidden, or deleted (made anew where
+  // the layout of the screen puts it, v24287). Where its place was given away
+  // since, it gets a new one, not a place over another part; false, and said,
+  // when there is none.
+  function showAgain(part) {
+    const back = part.id ? moduleById(part.id) : Schema.normalizeModule({ type: part.type, order: topOrder(), layout: Schema.checkinSpot(arrangeNow(), part.type) || Schema.moduleLayoutDefaults(documentModel.family, part.type) }, documentModel.family, documentModel.modules.length);
+    const at = (placed().find(function (module) { return module.id === back.id; }) || back).layout;
+    const taken = makesRoom() && onPicture(placed()).some(function (module) { return module.id !== back.id && boxesMeet(module.layout, at); });
+    const room = taken ? checkinRoom(placed(), back.type) : null;
+    if (taken && !room && roomGivers(placed()).length) { toast(NO_ROOM); return false; }
+    if (!part.id) { back.enabled = !overrideTargetScene(); documentModel.modules.push(back); }
+    if (room) { moveAll(room.moves); commitLayout(back, room.layout); }
+    commitEnabled(back, true);
+    selectedModuleId = back.id;
+    return true;
   }
 
   // in front of, or behind, everything else on the picture
@@ -3712,9 +3732,11 @@
     $('#easyDialogBody [data-tv="none"]').addEventListener('click', function () { desks.forEach(function (module) { module.enabled = false; }); next(); });
   }
   // in the design itself, not in the look that is being changed
-  function inDesign(run) {
+  function inDesign(run) { inLook('default', run); }
+  // as if this look (its id) were the one being changed
+  function inLook(id, run) {
     const state = selectedScene;
-    selectedScene = 'default';
+    selectedScene = id;
     try { run(); } finally { selectedScene = state; }
   }
 

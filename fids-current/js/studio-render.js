@@ -1069,10 +1069,15 @@
   // the header, in the colours staff chose; never unreadable: words under 4.5
   // to 1 on either row are drawn in black or in white, whichever reads best.
   // The status colours of the rows are those of the list, whatever is chosen.
-  function ckReads(ground) { return ckContrast('#111111', ground) >= ckContrast('#FFFFFF', ground) ? '#111111' : '#FFFFFF'; }
+  // (pure black: on any ground black or white reads at 4.58 to 1 at least; a
+  // softer black leaves mid-tone grounds under 4.5)
+  function ckReads(ground) { return ckContrast('#000000', ground) >= ckContrast('#FFFFFF', ground) ? '#000000' : '#FFFFFF'; }
   function ckWordsOn(words, odd, even) {
-    if (ckContrast(words, odd) >= 4.5 && ckContrast(words, even) >= 4.5) return [words, words];
-    return [ckReads(odd), ckReads(even)];
+    const both = function (ink) { return ckContrast(ink, odd) >= 4.5 && ckContrast(ink, even) >= 4.5; };
+    if (both(words)) return [words, words];
+    // one ink for both rows where it reads on both; else each row the one that reads on it
+    const one = [ckReads(odd), ckReads(even)].find(both);
+    return one ? [one, one] : [ckReads(odd), ckReads(even)];
   }
   function ckOwnPaint(paint, own) {
     const odd = own.rows, even = ckMix(own.rows, ckRel(own.rows) > 0.45 ? '#000000' : '#FFFFFF', 0.09);
@@ -1091,9 +1096,15 @@
   function checkinColours(documentModel, context) {
     const modules = effectiveModules(documentModel, context.scene || 'default');
     const plain = Object.assign({}, ckLookOf(documentModel.canvas), { paint: null });
-    const p = ckPaint(checkinContext(modules.filter(function (module) { return module.enabled !== false; }), Object.assign({}, context, { ckLook: plain }), modules));
+    const shared = checkinContext(modules.filter(function (module) { return module.enabled !== false; }), Object.assign({}, context, { ckLook: plain }), ckHiddenInUsual(documentModel, modules));
+    const p = ckPaint(shared);
     const hex = function (value, usual) { return /^#[0-9a-f]{6}$/i.test(String(value || '')) ? String(value).toLowerCase() : usual; };
-    return { band: hex(p.band, '#ffffff'), rows: hex(p.odd, '#0c1e3a'), words: hex(p.oddInk, '#ffffff') };
+    // with no airline the header is the band of the list (airlineBrandContent):
+    // its own colour, where the words stand on it, not the white of a gate sign
+    const airline = shared.checkin.airline;
+    const iata = String(context.airport && context.airport.iata || '').toUpperCase();
+    const band = airline && airline.name ? hex(p.band, '#ffffff') : hex(ckBandStops(iata, '')[0], CK_BANDS.plain.split(' ')[0]);
+    return { band: band, rows: hex(p.odd, '#0c1e3a'), words: hex(p.oddInk, '#ffffff') };
   }
   function checkinWordsRead(paint) {
     const own = ckOwnPaint({}, paint);
@@ -1417,10 +1428,12 @@
   // What the parts of a check-in screen share: the airline picked on its
   // header, the counters under it, and the departures of that airline, which
   // are also the ones its {flight...} words tell of.
-  // (every: the parts hidden too; a header staff hid still says whose screen it is)
-  function checkinContext(modules, context, every) {
+  // (hidden: the parts staff hid in the usual look; a header hidden there
+  // still says whose screen it is. One hidden in another look only leaves
+  // that look without an airline, as it did before v24287.)
+  function checkinContext(modules, context, hidden) {
     const named = function (module) { return module.type === 'airline-brand' && module.props && module.props.airline; };
-    const brand = modules.find(named) || (every || []).find(function (module) { return module.enabled === false && named(module); });
+    const brand = modules.find(named) || (hidden || []).find(function (module) { return module.enabled === false && named(module); });
     const desks = modules.find(function (module) { return module.type === 'counter-status'; });
     const airline = airlineOf(brand && brand.props.airline);
     const rows = context.rows || {};
@@ -1432,6 +1445,12 @@
       checkin: { airline: airline, counters: desks && countersChosen(desks.props) ? counterRange(desks.props) : null, departures: departures },
       rows: Object.assign({}, rows, { departures: rowsOfAirline(departures, airline) })
     });
+  }
+  // the parts of a look (effective) that are hidden in the usual look too
+  function ckHiddenInUsual(documentModel, modules) {
+    const usual = {};
+    (documentModel.modules || []).forEach(function (module) { usual[module.id] = module.enabled !== false; });
+    return modules.filter(function (module) { return module.enabled === false && usual[module.id] === false; });
   }
   // the code whose art an airline has: its own, or of the name an older design
   // holds, when that is the name of an airline of the boards
@@ -1488,9 +1507,12 @@
   // at New Year, in the days of Acadia, and with no logo to take them from (fids-core.js HOLIDAY_BAND,
   // css/display-overrides.css). Else it wears the colours of the logo.
   const CK_BANDS = Object.freeze({ snow: '#071B3C #1D4C86 #1D4C86 #071B3C #F5FAFF', year: '#07101F #22385C #22385C #07101F #FFF8E8', acadia: '#003DA5 #003DA5 #D21034 #D21034 #ffffff', plain: '#0b1220 #10233f #10233f #0b1220 #ffffff' });
-  function ckBandColours(iata, season) {
+  function ckBandStops(iata, season) {
     const palette = season ? null : ckPalette(iata);
-    const at = palette ? Colours.band(palette).concat('#ffffff') : CK_BANDS[season || 'plain'].split(' ');
+    return palette ? Colours.band(palette).concat('#ffffff') : CK_BANDS[season || 'plain'].split(' ');
+  }
+  function ckBandColours(iata, season) {
+    const at = ckBandStops(iata, season);
     return '--ck-b1:' + at[0] + ';--ck-b2:' + at[1] + ';--ck-b3:' + at[2] + ';--ck-b4:' + at[3] + ';--ck-white:' + at[4] + ';';
   }
   // THE LIGHT OF THE BAND, as the list lays it out (fids-core.js
@@ -1566,7 +1588,10 @@
     // the band in a colour staff chose: its words in black or in white, whichever reads
     const paint = ckPaint(Object.assign({}, context, { checkin: Object.assign({}, context.checkin, { airline: airline }) }));
     const ownBand = paint.own ? paint.band : '';
-    const left = (has.title ? '' : ' no-tab') + (has.date || desks ? '' : ' no-bar');
+    // the counters: on the bar under the band; upright, in the tab under the
+    // title, or on the bar when there is no title (no tab)
+    const inBar = !!desks && !(tall && has.title);
+    const left = (has.title ? '' : ' no-tab') + (has.date || inBar ? '' : ' no-bar');
     const open = function (kind, em, light) {
       return '<div class="ck-head ' + kind + (tall ? ' is-tall' : '') + season + (airline ? left : '') + '" style="font-size:' + em.toFixed(4) + 'em;' + ckVars(Object.assign({}, context, { checkin: Object.assign({}, context.checkin, { airline: airline }) })) +
         (airline ? '' : (ownBand ? '--ck-b1:' + ownBand + ';--ck-b2:' + ownBand + ';--ck-b3:' + ownBand + ';--ck-b4:' + ownBand + ';--ck-white:#ffffff;color:' + paint.bandInk + ';' : ckBandColours(iata, snow ? 'snow' : year ? 'year' : ckAcadian(context) ? 'acadia' : '')) + dateAt) + (light || '') + '">';
@@ -1580,17 +1605,19 @@
       const one = Math.min(room * 0.6, wide / ckTogether(title)), two = Math.min(room / title.length * 0.84, wide / longest);
       const large = title.length > 1 ? 5 : Math.min(8, 40 / longest);
       const tab = tall ? (title.length === 1 || one >= two ? side(one) : words(two)) : words(large);
-      if (desks && !tall) {
+      if (inBar) {
         // the counters and the date stand on one bar beside the tab, in one
-        // size: the largest both have room for (with no tab, the whole bar)
+        // size: the largest both have room for (with no tab, the whole bar;
+        // upright, the bar under the band, as large as the date is there)
         const letters = [dates, counters].reduce(function (sum, halves) { return sum + ckTogether(halves) + Math.max(0, halves.length - 1) * 0.38; }, 0);
-        const bar = ' data-fit data-fit-group="' + escapeHTML(module.id + ':bar') + '" style="font-size:' + Math.min(1.95, (box.w / em / 10 - (has.title ? longest * large + 15.2 : 8.4)) / letters).toFixed(3) + 'em"';
+        const reserve = tall ? 9.4 : has.title ? longest * large + 15.2 : 8.4;
+        const bar = ' data-fit data-fit-group="' + escapeHTML(module.id + ':bar') + '" style="font-size:' + Math.min(tall ? 2.15 : 1.95, (box.w / em / 10 - reserve) / letters).toFixed(3) + 'em"';
         date = has.date ? '<span class="ck-date"' + bar + '>' + ckSide(dates) + '</span>' : '';
         desks = '<span class="ck-range"' + bar + '>' + ckSide(counters) + '</span>';
       }
       const flat = CK_FLAT_BANDS.split(' ').indexOf(airline.mark || '') !== -1 || !!ownBand;
       const now = ckAirportMark(context) + (has.clock ? '<i class="ck-bar" aria-hidden="true"></i><b class="ck-clock" data-fit>' + clock + '</b>' : '');
-      const bar = has.date || desks ? '<div class="ck-datebar">' + (tall || !desks ? '<i class="ck-gap"></i>' : desks) + date + '</div>' : '';
+      const bar = has.date || inBar ? '<div class="ck-datebar">' + (inBar ? desks : '<i class="ck-gap"></i>') + date + '</div>' : '';
       const tabbed = has.title ? '<div class="ck-tab">' + tab + (tall ? desks : '') + '</div>' : '';
       return open('is-airline', em) + '<div class="ck-band' + (flat ? '' : ' has-folds') + '"' + (ownBand ? ' style="color:' + paint.bandInk + '"' : '') + '>' + ckAirlineArt(airline, ownBand && paint.bandInk === '#FFFFFF') + flakes +
         '<div class="ck-now">' + now + '</div>' + ribbon + '</div>' + bar + tabbed + '</div>';
@@ -2355,7 +2382,7 @@
     let visible = modules.filter(function (module) { return module.enabled !== false; });
     let ground = '';
     if (documentModel.family === 'checkin') {
-      context = checkinContext(visible, Object.assign({}, context, { ckLook: ckLookOf(documentModel.canvas) }), modules);
+      context = checkinContext(visible, Object.assign({}, context, { ckLook: ckLookOf(documentModel.canvas) }), ckHiddenInUsual(documentModel, modules));
       visible = ckPlaces(modules, context);
       ground = ckGround(Object.assign({}, context, { canvas: documentModel.canvas }));
     }
