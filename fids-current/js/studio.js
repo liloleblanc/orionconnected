@@ -1596,7 +1596,7 @@
 
   const BOARD_WORDS = { fids: 'Departures and arrivals', gids: 'Gate', bids: 'Baggage', checkin: 'Check-in' };
   // what a TV shows without a design; Check-in has no board of its own
-  const SHOWS = { fids: 'the flight list', gids: 'its gate', bids: 'the baggage list', checkin: 'the flight list' };
+  const SHOWS = { fids: 'the flight list', gids: 'its gate', bids: 'the baggage list', checkin: 'the flight list', traffic: 'the planes map' };
 
   // a TV as the server keeps it. v24278 — `before`: the line it had, while a
   // design of another kind plays on it (screenLineBefore in fids-proxy.js)

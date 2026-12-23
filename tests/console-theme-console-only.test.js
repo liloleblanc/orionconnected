@@ -11,7 +11,8 @@
 // opener and the picker read it too. Now only the console reads it: the gate
 // and baggage screens follow the sun at the airport (fids-sun.js, the day or
 // night it stamps on the page), and the night look of the airport (#1262,
-// the airport record) never sees it.
+// the airport record) never sees it. v24285 — the console itself is gone
+// with the old menu, so nothing reads the key any more.
 //
 // These run the real functions, lifted from the files, against stand-ins.
 
@@ -160,7 +161,7 @@ test('the first frame of the boards, the opener and the picker is the same whate
   }
 });
 
-test('only the console reads the key', () => {
+test('nothing reads the key: the console was its one reader, and it is gone', () => {
   const files = [];
   const walk = (d) => {
     for (const f of fs.readdirSync(d, { withFileTypes: true })) {
@@ -171,32 +172,19 @@ test('only the console reads the key', () => {
   };
   walk(FC);
   const readers = files.filter((f) => /getItem\(\s*['"]fids_console_theme['"]\s*\)/.test(fs.readFileSync(f, 'utf8'))).map((f) => path.relative(FC, f));
-  assert.deepEqual(readers, ['js/menu.js'], 'the console is the one reader');
+  // v24285 — the console is gone with the old menu: nothing reads the key
+  assert.deepEqual(readers, [], 'no reader is left');
 });
 
-// ── the console still follows it ───────────────────────────────────────────
-function consoleRun(saved, hour) {
-  const ids = { overlayMenu: el('overlayMenu'), smThemeToggleIcon: el('smThemeToggleIcon'), smThemeToggle: el('smThemeToggle') };
-  const html = el('html');
-  const ls = store(saved ? { fids_console_theme: saved } : {});
-  const ctx = vm.createContext({ localStorage: ls, document: { documentElement: html, getElementById: (id) => ids[id] || null }, Date: fixedDate(hour) });
-  for (const n of ['_smGetSavedTheme', '_smTimeOfDayTheme', 'smApplyTheme', 'smToggleTheme', '_smInitTheme']) vm.runInContext(lift(MENU, n), ctx);
-  vm.runInContext('_smInitTheme()', ctx);
-  return { ids, html, ls, ctx };
-}
-
-test('the console still follows its own moon and sun', () => {
-  const d = consoleRun('dark', 12);
-  assert.equal(d.ids.overlayMenu.getAttribute('data-theme'), 'dark', 'a saved dark console opens dark at noon');
-  assert.equal(d.html.getAttribute('data-console-theme'), 'dark', 'and what it opens outside itself (menu.css tokens)');
-  vm.runInContext('smToggleTheme()', d.ctx);
-  assert.equal(d.ids.overlayMenu.getAttribute('data-theme'), 'light');
-  assert.equal(d.ls.getItem('fids_console_theme'), 'light', 'the switch keeps its choice');
-  const l = consoleRun('light', 2);
-  assert.equal(l.ids.overlayMenu.getAttribute('data-theme'), 'light', 'a saved light console opens light at 02:00');
-  const n = consoleRun(null, 2);
-  assert.equal(n.ids.overlayMenu.getAttribute('data-theme'), 'dark', 'nothing saved: the hour');
-  // the console's own tokens reach no board element (menu.css, menu.html, menu.js only)
+// ── the console is gone, its moon and sun with it (v24285) ─────────────────
+test('the console and its moon and sun are gone, and no board style knows its tokens', () => {
+  for (const n of ['_smGetSavedTheme', '_smTimeOfDayTheme', 'smApplyTheme', 'smToggleTheme', '_smInitTheme']) {
+    assert.doesNotMatch(MENU, new RegExp('function ' + n + '\\('), n + ' is gone');
+  }
+  const HTML = read('menu.html');
+  assert.doesNotMatch(HTML, /id="overlayMenu"|id="smThemeToggle"/, 'no console and no switch in the menu');
+  assert.doesNotMatch(read('css/menu.css'), /data-console-theme/, 'and no theme of it in the menu styles');
+  // the menu tokens reach no board element (menu.css only)
   for (const f of fs.readdirSync(path.join(FC, 'css'))) {
     if (f === 'menu.css') continue;
     assert.doesNotMatch(fs.readFileSync(path.join(FC, 'css', f), 'utf8'), /data-console-theme|var\(--console-/, 'css/' + f);

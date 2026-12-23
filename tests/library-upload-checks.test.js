@@ -524,22 +524,18 @@ test('who may upload is as before, and is decided before the file is looked at',
 });
 
 // ── THE WORDS ON THE OLD STAFF MENU ────────────────────────────────────────
-test('the old staff menu says what a library upload may be, in its picker, and what the stock search adds', () => {
+// v24285 — the old staff menu kept the stock search (Stock pictures) and the
+// library picker with its upload strip until they moved to the settings page
+// with the rest of the library: none of it is left on a board.
+test('the boards hold no library upload, picker or stock search; the settings page offers the stock kinds the worker takes', () => {
   const HTML = read('fids-current', 'menu.html');
   const MENU = read('fids-current', 'js', 'menu.js');
-  // v24260 — the upload form of the library is on the settings page alone
-  assert.doesNotMatch(HTML, /mlUploadFile|mediaLibUpload/);
-  // Vecteezy: what it adds, and what it refuses
-  const vz = HTML.slice(HTML.indexOf('Search Vecteezy stock'), HTML.indexOf('id="mlVzResults"'));
-  assert.match(vz, /Photos, PNGs and videos are added\. Vectors come as ZIP, EPS or AI packages, which are refused\./);
-  // the picker's upload: per kind of the library, the same lists as the worker
-  const hint = MENU.slice(MENU.indexOf('FMP_UPLOAD_TYPES'), MENU.indexOf('// Load library and render'));
-  for (const [kind, words] of [['ads', 'PNG, JPEG, WebP or GIF, 25 MB at most; MP4 or WebM, 100 MB'], ['logo', 'PNG, JPEG, WebP or GIF, 25 MB at most; SVG, 5 MB at most'], ['background', 'PNG, JPEG, WebP or GIF, 25 MB at most']]) {
-    assert.ok(hint.includes(words), kind + ': ' + words);
-  }
-  // the "Upload new" label stays on one line beside the longer hint
-  assert.match(MENU, /white-space:nowrap;margin-right:12px;">Upload new<\/div>/);
-  // and the worker takes exactly those
+  assert.doesNotMatch(HTML, /mlUploadFile|mediaLibUpload|Search Vecteezy stock|mlVzResults/);
+  assert.doesNotMatch(MENU, /FMP_UPLOAD_TYPES|FIDS_MEDIA_PICKER|vecteezy/i);
+  const SETTINGS = read('settings-site', 'public', 'settings.js');
+  const kinds = SETTINGS.slice(SETTINGS.indexOf('var STOCK_KINDS = ['), SETTINGS.indexOf('];', SETTINGS.indexOf('var STOCK_KINDS = [')));
+  assert.deepEqual([...kinds.matchAll(/value: '(\w+)'/g)].map((m) => m[1]), ['photo', 'png', 'video'], 'photos, pictures without ground and videos: no vector packages');
+  // and what the worker takes for an upload of each kind of the library
   const WORKER = read('workers', 'fids-proxy.js');
   assert.match(WORKER, /ads: \{ kinds: \["png", "jpg", "webp", "gif", "mp4", "webm"\]/);
   assert.match(WORKER, /background: \{ kinds: \["png", "jpg", "webp", "gif"\]/);

@@ -89,11 +89,11 @@ The loader's palette in shared.css is the
   <!-- v23803 — yqm.orionconnected.com shows Moncton. Loaded FIRST: it fills in
        sessionStorage.fids_airport, which every board reads as its default, and the
        earliest reader is an inline script further down this page. -->
-  <script src="js/host-airport.js?v=24284"></script>
+  <script src="js/host-airport.js?v=24285"></script>
   <!-- The one store for passenger words (board-strings.js). Loaded first, before
        the loader below, so the loader greets in the board's own languages. Its
        ?v= always equals fids-core.js's (tests/board-languages.test.js B14). -->
-  <script src="js/board-strings.js?v=24284"></script>
+  <script src="js/board-strings.js?v=24285"></script>
 
   <script>
   (function () {
@@ -101,8 +101,8 @@ The loader's palette in shared.css is the
       /* v24248 — THE CONSOLE'S LIGHT OR DARK IS THE CONSOLE'S. The theme here
          was the console's moon/sun choice (fids_console_theme), else the hour.
          The board's ground below always decided in the end, but the screen's
-         first frame no longer reads the console at all: the console keeps that
-         choice for itself (menu.js). */
+         first frame no longer reads the console at all: the console kept that
+         choice for itself, and since v24285 the console is gone. */
       var t = 'dark';
       var r = document.documentElement;
       /* v23163 — A SCREEN WITH NO MEMORY MUST NOT GUESS WHITE. The theme here
@@ -190,11 +190,22 @@ s not just start it's all the time now'). ?rotate= navigates with
      · true portrait (OS rotated): auto-detected, width >= 800 so phones
        keep their own mobile layout;
      · ?rot=90 / ?rot=270 (monitor physically turned, OS untouched): the
-       whole page is laid out portrait and painted rotated via CSS. */
+       whole page is laid out portrait and painted rotated via CSS.
+     v24285 — an air traffic TV paired through the Screens list may be turned
+     there (fidsScreenChoices in host-airport.js, loaded above), as the other
+     boards are. Its address still wins: ?rot= or ?orient= decide. */
   (function () {
     try {
       var q = new URLSearchParams(location.search);
       var rot = q.get('rot');
+      var orient = q.get('orient');
+      if (!rot && !orient) {
+        try {
+          var turned = (window.fidsScreenChoices && window.fidsScreenChoices.turned()) || '';
+          if (turned === '90' || turned === '270') rot = turned;
+          else if (turned === 'up') orient = 'portrait';
+        } catch (e3) {}
+      }
       var de = document.documentElement;
       if (rot === '90' || rot === '270') {
         de.classList.add('fids-rot' + rot, 'fids-portrait');
@@ -207,7 +218,7 @@ s not just start it's all the time now'). ?rotate= navigates with
           Object.defineProperty(window, 'innerWidth',  { get: function () { return h0; } });
           Object.defineProperty(window, 'innerHeight', { get: function () { return w0; } });
         } catch (e2) {}
-      } else if (q.get('orient') === 'portrait'
+      } else if (orient === 'portrait'
                  || (window.innerHeight > window.innerWidth && window.innerWidth >= 800)) {
         de.classList.add('fids-portrait');
       }
@@ -222,14 +233,14 @@ s not just start it's all the time now'). ?rotate= navigates with
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;700;900&family=Noto+Sans+SC:wght@400;700;900&family=Noto+Sans+Arabic:wght@400;700;900&display=swap">
   <link rel="stylesheet" href="css/font.css?v=335">
   <link rel="stylesheet" href="css/leaflet-embed.css?v=311">
-  <link rel="stylesheet" href="css/shared.css?v=24284">
-  <link rel="stylesheet" href="css/menu.css?v=24284">
-  <link rel="stylesheet" href="css/fids.css?v=24284">
-  <link rel="stylesheet" href="css/flight-display.css?v=24284">
-  <link rel="stylesheet" href="css/baggage-display.css?v=24284">
+  <link rel="stylesheet" href="css/shared.css?v=24285">
+  <link rel="stylesheet" href="css/menu.css?v=24285">
+  <link rel="stylesheet" href="css/fids.css?v=24285">
+  <link rel="stylesheet" href="css/flight-display.css?v=24285">
+  <link rel="stylesheet" href="css/baggage-display.css?v=24285">
   <link rel="stylesheet" href="css/mobile.css?v=312">
   <link rel="stylesheet" href="css/mobile-display.css?v=316">
-  <link rel="stylesheet" href="css/display-overrides.css?v=24284">
+  <link rel="stylesheet" href="css/display-overrides.css?v=24285">
   <style>
     /* v23322 — no banner until the theme is applied (see fids-core.js
        applyAirportConfigToBoard). Opacity, not display: the top-watchdog
@@ -270,8 +281,8 @@ s not just start it's all the time now'). ?rotate= navigates with
     }, 8000);
   } catch (e) {}
   </script>
-  <link rel="stylesheet" href="css/hotel-ads.css?v=24284">
-  <link rel="stylesheet" href="css/traffic.css?v=24284">
+  <link rel="stylesheet" href="css/hotel-ads.css?v=24285">
+  <link rel="stylesheet" href="css/traffic.css?v=24285">
   <!-- v24145: the gate backdrops (Porter panel, Air Canada roundel) are not fetched early here: a baggage screen never draws them. -->
 <style id="mobile-scroll-unlock">
 /* TEMP: allow mobile gate/baggage pages to scroll (big-display layout locks 100vh) */
@@ -617,14 +628,14 @@ v23166 — THE OLD CONSOLE-THEME INJECTOR IS REMOVED, NOT PATCHED.
     </select>
     <select id="subScreenSel" onfocus="blockRender()" onmousedown="blockRender()" style="display:none; width:130px; min-height:34px; font-size:14px; font-weight:700;" onchange="changeSubScreen(this.value)"></select>
     <button id="testFlightBtn" data-operator style="display: inline-block; background: rgb(30, 111, 80); color: rgb(255, 255, 255); border: 1px solid rgb(16, 185, 129); padding: 4px 10px; font-size: 11px; font-weight: 700; letter-spacing: 1px; cursor: pointer; border-radius: 4px;" onclick="openTestFlight()">✚ TEST FLIGHT</button>
-    <button id="overrideBtn" data-operator style="display:none; background:rgba(234,179,8,0.1); color:#eab308; border:1px solid #eab308; padding:4px 10px; font-size:11px; font-weight:700; letter-spacing:1px; cursor:pointer; border-radius:4px;" onclick="toggleOverridePanel()">⚙ OVERRIDE</button>
+    <button id="overrideBtn" data-operator style="display:none; background:rgba(234,179,8,0.1); color:#eab308; border:1px solid #eab308; padding:4px 10px; font-size:11px; font-weight:700; letter-spacing:1px; cursor:pointer; border-radius:4px;" onclick="toggleOverridePanel()">⚙ Gate correction</button>
   </div>
   <div class="search-wrap">
     <span class="search-icon">⌕</span>
     <input type="text" id="searchInput" placeholder="FLIGHT · CITY · AIRLINE" data-i18n="barSearchHint" data-i18n-one data-i18n-upper data-i18n-attr="placeholder" oninput="onSearch(this.value)" autocomplete="off" autocorrect="off" spellcheck="false">
     <button class="search-clear" id="searchClear" onclick="clearSearch()">✕</button>
   </div>
-  <!-- v24250 — the Background squares and their gear (moved into Display of the menu bar) are gone: Customize > Background has them -->
+  <!-- v24250 — the Background squares and their gear (moved into Display of the menu bar) are gone; v24285 — a gate TV takes its background from its line on the settings page (Screens) -->
   <div class="ctrl-spacer"></div>
   <span class="ctrl-info" id="lastUp" data-operator>LIVE · 11:40 a.m.</span>
   <span class="ctrl-info" id="apiLabel" data-operator></span>
@@ -650,7 +661,7 @@ v23166 — THE OLD CONSOLE-THEME INJECTOR IS REMOVED, NOT PATCHED.
 <div id="overridePanel" class="gate-override-panel" data-operator>
   <div class="gov-inner">
     <div style="display:flex;align-items:center;justify-content:space-between;">
-      <span class="gov-title">⚙ Gate Screen Overrides <span id="govFlightTag" style="color:#fff;font-weight:700;"></span></span>
+      <span class="gov-title">⚙ Gate correction <span id="govFlightTag" style="color:#fff;font-weight:700;"></span></span>
       <button onclick="toggleOverridePanel()" style="background:none;border:none;color:#71717a;font-size:18px;cursor:pointer;">✕</button>
     </div>
     <div class="gov-grid">
@@ -659,16 +670,12 @@ v23166 — THE OLD CONSOLE-THEME INJECTOR IS REMOVED, NOT PATCHED.
         <input id="govGate" class="gov-input" placeholder="e.g. 15B" maxlength="6" autocomplete="off">
       </div>
       <div class="gov-field">
-        <label class="gov-label">Aircraft Type (code)</label>
+        <label class="gov-label">Aircraft type</label>
         <input id="govAircraft" class="gov-input" placeholder="e.g. B38M" maxlength="8" autocomplete="off">
       </div>
       <div class="gov-field">
         <label class="gov-label">Registration</label>
         <input id="govReg" class="gov-input" placeholder="e.g. C-FSNQ" maxlength="10" autocomplete="off">
-      </div>
-      <div class="gov-field">
-        <label class="gov-label">Equipment Code</label>
-        <input id="govEquipCode" class="gov-input" placeholder="e.g. 7M8" maxlength="4" autocomplete="off">
       </div>
       <div class="gov-field">
         <label class="gov-label">Status Override</label>
@@ -705,11 +712,9 @@ v23166 — THE OLD CONSOLE-THEME INJECTOR IS REMOVED, NOT PATCHED.
       <button class="gov-btn gov-save" onclick="saveOverride()">SAVE OVERRIDE</button>
       <button class="gov-btn gov-clear" onclick="clearOverride()">CLEAR</button>
       <span class="gov-status" id="govStatusMsg">Saved!</span>
-      <div style="flex:1;"></div>
-      <button class="gov-btn" style="background:#27272a;color:#a1a1aa;border:1px solid #3f3f46;" onclick="showAllOverrides()">VIEW ALL</button>
     </div>
     <div id="govList" class="gov-list" style="max-height:160px;overflow-y:auto;"></div>
-    <div class="gov-hint">Saved for every screen at this airport (departures, gate screens, phones). It applies to this departure only and ends by itself when the flight leaves the board. CLEAR or Remove takes it off every screen. Only an Admin, or a Manager of this airport, can save one.</div>
+    <div class="gov-hint">Shown on every screen of the airport until the flight leaves.</div>
   </div>
 </div>
 
@@ -802,9 +807,8 @@ v23166 — THE OLD CONSOLE-THEME INJECTOR IS REMOVED, NOT PATCHED.
 <!-- Login Modal -->
 <div id="loginModal" data-operator style="display: none; position: fixed; inset: 0px; z-index: 9500; background: rgba(0, 0, 0, 0.85); align-items: center; justify-content: center;">
   <div style="background:#1e1e21;border:2px solid #eab308;border-radius:0;padding:40px;width:420px;max-width:94vw;color:#fff;text-align:center;">
-    <div style="font-size:13px;font-weight:700;letter-spacing:6px;color:rgba(255,255,255,0.25);margin-bottom:12px;">✈ FIDS</div>
-    <div style="font-size:24px;font-weight:900;letter-spacing:4px;color:#eab308;margin-bottom:6px;">LIVE ACCESS</div>
-    <div style="font-size:12px;font-weight:600;letter-spacing:2px;color:rgba(255,255,255,0.35);margin-bottom:32px;">ACCÈS EN DIRECT</div>
+    <div style="font-size:24px;font-weight:900;letter-spacing:2px;color:#eab308;margin-bottom:6px;">Sign in</div>
+    <div style="font-size:12px;font-weight:600;letter-spacing:1px;color:rgba(255,255,255,0.5);margin-bottom:32px;">Staff only</div>
     <div style="width:80px;height:3px;background:#eab308;margin:0 auto 32px;"></div>
     <div style="text-align:left;margin-bottom:16px;">
       <label style="font-size:10px;font-weight:700;letter-spacing:2px;color:rgba(255,255,255,0.4);display:block;margin-bottom:6px;">USERNAME · NOM D'UTILISATEUR</label>
@@ -819,7 +823,6 @@ v23166 — THE OLD CONSOLE-THEME INJECTOR IS REMOVED, NOT PATCHED.
       <button onclick="attemptLogin()" style="flex:1;padding:14px;background:#eab308;color:#18181b;border:none;font-size:15px;font-weight:900;letter-spacing:3px;cursor:pointer;">LOGIN</button>
       <button onclick="cancelLogin()" style="flex:1;padding:14px;background:#3f3f46;color:#fff;border:none;font-size:15px;font-weight:700;letter-spacing:2px;cursor:pointer;">CANCEL</button>
     </div>
-    <div style="margin-top:20px;font-size:10px;color:rgba(255,255,255,0.2);letter-spacing:1px;">STAFF ONLY — THE MENU OPENS ONCE SIGNED IN · RÉSERVÉ AU PERSONNEL</div>
   </div>
 </div>
 
@@ -827,7 +830,7 @@ v23166 — THE OLD CONSOLE-THEME INJECTOR IS REMOVED, NOT PATCHED.
 <div id="testFlightModal" data-operator style="display:none;position:fixed;inset:0;z-index:9000;background:rgba(0,0,0,0.7);align-items:center;justify-content:center;">
   <div style="background:#1e1e21;border:1px solid #3f3f46;border-radius:8px;padding:32px;width:520px;max-width:94vw;max-height:94vh;overflow-y:auto;color:#fff;">
     <div style="font-size:18px;font-weight:900;letter-spacing:3px;color:#eab308;margin-bottom:6px;">✚ TEST FLIGHT / VOL TEST</div>
-    <div style="font-size:11px;color:#a1a1aa;margin-bottom:16px;">Shown on every screen at this airport until its end time, never on the YouTube streams. Times are airport times.</div>
+    <div style="font-size:11px;color:#a1a1aa;margin-bottom:16px;">Shown on the TVs in your Screens list until its end time. Times are airport times.</div>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
       <div><label style="font-size:10px;font-weight:700;letter-spacing:2px;color:rgba(255,255,255,0.4);display:block;margin-bottom:4px;">GATE</label>
         <input id="tfGate" value="A3" maxlength="6" style="width:100%;background:#27272a;color:#fff;border:1px solid #52525b;padding:8px;font-size:14px;font-weight:700;border-radius:4px;"></div>
@@ -888,26 +891,26 @@ v23166 — THE OLD CONSOLE-THEME INJECTOR IS REMOVED, NOT PATCHED.
 
 <script src="/mapcdn/leaflet.js?v=22485"></script>
 <script src="/mapcdn/leaflet-arc.js?v=22485"></script>
-<script src="js/gids-layout.js?v=24284"></script>
-<script src="js/fids-v2.js?v=24284"></script>
-<script src="data/airline-colors.js?v=24284"></script>
+<script src="js/gids-layout.js?v=24285"></script>
+<script src="js/fids-v2.js?v=24285"></script>
+<script src="data/airline-colors.js?v=24285"></script>
 <!-- WHICH VIDEO OF AN AIRLINE PLAYLIST IS ABOUT WHICH CITY (data/ad-city-videos.js): a gate plays the
      video of the city its flight goes to first. Before the core, whose ad deck reads it. -->
-<script src="data/ad-city-videos.js?v=24284"></script>
-<script src="js/gate-date-context.js?v=24284"></script>
-<script src="js/feed-router.js?v=24284"></script>
+<script src="data/ad-city-videos.js?v=24285"></script>
+<script src="js/gate-date-context.js?v=24285"></script>
+<script src="js/feed-router.js?v=24285"></script>
 <!-- v24008 — day and night from the airport's own sun, computed on the screen
      (js/fids-sun.js): sets html.fids-day / html.fids-night. Before the core, so
      the core can call fidsSun from anywhere. -->
-<script src="js/fids-sun.js?v=24284"></script>
+<script src="js/fids-sun.js?v=24285"></script>
 <!-- BOARDING SEQUENCES — each airline's boarding sequence (js/boarding-sequence.js): the
      gate's boarding sign plays its calls one after another. Keys and numbers
      only; before the core, which reads it. -->
-<script src="js/boarding-sequence.js?v=24284"></script>
+<script src="js/boarding-sequence.js?v=24285"></script>
 <!-- THE NAMES OF EVERY OTHER PLACE (js/earth-places.js): the name of each place, anywhere, that
      the board's own tables do not name. Before the core, which reads it through one function. -->
-<script src="js/earth-places.js?v=24284"></script>
-<script src="js/fids-core.js?v=24284"></script>
+<script src="js/earth-places.js?v=24285"></script>
+<script src="js/fids-core.js?v=24285"></script>
 <script>
   /* The air traffic screen in the demo asks for no flight list at all. The
      board starts in live mode until the boot below reads the mode, and its
@@ -921,16 +924,13 @@ v23166 — THE OLD CONSOLE-THEME INJECTOR IS REMOVED, NOT PATCHED.
     } catch (e) {}
   })();
 </script>
-<script src="js/ui-options.js?v=24284"></script>
-<script src="js/local-media.js?v=24284"></script>
-<script src="js/media-adjust.js?v=9"></script>
-<script src="js/airport-coords.js?v=24284"></script>
+<script src="js/ui-options.js?v=24285"></script>
+<script src="js/airport-coords.js?v=24285"></script>
 <script src="js/airport-runways.js?v=23035"></script>
-<script src="js/menu.js?v=24284"></script>
+<script src="js/menu.js?v=24285"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
-<script src="js/menubar.js?v=24284"></script>
-<script src="js/editor-roles.js?v=24284"></script>
-<script src="js/traffic.js?v=24284"></script>
+<script src="js/menubar.js?v=24285"></script>
+<script src="js/traffic.js?v=24285"></script>
 <script>
 window.addEventListener("DOMContentLoaded", async function() {
 

@@ -122,10 +122,9 @@ test('the airline logo override of one browser is gone, and the board reads only
   // #1267 deletes the whole Template Designer with both files, so they are
   // left for that PR to take out)
   nowhere(/fids_airline_override_/, 'nothing reads or writes the copy of one browser', ['fids-current/js/designer.js', 'fids-current/js/template-renderer.js']);
-  // v24250 — the airport logo of one browser in Customize went too: Logos
-  // says where the airport logo is set (the settings page, Airport)
-  assert.doesNotMatch(html, /id="luAirportLogo"|luSaveAirport|luClearAirport/);
-  assert.match(html, /The airport logo: the <a [^>]*href="https:\/\/settings\.orionconnected\.com\/#airport"/);
+  // v24250 — the airport logo of one browser in Customize went too (the
+  // settings page, Airport); v24285 — and Customize with it
+  assert.doesNotMatch(html, /id="luAirportLogo"|luSaveAirport|luClearAirport|smTab_customize/);
   // the board, run: a copy this browser holds is not read; the airport override is
   const ctx = {
     _normAirportCode: (c) => String(c || '').trim().toUpperCase() || null,
@@ -137,9 +136,10 @@ test('the airline logo override of one browser is gone, and the board reads only
   vm.runInContext(lift(CORE, 'getAirlineLogoOverride') + ';this.get = getAirlineLogoOverride;', ctx);
   assert.equal(ctx.get('YQM', 'AC'), 'https://media.example.test/ac.svg', 'the airport override');
   assert.equal(ctx.get('YQM', 'WS'), null, 'no airport override: nothing, whatever this browser holds');
-  // the airport override and its admin form stay
+  // the airport override stays; v24285 — its form is on the settings page
   assert.match(CORE, /fetch\(FIDS_API_BASE \+ '\/api\/airline-override\/' \+ ap/);
-  assert.match(MENU, /\/api\/airline-override\//);
+  assert.doesNotMatch(MENU, /\/api\/airline-override\//);
+  assert.match(read('settings-site', 'public', 'settings.js'), /\/api\/airline-override\//);
 });
 
 test('Media source and js/media-base.js are gone: every logo loads from this site', () => {
@@ -160,48 +160,31 @@ test('Logo Position: Default is gone, and since v24267 Left and Right with it', 
 
 // ── The console ───────────────────────────────────────────────────────────
 
-test('the gear, the Display, Search and Operations tabs and the LIVE / DEMO word are gone from the console', () => {
+test('the gear, the LIVE / DEMO word and the whole console are gone; Board and Search are the sections left', () => {
   nowhere(/menuTrigger|menu-trigger/, 'the gear is gone');
   nowhere(/menuBadge|menuModeLabel|menuDot|sm-header-badge|sm-status-dot/, 'the LIVE / DEMO word is gone');
   const html = noComments(MENU_HTML);
-  assert.doesNotMatch(html, /data-tab="(display|search|settings)"/, 'no tab without a page of its own');
   assert.doesNotMatch(html, />DEMO</);
-  assert.doesNotMatch(MENU_CSS, /\.sm-tab\[data-tab="(display|search|settings|design)"\]/, 'no icon for a tab that is gone');
-  // the tabs left all have a page, and the console opens on Customize
-  const tabs = [...html.matchAll(/<button class="sm-tab[^"]*" data-tab="([a-z]+)"/g)].map((m) => m[1]);
-  // v24250 — Users is a link to People on the settings page, not a tab;
-  // v24260 — Media is a link to Media there, and the tab that kept its name in
-  // the code is Stock pictures
-  assert.deepEqual(tabs, ['customize', 'airport', 'media']);
-  for (const t of tabs) assert.match(html, new RegExp('<div id="smTab_' + t + '" class="sm-tab-content'), t + ' has its page');
-  assert.doesNotMatch(html, /id="smTab_users"|data-tab="users"/, 'no Users page');
-  assert.match(html, /<a class="sm-tab sm-tab-admin" id="smUsersMoved" data-operator href="https:\/\/settings\.orionconnected\.com\/#people"/, 'the rail links to People');
-  assert.match(html, /<button class="sm-tab active" data-tab="customize"/);
-  assert.match(html, /<div id="smTab_customize" class="sm-tab-content active" data-operator>/);
-  // the Board and Search sections a visitor meets in the bar are still there, unmarked active
+  // v24285 — no tab, no rail, no console: the two sections the bar shows
+  assert.doesNotMatch(html, /class="sm-tab[ "]|data-tab=|id="overlayMenu"|sm-status|menuApLabel|menuDisplayLabel/);
+  assert.doesNotMatch(MENU_CSS, /\.sm-tab\[data-tab=/, 'no icon for a tab that is gone');
+  assert.deepEqual([...html.matchAll(/<div id="(smTab_\w+)" class="sm-tab-content/g)].map((m) => m[1]), ['smTab_display', 'smTab_search']);
   assert.match(html, /<div id="smTab_display" class="sm-tab-content mbar-visitor">/);
   assert.match(html, /<div id="smTab_search" class="sm-tab-content mbar-visitor">/);
-  assert.doesNotMatch(noComments(BAR), /\.sm-tab\[data-tab=/, 'the bar hides no console tab any more');
-  // nothing sends staff to a tab that is gone
-  for (const gone of ['display', 'search', 'settings']) nowhere(new RegExp("smSwitchTab\\('" + gone + "'\\)"), 'no switch to the ' + gone + ' tab');
-  assert.match(lift(MENU, '_menuSyncAdminTabs'), /window\.smSwitchTab\('customize'\)/, 'an admin tab left open goes back to Customize');
+  assert.doesNotMatch(noComments(BAR), /\.sm-tab\[data-tab=/, 'the bar hides no console tab');
+  nowhere(/smSwitchTab|openOverlayMenu|closeOverlayMenu/, 'nothing opens the console or a tab of it');
   assert.doesNotMatch(html, /the Display tab|the Search tab|the Operations tab/);
-  assert.match(html, /Switch airport with Picker, or with Display in the menu bar, to configure a different one\./);
-  // the screen and airport words of the status strip stay, staff only
-  assert.match(html, /<div class="sm-status" data-operator>\s*<div>AP: <span id="menuApLabel"/);
-  assert.match(html, /id="menuDisplayLabel"/);
-  // the console still opens (narrow screens) from Options, on Customize
-  assert.match(BAR, /window\.openOverlayMenu\(\);\s*if \(typeof window\.smSwitchTab === 'function'\) \{ try \{ window\.smSwitchTab\('customize'\); \}/);
 });
 
-test('the hidden LOAD LIVE and DEMO buttons are gone from the boards; Refresh live data stays', () => {
+test('the hidden LOAD LIVE and DEMO buttons are gone from the boards, and v24285 Refresh live data too', () => {
   for (const f of BOARDS) {
     const h = read('fids-current', f);
     assert.doesNotMatch(h, /LOAD LIVE|onclick="loadDemo\(\)"|btn-demo/, f);
     assert.match(h, /<div id="apPanel" class="ap-panel hidden" data-operator>/, f + ' keeps its airport panel');
   }
   nowhere(/\.btn-demo\b/, 'no style for a button that is gone');
-  assert.match(BAR, /link\(gOps\.panel, 'Refresh live data', function \(\) \{ if \(typeof window\.fetchLive === 'function'\) window\.fetchLive\(\); \}\);/);
+  // the boards read their feed on their own clock; a press did nothing a TV needs
+  assert.doesNotMatch(BAR, /Refresh live data/);
 });
 
 test('the old airline logo size of one browser is gone, with its replay at load', () => {
@@ -234,21 +217,12 @@ test('the boards no longer download the old media document at start; the media l
   assert.match(WORKER, /path === "\/api\/media-config" && request\.method === "GET"/);
 });
 
-test('"Reset all to airport default" is named for what it does, and changes nothing for the airport', () => {
+test('"Reset all to airport default" and the Clear that followed it are gone: nothing on a board reads what they cleared', () => {
   const html = noComments(MENU_HTML);
-  assert.doesNotMatch(html, /Reset all to airport default/);
-  const at = html.indexOf('>Clear what this screen keeps for itself</button>');
-  assert.ok(at > 0, 'the button says what it does');
-  assert.match(html.slice(html.lastIndexOf('<button', at), at), /onclick="cuResetAll\(\)"/);
-  // in Customize, which is for signed-in staff (data-operator): the staff menu is English
-  const cu = html.indexOf('<div id="smTab_customize"');
-  assert.ok(cu > 0 && cu < at && at < html.indexOf('<div id="smTab_airport"'), 'inside Customize');
-  const body = lift(MENU, 'cuResetAll');
-  assert.match(body, /localStorage\.removeItem\(_cuStorageKey\(\)\)/, 'it clears the copy of this browser');
-  // (v24234 — this browser keeps no night look of its own any more: the airport has it)
-  assert.doesNotMatch(body, /_cuSaveDayNight/);
-  assert.match(body, /var bagKey = 'fids_bag_size_' \+ _acCurrentCode\(\);/, 'and the row size of a baggage screen an older menu kept');
-  assert.doesNotMatch(body, /_cuCloudPush|_acFetch|fetch\(|airport-config/, 'and sends nothing to the airport');
+  assert.doesNotMatch(html, /Reset all to airport default|Clear what this screen keeps for itself|cuResetAll/);
+  assert.doesNotMatch(noComments(MENU), /function cuResetAll\(/);
+  // what it cleared: the copy of this browser and the row size of a baggage screen; v24285 — read by no board
+  assert.doesNotMatch(noComments(CORE), /'fids_customize_'|'fids_bag_size_'/);
 });
 
 // ── Fonts: only the approved fonts ────────────────────────────────────────

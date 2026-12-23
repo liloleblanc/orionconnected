@@ -188,7 +188,7 @@ test('each value is checked: anything else is a 400, and nothing is kept', async
   const page = settingsLists();
   assert.deepEqual(page.SCREEN_LANGS.map((l) => l.value), BS.LANGS.slice());
   assert.deepEqual(page.SCREEN_VIEWS.map((v) => v.value), ['', 'dep', 'arr']);
-  assert.deepEqual(page.SCREEN_TURNS.map((v) => v.value), ['', 'up', '90', '270']);
+  assert.deepEqual(page.SCREEN_TURNS.map((v) => v.value), ['up', '90', '270'], 'no turn is the tick box left off');
   assert.deepEqual(page.SCREEN_BLOCKS.map((v) => v.value), ['aircraft', 'media', 'map']);
   assert.deepEqual(JSON.parse(/const SCREEN_TURNS = (\[[^\]]*\]);/.exec(WORKER)[1]), ['up', '90', '270']);
   assert.deepEqual(JSON.parse(/const SCREEN_BLOCKS = (\[[^\]]*\]);/.exec(WORKER)[1]), ['aircraft', 'media', 'map']);
@@ -506,37 +506,32 @@ test('a turned gate reads its boxes, stylesheets and media checks as on a tall s
   assert.match(over, /html\.fids-rot270 body\.fids-feed-notice-fixed-on #baggageView \{\s*height: calc\(100vw - var\(--ffn-h, 46px\)\) !important;/);
 });
 
-/** gids-layout.js on a stubbed window. */
+/** gids-layout.js on a stubbed window, with what this browser may still hold for the old menu. */
 function blocks(choice, keptHere) {
-  const win = {
-    fidsScreenChoices: { blocks: () => choice },
-    fidsDeviceValue: () => keptHere || null, fidsCanEdit: () => true, fidsDeviceMark() {},
-    saved: null
+  const win = { fidsScreenChoices: { blocks: () => choice } };
+  const localStorage = {
+    getItem: (k) => (k === 'fids_gids_blocks' ? keptHere || null : null),
+    setItem() { throw new Error('the blocks write nothing to this browser'); }, removeItem() {}
   };
-  const localStorage = { setItem: (k, v) => { win.saved = v; }, removeItem() {} };
   new Function('window', 'localStorage', BLOCKS)(win, localStorage);
   return win;
 }
 
-test('a gate TV leaves out the blocks its line leaves out, in the order this browser keeps', () => {
+// v24285 — the blocks the old menu kept in one browser (fids_gids_blocks) are
+// read by no board: the line of the TV, else the usual three in their order.
+test('a gate TV leaves out the blocks its line leaves out, in the order of its line, else the usual order; what this browser kept is not read', () => {
   const parts = { aircraft: 'A', media: 'M', map: 'P' };
   assert.equal(blocks(null).GIDSBlocks.assemble(parts), 'AMP');
-  const off = blocks({ aircraft: true, media: true, map: false });
-  assert.equal(off.GIDSBlocks.assemble(parts), 'AM');
-  assert.equal(off.GIDSBlocks.fromScreen(), true);
+  assert.equal(blocks({ aircraft: true, media: true, map: false }).GIDSBlocks.assemble(parts), 'AM');
   const order = JSON.stringify({ order: ['map', 'media', 'aircraft'], enabled: { aircraft: true, media: false, map: true } });
-  assert.equal(blocks(null, order).GIDSBlocks.assemble(parts), 'PA', 'the old menu, as before');
-  assert.equal(blocks({ aircraft: true, media: true, map: false }, order).GIDSBlocks.assemble(parts), 'MA', 'the line over the old menu, its order kept');
+  assert.equal(blocks(null, order).GIDSBlocks.assemble(parts), 'AMP', 'the copy of the old menu: not read');
+  assert.equal(blocks({ aircraft: true, media: true, map: false }, order).GIDSBlocks.assemble(parts), 'AM', 'the line, in the usual order');
+  assert.equal(blocks({ aircraft: true, media: true, map: true, order: ['map', 'media', 'aircraft'] }, order).GIDSBlocks.assemble(parts), 'PMA', 'the order of the line');
   assert.equal(blocks({ aircraft: false, media: false, map: false }).GIDSBlocks.assemble(parts), 'AMP', 'never an empty gate');
-  // a save from the old menu keeps what this browser had, not the line's
-  const w = blocks({ aircraft: false, media: true, map: true }, order);
-  w.GIDSBlocks.set({ order: ['aircraft', 'media', 'map'] });
-  assert.deepEqual(JSON.parse(w.saved).enabled, { aircraft: true, media: false, map: true });
-  // and the old menu says where they are set, with its tick boxes switched off
-  const from = MENU.indexOf('(function _cuGidsBlocksUI()');
-  const ui = MENU.slice(from, MENU.indexOf('\n})();', from));
-  assert.match(ui, /fromScreen\(\)[\s\S]*its gate blocks are set on its line there[\s\S]*listed \? ' disabled' : ''/);
-  assert.match(ui, /cuToggleGidsBlock = function \(name\) \{\s*if \(!window\.GIDSBlocks\) return;\s*if \(typeof window\.GIDSBlocks\.fromScreen === 'function' && window\.GIDSBlocks\.fromScreen\(\)\) return;/);
+  // nothing of the old menu is left to write them
+  const w = blocks(null).GIDSBlocks;
+  for (const k of ['set', 'reset', 'fromScreen', 'orderFromScreen']) assert.equal(w[k], undefined, k);
+  assert.doesNotMatch(MENU, /_cuGidsBlocksUI|cuToggleGidsBlock|cuMoveGidsBlock/);
 });
 
 /** _fidsScreenChoicesTake, run with the real helper of a TV that started with `start`. */
@@ -848,120 +843,126 @@ async function settings(who, list) {
   return ui;
 }
 
-test('Screens list: a gate TV\'s choices open under its line, and Save sends them with the screen as it is', async () => {
+// v24285 — ONE WINDOW FOR A TV: Change opens its name, kind, gate or belt and
+// every choice of its own, with one Save. Cancel, the X and Esc ask before
+// picks not saved are thrown away.
+test('Screens list: one Change window for a gate TV, and its one Save sends the choices with the screen as it is', async () => {
   const ui = await settings('admin');
-  assert.ok(!ui.has('choices-area-GATE44'), 'closed at first');
-  assert.equal(ui.$('choices-GATE44').getAttribute('aria-expanded'), 'false');
-  ui.click('choices-GATE44');
-  assert.equal(ui.$('choices-GATE44').getAttribute('aria-expanded'), 'true');
-  assert.ok(ui.has('choices-area-GATE44'));
+  assert.ok(!ui.has('choices-GATE44') && !ui.has('langs-main-GATE44'), 'one button per TV: Change');
+  ui.click('change-GATE44');
   assert.ok(!ui.has('view-GATE44-0'), 'a gate TV has no departures or arrivals choice');
-  assert.ok(!ui.has('belt-GATE44'), 'nor a belt');
-  assert.ok(!ui.has('save-choices-GATE44'), 'nothing to save before a pick');
-  assert.ok(ui.$('langs-second-GATE44').disabled, 'no second language before a main one: a pick there would do nothing');
-  assert.match(ui.text('choices-area-GATE44'), /For this TV only\. It takes them within 2 minutes\./);
-  assert.doesNotMatch(ui.text('choices-area-GATE44'), /about a minute/, 'one waiting time in the area, the same as the save line');
+  assert.ok(!ui.has('belt-GATE44') && !ui.has('flights-GATE44'), 'nor a belt, nor which flights');
+  assert.ok(!ui.has('langs-second-GATE44'), 'no second language before a main one: a pick there would do nothing');
+  assert.ok(!ui.has('turn-GATE44-0'), 'the turns open after a yes to "TV hung on its side?"');
+  assert.match(ui.text('layers'), /Top of the list = left of the screen\./);
+  assert.match(ui.text('layers'), /Shown when no flight is at the gate\./);
   ui.pick('langs-main-GATE44', 'de');
-  assert.ok(ui.$('langs-second-GATE44').disabled === false, 'a main language opens the second list');
+  assert.ok(ui.has('langs-second-GATE44'), 'a main language opens the second list');
   ui.pick('langs-second-GATE44', 'en');
-  ui.choose('turned-GATE44-2');
+  ui.choose('turned-GATE44');
+  assert.ok(ui.has('turn-GATE44-2') && !ui.has('turn-GATE44-3'), 'three turns: upright, right and left');
+  ui.choose('turn-GATE44-1');
   ui.tick('block-map-GATE44', false);
   assert.deepEqual(ui.writes(), [], 'nothing is sent before Save');
-  ui.click('save-choices-GATE44');
-  assert.equal(await ui.line('choices-GATE44', /^Saved/), 'Saved for screen ' + NASTY + ' (GATE44). The TV changes within 2 minutes.');
+  ui.click('save-screen');
+  assert.equal(await ui.line('screens', /^Saved/), 'Saved for screen ' + NASTY + ' (GATE44). The TV changes within 2 minutes.');
   assert.deepEqual(ui.writes().map((w) => [w.method, w.path, w.body]), [['PUT', '/api/screens/GATE44',
     { name: NASTY, airport: 'YQM', board: 'gids', gate: '4', belt: '', choices: { langs: ['de', 'en'], turned: '90', blocks: { aircraft: true, media: true, map: false } } }]]);
   const g = ui.screen('GATE44');
   assert.deepEqual([g.name, g.airport, g.board, g.gate], [NASTY, 'YQM', 'gids', '4'], 'name, airport and gate as they were');
   assert.deepEqual(ui.screen('GATE44').choices, { langs: ['de', 'en'], turned: '90', blocks: { aircraft: true, media: true, map: false } });
   assert.equal(ui.text('own-GATE44'), 'Own choices: In German and English. Turned right. Without the map and weather.');
-  assert.ok(!ui.has('save-choices-GATE44'), 'saved: nothing left to save');
+  assert.ok(!ui.has('save-screen'), 'saved: the window closes');
   assert.equal(ui.screen('HALL22').choices.langs.join(), 'fr,en', 'the other TVs are untouched');
 });
 
-test('Screens list: a departures TV shows arrivals only, a baggage TV one belt; Undo and the checks send nothing', async () => {
+test('Screens list: a departures TV shows arrivals only, a baggage TV one belt; Cancel and the checks send nothing', async () => {
   const ui = await settings('admin');
   assert.equal(ui.text('own-HALL22'), 'Own choices: In French and English.');
-  ui.click('choices-HALL22');
+  ui.click('change-HALL22');
   assert.equal(ui.$('langs-main-HALL22').value, 'fr');
   ui.choose('view-HALL22-2');
-  ui.click('save-choices-HALL22');
-  await ui.line('choices-HALL22', /^Saved for screen Hall \(HALL22\)/);
+  ui.click('save-screen');
+  await ui.line('screens', /^Saved for screen Hall \(HALL22\)/);
   assert.deepEqual(ui.screen('HALL22').choices, { langs: ['fr', 'en'], view: 'arr' });
   // back to the airport's languages: the main one emptied takes the second with it
+  ui.click('change-HALL22');
   ui.pick('langs-main-HALL22', '');
-  ui.click('save-choices-HALL22');
+  assert.ok(!ui.has('langs-second-HALL22'));
+  ui.click('save-screen');
   await ui.until(() => !(ui.screen('HALL22').choices || {}).langs, 'the languages cleared');
   assert.deepEqual(ui.screen('HALL22').choices, { view: 'arr' });
   // the baggage TV: a belt that is not one is refused here
-  ui.click('choices-BAGS22');
+  ui.click('change-BAGS22');
   assert.ok(!ui.has('block-map-BAGS22') && !ui.has('view-BAGS22-0'));
-  assert.match(ui.text('choices-area-BAGS22'), /Like 2, 4A or 1-4\. Left empty, the TV keeps a belt its address names, or picks one by itself\./);
+  assert.match(ui.text('layers'), /Like 2, 4A or 1-4\. Left empty, the TV picks one by itself\./);
   ui.type('belt-BAGS22', 'belt three');
   const before = ui.writes().length;
-  ui.click('save-choices-BAGS22');
-  assert.equal(ui.text('line-choices-BAGS22'), 'A belt looks like 2, 4A or 1-4.');
+  ui.click('save-screen');
+  assert.equal(ui.text('line-screen'), 'A belt looks like 2, 4A or 1-4.');
   assert.equal(ui.writes().length, before, 'nothing sent');
   ui.type('belt-BAGS22', '3');
-  ui.click('save-choices-BAGS22');
-  await ui.line('choices-BAGS22', /^Saved/);
+  ui.click('save-screen');
+  await ui.line('screens', /^Saved for screen Belts/);
   assert.equal(ui.screen('BAGS22').belt, '3');
   assert.match(ui.words(), /Baggage, belt 3\./);
-  // Undo puts the line back as it is kept, and sends nothing
-  ui.click('choices-GATE44');
-  ui.choose('turned-GATE44-1');
+  // Cancel asks first, then throws the picks away and sends nothing
+  ui.click('change-GATE44');
+  ui.choose('turned-GATE44'); ui.choose('turn-GATE44-0');
   const n = ui.writes().length;
-  ui.click('undo-choices-GATE44');
+  ui.click('cancel-screen');
+  assert.match(ui.text('layers'), /Close without saving\?/);
+  ui.click('answer-yes');
   assert.equal(ui.writes().length, n);
-  assert.ok(!ui.has('save-choices-GATE44'));
+  assert.ok(!ui.has('save-screen') && !ui.has('answer-yes'));
   // all three gate blocks off is not a gate screen
+  ui.click('change-GATE44');
   ui.tick('block-aircraft-GATE44', false); ui.tick('block-media-GATE44', false); ui.tick('block-map-GATE44', false);
-  ui.click('save-choices-GATE44');
-  assert.match(ui.text('line-choices-GATE44'), /^Keep at least one block on/);
+  ui.click('save-screen');
+  assert.match(ui.text('line-screen'), /^Keep at least one block on/);
   assert.equal(ui.writes().length, n);
 });
 
-test('Screens list: a Manager changes the choices of their airport; what is not theirs is read only; a User has no list', async () => {
+test('Screens list: a Manager changes the TVs of their airport; one that is not theirs is look only; a User has no list', async () => {
   const ui = await settings('yqm.manager');
-  ui.click('choices-GATE44');
-  ui.choose('turned-GATE44-1');
-  ui.click('save-choices-GATE44');
-  await ui.line('choices-GATE44', /^Saved/);
+  ui.click('change-GATE44');
+  ui.choose('turned-GATE44'); ui.choose('turn-GATE44-0');
+  ui.click('save-screen');
+  await ui.line('screens', /^Saved/);
   assert.deepEqual(ui.screen('GATE44').choices, { turned: 'up' });
   // a list holding a TV of another airport (the server sends a Manager none):
-  // its choices are shown, switched off, and say who can change them
+  // its window is switched off, and says who can change it
   const all = JSON.parse(ui.kv.m.get('screens'));
   const ro = await settings('yqm.manager', all);
-  ro.click('choices-HFX222');
-  assert.ok(ro.$('langs-main-HFX222').disabled && ro.$('langs-second-HFX222').disabled);
-  assert.ok(ro.$('turned-HFX222-2').disabled && ro.$('block-map-HFX222').disabled);
-  assert.ok(!ro.has('save-choices-HFX222') && !ro.has('change-HFX222') && !ro.has('remove-HFX222'));
-  assert.match(ro.text('choices-area-HFX222'), /You can look here, but not change them: only an Admin, or a Manager of [^(]*\(YHZ\), can\./);
+  assert.equal(ro.text('change-HFX222'), 'See');
+  ro.click('change-HFX222');
+  assert.ok(ro.$('langs-main-HFX222').disabled && ro.$('turned-HFX222').disabled);
+  assert.ok(ro.$('turn-HFX222-1').checked && ro.$('turn-HFX222-1').disabled && ro.$('block-map-HFX222').disabled);
+  assert.ok(!ro.has('save-screen') && !ro.has('remove-HFX222'));
+  assert.match(ro.text('layers'), /Look only\. An Admin or a Manager of this airport can change this\./);
   assert.equal(ro.text('own-HFX222'), 'Own choices: Turned right.');
-  // a User: the list is not theirs to see, and is not asked for
+  // a User: the list is not theirs to see, is not in the side column, and is not asked for
   const user = await settings('lobby');
   assert.ok(!user.sent.some((s) => s.path === '/api/screens'));
-  assert.match(user.words(), /Only an Admin, or a Manager of an airport, can see the list of screens\./);
+  assert.ok(!user.has('nav-screens'));
+  assert.match(user.words(), /Look only\. An Admin or a Manager of this airport can change this\./);
 });
 
-test('Screens list: the choices fit a phone 390 px wide', () => {
-  // under 800 px the line wraps and the area takes the whole width; under
-  // 480 px the two language lists stack and the area pads less
+test('Screens list: the window of a TV fits a phone 390 px wide', () => {
+  // the list line wraps; in the window, the two language lists stack under
+  // 560 px and every pair under 480 px
   const block = (q) => { const at = CSS.indexOf(q); assert.ok(at >= 0, q); return CSS.slice(at, CSS.indexOf('\n}', at)); };
   assert.match(CSS, /\.rows\.screens > li \{ flex-wrap: wrap; \}/);
-  assert.match(CSS, /\.choices \{ flex: 1 1 100%; min-width: 0;/);
-  assert.match(block('@media (max-width: 800px)'), /\.choices \{ margin-left: 0; \}/);
-  assert.match(block('@media (max-width: 800px)'), /\.segment \{ min-height: 46px; flex: 1 1 auto; \}/);
-  const phone = block('@media (max-width: 480px)');
-  assert.match(phone, /\.choices \.pair \{ grid-template-columns: minmax\(0, 1fr\); \}/);
-  assert.match(phone, /\.choices \{ padding: 2px 12px 14px; \}/);
-  // nothing in the area is wider than a phone leaves it: 390 less the page
-  // (16 + 16), the card (16 + 16) and the area (12 + 12 and its borders, 5)
-  const room = 390 - 32 - 32 - 24 - 5;
-  const fixed = [...CSS.matchAll(/\.(?:choices|field\.short|ticks)[^{]*\{([^}]*)\}/g)].flatMap((m) => [...m[1].matchAll(/(?:^|;)\s*(?:width|min-width|minmax\()\s*:?\s*(\d+)px/g)].map((x) => +x[1]));
-  assert.ok(fixed.every((px) => px <= room), 'fixed widths ' + fixed.join(', ') + ' within ' + room);
+  assert.doesNotMatch(CSS, /\.choices\b/, 'the area under a line is gone with it');
+  assert.match(block('@media (max-width: 560px)'), /\.panel \.pair \{ grid-template-columns: minmax\(0, 1fr\); \}/);
+  assert.match(block('@media (max-width: 480px)'), /\.pair \{ grid-template-columns: minmax\(0, 1fr\); \}/);
+  // nothing in the window is wider than a phone leaves it: 390 less the shade
+  // (12 + 12), the window (22 + 22) and its borders (2)
+  const room = 390 - 24 - 44 - 2;
   assert.match(CSS, /\.ticks \{ display: grid; grid-template-columns: repeat\(auto-fill, minmax\(230px, 1fr\)\);/);
   assert.ok(230 <= room, 'a gate block tick box fits');
+  const fixed = [...CSS.matchAll(/\.(?:panel|field\.short|ticks)[^{]*\{([^}]*)\}/g)].flatMap((m) => [...m[1].matchAll(/(?:^|;)\s*(?:min-width)\s*:\s*(\d+)px/g)].map((x) => +x[1]));
+  assert.ok(fixed.every((px) => px <= room), 'fixed widths ' + fixed.join(', ') + ' within ' + room);
 });
 
 test('the first moment of a TV with a design is already in the languages of the design, when its kept copy has them', () => {

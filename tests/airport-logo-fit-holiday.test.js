@@ -205,7 +205,8 @@ test('the old menu sends no airport logo; a pick from the library on the setting
   }
   assert.doesNotMatch(MENU, /logo\s*:\s*\{\s*url/, 'no logo record is built in the old menu');
   assert.doesNotMatch(MENU_HTML, /id="acLogo|acPickLogoFromLibrary|acRemoveLogo/, 'no airport logo card in the Airport tab');
-  assert.match(MENU_HTML, /settings\.orionconnected\.com\/#airport/, 'the Airport tab says where the logo went');
+  // v24285 — and the Airport tab that said where it went is gone with the old menu
+  assert.doesNotMatch(MENU_HTML, /id="smTab_airport"/, 'no Airport tab: the settings page, Airport, has the logo');
   // the settings page: the old logo is read first and kept, but for its file
   const at = SETTINGS.indexOf('function pickedLogo(code, item)');
   assert.ok(at >= 0, 'pickedLogo on the settings page');

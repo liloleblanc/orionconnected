@@ -81,7 +81,7 @@ const Auth = (() => {
       localStorage.setItem(TOKEN_KEY, jwt);
       localStorage.setItem(USER_KEY, JSON.stringify(user));
       // sessionStorage is kept as a MIRROR, deliberately. Thirteen places
-      // across fids-core.js, menu.js and editor-roles.js read the token
+      // across fids-core.js and menu.js read the token
       // straight out of sessionStorage rather than going through Auth.
       // Rewriting all thirteen is how one gets missed and admin saves break, so
       // both are written and the mirror is rehydrated on load. If those readers

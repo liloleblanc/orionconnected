@@ -572,10 +572,18 @@
  *           v24246, with `order` (the three, left to right) when the line
  *           has one, the usual order too (it outranks the browser order)
  *   bg      v24246 — { mode: photo | airline | custom, pics }: the background
- *           of a gate screen (gids), pics the library pictures of custom
+ *           of a gate screen (gids), pics the library pictures of custom.
+ *           v24285: airline is read as photo (it drew nothing at an empty gate)
  *   bagSize v24246 — small, medium or large: the rows of a baggage board
  *           (bids). Not offered by the settings page yet: the belt sign of
  *           today does not follow a size.
+ *   flights v24285 — which flights a departures and arrivals board (fids)
+ *           shows: { terminal }, { airline } or { region } (dom, trans,
+ *           intl, dom,trans), read as fids-core.js reads ?terminal=,
+ *           ?airline= and ?region= in the address, which win
+ *
+ * An air traffic TV (traffic.html, v24285) follows how it stands (turned)
+ * and nothing else.
  *
  * Some of them decide the page before anything is drawn (a turned screen is
  * laid out in the head, before layout), so the last choices read are kept in
@@ -606,6 +614,9 @@
   var BG_PIC = /^[A-Za-z0-9-]{1,64}$/;
   var BG_PICS_MAX = 12;
   var BAG_SIZES = ['small', 'medium', 'large'];
+  var REGIONS = ['dom', 'trans', 'intl', 'dom,trans'];
+  var TERMINAL = /^[A-Z0-9]{1,3}$/;
+  var AIRLINE = /^[A-Z0-9]{2,3}$/;
 
   function query() {
     try { return new URLSearchParams(window.location.search); } catch (e) { return null; }
@@ -620,10 +631,10 @@
     var v = q ? (q.get('screen') || '') : '';
     return REGISTRY_ID.test(v) ? v : '';
   }
-  /** fids, gids or bids: the board this page is. */
+  /** fids, gids, bids or traffic (v24285): the board this page is. */
   function boardPage() {
     try {
-      var m = /^\/(fids|gids|bids)(\.html)?\/?$/.exec(String(window.location.pathname || ''));
+      var m = /^\/(fids|gids|bids|traffic)(\.html)?\/?$/.exec(String(window.location.pathname || ''));
       return m ? m[1] : '';
     } catch (e) { return ''; }
   }
@@ -667,7 +678,9 @@
     }
     // v24246 — the background of a gate TV; custom needs its pictures
     if (c.bg && typeof c.bg === 'object' && BG_MODES.indexOf(c.bg.mode) !== -1) {
-      if (c.bg.mode !== 'custom') out.bg = { mode: c.bg.mode };
+      // v24285 - airline scenes drew a plain dark background at a gate with
+      // no flight: a TV that still has them on its line shows the city photo
+      if (c.bg.mode !== 'custom') out.bg = { mode: c.bg.mode === 'airline' ? 'photo' : c.bg.mode };
       else if (Array.isArray(c.bg.pics)) {
         var pics = [];
         for (var q = 0; q < c.bg.pics.length && pics.length < BG_PICS_MAX; q++) {
@@ -678,6 +691,15 @@
       }
     }
     if (BAG_SIZES.indexOf(c.bagSize) !== -1) out.bagSize = c.bagSize;
+    // v24285 — one terminal, one airline or one kind of flight
+    if (c.flights && typeof c.flights === 'object' && !Array.isArray(c.flights)) {
+      var f = c.flights;
+      var t = typeof f.terminal === 'string' ? f.terminal.toUpperCase() : '';
+      var a = typeof f.airline === 'string' ? f.airline.toUpperCase() : '';
+      if (TERMINAL.test(t)) out.flights = { terminal: t };
+      else if (AIRLINE.test(a)) out.flights = { airline: a };
+      else if (REGIONS.indexOf(f.region) !== -1) out.flights = { region: f.region };
+    }
     return out;
   }
   /** The choices kept in this browser for this TV. */
@@ -698,6 +720,7 @@
     var m = q.get('mode');
     if (m === 'dep' || m === 'arr') out.view = true;
     if (q.get('rot') || q.get('orient')) out.turned = true;
+    if (q.get('terminal') || q.get('term') || q.get('airline') || q.get('al') || q.get('region')) out.flights = true;
     return out;
   }
   /** What this page follows of `choices` (the kept ones when none are given):
@@ -705,12 +728,18 @@
   function effective(choices) {
     var c = choices ? clean(choices) : stored(), pin = pinned(), page = boardPage(), out = {};
     if (!page) return out;
+    // v24285 — the planes map of an air traffic TV follows how it stands only
+    if (page === 'traffic') {
+      if (c.turned && !pin.turned) out.turned = c.turned;
+      return out;
+    }
     if (c.langs && !pin.langs) out.langs = c.langs;
     if (c.view && !pin.view && page === 'fids') out.view = c.view;
     if (c.turned && !pin.turned) out.turned = c.turned;
     if (c.blocks && page === 'gids') out.blocks = c.blocks;
     if (c.bg && page === 'gids') out.bg = c.bg;
     if (c.bagSize && page === 'bids') out.bagSize = c.bagSize;
+    if (c.flights && !pin.flights && page === 'fids') out.flights = c.flights;
     return out;
   }
   // What this page follows from the moment it starts; a change reloads it.
@@ -759,7 +788,14 @@
         return g;
       },
       /** v24246 — small, medium, large, or '' (as the TV has it). */
-      bagSize: function () { return atStart.bagSize || ''; }
+      bagSize: function () { return atStart.bagSize || ''; },
+      /** v24285 — { terminal }, { airline } or { region }, or null (all flights). */
+      flights: function () {
+        if (!atStart.flights) return null;
+        var f = {};
+        for (var k in atStart.flights) f[k] = atStart.flights[k];
+        return f;
+      }
     };
   } catch (e) {}
 })();

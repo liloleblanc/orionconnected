@@ -35,11 +35,11 @@
   // v24280 — how the rows get their colours: colours.js, loaded before this file
   var COLOURS = root.SETTINGS_COLOURS;
 
-  // The old staff menu lives on the boards. While settings move here, staff
-  // open it from this page on a departures board of the airport picked, with
-  // login in the address: the board opens its own sign-in box (the sign-in of
-  // this page does not carry over to the boards).
-  function oldMenuAddress(code) { return BOARDS + 'fids?ap=' + encodeURIComponent(code) + '&login'; }
+  // v24285 — what only a board does: a gate corrected by hand and test
+  // flights, on a gate screen of the airport picked. With login in the
+  // address the board opens its own sign-in box (the sign-in of this page
+  // does not carry over to the boards).
+  function gateDeskAddress(code) { return BOARDS + 'gids?ap=' + encodeURIComponent(code) + '&login'; }
 
   var SESSION_KEY = 'settings_session';
   var AIRPORT_KEY = 'settings_airport';
@@ -141,8 +141,8 @@
   ];
   var HOME_AIRPORT = 'YQM';
 
-  // Orlando draws its own bottom of the board whatever is chosen (fids-earth.js).
-  var OWN_FLOOR = { MCO: true };
+  // v24285 — Orlando has the bottom card too: the live Earth is drawn over its
+  // own picture there as everywhere (fids-earth.js), and Classic switches it off.
 
   // The looks the boards accept (_ALLOWED_THEMES, fids-core.js). `paint` is
   // what flight-display.css and display-overrides.css give each one. Since
@@ -171,32 +171,32 @@
   // BULK_FONT_KEYS in the server; the families are _fontStacks in fids-core.js.
   var FONTS = [
     { group: 'Bricolage Grotesque', items: [
-      { value: 'bricolage', label: 'Bricolage Grotesque (the usual)', family: "'Bricolage Grotesque'" },
-      { value: 'bricolage-semicond', label: 'Bricolage, a little narrower', family: "'Bricolage Grotesque SemiCond'" },
-      { value: 'bricolage-cond', label: 'Bricolage, narrow', family: "'Bricolage Grotesque Cond'" }] },
+      { value: 'bricolage', label: 'Bricolage Grotesque (the usual)', step: 'The usual width', family: "'Bricolage Grotesque'" },
+      { value: 'bricolage-semicond', label: 'Bricolage, a little narrower', step: 'A little narrower', family: "'Bricolage Grotesque SemiCond'" },
+      { value: 'bricolage-cond', label: 'Bricolage, narrow', step: 'Narrow', family: "'Bricolage Grotesque Cond'" }] },
     { group: 'Possibility', items: [
       { value: 'possibility', label: 'Possibility', family: "'Bricolage Grotesque'", notDrawn: true }] },
     { group: 'AC Nord Display', items: [
-      { value: 'ac-nord-display', label: 'AC Nord Display', family: "'AC Nord Display'" },
-      { value: 'ac-nord-display-regular', label: 'AC Nord Display, regular', family: "'AC Nord Display Regular'" },
-      { value: 'ac-nord-display-medium', label: 'AC Nord Display, medium', family: "'AC Nord Display Medium'" },
-      { value: 'ac-nord-display-bold', label: 'AC Nord Display, bold', family: "'AC Nord Display Bold'" },
-      { value: 'ac-nord-display-heavy', label: 'AC Nord Display, heavy', family: "'AC Nord Display Heavy'" }] },
+      { value: 'ac-nord-display', label: 'AC Nord Display', step: 'The usual weights', family: "'AC Nord Display'" },
+      { value: 'ac-nord-display-regular', label: 'AC Nord Display, regular', step: 'Regular', family: "'AC Nord Display Regular'" },
+      { value: 'ac-nord-display-medium', label: 'AC Nord Display, medium', step: 'Medium', family: "'AC Nord Display Medium'" },
+      { value: 'ac-nord-display-bold', label: 'AC Nord Display, bold', step: 'Bold', family: "'AC Nord Display Bold'" },
+      { value: 'ac-nord-display-heavy', label: 'AC Nord Display, heavy', step: 'Heavy', family: "'AC Nord Display Heavy'" }] },
     { group: 'AC Nord Text', items: [
-      { value: 'ac-nord-text', label: 'AC Nord Text', family: "'AC Nord Text'" },
-      { value: 'ac-nord-text-light', label: 'AC Nord Text, light', family: "'AC Nord Text Light'" },
-      { value: 'ac-nord-text-regular', label: 'AC Nord Text, regular', family: "'AC Nord Text Regular'" },
-      { value: 'ac-nord-text-italic', label: 'AC Nord Text, italic', family: "'AC Nord Text Italic'" },
-      { value: 'ac-nord-text-medium', label: 'AC Nord Text, medium', family: "'AC Nord Text Medium'" },
-      { value: 'ac-nord-text-bold', label: 'AC Nord Text, bold', family: "'AC Nord Text Bold'" },
-      { value: 'ac-nord-text-heavy', label: 'AC Nord Text, heavy', family: "'AC Nord Text Heavy'" }] },
+      { value: 'ac-nord-text', label: 'AC Nord Text', step: 'The usual weights', family: "'AC Nord Text'" },
+      { value: 'ac-nord-text-light', label: 'AC Nord Text, light', step: 'Light', family: "'AC Nord Text Light'" },
+      { value: 'ac-nord-text-regular', label: 'AC Nord Text, regular', step: 'Regular', family: "'AC Nord Text Regular'" },
+      { value: 'ac-nord-text-italic', label: 'AC Nord Text, italic', step: 'Italic', family: "'AC Nord Text Italic'" },
+      { value: 'ac-nord-text-medium', label: 'AC Nord Text, medium', step: 'Medium', family: "'AC Nord Text Medium'" },
+      { value: 'ac-nord-text-bold', label: 'AC Nord Text, bold', step: 'Bold', family: "'AC Nord Text Bold'" },
+      { value: 'ac-nord-text-heavy', label: 'AC Nord Text, heavy', step: 'Heavy', family: "'AC Nord Text Heavy'" }] },
     { group: 'Cabinet Grotesk', items: [
-      { value: 'cabinet', label: 'Cabinet Grotesk', family: "'Cabinet Grotesk'" },
-      { value: 'cabinet-light', label: 'Cabinet Grotesk, light', family: "'Cabinet Grotesk Light'" },
-      { value: 'cabinet-medium', label: 'Cabinet Grotesk, medium', family: "'Cabinet Grotesk Medium'" },
-      { value: 'cabinet-bold', label: 'Cabinet Grotesk, bold', family: "'Cabinet Grotesk Bold'" },
-      { value: 'cabinet-extrabold', label: 'Cabinet Grotesk, extra bold', family: "'Cabinet Grotesk Extrabold'" },
-      { value: 'cabinet-black', label: 'Cabinet Grotesk, black', family: "'Cabinet Grotesk Black'" }] }
+      { value: 'cabinet', label: 'Cabinet Grotesk', step: 'The usual weights', family: "'Cabinet Grotesk'" },
+      { value: 'cabinet-light', label: 'Cabinet Grotesk, light', step: 'Light', family: "'Cabinet Grotesk Light'" },
+      { value: 'cabinet-medium', label: 'Cabinet Grotesk, medium', step: 'Medium', family: "'Cabinet Grotesk Medium'" },
+      { value: 'cabinet-bold', label: 'Cabinet Grotesk, bold', step: 'Bold', family: "'Cabinet Grotesk Bold'" },
+      { value: 'cabinet-extrabold', label: 'Cabinet Grotesk, extra bold', step: 'Extra bold', family: "'Cabinet Grotesk Extrabold'" },
+      { value: 'cabinet-black', label: 'Cabinet Grotesk, black', step: 'Black', family: "'Cabinet Grotesk Black'" }] }
   ];
   // `same`: other stored words for the same choice (nothing stored yet counts).
   var ROW_SIZES = [
@@ -282,7 +282,27 @@
     { value: 'fids', label: 'Departures and arrivals' },
     { value: 'gids', label: 'Gate' },
     { value: 'bids', label: 'Baggage' },
-    { value: 'checkin', label: 'Check-in' }   // v24278
+    { value: 'checkin', label: 'Check-in' },   // v24278
+    { value: 'traffic', label: 'Air traffic' }   // v24285: TRAFFIC_AIRPORTS only
+  ];
+  // v24285 — the airports with an air traffic screen (traffic.html): the same
+  // list as _TRAFFIC_AIRPORTS in fids-core.js and SCREEN_TRAFFIC_AIRPORTS in
+  // the server (tests/settings-moved-from-boards.test.js holds them equal).
+  var TRAFFIC_AIRPORTS = { YQM: true };
+  // v24285 — which flights a departures and arrivals TV shows (flights in
+  // screenChoicesOf, the worker; fidsScreenChoices.flights in host-airport.js):
+  // all, one terminal, one airline or one kind, as Show only on a board.
+  var SCREEN_FLIGHTS = [
+    { value: '', label: 'All flights' },
+    { value: 'terminal', label: 'One terminal' },
+    { value: 'airline', label: 'One airline' },
+    { value: 'region', label: 'One kind of flight' }
+  ];
+  var SCREEN_REGIONS = [
+    { value: 'dom', label: 'Domestic' },
+    { value: 'trans', label: 'Transborder' },
+    { value: 'intl', label: 'International' },
+    { value: 'dom,trans', label: 'Domestic and transborder' }
   ];
   // v24231 — what one TV can do differently from the others: the values the
   // server takes for a screen's own choices (screenChoicesOf in the worker),
@@ -326,9 +346,9 @@
     { value: 'dep', label: 'Departures only' },
     { value: 'arr', label: 'Arrivals only' }
   ];
+  // v24285 — no turn is the tick box under it left off
   var SCREEN_TURNS = [
-    { value: '', label: 'As the TV is set' },
-    { value: 'up', label: 'Upright, turned by the TV' },
+    { value: 'up', label: 'Upright' },
     { value: '90', label: 'Turned right' },
     { value: '270', label: 'Turned left' }
   ];
@@ -344,11 +364,12 @@
   // TV (bagSize), but this page offers none: the belt sign of today (bidsv3)
   // sizes its rows by the width of the list, not by a size, so the choice
   // would change nothing on the TV. It comes here once the belt sign follows
-  // a size.
+  // a size. v24285 — Airline scenes is offered no more: the board drew a
+  // plain dark background with it at an empty gate. A TV that has it saved
+  // is read as City photo, and saved so on its next save.
   var SCREEN_BGS = [
     { value: '', label: 'As the TV has it' },
     { value: 'photo', label: 'City photo' },
-    { value: 'airline', label: 'Airline scenes' },
     { value: 'custom', label: 'Pictures from the library' }
   ];
   var SCREEN_BG_PICS_MAX = 12;
@@ -363,9 +384,10 @@
     { value: 'airline-logo', label: 'Airline logos' },
     { value: 'background', label: 'Backgrounds' }
   ];
-  // What an upload can be for: each kind of the library (v24247). Ads and
-  // airport logos are used on this page; airline logos and backgrounds are
-  // picked in the old staff menu on a board. Pictures only, but for an ad.
+  // What an upload can be for: each kind of the library (v24247). All four
+  // are used on this page (v24285): an ad by airline, an airport logo under
+  // Airport, an airline logo in its own window, a background in Screens.
+  // Pictures only, but for an ad.
   var UPLOAD_KINDS = [
     { value: 'ads', label: 'A gate screen ad' },
     { value: 'airport-logo', label: 'An airport logo' },
@@ -375,8 +397,8 @@
   var UPLOADED_WORDS = {
     ads: 'Pick an airline above to play it.',
     'airport-logo': 'Pick it under Airport, Airport logo.',
-    'airline-logo': 'It can be picked in the old staff menu on a board.',
-    background: 'It can be picked in the old staff menu on a board.'
+    'airline-logo': 'Open it to pick the airline it stands for.',
+    background: 'Pick it in Screens, Change, Background.'
   };
   var LIMITS = { logo: 5, image: 25, video: 100, svg: 5 };   // megabytes, as the server has them
   // How one airline list of ads plays (mode in /api/media-assignments, read
@@ -402,13 +424,11 @@
     return /logo$/.test(kind) ? PICTURE_TYPES.concat([SVG_TYPE]) : PICTURE_TYPES.slice();
   }
   /** What a file for this kind may be, in a hint under its button. */
+  // v24285 — the kinds only: the file window greys out every other kind, and
+  // a file too big is told so with its size (fileProblem)
   function fileWords(kind) {
-    var most = kind === 'logo' ? LIMITS.logo : LIMITS.image;
-    if (kind === 'ads') return say('Pictures: PNG, JPEG, WebP or GIF, {most} MB at most. Videos: MP4 or WebM, {video} MB at most.', { most: most, video: LIMITS.video });
-    var plainSvg = ' ' + say('An SVG must be a plain drawing: no script, and no link to another file.');
-    if (/logo$/.test(kind) && most > LIMITS.svg) return say('A PNG, JPEG, WebP or GIF picture, {most} MB at most, or an SVG, {svg} MB at most.', { most: most, svg: LIMITS.svg }) + plainSvg;
-    if (/logo$/.test(kind)) return say('A PNG, JPEG, WebP, GIF or SVG picture, {most} MB at most.', { most: most }) + plainSvg;
-    return say('A PNG, JPEG, WebP or GIF picture, {most} MB at most.', { most: most });
+    if (kind === 'ads') return say('PNG, JPEG, WebP, GIF, MP4 or WebM.');
+    return say(/logo$/.test(kind) ? 'PNG, JPEG, WebP, GIF or SVG.' : 'PNG, JPEG, WebP or GIF.');
   }
 
   // Names for the ads list. A code that is not here is shown as a code.
@@ -429,6 +449,10 @@
     ['UA', 'United'], ['VS', 'Virgin Atlantic'], ['VB', 'VivaAerobus'], ['Y4', 'Volaris'], ['WS', 'WestJet']
   ];
 
+  // v24285 — the list for every airline (every in /api/media-assignments),
+  // kept on this page beside the airlines under a key no airline can have.
+  var EVERY = '*';
+
   // Codes a screen shows: six characters, never I, O, 0 or 1.
   var SCREEN_CODE = /^[A-HJ-NP-Z2-9]{6}$/;
   var GATE = /^[A-Z]?[0-9]{1,3}[A-Z]?$/;
@@ -438,7 +462,9 @@
   // ── WORDS ─────────────────────────────────────────────────────────────────
   var SOON = 'Screens change within 2 minutes.';
   var TABLE_BOARDS = 'the departures and arrivals boards';
-  var BAGGAGE_TOO = 'departures, arrivals and baggage';
+  // v24285 — the airport logo is on every board but the gates (the baggage
+  // and air traffic bands follow it too: display-overrides.css)
+  var LOGO_BOARDS = 'the departures, arrivals, baggage, check-in and air traffic boards';
 
   // WHAT OUR OWN SERVER WRITES, WORD FOR WORD. The reason of a refusal is shown
   // as the server gave it, but these are fixed sentences of our own
@@ -499,8 +525,20 @@
     return pageLang === 'fr' ? list.sort(function (a, b) { return a[1].localeCompare(b[1], 'fr'); }) : list;
   }
   function airlineName(code) {
+    if (code === EVERY) return say('Every airline');
     for (var i = 0; i < AIRLINES.length; i++) if (AIRLINES[i][0] === code) return AIRLINES[i][1] + ' (' + code + ')';
     return String(code || '');
+  }
+  /** The same, as a value of later(): the list for every airline is said in
+   *  the language of the page when the line is shown, not when it was made. */
+  function airlineOf(code) { return code === EVERY ? function () { return say('Every airline'); } : airlineName(code); }
+  /** v24285 — where an ad plays: the airlines that have it, and the list for
+   *  every airline said as what it is, not as one more airline. */
+  function usedWords(used) {
+    var named = used.filter(function (c) { return c !== EVERY; }).map(airlineName).join(', '), every = used.indexOf(EVERY) !== -1;
+    if (named && every) return say('Plays on the gate screens of {airlines}, and where an airline has no ads of its own.', { airlines: named });
+    if (every) return say('Plays where an airline has no ads of its own.');
+    return named ? say('Plays on the gate screens of {airlines}.', { airlines: named }) : say('No airline plays it.');
   }
   /** The label of a value as it is in its list (English), or ''. */
   function labelOf(list, value) {
@@ -765,8 +803,8 @@
       config: {}, drafts: {}, lines: {},
       screens: {}, dock: {}, library: {}, ads: {}, people: {}, fonts: {}, logos: {},
       rows: freshRows(), logoRead: null,
-      allSets: false, filter: { kind: 'ads', words: '', shown: 24 }, airline: '', roleDrafts: {}, adModes: {},
-      screenOpen: {}, screenDrafts: {}, designs: {},
+      allSets: false, filter: { kind: 'ads', words: '', shown: 24 }, airline: '', adModes: {}, adOpen: {}, overrides: {},
+      designs: {},
       resend: null, fontRetry: null
     };
   }
@@ -947,7 +985,7 @@
   }
   function loadMedia(again) {
     load(state, 'library', function () { return read('/api/media-library').then(function (d) { return Array.isArray(d.items) ? d.items.filter(function (i) { return i && i.id; }) : []; }); }, again);
-    load(state, 'ads', function () { return read('/api/media-assignments').then(function (d) { return plainObject(d.airlines); }); }, again);
+    load(state, 'ads', function () { return read('/api/media-assignments').then(adsOf); }, again);
     // v24247 — the logo each airport has (logoId, logoUrl in the list), to
     // name the airports a library picture is the logo of
     load(state, 'logos', function () { return read('/api/airport-config').then(function (d) { return Array.isArray(d.airports) ? d.airports.filter(function (a) { return a && typeof a === 'object'; }) : []; }); }, again);
@@ -1050,7 +1088,8 @@
     fill(node, [mark ? el('span', { class: 'mark' }, mark) : null, el('span', {}, ours(now.words))]);
   }
   // A panel's line, and the line of the section it was opened from.
-  var HOMES = { screen: 'screens', item: 'library', playback: 'library', flights: 'library', file: 'library', youtube: 'library', 'ads-add': 'ads', 'drop-set': 'colours', many: 'font', person: 'people', password: 'people', airports: 'people' };
+  // (v24285: the stock search, the airline a logo stands for, and the role of a person too)
+  var HOMES = { screen: 'screens', item: 'library', override: 'library', file: 'library', youtube: 'library', stock: 'library', 'ads-add': 'ads', 'drop-set': 'colours', many: 'font', person: 'people', password: 'people', role: 'people' };
   /** The result of a save, under its control; when that is in a panel that
    *  has closed since (Esc, Back, Cancel), on the section's own line too,
    *  after the name of the change. `whole`: the line says all of it already
@@ -1136,6 +1175,24 @@
     focusAgain(layer.from);
     root.setTimeout(keepStep, 0);
   }
+  // v24285 — Cancel, the X, Esc and a click beside a window: every window
+  // with picks or words not saved (typed) asks before they are thrown away.
+  // On that question, Esc and a click beside it are Stay here. A save closes
+  // the window itself (close), with nothing to ask.
+  function losing(layer) { return !!(layer.typed && layer.typed()); }
+  function dismiss(layer) {
+    if (!losing(layer)) { closeLayer(layer); return; }
+    question({ title: 'Close without saving?', plain: true, body: 'You picked or typed something and did not save it. It is lost if you close this window now.', no: 'Stay here', yes: 'Close without saving', run: function () {} });
+    layers[layers.length - 1].staying = true;
+  }
+  function dismissAll() {
+    if (!layers.length) return false;
+    var top = layers[layers.length - 1], open = layers.filter(losing)[0];
+    if (top.staying) closeLayer(top);
+    else if (open) dismiss(open);
+    else closeAll();
+    return true;
+  }
   function closeAll() {
     if (!layers.length) return false;
     var first = layers[0];
@@ -1186,18 +1243,20 @@
     var layer = { modal: true, from: from };
     var titleId = 'panel-title-' + (layers.length + 1);
     var title = el('h2', { id: titleId });
-    var close = el('button', { type: 'button', class: 'x', on: { click: function () { closeLayer(layer); } } }, icon('close'));
+    var close = el('button', { type: 'button', class: 'x', on: { click: function () { dismiss(layer); } } }, icon('close'));
     var box = el('div', { class: 'panel' + (o.wide ? ' wide' : '') + (o.small ? ' small' : ''), role: o.small ? 'alertdialog' : 'dialog', 'aria-modal': 'true', 'aria-labelledby': titleId },
       el('div', { class: 'panel-head' }, title, close), body);
-    layer.node = el('div', { class: 'shade', on: { pointerdown: function (e) { if (e.target === layer.node) closeAll(); } } }, box);
+    layer.node = el('div', { class: 'shade', on: { pointerdown: function (e) { if (e.target === layer.node) dismissAll(); } } }, box);
     layer.closed = o.closed;
-    // something filled in and not saved: leaving the page asks first (unsaved)
+    // something filled in and not saved: leaving the page asks first (unsaved),
+    // and closing the window too (v24285)
     layer.typed = o.typed;
     layer.draw = function () {
       fill(title, ours(o.title)); close.setAttribute('aria-label', say('Close'));
       keepPlace(function () { fill(body, o.draw(layer)); });
     };
     layer.close = function () { closeLayer(layer); };
+    layer.dismiss = function () { dismiss(layer); };
     byId('layers').appendChild(layer.node);
     openLayer(layer);
     layer.draw();
@@ -1308,6 +1367,13 @@
     for (var i = 0; i < SECTIONS.length; i++) if (SECTIONS[i].id === id) return SECTIONS[i];
     return null;
   }
+  /** v24285 — a section is in the side column only for who can open it:
+   *  People for an Admin, Screens for an Admin or a Manager with an airport. */
+  function sectionShown(s) {
+    if (s.id === 'people') return isAdmin();
+    if (s.id === 'screens') return screensAllowed();
+    return true;
+  }
 
   function buildApp() {
     var who = state.session.user;
@@ -1320,7 +1386,6 @@
           options: airportChoices(), none: 'No airport of ours by that name or code.', pick: changeAirport
         }),
         el('div', { class: 'top-right' },
-          el('a', { id: 'old-menu-top', class: 'old-menu', href: oldMenuAddress(state.airport), target: '_blank', rel: 'noopener noreferrer', title: say('Opens a departures board of {airport} in a new tab, where you sign in again', { airport: place(state.airport) }) }, say('Old staff menu')),
           languageSwitch(),
           el('span', { class: 'who' }, el('span', { class: 'who-words' }, say('Signed in as'), ' '), el('b', {}, who.shown || who.name), ' (' + roleLabel(who.role) + ')'),
           button('Sign out', { id: 'sign-out', on: { click: signOut } }, 'on-navy'))),
@@ -1336,18 +1401,16 @@
     fill(byId('nav'), [
       el('button', { type: 'button', class: 'nav-open', id: 'nav-open', 'aria-expanded': navLayer ? 'true' : 'false', on: { click: toggleNav } },
         icon(here.id), el('span', {}, say(here.label)), el('span', { class: 'nav-hint' }, say('Sections')), icon('down')),
-      el('ul', { class: navLayer ? 'open' : '' }, SECTIONS.map(function (s) {
-        var on = s.id === state.section;
+      el('ul', { class: navLayer ? 'open' : '' }, SECTIONS.filter(sectionShown).map(function (s) {
+        var on = s.id === state.section, words = [el('span', { class: 'tile' }, icon(s.id)), el('span', { class: 'nav-words' }, el('b', {}, say(s.label)), el('span', {}, say(s.sub)))];
+        // v24285 — Design is the Studio itself, in a new tab
+        if (s.id === 'design') return el('li', {}, el('a', { id: 'nav-design', class: 'nav-link', href: studioAddress(state.airport), target: '_blank', rel: 'noopener noreferrer' }, words));
         return el('li', {}, el('button', {
           type: 'button', id: 'nav-' + s.id, class: on ? 'on' : '', 'aria-current': on ? 'page' : null,
           on: { click: function () { goTo(s.id); } }
-        }, el('span', { class: 'tile' }, icon(s.id)), el('span', { class: 'nav-words' }, el('b', {}, say(s.label)), el('span', {}, say(s.sub)))));
+        }, words));
       }).concat(el('li', { class: 'nav-old' },
-        el('p', { id: 'old-menu-note' }, say('Some choices still live in the old staff menu on the boards while things move.')),
-        el('p', {}, sayWith('{link} on a board of {airport}. You sign in again there.', {
-          link: el('a', { id: 'old-menu', href: oldMenuAddress(state.airport), target: '_blank', rel: 'noopener noreferrer' }, say('Open the old staff menu')),
-          airport: place(state.airport)
-        })))))
+        el('p', {}, el('a', { id: 'gate-desk', href: gateDeskAddress(state.airport), target: '_blank', rel: 'noopener noreferrer', title: say('A gate screen of {airport}, in a new tab. You sign in again there.', { airport: place(state.airport) }) }, say('Gate corrections and test flights'))))))
     ]);
   }
 
@@ -1396,7 +1459,7 @@
     drawNav();
   }
   function goTo(id) {
-    if (!sectionOf(id)) return;
+    if (!sectionOf(id) || !sectionShown(sectionOf(id))) return;
     closeAll();
     state.section = id;
     showSection();
@@ -1419,7 +1482,7 @@
   /** Picked or typed for the airport chosen at the top: lost when it changes. */
   function airportUnsaved() { return lookDrafts() || nameTyped() || setNameTyped(); }
   function unsaved() {
-    return airportUnsaved() || Object.keys(state.roleDrafts).length > 0 || layers.some(function (l) { return !!(l.typed && l.typed()); });
+    return airportUnsaved() || layers.some(function (l) { return !!(l.typed && l.typed()); });
   }
 
   // ── BACK TO THE BOARD (v24278) ────────────────────────────────────────────
@@ -1482,7 +1545,7 @@
   }
   function pressedEsc(e) {
     // Whatever is open, all of it, at once.
-    if (state.session && closeAll()) { e.preventDefault(); e.stopPropagation(); return; }
+    if (state.session && dismissAll()) { e.preventDefault(); e.stopPropagation(); return; }
     // A key held down closes and no more; an accent being composed is the
     // keyboard's own.
     if (e.isComposing) return;
@@ -1521,24 +1584,19 @@
     layers.slice().forEach(function (l) { if (l.draw) l.draw(); });
   }
 
-  /** `may`: what the person signed in may do here; `who`: who can, when they
-   *  cannot. The title, the words and who are our words. */
-  function heading(title, words, may, who) {
+  /** `may`: what the person signed in may do here; `managers`: a Manager of
+   *  the airport can too. The title and the words are our words. */
+  function heading(title, words, may, managers) {
     return [
       el('h1', {}, ours(title)),
       words ? el('p', { class: 'lede' }, ours(words)) : null,
-      may ? null : lookOnly(who || 'an Admin')
+      may ? null : lookOnly(managers)
     ];
   }
-  /** The one line that says why nothing here can be changed. */
-  function lookOnly(who) {
-    var u = state.session.user, mine = myAirports(), manager = u.role === 'operator';
-    var as = { role: aRole(u.role), airports: mine.map(place).join(', ') };
-    return el('p', { class: 'notice' }, say('You can look here, but not change anything: only {who} can.', { who: ours(who) }) + ' ' +
-      (!manager ? say('You are signed in as {role}.', as) : mine.length ? say('You are signed in as {role} of {airports}.', as) : say('You are signed in as {role}, with no airport yet.', as)) +
-      (manager ? ' ' + say('On a screen you are signed in on, you can still change its gate and the status of a flight.') : ''));
+  /** v24285 — the one short line that says why nothing here can be changed. */
+  function lookOnly(managers) {
+    return el('p', { class: 'notice' }, say(managers ? 'Look only. An Admin or a Manager of this airport can change this.' : 'Look only. An Admin can change this.'));
   }
-  function managerOf(code) { return later('an Admin, or a Manager of {airport},', { airport: placed(code) }); }
   /** Loading, or why it could not be read, with a way to try again. `what`: our words. */
   function waiting(box, what, again) {
     if (box && box.failed) {
@@ -1638,25 +1696,40 @@
   function lookView() {
     var here = airportName(state.airport), box = state.config[state.airport];
     var top = heading(later('Look: every board at {airport}', { airport: named(state.airport) }), canHere()
-      ? 'Pick something, see it in the sample, then press Save. Nothing changes on a TV before that.'
-      : later('How the boards at {airport} are set.', { airport: placed(state.airport) }), canHere(), managerOf(state.airport));
+      ? 'Pick, then press Save.' : later('How the boards at {airport} are set.', { airport: placed(state.airport) }), canHere(), true);
     if (!ready(box)) return [top, waiting(box, later('the look of {airport}', { airport: placed(state.airport) }), loadConfig)];
-    return [top, el('div', { class: 'look' },
+    // v24285 — said once here, and on a card only where it is not so
+    return [top, el('p', { class: 'lede', id: 'look-boards' }, say('Departures and arrivals, unless a card says otherwise.')), el('div', { class: 'look' },
       el('div', { class: 'sample-side', id: 'sample-side' }, sampleCard()),
       el('div', { class: 'cards' },
-        coloursCard(), nightCard(), fontCard(), langsCard(),
-        simpleCard({ key: 'size', title: 'Row size', boards: 'departures and arrivals', field: 'logoSize', options: ROW_SIZES, hint: 'Bigger rows are easier to read from far away, and fewer flights fit.' }),
-        simpleCard({ key: 'numbers', title: 'Flight numbers', boards: BAGGAGE_TOO, field: 'hideAirlinePrefix', options: FLIGHT_NUMBERS, where: 'the departures, arrivals and baggage boards' }),
-        simpleCard({ key: 'airline', title: 'Airline column', boards: BAGGAGE_TOO, field: 'airlineStyle', options: AIRLINE_COLUMN, where: 'the departures, arrivals and baggage boards' }),
-        simpleCard({ key: 'weather', title: 'Weather column', boards: 'departures and arrivals', field: 'hideWeather', options: WEATHER_COLUMN }),
+        coloursCard(), nightCard(), fontCard(), langsCard(), rowsCard(),
         simpleCard({
           key: 'icons', title: 'Weather icons', boards: 'gate screens, departures and arrivals', field: 'wxIcons', options: WEATHER_ICONS, where: 'the gate, departures and arrivals boards',
-          hint: 'Day and night is Colour by day and Solid at night. Gate screens show the difference; on departures and arrivals only Classic looks different.'
+          hint: 'Day and night is Colour by day, Solid at night. On departures and arrivals, only Classic looks different.'
         }),
-        OWN_FLOOR[state.airport]
-          ? card('Bottom of the board', '', [el('p', { class: 'quiet' }, say('{airport} has a bottom of its own, so there is nothing to choose.', { airport: here }))])
-          : simpleCard({ key: 'floor', title: 'Bottom of the board', boards: 'departures and arrivals', field: 'floor', options: FLOORS, hint: 'Earth, now is the planet as it is at this minute, with today\'s flights. Classic is the earlier picture.' }),
+        simpleCard({ key: 'floor', title: 'Bottom of the board', field: 'floor', options: FLOORS, hint: 'Earth, now is the planet at this minute, with today\'s flights. Classic is the earlier picture.' }),
         tickerCard()))];
+  }
+  // v24285 — THE ROWS: their size, the flight numbers, the airline column and
+  // the weather column, on one card with one Save. Two of them change the
+  // baggage boards too, and say so on their own line.
+  var ROW_FIELDS = ['logoSize', 'hideAirlinePrefix', 'airlineStyle', 'hideWeather'];
+  function rowsCard() {
+    var part = function (key, title, field, options, hint) {
+      return el('div', { class: 'ask', id: 'part-' + key }, el('span', { class: 'over' }, say(title)),
+        choice({ id: key, label: title, options: options, value: now(field), disabled: !canHere(), pick: function (v) { pickLook(field, v, 'rows'); } }),
+        hint ? el('p', { class: 'hint' }, say(hint)) : null);
+    };
+    return card('The rows', '', [
+      part('size', 'Row size', 'logoSize', ROW_SIZES, 'Bigger rows read from farther away. Fewer flights fit.'),
+      part('numbers', 'Flight numbers', 'hideAirlinePrefix', FLIGHT_NUMBERS, 'Baggage boards too.'),
+      part('airline', 'Airline column', 'airlineStyle', AIRLINE_COLUMN, 'Baggage boards too.'),
+      part('weather', 'Weather column', 'hideWeather', WEATHER_COLUMN),
+      saveBar('rows', ROW_FIELDS, function () {
+        var bags = ['hideAirlinePrefix', 'airlineStyle'].some(function (f) { return f in state.drafts; });
+        saveLook('rows', ROW_FIELDS, bags ? 'the departures, arrivals and baggage boards' : TABLE_BOARDS);
+      })
+    ], 'card-rows');
   }
 
   // v24234 — THE NIGHT LOOK, for every departures and arrivals board of the
@@ -1687,7 +1760,7 @@
           } }
         }));
     };
-    return card('Night look', 'departures and arrivals', [
+    return card('Night look', '', [
       choice({ id: 'night-on', label: 'Night look', options: DAY_NIGHT_ON, value: dn.enabled, disabled: !admin, stack: true, pick: function (v) { part('enabled', v); } }),
       dn.enabled ? [
         el('h3', {}, say('By day')),
@@ -1696,10 +1769,10 @@
         el('h3', {}, say('By night')),
         choice({ id: 'night-look', label: 'Look by night', options: nightLooks(dn.night), value: dn.night, disabled: !admin, pick: function (v) { part('night', v); } }),
         clock('nightStart', 'night-start', say('Night starts at')),
-        el('p', { class: 'hint' }, say('The times are the time at {airport}, whatever the clock of the TV says. The boards switch within a minute.', { airport: place(state.airport) })),
+        el('p', { class: 'hint' }, say('Airport time.')),
         dn.day === 'custom' || dn.night === 'custom' ? el('p', { class: 'hint' }, say('Your own colours here are the ones {airport} had before, not a pick made in Colours.', { airport: place(state.airport) })) : null,
         dn.dayStart === dn.nightStart ? el('p', { class: 'hint strong' }, say('The day and the night start at the same time. Change one of them.')) : null
-      ] : el('p', { class: 'hint' }, say('The boards keep the look chosen in Colours, day and night.')),
+      ] : null,
       saveBar('night', ['dayNight'], function () {
         var d = now('dayNight');
         if (d.enabled && d.dayStart === d.nightStart) { note('night', 'bad', 'The day and the night cannot start at the same time.'); return; }
@@ -1717,14 +1790,13 @@
       var next = TICKER_MESSAGES.map(function (m) { return m.value; }).filter(function (v) { return v === id ? yes : on.indexOf(v) !== -1; });
       pickLook('tickerMessages', next, 'ticker');
     };
-    return card('Messages on the scrolling bar', 'departures and arrivals', [
+    return card('Messages on the scrolling bar', '', [
       el('ul', { class: 'ticks one' }, TICKER_MESSAGES.map(function (m) {
         return el('li', {}, el('label', {},
           el('input', { type: 'checkbox', id: 'tick-msg-' + m.value, checked: on.indexOf(m.value) !== -1, disabled: !admin, on: { change: function (e) { tick(m.value, !!e.target.checked); } } }),
           el('span', {}, el('b', {}, say(m.label)), m.more ? el('span', {}, say(m.more)) : null)));
       })),
-      el('p', { class: 'hint' }, on.length ? count(on.length, '{n} message ticked.', '{n} messages ticked.') : say('None ticked: the bar shows the usual lines only.')),
-      el('p', { class: 'hint' }, say('Each message is written in all nine languages of the boards. A board shows it in its own languages, before the usual lines. Gate and baggage screens do not show these messages.')),
+      el('p', { class: 'hint' }, say('Shown in the board\'s languages, before the usual lines.')),
       saveBar('ticker', ['tickerMessages'], function () { saveLook('ticker', ['tickerMessages'], TABLE_BOARDS); })
     ], 'card-ticker');
   }
@@ -1794,11 +1866,8 @@
           pickLook('langs', v ? [main, v] : [main], 'langs');
         }) : null),
       el('p', { class: 'big-line' }, langNames(shown)),
-      on.length ? null : el('p', { class: 'hint' }, say('None picked: these are the usual languages of {airport}.', { airport: place(code) })),
-      quebec ? el('p', { class: 'hint strong' }, say('{airport} is in Québec: French is always one of the two languages, and comes first.', { airport: place(code) })) : null,
-      el('p', { class: 'hint' }, say('A TV with its own languages (its Choices in the Screens list) keeps them, and the address of a board can still set them. A board where staff picked languages in the menu on that board keeps those too.')),
-      el('p', { class: 'hint' }, say('A TV playing a Display Studio design shows the TV\'s own languages, or else those of the design.')),
-      el('p', { class: 'hint' }, say('Phones show one language: the phone\'s own, or the one its passenger picks.')),
+      quebec ? el('p', { class: 'hint strong' }, say('French comes first in Québec.')) : null,
+      el('p', { class: 'hint' }, say('One TV can have its own, in Screens.')),
       saveBar('langs', ['langs'], function () {
         var list = now('langs'), problem = langsProblem(list, code);
         if (problem) { note('langs', 'bad', problem); return; }
@@ -2191,10 +2260,27 @@
     menu.value = value;
     return menu;
   }
+  /** The typeface a font is one of, or null. */
+  function fontGroup(key) {
+    for (var i = 0; i < FONTS.length; i++) if (FONTS[i].items.some(function (f) { return f.value === key; })) return FONTS[i];
+    return null;
+  }
+  /** v24285 — the typeface first, then its weight (or, for Bricolage, its width). */
   function fontCard() {
-    var font = now('font');
+    var font = now('font'), group = fontGroup(font), may = canHere();
+    var face = el('select', { id: 'font-face', class: 'field', disabled: !may, 'aria-label': say('Typeface'), on: { change: function (e) {
+      var g = FONTS.filter(function (x) { return x.group === e.target.value; })[0];
+      if (g) pickLook('font', g.items[0].value, 'font');
+    } } }, group ? null : el('option', { value: '' }, say('Another font (kept until you pick one here)')),
+      FONTS.map(function (g) { return el('option', { value: g.group }, say(g.group)); }));
+    face.value = group ? group.group : '';
+    var step = group && group.items.length > 1 ? el('select', { id: 'font', class: 'field', disabled: !may, 'aria-label': say(group.group === FONTS[0].group ? 'Width' : 'Weight'), on: { change: function (e) { pickLook('font', e.target.value, 'font'); } } },
+      group.items.map(function (f) { return el('option', { value: f.value }, say(f.step)); })) : null;
+    if (step) step.value = font;
     return card('Font', 'every board (departures, arrivals, gates and baggage)', [
-      fontMenu('font', font, !canHere(), function (v) { pickLook('font', v, 'font'); }),
+      el('div', { class: 'pair' },
+        el('div', { class: 'ask' }, el('label', { for: 'font-face' }, say('Typeface')), face),
+        step ? el('div', { class: 'ask' }, el('label', { for: 'font' }, say(group.group === FONTS[0].group ? 'Width' : 'Weight')), step) : null),
       saveBar('font', ['font'], function () { saveLook('font', ['font'], 'every screen'); }),
       isAdmin() ? el('div', { class: 'actions left' }, button('The same font at other airports', { id: 'many-fonts', on: { click: openFonts } })) : null
     ], 'card-font');
@@ -2394,11 +2480,10 @@
         el('div', { class: 'floor' })),
       el('p', { class: 'hint' }, say('Made-up flights. Orange and yellow rows say Final call and Delayed, so they never change.')),
       changed ? el('p', { class: 'hint strong' }, say('Some of these words are too close to the colour behind them to be read, so the boards draw them in black or white, as here.')) : null,
-      f && f.notDrawn ? el('p', { class: 'hint strong' }, say('Possibility cannot be drawn on this page. The boards have it.')) : null,
-      f ? null : el('p', { class: 'hint strong' }, say('The font stored now is not one this page can draw.')),
       // v24242 — the drawing is in the language of this page whatever the
-      // languages of the boards; a pick not saved yet is shown on a board through the link (?langs=)
-      'langs' in state.drafts ? el('p', { id: 'sample-langs', class: 'hint strong' }, say('The languages you picked are not drawn here. The link below shows them on a board.')) : null,
+      // languages of the boards; a pick not saved yet is shown on a board
+      // through the link (?langs=). A font this page has not got is not drawn either.
+      !f || f.notDrawn || 'langs' in state.drafts ? el('p', { id: 'sample-langs', class: 'hint strong' }, say('Not drawn here: see the board.')) : null,
       // no address shows the usual colours over a look that is stored
       draft && !set && storedTheme(stored()) !== THEMES[0].value ? el('p', { class: 'hint strong' }, say('The link below shows the usual colours once they are saved.')) : null,
       // the link shows at every width (settings.css keeps .board-link)
@@ -2415,7 +2500,7 @@
   // v24238 (the Template Designer is retired: /designer now lands on the
   // Studio). It opens for the airport chosen here (?ap=, the boards' rule),
   // where an Admin or a Manager of that airport saves and publishes and
-  // everyone else looks. Which design a TV plays is chosen on its line under
+  // everyone else looks. Which design a TV plays is chosen in its window under
   // Screens. Nothing here saves.
   function studioAddress(code) { return BOARDS + 'studio/?ap=' + encodeURIComponent(code) + '&from=settings'; }
   function designView() {
@@ -2425,7 +2510,7 @@
       el('div', { class: 'cards single' },
         card('Display Studio', null, [
           el('p', {}, say('Make a flight list, a gate screen, a baggage belt screen or a check-in screen for {airport}, and put it on a TV. Your designs are kept there.', { airport: place(code) })),
-          el('p', {}, say('To change which TV shows a design, or to go back to the board of the airport, open Screens here and press Choices beside the TV.')),
+          el('p', {}, say('To change which TV shows a design, open Screens here and press Change beside the TV.')),
           el('p', { class: 'hint' }, el('a', { id: 'open-studio', href: studioAddress(code), target: '_blank', rel: 'noopener noreferrer' }, say('Open the Display Studio in a new tab')))
         ], 'card-open-studio'))];
   }
@@ -2433,18 +2518,18 @@
   // ── AIRPORT ───────────────────────────────────────────────────────────────
   function airportView() {
     var code = state.airport, box = state.config[code];
-    var top = heading(later('Airport: {airport}', { airport: placed(code) }), 'Its name and logo on the boards, and whether it is in dry dock.', canChange(code), managerOf(code));
+    var top = heading(later('Airport: {airport}', { airport: placed(code) }), 'Its name and logo on the boards, and whether it is in dry dock.', canChange(code), true);
+    // v24285 — the name only shows on the boards while there is no logo
     return [top, el('div', { class: 'cards single' },
-      ready(box) ? [nameCard(), logoCard()] : waiting(box, later('the settings of {airport}', { airport: placed(code) }), loadConfig),
+      ready(box) ? [logoUrl() ? null : nameCard(), logoCard()] : waiting(box, later('the settings of {airport}', { airport: placed(code) }), loadConfig),
       dockCard())];
   }
   function nameCard() {
-    var code = state.airport, kept = tidy(stored().displayName), hasLogo = !!logoUrl(), field;
+    var code = state.airport, kept = tidy(stored().displayName), field;
     var press = function () {
       var name = tidy(field.value).slice(0, 60);
       if (name === kept) { note('name', '', ''); return; }
       save(airportChange('name', code, { displayName: name }, boardsAt(TABLE_BOARDS, code), {
-        words: hasLogo ? later('Saved for {airport}. The boards show the logo instead of the name for as long as there is a logo.', { airport: placed(code) }) : '',
         after: function () { state.nameDraft = null; }
       }));
     };
@@ -2463,21 +2548,20 @@
     return card('Airport name', 'departures and arrivals', [
       el('div', { class: 'together' }, field, canChange(code) ? button('Save', { id: 'save-name', on: { click: press } }, 'primary') : null),
       canChange(code) && nameTyped() ? el('p', { class: 'not-yet', id: 'name-not-yet' }, say('Not saved yet')) : null,
-      el('p', { class: 'hint' }, hasLogo ? say('Not on the boards now: they show the logo below instead of the name.') : say('Under the airport code at the top of the board. Leave it empty for the usual name.')),
+      el('p', { class: 'hint' }, say('Under the airport code at the top of the board. Leave it empty for the usual name.')),
       line('name')
     ]);
   }
   function logoUrl() { var l = plainObject(stored().logo); return typeof l.url === 'string' ? l.url : ''; }
   function logoCard() {
     var code = state.airport, url = logoUrl(), shown = pictureUrl(url), admin = canChange(code);
-    return card('Airport logo', 'departures and arrivals', [
-      el('p', { class: 'hint' }, say('At the top of the board, on white. The colours of the band come from it.')),
+    return card('Airport logo', 'all boards but the gates', [
       el('div', { class: 'logo-now' }, shown ? picture(shown, say('The logo of {airport}', { airport: place(code) })) : el('span', { class: 'quiet' }, url ? say('There is a logo, kept somewhere this page cannot show.') : say('No logo. The boards show the airport code and its name.'))),
       admin ? el('div', { class: 'actions left' },
         button('Pick from the library', { id: 'logo-pick', on: { click: function () { pickLogo(code); } } }),
         uploadButton('logo-file', 'Upload a logo', fileTypes('logo'), function (file) { uploadLogo(code, file); }),
         url ? button('Remove the logo', { id: 'logo-remove', on: { click: function () { removeLogo(code); } } }, 'quiet-danger') : null) : null,
-      admin ? el('p', { class: 'hint', id: 'logo-file-words' }, fileWords('logo')) : null,
+      admin ? el('p', { class: 'hint', id: 'logo-file-words' }, say('PNG, JPEG, WebP, GIF or SVG, shown on white.')) : null,
       line('logo'),
       url ? [
         el('h3', {}, say('Logo size')),
@@ -2492,7 +2576,7 @@
   function pickLogoSize(code, size) {
     if (size === logoSize()) return Promise.resolve(true);
     // the baggage and air traffic bands follow the size too (display-overrides.css)
-    var change = airportChange('logo-size', code, {}, boardsAt('the departures, arrivals, baggage, check-in and air traffic boards', code));
+    var change = airportChange('logo-size', code, {}, boardsAt(LOGO_BOARDS, code));
     change.send = function () {
       return readAirport(code).then(function (cfg) {
         var old = plainObject(cfg.logo), logo = {};
@@ -2521,23 +2605,23 @@
     if (problem) { note('logo', 'bad', notSaved(problem)); return; }
     var before = logoUrl();
     save({
-      line: 'logo', record: 'airport:' + code, airport: code, where: boardsAt(TABLE_BOARDS, code), busy: 'Uploading... Keep this page open.',
+      line: 'logo', record: 'airport:' + code, airport: code, where: boardsAt(LOGO_BOARDS, code), busy: 'Uploading... Keep this page open.',
       send: function () { return { method: 'POST', path: '/api/airport-config/' + code + '/logo', raw: file, type: file.type }; },
       kept: function (a) { var l = plainObject(plainObject(a.config).logo); return !!l.url && l.url !== before; },
       // v24247 — the file goes into the library too, with the airport logos
       done: function (a) { takeConfig(code, a.config); if (plainObject(a.library).items) takeLibrary(a); },
-      told: function (a) { return plainObject(a.item).id ? ['ok', function () { return savedLine(ours(boardsAt(TABLE_BOARDS, code))) + ' ' + say('It is in the library too, with the airport logos.'); }] : null; }
+      told: function (a) { return plainObject(a.item).id ? ['ok', function () { return savedLine(ours(boardsAt(LOGO_BOARDS, code))) + ' ' + say('It is in the library too, with the airport logos.'); }] : null; }
     });
   }
   function removeLogo(code) {
     question({
       title: later('Remove the logo of {airport}?', { airport: named(code) }), body: ['The boards go back to the airport code and its name.', 'The band at the top goes back to the airport\'s usual layout.'], yes: 'Remove the logo',
-      run: function () { save(airportChange('logo', code, { logo: null }, boardsAt(TABLE_BOARDS, code), { words: later('Removed from the departures and arrivals boards at {airport}. {when}', { airport: placed(code), when: later(SOON) }) })); }
+      run: function () { save(airportChange('logo', code, { logo: null }, boardsAt(LOGO_BOARDS, code), { words: later('Removed from {where}. {when}', { where: boardsAt(LOGO_BOARDS, code), when: later(SOON) }) })); }
     });
   }
   /** The logo kept as it is (its place and size in the band), with this picture. */
   function pickedLogo(code, item) {
-    var change = airportChange('logo', code, {}, boardsAt(TABLE_BOARDS, code));
+    var change = airportChange('logo', code, {}, boardsAt(LOGO_BOARDS, code));
     change.send = function () {
       return readAirport(code).then(function (cfg) {
         var old = plainObject(cfg.logo), logo = {};
@@ -2608,7 +2692,6 @@
       }))] : null;
     };
     return card('Dry dock', '', [
-      el('p', { class: 'hint' }, say('An airport in dry dock is left out of the airport lists and the tours. Its TVs in the Screens list show other airports until it is back. Its boards still open from their own address.')),
       el('p', { class: 'big-line' }, say(mine ? '{airport} is in dry dock.' : byItself ? '{airport} is off the air by itself: its flight list does not answer.' : '{airport} is in service.', { airport: place(code) })),
       // a Manager of this airport changes its name and logo above, not this
       !isAdmin() && canChange(code) ? el('p', { class: 'hint' }, say('Only an Admin can put an airport in dry dock or take it out.')) : null,
@@ -2617,7 +2700,7 @@
         : button(later('Put {airport} in dry dock', { airport: named(code) }), { id: 'dock', on: { click: function () {
           question({
             title: later('Put {airport} in dry dock?', { airport: named(code) }), yes: 'Put it in dry dock',
-            body: [later('It leaves the airport lists and the tours. The TVs in the Screens list at {airport} show other airports instead.', { airport: placed(code) }), 'You can take it out again here.'],
+            body: [later('It leaves the airport lists and the tours. The TVs in the Screens list at {airport} show other airports instead.', { airport: placed(code) }), 'Its boards still open from their own address.', 'You can take it out again here.'],
             run: function () { dock(code, true); }
           });
         } } }, 'quiet-danger')) : null,
@@ -2625,7 +2708,7 @@
       group('In dry dock', lists.staff, function (c) { return c === code ? null : button('Take out', { id: 'undock-' + c, 'aria-label': say('Take {airport} out of dry dock', { airport: place(c) }), on: { click: function () { dock(c, false); } } }); }),
       group('Off the air by itself', lists.itself),
       group('Flight list in trouble, still on the boards', lists.trouble),
-      group('Today only', lists.today),
+      group('Tomorrow\'s flights missing', lists.today),
       lists.staff.length + lists.itself.length + lists.trouble.length + lists.today.length ? null : el('p', { class: 'quiet' }, say('Every airport is in service.'))
     ]);
   }
@@ -2654,8 +2737,8 @@
 
   // ── SCREENS ───────────────────────────────────────────────────────────────
   function screensView() {
-    var top = heading('Screens', 'Every TV that was given a job here. A TV that is not in the list shows whatever address was opened on it.', screensAllowed(), 'an Admin, or a Manager of the airport,');
-    if (!screensAllowed()) return [top, el('div', { class: 'card' }, el('p', { class: 'quiet' }, say('Only an Admin, or a Manager of an airport, can see the list of screens.')))];
+    var top = heading('Screens', 'A TV that is not in the list shows whatever address was opened on it.', screensAllowed(), true);
+    if (!screensAllowed()) return [top];
     if (!ready(state.screens)) return [top, waiting(state.screens, 'the list of screens', loadScreens)];
     // A Manager is sent the screens of their own airports only (the server).
     var all = Object.keys(state.screens.data).filter(function (c) { return SCREEN_CODE.test(c); }).map(function (c) {
@@ -2670,7 +2753,7 @@
       line('screens'),
       el('section', { class: 'card', 'aria-label': say('Screens at this airport') },
         el('div', { class: 'between' }, el('h2', {}, say('At {airport}', { airport: place(state.airport) })), addOne),
-        !canHere() ? el('p', { class: 'quiet' }, say('You are not a Manager of {airport}, so its screens are not yours to see or change. Yours are below.', { airport: place(state.airport) })) :
+        !canHere() ? el('p', { class: 'quiet' }, say('You are not a Manager of {airport}. Your screens are below.', { airport: place(state.airport) })) :
         here.length ? screenRows(here) : el('div', { class: 'empty' },
           el('p', {}, el('b', {}, all.length ? say('No screens at {airport} yet.', { airport: place(state.airport) }) : say('No screens yet.'))),
           el('ol', {},
@@ -2686,39 +2769,37 @@
   }
   function screenRows(list) {
     return el('ul', { class: 'rows screens' }, list.map(function (s) {
-      var open = !!state.screenOpen[s.code], own = choicesWords(s.choices, s.board);
+      var own = choicesWords(s.choices, s.board), may = canChange(s.airport);
       // a TV that plays a design: its name, from the designs of its airport
       if (s.design && !state.designs[s.airport]) loadDesigns(s.airport);
       return el('li', {}, el('span', { class: 'tile' }, icon('screens')),
         el('span', { class: 'row-words' }, el('b', {}, spoken(s.called)),
           el('span', {}, say(s.airport === state.airport ? '{shows}. Code {code}.' : '{shows}, {airport}. Code {code}.', { shows: showsWords(s), airport: place(s.airport), code: s.code })),
           own ? el('span', { id: 'own-' + s.code }, own) : null,
-          s.design ? el('span', { id: 'design-' + s.code }, say('Plays the Studio design {design} instead of the board of the airport.', { design: designName(s.airport, s.design) })) : null,
+          s.design ? el('span', { id: 'design-' + s.code }, say('Plays the design {design}.', { design: designName(s.airport, s.design) })) : null,
           isDocked(s.airport) ? el('span', { class: 'warn-words' }, say('{airport} is in dry dock, so this TV shows other airports.', { airport: place(s.airport) })) : null),
         el('span', { class: 'actions' },
-          button('Choices', { id: 'choices-' + s.code, 'aria-expanded': open ? 'true' : 'false', 'aria-controls': 'choices-area-' + s.code, 'aria-label': say('Choices of {name}', { name: s.called }),
-            on: { click: function () { if (open) { delete state.screenOpen[s.code]; delete state.screenDrafts[s.code]; } else state.screenOpen[s.code] = true; draw(); } } }),
-          canChange(s.airport) ? button('Change', { id: 'change-' + s.code, 'aria-label': say('Change {name}', { name: s.called }), on: { click: function () { screenPanel(s); } } }) : null,
-          canChange(s.airport) ? button('Remove', { id: 'remove-' + s.code, 'aria-label': say('Remove {name}', { name: s.called }), on: { click: function () { removeScreen(s); } } }, 'quiet-danger') : null),
-        open ? choicesArea(s) : null);
+          button(may ? 'Change' : 'See', { id: 'change-' + s.code, 'aria-label': say(may ? 'Change {name}' : 'See {name}', { name: s.called }), on: { click: function () { screenPanel(s); } } }),
+          may ? button('Remove', { id: 'remove-' + s.code, 'aria-label': say('Remove {name}', { name: s.called }), on: { click: function () { removeScreen(s); } } }, 'quiet-danger') : null));
     }));
   }
 
-  // ── A TV'S OWN CHOICES (v24231) ───────────────────────────────────────────
-  // Beside what it shows, one TV can speak its own languages, show only
-  // departures or only arrivals, be turned, leave a gate screen block out, or
-  // show one belt. Saved on its line in the list; the TV takes them within
-  // 2 minutes (the saved line can take about a minute to reach it, and the TV
-  // checks every 30 seconds), and an address typed with
-  // ?langs=, ?mode= or ?rot= still decides on that page.
-  /** The choices a screen has, as the page works with them. v24246 — with
-   *  the order of the gate blocks (left to right; `ordered` when the line
-   *  has an order of its own), and the background of a gate TV and its
-   *  pictures. A bag row size on a line is not read: the page offers none,
-   *  and a save from here leaves it out (the TV is then back on its own). */
+  // ── WHAT ONE TV DOES (v24231, one window since v24285) ────────────────────
+  // Its name, airport, kind and gate or belt, and what only that TV does
+  // differently: languages, departures or arrivals, which flights, how it
+  // stands, a Studio design, the gate blocks and the background. All of it in
+  // the one Change window, saved together on its line in the list (the server
+  // checks every value: screenChoicesOf, fids-proxy.js). The TV takes it
+  // within 2 minutes, and an address typed with ?langs=, ?mode=, ?rot=,
+  // ?terminal=, ?airline= or ?region= still decides on that page.
+  /** The choices a screen has, as the page works with them. A bag row size on
+   *  a line is not read: the page offers none, and a save from here leaves it
+   *  out. v24285 — airline scenes, which drew a plain dark background at an
+   *  empty gate, are read as the city photo, as the TV reads them
+   *  (fidsScreenChoices, host-airport.js). */
   function screenChoices(raw, board) {
-    var c = plainObject(raw), out = { langs: [], view: '', turned: '', blocks: { aircraft: true, media: true, map: true }, order: usualOrder(), ordered: false, bg: '', pics: [] };
-    if (Array.isArray(c.langs)) c.langs.forEach(function (l) { if (labelOf(SCREEN_LANGS, l) && out.langs.indexOf(l) === -1 && out.langs.length < 2) out.langs.push(l); });
+    var c = plainObject(raw), out = { langs: [], view: '', turned: '', blocks: { aircraft: true, media: true, map: true }, order: usualOrder(), ordered: false, bg: '', pics: [], flights: { kind: '', value: '' } };
+    if (board !== 'traffic' && Array.isArray(c.langs)) c.langs.forEach(function (l) { if (labelOf(SCREEN_LANGS, l) && out.langs.indexOf(l) === -1 && out.langs.length < 2) out.langs.push(l); });
     if (board === 'fids' && labelOf(SCREEN_VIEWS, c.view)) out.view = c.view;
     if (labelOf(SCREEN_TURNS, c.turned)) out.turned = c.turned;
     if (board === 'gids' && c.blocks && typeof c.blocks === 'object') {
@@ -2726,9 +2807,16 @@
       if (Array.isArray(c.blocks.order) && c.blocks.order.length) { out.order = blockOrder(c.blocks.order); out.ordered = true; }
     }
     var bg = plainObject(c.bg);
-    if (board === 'gids' && bg.mode && labelOf(SCREEN_BGS, bg.mode)) {
+    if (board === 'gids' && bg.mode === 'airline') out.bg = 'photo';
+    else if (board === 'gids' && bg.mode && labelOf(SCREEN_BGS, bg.mode)) {
       out.bg = bg.mode;
       if (bg.mode === 'custom' && Array.isArray(bg.pics)) bg.pics.forEach(function (id) { if (typeof id === 'string' && id && out.pics.indexOf(id) === -1) out.pics.push(id); });
+    }
+    var f = plainObject(c.flights);
+    if (board === 'fids') {
+      if (typeof f.terminal === 'string' && f.terminal) out.flights = { kind: 'terminal', value: f.terminal };
+      else if (typeof f.airline === 'string' && f.airline) out.flights = { kind: 'airline', value: f.airline };
+      else if (labelOf(SCREEN_REGIONS, f.region)) out.flights = { kind: 'region', value: f.region };
     }
     return out;
   }
@@ -2741,12 +2829,18 @@
     usualOrder().forEach(function (k) { if (o.indexOf(k) === -1) o.push(k); });
     return o;
   }
+  /** A terminal or an airline as the server keeps it (screenChoicesOf). */
+  function flightsValue(f) {
+    var v = tidy(f.value).toUpperCase();
+    if (f.kind === 'terminal' && /^T[A-Z0-9]/.test(v)) v = v.slice(1);
+    return f.kind === 'region' ? f.value : v;
+  }
   /** What is sent: only what differs from the usual (the server keeps no
    *  more). v24246 — an order of its own is sent even when it is the usual
    *  one: it puts the TV on that order, over one kept in the browser on it. */
   function choicesBody(c, board) {
     var out = {};
-    if (c.langs.length) out.langs = c.langs.slice(0, 2);
+    if (board !== 'traffic' && c.langs.length) out.langs = c.langs.slice(0, 2);
     if (board === 'fids' && c.view) out.view = c.view;
     if (c.turned) out.turned = c.turned;
     var ordered = board === 'gids' && !!c.ordered;
@@ -2756,6 +2850,7 @@
       if (ordered) out.blocks.order = c.order.slice();
     }
     if (board === 'gids' && c.bg) out.bg = c.bg === 'custom' ? { mode: 'custom', pics: c.pics.slice() } : { mode: c.bg };
+    if (board === 'fids' && c.flights.kind && flightsValue(c.flights)) { out.flights = {}; out.flights[c.flights.kind] = flightsValue(c.flights); }
     return Object.keys(out).length ? out : null;
   }
   /** The choices of a TV in a line of words, or '' when it has none. */
@@ -2765,6 +2860,9 @@
     var tongue = function (l) { var w = sayLabel(SCREEN_LANGS, l); return pageLang === 'fr' ? small(w) : w; };
     if (c.langs.length) said.push(c.langs.length === 1 ? say('In {language} only', { language: tongue(c.langs[0]) }) : say('In {first} and {second}', { first: tongue(c.langs[0]), second: tongue(c.langs[1]) }));
     if (board === 'fids' && c.view) said.push(sayLabel(SCREEN_VIEWS, c.view));
+    if (board === 'fids' && c.flights.kind === 'terminal') said.push(say('Terminal {terminal} only', { terminal: c.flights.value }));
+    if (board === 'fids' && c.flights.kind === 'airline') said.push(say('{airline} only', { airline: airlineName(c.flights.value) }));
+    if (board === 'fids' && c.flights.kind === 'region') said.push(sayLabel(SCREEN_REGIONS, c.flights.value));
     if (c.turned) said.push(sayLabel(SCREEN_TURNS, c.turned));
     if (board === 'gids') {
       var off = SCREEN_BLOCKS.filter(function (b) { return !c.blocks[b.value]; }).map(function (b) { return block(b.value); });
@@ -2777,8 +2875,11 @@
     return said.length ? say('Own choices: {choices}.', { choices: said.join('. ') }) : '';
   }
   /** What is wrong with a TV's choices in our words, or ''. */
-  function choicesProblem(c, belt, board) {
+  function choicesProblem(c, belt, board, turning) {
     if (c.langs.length > 1 && c.langs[0] === c.langs[1]) return 'Pick two different languages, or one.';
+    if (turning && !c.turned) return 'Pick how the TV is turned.';
+    if (board === 'fids' && c.flights.kind === 'terminal' && !/^[A-Z0-9]{1,3}$/.test(flightsValue(c.flights))) return 'A terminal looks like 1, 3 or B.';
+    if (board === 'fids' && c.flights.kind === 'airline' && !/^[A-Z0-9]{2,3}$/.test(flightsValue(c.flights))) return 'Pick an airline.';
     if (board === 'gids' && !SCREEN_BLOCKS.some(function (b) { return c.blocks[b.value]; })) return 'Keep at least one block on: a gate screen needs something to show.';
     if (board === 'gids' && c.bg === 'custom' && !c.pics.length) return 'Add at least one picture from the library, or pick another background.';
     if (board === 'gids' && c.bg === 'custom' && c.pics.length > SCREEN_BG_PICS_MAX) return later('A background takes at most {n} pictures.', { n: SCREEN_BG_PICS_MAX });
@@ -2787,16 +2888,16 @@
   }
   // ── A GATE TV: ITS BLOCKS IN ORDER, AND ITS BACKGROUND (v24246) ──────────
   /** The gate blocks of a TV, from the left of the screen: on or off, Up and Down. */
-  function blocksChoice(s, c, may, keep) {
-    var code = s.code;
+  function blocksChoice(f, c, may, keep) {
+    var code = f.code || 'new';
     var move = function (k, step) {
       var at = c.order.indexOf(k), to = at + step;
       if (at < 0 || to < 0 || to >= c.order.length) return;
       c.order.splice(at, 1); c.order.splice(to, 0, k); c.ordered = true; keep();
     };
     return el('div', { class: 'ask' }, el('span', { class: 'over' }, say('Gate screen blocks')),
-      el('p', { class: 'hint' }, say('From the left of the screen: the first one here is on the left. Up and Down move a block.')),
-      c.ordered ? null : el('p', { class: 'hint', id: 'block-order-tv-' + code }, say('No order of its own yet: the TV shows the order kept on it, which is this one unless staff moved a block in the menu on that TV. Moving a block here gives this TV its own order.')),
+      el('p', { class: 'hint' }, say('Top of the list = left of the screen.')),
+      c.ordered ? null : el('p', { class: 'hint', id: 'block-order-tv-' + code }, say('This TV may have its own order. Move a block to set it here.')),
       el('ul', { class: 'rows order' }, c.order.map(function (k, n) {
         var label = sayLabel(SCREEN_BLOCKS, k), id = 'block-' + k + '-' + code;
         return el('li', {},
@@ -2807,13 +2908,15 @@
             n < c.order.length - 1 ? button('Down', { id: 'block-down-' + k + '-' + code, 'aria-label': say('Move {block} down, to the right', { block: small(label) }), on: { click: function () { move(k, 1); } } }) : null) : null);
       })));
   }
-  /** The background of a gate TV, and the pictures of a custom one. */
-  function backgroundChoice(s, c, may, keep) {
-    var code = s.code;
+  /** The background of a gate TV, and the pictures of a custom one. A pick
+   *  shows alone, with Other choices to bring the rest back. */
+  function backgroundChoice(f, c, may, keep, called) {
+    var code = f.code || 'new', open = !c.bg || f.bgOpen;
     var kids = [el('span', { class: 'over' }, say('Background')),
-      choice({ id: 'bg-' + code, label: later('Background of {name}', { name: s.called }), options: SCREEN_BGS, value: c.bg, disabled: !may, pick: function (v) { c.bg = v; keep(); } }),
-      el('p', { class: 'hint' }, say(c.bg ? 'For this TV, over what was picked in the menu on it.' : 'The city photo, or what staff picked in the menu on this TV.') +
-        ' ' + say('It shows where a gate shows a picture: when no flight is at the gate, at a gate for arrivals only, and on the welcome panel.'))];
+      el('p', { class: 'hint' }, say('Shown when no flight is at the gate.')),
+      open ? choice({ id: 'bg-' + code, label: later('Background of {name}', { name: called }), options: SCREEN_BGS, value: c.bg, disabled: !may, pick: function (v) { c.bg = v; f.bgOpen = false; keep(); } })
+        : el('div', { class: 'together' }, el('b', { id: 'bg-picked-' + code }, sayLabel(SCREEN_BGS, c.bg)),
+          may ? button('Other choices', { id: 'bg-other-' + code, on: { click: function () { f.bgOpen = true; keep(); } } }) : null)];
     if (c.bg === 'custom') {
       var lib = state.library;
       if (!ready(lib) && !(lib && (lib.loading || lib.failed))) loadMedia();
@@ -2832,16 +2935,16 @@
               n < c.pics.length - 1 ? button('Down', { id: 'bgpic-down-' + n + '-' + code, 'aria-label': say('Move {name} down', { name: name }), on: { click: function () { move(n, 1); } } }) : null,
               button('Take off', { id: 'bgpic-off-' + n + '-' + code, 'aria-label': say('Take {name} off the background', { name: name }), on: { click: function () { c.pics.splice(n, 1); keep(); } } }, 'quiet-danger')) : null);
         })) : el('p', { class: 'quiet' }, say('No pictures yet.')),
-        el('p', { class: 'hint' }, say('They take turns behind the gate, in this order. Up to {n}.', { n: SCREEN_BG_PICS_MAX })),
-        may && c.pics.length < SCREEN_BG_PICS_MAX ? el('div', { class: 'actions left' }, button('Add a picture', { id: 'bgpic-add-' + code, on: { click: function () { pickBackground(s, c, keep); } } })) : null);
+        el('p', { class: 'hint' }, say('They take turns, in this order. Up to {n}.', { n: SCREEN_BG_PICS_MAX })),
+        may && c.pics.length < SCREEN_BG_PICS_MAX ? el('div', { class: 'actions left' }, button('Add a picture', { id: 'bgpic-add-' + code, on: { click: function () { pickBackground(called, c, keep); } } })) : null);
     }
     return el('div', { class: 'ask' }, kids);
   }
   /** Pick a picture of the library for the background of a gate TV. */
-  function pickBackground(s, c, keep) {
+  function pickBackground(called, c, keep) {
     var words = '', shown = 24;
     var panel = openPanel({
-      title: later('Add a picture behind {name}', { name: s.called }), wide: true, focus: 'bgpick-words',
+      title: later('Add a picture behind {name}', { name: called }), wide: true, focus: 'bgpick-words',
       draw: function () {
         if (!ready(state.library)) return waiting(state.library, 'the library', function () { loadMedia(true); });
         var items = state.library.data.filter(function (i) { return i.type === 'image' && pictureUrl(i.url) && c.pics.indexOf(i.id) === -1 && fold(i.label).indexOf(fold(words)) !== -1; });
@@ -2852,12 +2955,12 @@
           searchField({ id: 'bgpick-words', placeholder: say('Find by name'), 'aria-label': say('Find a picture by name'), value: words }, function (t) { words = t; shown = 24; panel.draw(); }),
           items.length ? el('ul', { class: 'grid' }, items.slice(0, shown).map(function (i, n) {
             return el('li', {}, el('button', { type: 'button', class: 'tile-button', id: 'bgpick-' + n, on: { click: function () {
-              closeAll();
+              panel.close();
               if (c.pics.indexOf(i.id) === -1 && c.pics.length < SCREEN_BG_PICS_MAX) c.pics.push(i.id);
               keep();
             } } }, el('span', { class: 'thumb' }, picture(i.url)), el('span', { class: 'thumb-name' }, itemName(i)),
               el('span', { class: 'thumb-words' }, say(labelOf(MEDIA_KINDS, i.category || 'ads') || 'Picture'))));
-          })) : el('p', { class: 'quiet' }, say(words ? 'No picture by that name in the library.' : 'No other picture in the library. Pictures are added on the Library page.')),
+          })) : el('p', { class: 'quiet' }, say(words ? 'No picture by that name in the library.' : isAdmin() ? 'No other picture in the library. Add one in Media.' : 'No other picture in the library. An Admin adds pictures in Media.')),
           items.length > shown ? el('div', { class: 'actions left' }, button(later('Show more ({n})', { n: items.length - shown }), { id: 'more-bgpicks', on: { click: function () { shown += 24; panel.draw(); } } })) : null
         ];
       }
@@ -2879,114 +2982,49 @@
   /** v24278 — the line a TV had before a design of another kind took it (the
    *  server keeps it as `before`): its normal board, or null. */
   function lineBefore(s) {
-    var b = plainObject(plainObject(s.stored).before);
+    var b = plainObject(plainObject(s && s.stored).before);
     return labelOf(SCREEN_BOARDS, b.board) ? { board: b.board, gate: String(b.gate || ''), belt: String(b.belt || ''), choices: b.choices || null } : null;
   }
-  /** The Design choice of a TV: Board of the airport, or a published design that fits. */
-  function designChoice(s, draft, may, keep) {
-    if (!labelOf(SCREEN_BOARDS, s.board)) return null;
-    var id = 'design-of-' + s.code, box = state.designs[s.airport];
-    if (!box) loadDesigns(s.airport);
+  /** The Design choice of a TV: Board of the airport, or a published design
+   *  that fits. Shown only when there is one to pick, when the TV plays one,
+   *  or when the designs could not be read; a check-in TV says how to get one. */
+  function designChoice(f, s, may, keep, called) {
+    if (!labelOf(SCREEN_BOARDS, f.board) || f.board === 'traffic') return null;
+    var id = 'design-of-' + (f.code || 'new'), box = state.designs[f.airport], kept = s && s.airport === f.airport && s.board === f.board ? s.design : '';
+    if (!box) loadDesigns(f.airport);
     if (!ready(box)) {
-      return el('div', { class: 'ask' }, el('span', { class: 'over' }, say('Design')),
-        box && box.failed ? el('p', { class: 'hint' }, say('The Studio designs of {airport} could not be read. This TV keeps the design it has.', { airport: place(s.airport) })) :
-          el('p', { class: 'quiet' }, say('Reading the Studio designs...')));
+      return box && box.failed ? el('div', { class: 'ask' }, el('span', { class: 'over' }, say('Design')),
+        el('p', { class: 'hint' }, say('The Studio designs of {airport} could not be read. This TV keeps the design it has.', { airport: place(f.airport) }))) : null;
     }
     var list = plainObject(box.data);
     // v24278 — a check-in TV has no board of its own without a design
-    var before = s.design ? lineBefore(s) : null, desk = s.board === 'checkin' && !before;
+    var before = kept ? lineBefore(s) : null, desk = f.board === 'checkin' && !before;
     var usual = desk ? say('No design (the departures board)') : before ? say('Board of the airport ({shows})', { shows: showsWords(before) }) : say('Board of the airport');
     var options = [{ value: '', label: usual }];   // said already: the names of designs are among them
     Object.keys(list).forEach(function (k) {
       var d = plainObject(list[k]), live = plainObject(d.published);
-      if (d.family === s.board && live.version) options.push({ value: k, label: say('{name} (version {n})', { name: String(d.name || k), n: live.version }) });
+      if (d.family === f.board && live.version) options.push({ value: k, label: say('{name} (version {n})', { name: String(d.name || k), n: live.version }) });
     });
-    if (draft.design && !options.some(function (o) { return o.value === draft.design; })) options.push({ value: draft.design, label: say('A design that is not published any more') });
-    var pick = el('select', { id: id, class: 'field', disabled: !may, 'aria-label': say('Design of {name}', { name: s.called }), on: { change: function (e) { draft.design = e.target.value; keep(); } } },
+    if (f.design && !options.some(function (o) { return o.value === f.design; })) options.push({ value: f.design, label: say('A design that is not published any more') });
+    if (options.length < 2) return desk ? el('div', { class: 'ask' }, el('span', { class: 'over' }, say('Design')), el('p', { class: 'hint', id: id }, say('Make a check-in design first.'))) : null;
+    var pick = el('select', { id: id, class: 'field', disabled: !may, 'aria-label': say('Design of {name}', { name: called }), on: { change: function (e) { f.design = e.target.value; keep(); } } },
       options.map(function (o) { return el('option', { value: o.value }, o.label); }));
-    pick.value = draft.design || '';
+    pick.value = f.design || '';
     return el('div', { class: 'ask' }, el('label', { for: id }, say('Design')), pick,
-      el('p', { class: 'hint' }, say(options.length > 1
-        ? (desk ? 'Pick the check-in design this TV shows. With none, or one it cannot play, it shows the departures of {airport}.'
-          : before ? 'Board of the airport puts back what this TV showed before the design.'
-          : 'Board of the airport is what the website shows for {airport}: its usual board, or the design put on it in the Display Studio. A TV that cannot play its own design shows it too.')
-        : desk ? 'No check-in design is published at {airport} yet, so this TV shows the departures. Make one in the Display Studio (Design, in the list of sections).'
-        : 'No design for this kind of screen is published at {airport} yet. Designs are made and published in the Display Studio.', { airport: place(s.airport) })));
+      desk ? el('p', { class: 'hint' }, say('With none, it shows the departures of {airport}.', { airport: place(f.airport) })) : null);
   }
-  function choicesArea(s) {
-    var may = canChange(s.airport), code = s.code;
-    var draft = state.screenDrafts[code] || { choices: JSON.parse(JSON.stringify(s.choices)), belt: s.belt, design: s.design };
-    var c = draft.choices;
-    var changed = !sameThing(choicesBody(c, s.board), choicesBody(s.choices, s.board)) || (s.board === 'bids' && tidy(draft.belt).toUpperCase() !== s.belt)
-      || (draft.design || '') !== s.design;
-    var keep = function () { state.screenDrafts[code] = draft; draw(); };
-    var langList = function (id, label, spokenAs, value, options, pick, off) {
-      var box = el('select', { id: id, class: 'field', disabled: !may || !!off, 'aria-label': spokenAs, on: { change: function (e) { pick(e.target.value); } } },
-        options.map(function (o) { return el('option', { value: o.value }, say(o.label)); }));
-      box.value = value;
-      return el('div', { class: 'ask' }, el('label', { for: id }, label), box);
-    };
-    var main = c.langs[0] || '', second = c.langs[1] || '';
-    var kids = [
-      el('h3', {}, say('Choices of {name}', { name: s.called })),
-      may ? el('p', { class: 'hint' }, say('For this TV only. It takes them within 2 minutes.')) :
-        el('p', { class: 'notice' }, say('You can look here, but not change them: only {who} can.', { who: managerOf(s.airport) })),
-      el('div', { class: 'pair' },
-        langList('langs-main-' + code, say('Main language'), say('Main language of {name}', { name: s.called }), main, [{ value: '', label: 'As the airport' }].concat(SCREEN_LANGS), function (v) {
-          c.langs = v ? [v].concat(second && second !== v ? [second] : []) : []; keep();
-        }),
-        langList('langs-second-' + code, say('Second language'), say('Second language of {name}', { name: s.called }), second, [{ value: '', label: 'None' }].concat(SCREEN_LANGS.filter(function (l) { return l.value !== main; })), function (v) {
-          if (!main) return;
-          c.langs = v ? [main, v] : [main]; keep();
-        }, !main)),
-      main ? null : el('p', { class: 'hint' }, say('With no main language picked, the TV speaks the languages of the airport.')),
-      designChoice(s, draft, may, keep),
-      s.board === 'fids' ? el('div', { class: 'ask' }, el('span', { class: 'over' }, say('What it shows')),
-        choice({ id: 'view-' + code, label: later('What {name} shows', { name: s.called }), options: SCREEN_VIEWS, value: c.view, disabled: !may, pick: function (v) { c.view = v; keep(); } })) : null,
-      el('div', { class: 'ask' }, el('span', { class: 'over' }, say('How the TV stands')),
-        choice({ id: 'turned-' + code, label: later('How {name} stands', { name: s.called }), options: SCREEN_TURNS, value: c.turned, disabled: !may, pick: function (v) { c.turned = v; keep(); } }),
-        el('p', { class: 'hint' }, say('For a TV hung on its side. Upright when the TV turns its own picture; if it does not, the turn that shows the board the right way up (right is the way a clock turns).'))),
-      s.board === 'gids' ? blocksChoice(s, c, may, keep) : null,
-      s.board === 'gids' ? backgroundChoice(s, c, may, keep) : null,
-      s.board === 'bids' ? el('div', { class: 'ask' }, el('label', { for: 'belt-' + code }, say('Belt')),
-        el('input', { type: 'text', id: 'belt-' + code, class: 'field short', value: draft.belt, maxlength: '7', autocomplete: 'off', spellcheck: 'false', disabled: !may,
-          on: { input: function (e) { draft.belt = e.target.value; state.screenDrafts[code] = draft; if (changed !== (tidy(draft.belt).toUpperCase() !== s.belt)) draw(); } } }),
-        el('p', { class: 'hint' }, say('Like 2, 4A or 1-4. Left empty, the TV keeps a belt its address names, or picks one by itself.'))) : null,
-      line('choices-' + code),
-      may && changed ? el('div', { class: 'actions' },
-        button('Undo', { id: 'undo-choices-' + code, on: { click: function () { delete state.screenDrafts[code]; note('choices-' + code, '', ''); draw(); } } }),
-        button('Save choices', { id: 'save-choices-' + code, on: { click: function () { saveChoices(s, draft); } } }, 'primary')) : null
-    ];
-    return el('div', { class: 'choices', id: 'choices-area-' + code, role: 'group', 'aria-label': say('Choices of {name}', { name: s.called }) }, kids);
+  /** What does not fit a kind of TV is dropped when the kind changes. */
+  function fitChoices(f) {
+    var c = f.choices;
+    if (f.board !== 'gids') f.gate = '';
+    if (f.board !== 'bids') f.belt = '';
+    if (f.board === 'traffic') c.langs = [];
+    if (f.board !== 'fids') { c.view = ''; c.flights = { kind: '', value: '' }; }
+    if (f.board !== 'gids') { c.blocks = { aircraft: true, media: true, map: true }; c.order = usualOrder(); c.ordered = false; c.bg = ''; c.pics = []; }
   }
-  function saveChoices(s, draft) {
-    var belt = s.board === 'bids' ? tidy(draft.belt).toUpperCase() : '';
-    // v24246 — a picture taken out of the library since is left out (the
-    // server takes pictures of the library only)
-    var c = draft.choices;
-    if (s.board === 'gids' && c.bg === 'custom' && ready(state.library)) {
-      c = JSON.parse(JSON.stringify(c));
-      c.pics = c.pics.filter(function (id) { return !!itemById(id); });
-    }
-    var problem = choicesProblem(c, belt, s.board);
-    if (problem) { note('choices-' + s.code, 'bad', problem); return; }
-    var was = plainObject(s.stored);
-    // the screen as it is, with its own choices: the server replaces the whole line
-    var body = { name: String(was.name || s.name), airport: s.airport, board: s.board, gate: String(was.gate || ''), belt: belt, choices: choicesBody(c, s.board) };
-    // v24237 — the design goes only when it changed: left out, the TV keeps it
-    var design = draft.design === undefined ? s.design : (draft.design || '');
-    if (design !== s.design) body.design = design || null;
-    // v24278 — off a TV that was something else before it: that board again.
-    // Its belt and its choices are left out: the server puts them back with it
-    var before = s.design && !design ? lineBefore(s) : null, choices = before ? before.choices : body.choices;
-    if (before) { body.board = before.board; body.gate = before.gate; belt = before.belt; delete body.belt; delete body.choices; }
-    save({
-      line: 'choices-' + s.code, record: 'screens', airport: s.airport, where: later('screen {name} ({code})', { name: s.called, code: s.code }), when: 'The TV changes within 2 minutes.',
-      why: function (a) { return a.status === 403 && !isAdmin() && canChange(s.airport) ? 'Not saved: that TV is a screen of another airport now, so it is not yours to change. An Admin can.' : ''; },
-      send: function () { return { method: 'PUT', path: '/api/screens/' + s.code, body: body }; },
-      kept: function (a) { var k = plainObject(a.screen); return k.board === body.board && String(k.belt || '') === belt && sameThing(k.choices || null, choices) && String(k.design || '') === design; },
-      done: function (a) { state.screens.data[s.code] = a.screen; state.screens = fresher(state.screens.data); delete state.screenDrafts[s.code]; }
-    });
+  /** The kinds a TV at this airport can be: Air traffic only where there is one. */
+  function boardsFor(code, now) {
+    return SCREEN_BOARDS.filter(function (b) { return b.value !== 'traffic' || TRAFFIC_AIRPORTS[code] || now === 'traffic'; });
   }
   /** What is wrong with a screen's form in our words, or ''. */
   function screenProblem(f, taken) {
@@ -2999,28 +3037,67 @@
     if (f.board === 'gids' && f.gate && !GATE.test(f.gate)) return 'A gate looks like 4, A4, C77 or 12B.';
     return '';
   }
+  /** The one window of a TV: everything it does, with one Save. */
   function screenPanel(s) {
     // (a TV kept with no name has an empty field: s.name is then words for the server)
-    var f = { code: s ? s.code : '', name: s ? tidy(s.stored.name) : '', airport: s ? s.airport : state.airport, board: s ? s.board : 'fids', gate: s ? s.gate : '' };
+    var f = {
+      code: s ? s.code : '', name: s ? tidy(s.stored.name) : '', airport: s ? s.airport : state.airport, board: s ? s.board : 'fids', gate: s ? s.gate : '',
+      belt: s ? s.belt : '', design: s ? s.design : '', choices: s ? JSON.parse(JSON.stringify(s.choices)) : screenChoices(null, 'fids'),
+      turning: !!(s && s.choices.turned), bgOpen: false
+    };
+    var may = s ? canChange(s.airport) : true;
     var first = JSON.stringify(f);
+    var called = s ? s.called : later('the new screen');
     state.lines.screen = null;
-    var text = function (id, label, key, hint, props) {
-      var p = { type: 'text', id: id, class: 'field', value: f[key], autocomplete: 'off', spellcheck: 'false', on: { input: function (e) { f[key] = e.target.value; }, keydown: function (e) { if (e.key === 'Enter') { e.preventDefault(); press(); } } } };
+    var keep = function () { note('screen', '', ''); panel.draw(); };
+    var text = function (id, label, key, hint, props, after) {
+      var p = { type: 'text', id: id, class: 'field', value: f[key], autocomplete: 'off', spellcheck: 'false', disabled: !may,
+        on: { input: function (e) { f[key] = e.target.value; if (after) after(); }, keydown: function (e) { if (e.key === 'Enter') { e.preventDefault(); press(); } } } };
       Object.keys(props || {}).forEach(function (k) { p[k] = props[k]; });
       return el('div', { class: 'ask' }, el('label', { for: id }, label), el('input', p), hint ? el('p', { class: 'hint' }, hint) : null);
     };
+    var list = function (id, label, spokenAs, value, options, pick) {
+      var box = el('select', { id: id, class: 'field', disabled: !may, 'aria-label': spokenAs, on: { change: function (e) { pick(e.target.value); } } },
+        options.map(function (o) { return el('option', { value: o.value }, o.said ? o.label : say(o.label)); }));
+      box.value = value;
+      return el('div', { class: 'ask' }, el('label', { for: id }, label), box);
+    };
     var press = function () {
       var send = { code: tidy(f.code).toUpperCase(), name: tidy(f.name).slice(0, 48), airport: f.airport, board: f.board, gate: f.board === 'gids' ? tidy(f.gate).toUpperCase() : '' };
+      // a TV kept with no name, and still none typed, is sent with the name it always was
+      if (s && !send.name && !tidy(s.stored.name)) send.name = s.name;
       var other = !s && state.screens.data[send.code];
       var problem = screenProblem(send, other ? tidy(other.name) || send.code : '');
+      var belt = f.board === 'bids' ? tidy(f.belt).toUpperCase() : '';
+      // v24246 — a picture taken out of the library since is left out (the
+      // server takes pictures of the library only)
+      var c = JSON.parse(JSON.stringify(f.choices));
+      if (!f.turning) c.turned = '';
+      if (f.board === 'gids' && c.bg === 'custom' && ready(state.library)) c.pics = c.pics.filter(function (id) { return !!itemById(id); });
+      problem = problem || choicesProblem(c, belt, f.board, f.turning);
       if (problem) { note('screen', 'bad', problem); return; }
-      var body = { name: send.name, airport: send.airport, board: send.board, gate: send.gate };
+      var body = { name: send.name, airport: send.airport, board: send.board, gate: send.gate, belt: belt, choices: choicesBody(c, f.board) };
+      // a new TV with no belt and no choices sends neither, as before
+      if (!s && !belt) delete body.belt;
+      if (!s && body.choices === null) delete body.choices;
+      // v24237 — the design goes only when it changed: left out, the TV keeps it
+      var was = s && s.airport === f.airport && s.board === f.board ? s.design : '';
+      var design = f.design || '';
+      if (design !== was || (s && s.design && !was)) body.design = design || null;
+      // v24278 — off a TV that was something else before it: that board again.
+      // Its belt and its choices are left out: the server puts them back with it
+      var before = s && s.design && was && !design ? lineBefore(s) : null, choices = before ? before.choices : body.choices;
+      if (before) { body.board = before.board; body.gate = before.gate; belt = before.belt; delete body.belt; delete body.choices; }
       save({
         line: 'screen', record: 'screens', airport: send.airport, what: later('Screen {name} ({code})', { name: send.name, code: send.code }), where: later('screen {name} ({code})', { name: send.name, code: send.code }), when: 'The TV changes within 2 minutes.',
         // the server keeps a TV that another airport has where it is
         why: function (a) { return a.status === 403 && !isAdmin() && canChange(send.airport) ? 'Not saved: that TV is a screen of another airport, so it is not yours to change. An Admin can move it.' : ''; },
         send: function () { return { method: 'PUT', path: '/api/screens/' + send.code, body: body }; },
-        kept: function (a) { var k = plainObject(a.screen); return Object.keys(body).every(function (n) { return k[n] === body[n]; }); },
+        kept: function (a) {
+          var k = plainObject(a.screen);
+          return k.board === body.board && k.name === body.name && k.airport === body.airport && String(k.gate || '') === body.gate && String(k.belt || '') === belt
+            && sameThing(k.choices || null, choices || null) && String(k.design || '') === (body.design === undefined ? String(k.design || '') : design);
+        },
         done: function (a) { state.screens.data[send.code] = a.screen; state.screens = fresher(state.screens.data); },
         after: function () {
           state.lines.screens = state.lines.screen; state.lines.screen = null;
@@ -3029,23 +3106,66 @@
       });
     };
     var panel = openPanel({
-      title: s ? later('Change {name}', { name: s.called }) : 'Add a screen', focus: s ? 'screen-name' : 'screen-code',
-      typed: function () { return JSON.stringify(f) !== first; },
+      title: s ? later(may ? 'Change {name}' : 'See {name}', { name: s.called }) : 'Add a screen', focus: s ? 'screen-name' : 'screen-code', wide: true,
+      typed: function () { return may && JSON.stringify(f) !== first; },
       draw: function () {
+        var c = f.choices, main = c.langs[0] || '', second = c.langs[1] || '', code = f.code || 'new';
+        if (f.design && f.airport !== (s && s.airport)) f.design = '';
         return [
+          may ? null : el('p', { class: 'notice' }, say('Look only. An Admin or a Manager of this airport can change this.')),
           s ? el('p', { class: 'quiet' }, say('Code {code}', { code: s.code })) : text('screen-code', say('Code on the TV'), 'code', say('Open {address} on the TV to see it.', { address: 'fids.orionconnected.com/screen' }), { maxlength: '6', class: 'field code-big', autocapitalize: 'characters' }),
           text('screen-name', say('Name'), 'name', say('For you, so you know which TV it is.'), { maxlength: '48', placeholder: say('Gate {gate}', { gate: '4' }) }),
-          el('div', { class: 'ask' }, el('span', { class: 'over' }, say('What it shows')),
-            choice({ id: 'screen-board', label: 'What it shows', options: SCREEN_BOARDS, value: f.board, pick: function (v) { f.board = v; panel.draw(); } })),
-          f.board === 'checkin' ? el('p', { class: 'hint' }, say('It shows the departures until you give it a check-in design: press Choices beside it after you save.')) : null,
-          f.board === 'gids' ? text('screen-gate', say('Gate'), 'gate', say('Like 4, A4, C77 or 12B. Left empty, the TV picks a gate by itself.'), { maxlength: '5' }) : null,
           el('div', { class: 'ask' }, el('label', { for: 'screen-airport' }, say('Airport')),
-            finder({ id: 'screen-airport', label: 'Airport of this screen', hint: 'Type a name or code', shown: place(f.airport), options: airportChoices(canChange), none: 'None of your airports by that name or code.', pick: function (c) { f.airport = c; panel.draw(); } })),
+            finder({ id: 'screen-airport', label: 'Airport of this screen', hint: 'Type a name or code', shown: place(f.airport), disabled: !may, options: airportChoices(canChange), none: 'None of your airports by that name or code.',
+              pick: function (a) {
+                if (a === f.airport) return;
+                // the designs are the ones of the new airport; a kind it does not have goes
+                f.airport = a; f.design = ''; loadDesigns(a);
+                if (f.board === 'traffic' && !TRAFFIC_AIRPORTS[a]) { f.board = 'fids'; fitChoices(f); }
+                keep();
+              } })),
+          el('div', { class: 'ask' }, el('span', { class: 'over' }, say('What it shows')),
+            choice({ id: 'screen-board', label: 'What it shows', options: boardsFor(f.airport, s && s.board), value: f.board, disabled: !may, pick: function (v) { f.board = v; f.design = ''; fitChoices(f); keep(); } })),
+          f.board === 'gids' ? text('screen-gate', say('Gate'), 'gate', say('Like 4, A4, C77 or 12B. Left empty, the TV picks a gate by itself.'), { maxlength: '5' }) : null,
+          f.board === 'bids' ? text('belt-' + code, say('Belt'), 'belt', say('Like 2, 4A or 1-4. Left empty, the TV picks one by itself.'), { maxlength: '7', class: 'field short' }) : null,
+          designChoice(f, s, may, keep, called),
+          f.board === 'traffic' ? null : el('div', { class: 'pair' },
+            list('langs-main-' + code, say('Main language'), say('Main language of {name}', { name: called }), main, [{ value: '', label: 'As the airport' }].concat(SCREEN_LANGS), function (v) {
+              c.langs = v ? [v].concat(second && second !== v ? [second] : []) : []; keep();
+            }),
+            // a second language once there is a main one
+            main ? list('langs-second-' + code, say('Second language'), say('Second language of {name}', { name: called }), second, [{ value: '', label: 'None' }].concat(SCREEN_LANGS.filter(function (l) { return l.value !== main; })), function (v) {
+              c.langs = v ? [main, v] : [main]; keep();
+            }) : null),
+          f.board === 'fids' ? el('div', { class: 'ask' }, el('span', { class: 'over' }, say('Departures or arrivals')),
+            choice({ id: 'view-' + code, label: later('What {name} shows', { name: called }), options: SCREEN_VIEWS, value: c.view, disabled: !may, pick: function (v) { c.view = v; keep(); } })) : null,
+          f.board === 'fids' ? flightsChoice(f, c, may, keep, list) : null,
+          el('div', { class: 'ask' },
+            el('div', { class: 'ticks one' }, el('label', { for: 'turned-' + code }, el('input', { type: 'checkbox', id: 'turned-' + code, checked: f.turning, disabled: !may,
+              on: { change: function (e) { f.turning = !!e.target.checked; if (!f.turning) c.turned = ''; keep(); } } }), el('span', {}, el('b', {}, say('TV hung on its side?'))))),
+            f.turning ? choice({ id: 'turn-' + code, label: later('How {name} stands', { name: called }), options: SCREEN_TURNS, value: c.turned, disabled: !may, stack: true, pick: function (v) { c.turned = v; keep(); } }) : null,
+            f.turning ? el('p', { class: 'hint' }, say('Upright when the TV turns its own picture. If not, the turn that shows the board the right way up.')) : null),
+          f.board === 'gids' ? blocksChoice(f, c, may, keep) : null,
+          f.board === 'gids' ? backgroundChoice(f, c, may, keep, called) : null,
           line('screen'),
-          el('div', { class: 'actions' }, button('Cancel', { on: { click: function () { panel.close(); } } }), button('Save', { id: 'save-screen', on: { click: press } }, 'primary'))
+          el('div', { class: 'actions foot' }, button(may ? 'Cancel' : 'Close', { id: 'cancel-screen', on: { click: function () { panel.dismiss(); } } }), may ? button('Save', { id: 'save-screen', on: { click: press } }, 'primary') : null)
         ];
       }
     });
+  }
+  /** Which flights a departures and arrivals TV shows (v24285): all of them,
+   *  one terminal, one airline or one kind, as the Show only of the board. */
+  function flightsChoice(f, c, may, keep, list) {
+    var code = f.code || 'new', fl = c.flights;
+    return el('div', { class: 'ask' },
+      list('flights-' + code, say('Which flights'), say('Which flights'), fl.kind, SCREEN_FLIGHTS, function (v) { c.flights = { kind: v, value: v === 'region' ? 'dom' : '' }; keep(); }),
+      fl.kind === 'terminal' ? el('div', { class: 'ask' }, el('label', { for: 'flights-terminal-' + code }, say('Terminal')),
+        el('input', { type: 'text', id: 'flights-terminal-' + code, class: 'field short', value: fl.value, maxlength: '4', autocomplete: 'off', spellcheck: 'false', disabled: !may, on: { input: function (e) { fl.value = e.target.value; } } }),
+        el('p', { class: 'hint' }, say('Like 1, 3 or B.'))) : null,
+      fl.kind === 'airline' ? el('div', { class: 'ask' }, el('label', { for: 'flights-airline-' + code }, say('Airline')),
+        finder({ id: 'flights-airline-' + code, label: 'Airline', hint: 'Type a name or code', shown: fl.value ? airlineName(fl.value) : '', options: AIRLINES, free: /^[A-Z0-9]{2,3}$/, disabled: !may, none: 'No airline by that name. Its two-letter code works too.',
+          pick: function (a) { fl.value = a; keep(); } })) : null,
+      fl.kind === 'region' ? list('flights-region-' + code, say('Kind of flight'), say('Kind of flight'), fl.value, SCREEN_REGIONS, function (v) { fl.value = v; keep(); }) : null);
   }
   function removeScreen(s) {
     question({
@@ -3069,8 +3189,9 @@
   var GATE_LATER = 'The gate screens take the change within about 5 minutes.';
 
   function mediaView() {
-    var top = [heading('Media', 'The pictures and videos you can use, and which airline\'s gate screens play them.', isAdmin() || canHere()),
-      !isAdmin() && canHere() ? el('p', { class: 'notice' }, say('You can set how often a video plays at {airport}. Only an Admin can change the rest of this page.', { airport: place(state.airport) })) : null];
+    var manager = !isAdmin() && canHere();
+    var top = [heading('Media', 'Pictures and videos, and which gate screens play them.', isAdmin() || manager, false),
+      manager ? el('p', { class: 'notice' }, say('Look only, but for Videos at the gates. An Admin can change the rest.')) : null];
     if (!ready(state.library)) return [top, waiting(state.library, 'the library', loadMedia)];
     return [top, el('div', { class: 'cards single' }, videosCard(), adsCard(), libraryCard())];
   }
@@ -3088,6 +3209,7 @@
   function itemCalled(i) { return tidy(i.label) || later('No name'); }
   function itemName(i) { return spoken(itemCalled(i)); }
   function isPlaylist(i) { return i.source === 'youtube' && i.ytType === 'playlist'; }
+  function isSvg(i) { return /svg/i.test(String(i.mimeType || '')) || /\.svg$/i.test(bare(i.url)); }
   function itemWords(i) {
     if (i.source === 'youtube') return say(isPlaylist(i) ? 'YouTube playlist' : 'YouTube video');
     return [say(i.type === 'video' ? 'Video' : 'Picture'), fileSize(i.sizeBytes)].filter(Boolean).join(', ');
@@ -3096,21 +3218,27 @@
    * How the gate screens play an ad: its time on screen, and for a video its
    * loop (v24240). When the time is up, the video under way plays to its end.
    * A single video played once ends its turn at its own end, whatever its
-   * time: a short one before it, a long one after it. A playlist starts each
-   * turn at its next video. Then the flights it is kept to, when it is (v24275).
+   * time, and so does a YouTube video with no time typed (fids-core.js makes
+   * it play once). A playlist with no time typed plays one whole video each
+   * turn. Then the flights it is kept to, when it is (v24275).
    */
   function playWords(i) {
     var cities = adCities(i);
     return cities.length ? say('{how}. Only on flights to {cities}', { how: timeWords(i), cities: cities.map(place).join(', ') }) : timeWords(i);
   }
   function timeWords(i) {
-    var t = { time: secondsWords(adSeconds(i)) };
+    var secs = adSeconds(i), t = { time: secondsWords(secs) };
     if (i.type !== 'video') return say('On screen {time}', t);
-    if (!adLoops(i) && !isPlaylist(i)) return say('Plays once, to its end');
-    if (!isPlaylist(i)) return say('Loops, on screen {time}, then to the end of the video under way', t);
-    return adLoops(i) ? say('Loops the playlist, the next video each turn, on screen {time}, then to the end of the video under way', t)
-      : say('Plays the playlist once, the next video each turn, on screen up to {time}, then to the end of the video under way', t);
+    if (isPlaylist(i)) {
+      if (!secs) return say('Playlist: one whole video each turn');
+      return adLoops(i) ? say('Loops the playlist, the next video each turn, on screen {time}, then to the end of the video under way', t)
+        : say('Plays the playlist once, the next video each turn, on screen up to {time}, then to the end of the video under way', t);
+    }
+    if (!adLoops(i) || (i.source === 'youtube' && !secs)) return say('Plays once, to its end');
+    return say('Loops, on screen {time}, then to the end of the video under way', t);
   }
+  /** The line under an ad: what it is and how it plays (a playlist says it once). */
+  function adLine(i) { return (isPlaylist(i) && !adSeconds(i) ? playWords(i) : itemWords(i) + '. ' + playWords(i)) + '.'; }
   function secondsWords(secs) { return secs ? say('{n} seconds', { n: secs }) : say('the usual {n} seconds', { n: AD_SECONDS.usual }); }
   function thumb(i) {
     var url = i.type === 'image' ? pictureUrl(i.url) : '';
@@ -3133,6 +3261,16 @@
     ['videos', 'images'].forEach(function (slot) { var l = plainObject(e[slot]).itemIds; if (Array.isArray(l)) out = out.concat(l); });
     return out;
   }
+  /** v24285 — the TVs that show this picture as their background (choices.bg,
+   *  or the line they go back to: the server takes it off both). */
+  function backgroundOf(id) {
+    var all = ready(state.screens) ? state.screens.data : {};
+    var has = function (c) { var bg = plainObject(plainObject(c).bg); return bg.mode === 'custom' && Array.isArray(bg.pics) && bg.pics.indexOf(id) !== -1; };
+    return Object.keys(all).filter(function (code) {
+      var s = plainObject(all[code]);
+      return has(s.choices) || has(plainObject(s.before).choices);
+    }).sort().map(function (code) { var n = tidy(plainObject(all[code]).name); return n ? n + ' (' + code + ')' : code; });
+  }
 
   function libraryCard() {
     var f = state.filter, admin = isAdmin();
@@ -3140,8 +3278,10 @@
       .sort(function (a, b) { return (Number(b.uploadedAt) || 0) - (Number(a.uploadedAt) || 0); });
     return el('section', { class: 'card', 'aria-label': say('Library') },
       el('div', { class: 'between' }, el('h2', {}, say('Library')), el('span', { class: 'quiet' }, count(state.library.data.length, '{n} item', '{n} items'))),
-      admin ? el('div', { class: 'actions left' }, button('Add a file', { id: 'add-file', on: { click: filePanel } }, 'primary'), button('Add a YouTube video or playlist', { id: 'add-youtube', on: { click: youtubePanel } })) : null,
+      admin ? el('div', { class: 'actions left' }, button('Add a file', { id: 'add-file', on: { click: filePanel } }, 'primary'), button('Add a YouTube video or playlist', { id: 'add-youtube', on: { click: youtubePanel } }),
+        button('Search stock pictures', { id: 'add-stock', on: { click: stockPanel } })) : null,
       line('library'),
+      otherLogos(admin),
       el('div', { class: 'filters' },
         choice({ id: 'kind', label: 'Kind', options: [{ value: '', label: 'All' }].concat(MEDIA_KINDS), value: f.kind, pick: function (v) { f.kind = v; f.shown = 24; draw(); } }),
         searchField({ id: 'library-words', placeholder: say('Find by name'), 'aria-label': say('Find in the library by name'), value: f.words }, function (t) { f.words = t; f.shown = 24; draw(); })),
@@ -3154,122 +3294,281 @@
   function takeLibrary(a) { var l = plainObject(a.library).items; if (Array.isArray(l)) state.library = fresher(l.filter(function (i) { return i && i.id; })); }
   function hasItem(a, id) { var l = plainObject(a.library).items; return Array.isArray(l) && l.some(function (i) { return i && i.id === id; }); }
 
+  // ── ONE ITEM OF THE LIBRARY, IN ONE WINDOW (v24285) ───────────────────────
+  // Its name, what it is for, and for an ad how it plays, how it sits in its
+  // place and which flights it plays on: all of it with one Save (one PATCH,
+  // checked whole by the server: handlePatchLibraryItem). An airline logo
+  // says which airlines it stands for at the gates of the airport at the top;
+  // those are kept on their own (overrides:<airport>), so they change at once.
+  // How an ad sits in its place on a gate screen (fit and posY on the item,
+  // read by renderGateAd in fids-core.js): all of it, or filling the place
+  // with a part kept in view.
+  var AD_FITS = [
+    { value: 'contain', label: 'Show all of it' },
+    { value: 'cover', label: 'Fill the place' }
+  ];
+  var AD_PLACES = [
+    { value: 0, label: 'Top' },
+    { value: 50, label: 'Middle' },
+    { value: 100, label: 'Bottom' }
+  ];
+  /** What the window shows of an item, as it is kept. */
+  function itemForm(i) {
+    return { name: tidy(i.label), kind: i.category || 'ads', seconds: adSeconds(i) ? String(adSeconds(i)) : '', loops: adLoops(i),
+      fit: i.fit === 'cover' ? 'cover' : 'contain', posY: i.posY === 0 || i.posY === 100 ? i.posY : 50, only: adCities(i).length > 0, cities: adCities(i) };
+  }
+  /** v24285 — which of the time and the loop an ad shows: a single video
+   *  played once ends at its own end, so it has no time; a YouTube video with
+   *  no time plays once, so it has no loop until one is typed. */
+  function playShown(i, f) {
+    var video = i.type === 'video', single = video && !isPlaylist(i), yt = i.source === 'youtube', typed = !!tidy(f.seconds);
+    return { loop: video && !(yt && !typed), time: !(single && !f.loops && (!yt || typed)) };
+  }
+  /** The kinds an item can be: a video is an ad, an SVG a logo, a picture any. */
+  function kindsFor(i) {
+    if (i.type === 'video' || i.source === 'youtube') return UPLOAD_KINDS.filter(function (k) { return k.value === 'ads'; });
+    if (isSvg(i)) return UPLOAD_KINDS.filter(function (k) { return /logo$/.test(k.value); });
+    return UPLOAD_KINDS;
+  }
   function itemPanel(id) {
-    var first = itemById(id), name = first ? tidy(first.label) : '';
+    var first = itemById(id);
     if (!first) return;
-    state.lines.item = null; state.lines.playback = null; state.lines.flights = null;
-    // the time on screen as typed ('' is the usual), and the loop (videos)
-    var seconds = adSeconds(first) ? String(adSeconds(first)) : '', loops = adLoops(first);
-    // the flights: every one of the airline, or only those to the cities picked
-    var cities = adCities(first), only = cities.length > 0;
+    var f = itemForm(first);
+    state.lines.item = null; state.lines.override = null;
+    // the TVs a picture is the background of, named before it is deleted
+    if (first.type === 'image' && isAdmin() && screensAllowed()) loadScreens(false);
+    // the cities in any order are the same cities
+    var plain = function (x) { var c = JSON.parse(JSON.stringify(x)); c.cities.sort(); return JSON.stringify(c); };
+    var same = function (i) { return plain(f) === plain(itemForm(i)); };
     var press = function () {
-      var label = tidy(name).slice(0, 80);
+      var i = itemById(id);
+      if (!i) return;
+      var label = tidy(f.name).slice(0, 80), was = itemForm(i), body = {}, play = {}, ad = f.kind === 'ads';
       if (!label) { note('item', 'bad', 'Give it a name.'); return; }
-      save({
-        line: 'item', record: 'library', what: later('The new name "{name}"', { name: label }), words: later('Saved: it is called "{name}" now.', { name: label }),
-        send: function () { return { method: 'PATCH', path: '/api/media-library/' + encodeURIComponent(id), body: { label: label } }; },
-        kept: function (a) { return plainObject(a.item).label === label; }, done: takeLibrary
-      });
-    };
-    var pressPlay = function () {
-      var i = itemById(id), typed = tidy(seconds), secs = null;
-      if (!i) return;
-      if (typed) {
-        secs = /^\d+$/.test(typed) ? Number(typed) : NaN;
-        if (!(secs >= AD_SECONDS.least && secs <= AD_SECONDS.most)) { note('playback', 'bad', later('Give a number of seconds from {least} to {most}, or leave it empty for the usual {usual}.', AD_SECONDS)); return; }
+      if (label !== was.name) body.label = label;
+      if (f.kind !== was.kind) body.category = f.kind;
+      var secs = null, typed = tidy(f.seconds), sentCities = f.only ? f.cities.slice() : [], show = playShown(i, f);
+      if (ad) {
+        // what is not shown is not changed
+        if (!show.time) { typed = ''; secs = adSeconds(i) || null; }
+        if (typed) {
+          secs = /^\d+$/.test(typed) ? Number(typed) : NaN;
+          if (!(secs >= AD_SECONDS.least && secs <= AD_SECONDS.most)) { note('item', 'bad', later('Give a number of seconds from {least} to {most}, or leave it empty for the usual {usual}.', AD_SECONDS)); return; }
+        }
+        if (f.only && !sentCities.length) { note('item', 'bad', 'Not saved: no city is picked. Add one, or choose "Every flight of the airline".'); return; }
+        if (sentCities.length > AD_CITIES_MOST) { note('item', 'bad', later('Not saved: that is {n} cities. Pick {most} at most.', { n: sentCities.length, most: AD_CITIES_MOST })); return; }
+        if ((secs || 0) !== adSeconds(i)) play.duration = secs;
+        if (show.loop && f.loops !== was.loops) play.loop = f.loops;
+        if (sentCities.slice().sort().join() !== adCities(i).slice().sort().join()) play.to = sentCities.length ? sentCities : null;
+        if (Object.keys(play).length) body.playback = play;
+        if (i.source !== 'youtube') {
+          if (f.fit !== was.fit) body.fit = f.fit === 'cover' ? 'cover' : null;
+          if (f.fit === 'cover' && f.posY !== was.posY) body.posY = f.posY;
+        }
       }
-      var video = i.type === 'video', body = { duration: secs };
-      if (video) body.loop = loops;
-      var told = !video ? 'Saved. On screen {time}. {when}' : loops ? 'Saved. On screen {time}, looping. {when}' : 'Saved. On screen {time}, played once. {when}';
+      if (!Object.keys(body).length) { note('item', '', ''); return; }
       save({
-        line: 'playback', record: 'library', what: later('The time on screen of "{name}"', { name: itemCalled(i) }), words: later(told, { time: function () { return secondsWords(secs); }, when: later(GATE_LATER) }),
-        send: function () { return { method: 'PATCH', path: '/api/media-library/' + encodeURIComponent(id), body: { playback: body } }; },
-        kept: function (a) { var p = plainObject(plainObject(a.item).playback); return adSeconds(a.item) === (secs || 0) && (!video || (p.loop !== false) === loops); },
+        line: 'item', record: 'library', what: later('"{name}"', { name: label }),
+        words: later(body.category ? 'Saved: "{name}" is {kind} now. {when}' : 'Saved: "{name}". {when}', { name: label, kind: function () { return small(sayLabel(UPLOAD_KINDS, f.kind)); }, when: later(GATE_LATER) }),
+        send: function () { return { method: 'PATCH', path: '/api/media-library/' + encodeURIComponent(id), body: body }; },
+        // an airline logo that stands for an airline at the gates stays one
+        why: function (a) { var airlines = standingFor(a); return airlines ? later('Not saved: at the gates, it stands for {airlines}. Remove that first. Then it can be something else.', { airlines: airlines }) : ''; },
+        kept: function (a) {
+          var k = plainObject(a.item), now = itemForm(k);
+          return k.id === id && now.name === label && now.kind === f.kind && (!ad || (adSeconds(k) === (secs || 0) && sameCities(adCities(k), sentCities)
+            && (!show.loop || now.loops === f.loops) && (i.source === 'youtube' || (now.fit === f.fit && (f.fit !== 'cover' || now.posY === f.posY)))));
+        },
         done: takeLibrary
       });
     };
-    var pressFlights = function () {
-      var i = itemById(id), sent = only ? cities.slice() : [];
-      if (!i) return;
-      // never saved as every flight without a word
-      if (only && !sent.length) { note('flights', 'bad', 'Not saved: no city is picked. Add one, or choose "Every flight of the airline".'); return; }
-      if (sent.length > AD_CITIES_MOST) { note('flights', 'bad', later('Not saved: that is {n} cities. Pick {most} at most.', { n: sent.length, most: AD_CITIES_MOST })); return; }
-      save({
-        line: 'flights', record: 'library', what: later('The flights of "{name}"', { name: itemCalled(i) }),
-        words: later(sent.length ? 'Saved. It plays only on flights to {cities}. {when}' : 'Saved. It plays on every flight of its airline. {when}', { cities: allPlaced(sent), when: later(GATE_LATER) }),
-        send: function () { return { method: 'PATCH', path: '/api/media-library/' + encodeURIComponent(id), body: { playback: { to: sent.length ? sent : null } } }; },
-        kept: function (a) { return !!plainObject(a.item).id && sameCities(adCities(a.item), sent); },
-        done: takeLibrary
-      });
-    };
-    openPanel({
+    var panel = openPanel({
       title: 'Library item', wide: true,
-      // a new name, a time on screen or loop, or other flights, not saved
-      typed: function () {
-        var i = itemById(id);
-        if (!i || !isAdmin()) return false;
-        var play = (i.category || 'ads') === 'ads' && (tidy(seconds) !== (adSeconds(i) ? String(adSeconds(i)) : '') || (i.type === 'video' && loops !== adLoops(i))
-          || only !== adCities(i).length > 0 || (only && !sameCities(cities, adCities(i))));
-        return tidy(name) !== tidy(i.label) || play;
-      },
+      // something changed here and not saved
+      typed: function () { var i = itemById(id); return !!i && isAdmin() && !same(i); },
       draw: function () {
         var i = itemById(id);
         if (!i) return el('p', {}, say('It is not in the library any more.'));
-        var url = pictureUrl(i.url), used = usedBy(id), admin = isAdmin(), logos = logoOf(i);
+        var url = pictureUrl(i.url), used = usedBy(id), admin = isAdmin(), logos = logoOf(i), kinds = kindsFor(i), ad = f.kind === 'ads';
+        var keep = function () { note('item', '', ''); panel.draw(); };
         return [
           el('div', { class: 'viewer' }, url ? (i.type === 'video' ? el('video', { src: url, controls: true, preload: 'metadata', playsinline: true }) : picture(url, itemName(i))) : el('p', { class: 'quiet' }, i.source === 'youtube' ? say('{what}, plays from YouTube', { what: itemWords(i) }) : say('This page cannot show it.'))),
-          el('div', { class: 'ask' }, el('label', { for: 'item-name' }, say('Name')), el('div', { class: 'together' },
-            el('input', { type: 'text', id: 'item-name', class: 'field', maxlength: '80', value: name, disabled: !admin, on: { input: function (e) { name = e.target.value; }, keydown: function (e) { if (e.key === 'Enter') { e.preventDefault(); press(); } } } }),
-            admin ? button('Save', { id: 'save-item', on: { click: press } }, 'primary') : null)),
-          line('item'),
-          (i.category || 'ads') === 'ads' ? [playControls(i, admin), flightControls(admin)] : null,
-          el('p', { class: 'quiet' }, say(when(Number(i.uploadedAt)) ? '{what}. {kind}. Added {date}.' : '{what}. {kind}. Added some time ago.', {
-            what: itemWords(i), kind: say(labelOf(MEDIA_KINDS, i.category || 'ads') || 'Gate screen ads'), date: when(Number(i.uploadedAt))
-          })),
-          el('p', { class: 'quiet' }, used.length ? say('Plays on the gate screens of {airlines}.', { airlines: used.map(airlineName).join(', ') }) : say('No airline plays it.')),
+          el('div', { class: 'ask' }, el('label', { for: 'item-name' }, say('Name')),
+            el('input', { type: 'text', id: 'item-name', class: 'field', maxlength: '80', value: f.name, disabled: !admin, on: { input: function (e) { f.name = e.target.value; }, keydown: function (e) { if (e.key === 'Enter') { e.preventDefault(); press(); } } } })),
+          kinds.length > 1 ? el('div', { class: 'ask' }, el('span', { class: 'over' }, say('What it is for')),
+            choice({ id: 'item-kind', label: 'What it is for', options: kinds, value: f.kind, disabled: !admin, stack: true, pick: function (v) { f.kind = v; keep(); } })) : null,
+          ad ? playControls(i, admin, keep) : null,
+          ad && i.source !== 'youtube' ? frameControls(i, admin, keep) : null,
+          ad ? flightControls(admin, keep) : null,
+          // kept as an airline logo, the airlines it stands for stay in view
+          // while another kind is picked: they go first (handlePatchLibraryItem)
+          f.kind === 'airline-logo' || i.category === 'airline-logo' ? standsFor(i, admin) : null,
+          el('p', { class: 'quiet' }, say(when(Number(i.uploadedAt)) ? '{what}. Added {date}.' : '{what}. Added some time ago.', { what: itemWords(i), date: when(Number(i.uploadedAt)) })),
+          (i.category || 'ads') === 'ads' ? el('p', { class: 'quiet', id: 'item-used' }, usedWords(used)) : null,
           logos.length ? el('p', { class: 'quiet', id: 'item-logo-of' }, logoWords(logos)) : null,
-          admin ? el('div', { class: 'actions left' }, button('Delete it', { id: 'delete-item', on: { click: function () { deleteItem(i, used); } } }, 'quiet-danger')) : null
+          line('item'),
+          el('div', { class: 'actions foot' },
+            admin ? button('Delete it', { id: 'delete-item', on: { click: function () { deleteItem(i, used); } } }, 'quiet-danger') : null,
+            button(admin ? 'Cancel' : 'Close', { on: { click: function () { panel.dismiss(); } } }),
+            admin ? button('Save', { id: 'save-item', on: { click: press } }, 'primary') : null)
         ];
       }
     });
-    // How long the gate screens show it, and whether a video loops.
-    function playControls(i, admin) {
-      var video = i.type === 'video';
-      return el('div', { class: 'ask' },
-        el('label', { for: 'item-seconds' }, say('Time on screen, in seconds')),
-        el('div', { class: 'together' },
-          el('input', { type: 'text', id: 'item-seconds', class: 'field short', inputmode: 'numeric', maxlength: '3', placeholder: String(AD_SECONDS.usual), value: seconds, disabled: !admin, on: { input: function (e) { seconds = e.target.value; }, keydown: function (e) { if (e.key === 'Enter') { e.preventDefault(); pressPlay(); } } } }),
-          admin && !video ? button('Save', { id: 'save-playback', on: { click: pressPlay } }, 'primary') : null),
-        el('p', { class: 'hint' }, say(video ? 'How long before a gate screen moves on. The video under way plays to its end first, 10 minutes more at most.' : 'How long a gate screen shows it.') + ' ' + say('From {least} to {most}. Empty: the usual {usual}.', AD_SECONDS)),
-        video ? el('span', { class: 'over' }, say('When the video ends')) : null,
-        video ? choice({ id: 'item-loop', label: 'When the video ends', options: [{ value: 'on', label: isPlaylist(i) ? 'Loop the playlist' : 'Loop it' }, { value: 'off', label: 'Play it once, then move on' }], value: loops ? 'on' : 'off', disabled: !admin, pick: function (v) { loops = v === 'on'; draw(); } }) : null,
-        admin && video ? el('div', { class: 'actions left' }, button('Save', { id: 'save-playback', on: { click: pressPlay } }, 'primary')) : null,
-        line('playback'));
+    // How long the gate screens show it, and whether a video loops. A single
+    // video played once ends at its own end, so it has no time; a YouTube
+    // video with no time plays once, so it has no loop until one is typed.
+    function playControls(i, admin, keep) {
+      var yt = i.source === 'youtube', typed = !!tidy(f.seconds), shown = playShown(i, f), showLoop = shown.loop, showTime = shown.time;
+      return el('div', { class: 'ask', id: 'item-play-part' },
+        showLoop ? el('span', { class: 'over' }, say('When the video ends')) : null,
+        showLoop ? choice({ id: 'item-loop', label: 'When the video ends', options: [{ value: 'on', label: isPlaylist(i) ? 'Loop the playlist' : 'Loop it' }, { value: 'off', label: 'Play it once, then move on' }], value: f.loops ? 'on' : 'off', disabled: !admin, pick: function (v) { f.loops = v === 'on'; keep(); } }) : null,
+        showTime ? el('label', { for: 'item-seconds' }, say('Time on screen, in seconds')) : null,
+        showTime ? el('input', { type: 'text', id: 'item-seconds', class: 'field short', inputmode: 'numeric', maxlength: '3', placeholder: yt ? '' : String(AD_SECONDS.usual), value: f.seconds, disabled: !admin,
+          on: { input: function (e) { var had = !!tidy(f.seconds); f.seconds = e.target.value; if (had !== !!tidy(f.seconds)) keep(); }, keydown: function (e) { if (e.key === 'Enter') { e.preventDefault(); press(); } } } }) : null,
+        showTime ? el('p', { class: 'hint' }, isPlaylist(i) && !typed ? say('Playlist: one whole video each turn.') : yt && !typed ? say('Empty: it plays once, to its end.')
+          : say('From {least} to {most}. Empty: the usual {usual}.', AD_SECONDS)) : null);
+    }
+    // v24285 — how a picture or a video sits in its place on a gate screen
+    function frameControls(i, admin, keep) {
+      return el('div', { class: 'ask', id: 'item-frame-part' },
+        el('span', { class: 'over' }, say('In its place')),
+        choice({ id: 'item-fit', label: 'In its place', options: AD_FITS, value: f.fit, disabled: !admin, pick: function (v) { f.fit = v; keep(); } }),
+        f.fit === 'cover' ? [el('span', { class: 'over over-gap' }, say('Keep in view')),
+          choice({ id: 'item-pos', label: 'Keep in view', options: AD_PLACES, value: f.posY, disabled: !admin, pick: function (v) { f.posY = v; keep(); } })] : null);
     }
     // v24275 — which flights it plays on, by where they go (playback.to): a
     // video about a city plays to the people going there, not to the ones
-    // leaving it. It has its own Save, beside what it saves.
-    function flightControls(admin) {
-      var changed = function () { note('flights', '', ''); draw(); }, add = cities.length ? 'Add another city' : 'Add a city';
+    // leaving it.
+    function flightControls(admin, keep) {
+      var add = f.cities.length ? 'Add another city' : 'Add a city';
       return el('div', { class: 'ask', id: 'item-flights-part' },
         el('span', { class: 'over' }, say('Which flights')),
-        choice({ id: 'item-flights', label: 'Which flights', options: [{ value: 'every', label: 'Every flight of the airline' }, { value: 'only', label: 'Only flights to these cities' }], value: only ? 'only' : 'every', disabled: !admin, pick: function (v) { only = v === 'only'; changed(); } }),
-        only ? [
-          el('p', { class: 'hint' }, say('It plays at the gate of a flight that goes there, or stops there on the way, at any airport.')),
-          cities.length ? el('ul', { class: 'rows', 'aria-label': say('Cities picked') }, cities.map(function (c) {
+        choice({ id: 'item-flights', label: 'Which flights', options: [{ value: 'every', label: 'Every flight of the airline' }, { value: 'only', label: 'Only flights to these cities' }], value: f.only ? 'only' : 'every', disabled: !admin, pick: function (v) { f.only = v === 'only'; keep(); } }),
+        f.only ? [
+          el('p', { class: 'hint' }, say('At the gate of a flight that goes there, or stops there on the way, at any airport.')),
+          f.cities.length ? el('ul', { class: 'rows', 'aria-label': say('Cities picked') }, f.cities.map(function (c) {
             return el('li', {}, el('span', { class: 'row-words' }, el('b', {}, place(c))),
-              admin ? button('Remove', { id: 'flight-off-' + c, 'aria-label': say('Remove {name}', { name: place(c) }), on: { click: function () { cities.splice(cities.indexOf(c), 1); changed(); focusAgain('save-flights'); } } }, 'quiet-danger') : null);
+              admin ? button('Remove', { id: 'flight-off-' + c, 'aria-label': say('Remove {name}', { name: place(c) }), on: { click: function () { f.cities.splice(f.cities.indexOf(c), 1); keep(); focusAgain('save-item'); } } }, 'quiet-danger') : null);
           })) : null,
           admin ? el('div', { class: 'ask' }, el('label', { for: 'flights-find' }, say(add)),
             finder({ id: 'flights-find', label: add, hint: 'Type a name or code', free: /^[A-Z]{3}$/, none: 'No airport of ours by that name. Its own three-letter code works too: JFK, not NYC.',
-              options: airportChoices(function (c) { return cities.indexOf(c) === -1; }),
-              pick: function (c) { if (cities.indexOf(c) === -1) cities.push(c); changed(); } })) : null
-        ] : null,
-        admin ? el('div', { class: 'actions left' }, button('Save', { id: 'save-flights', 'aria-label': say('Save which flights'), on: { click: pressFlights } }, 'primary')) : null,
-        line('flights'));
+              options: airportChoices(function (c) { return f.cities.indexOf(c) === -1; }),
+              pick: function (c) { if (f.cities.indexOf(c) === -1) f.cities.push(c); keep(); } })) : null
+        ] : null);
     }
-    function sameCities(a, b) { return a.slice().sort().join() === b.slice().sort().join(); }
   }
+  function sameCities(a, b) { return a.slice().sort().join() === b.slice().sort().join(); }
+  /** The airlines a logo stands for at the gates, as a refusal of the server
+   *  names them (409, airlines: [{ airline, airport }]), said when shown; or
+   *  null. */
+  function standingFor(a) {
+    var airlines = a.status === 409 && a.data && Array.isArray(a.data.airlines) ? a.data.airlines.filter(function (u) { return u && codesOf([u.airport]).length; }) : [];
+    return airlines.length ? function () {
+      return airlines.map(function (u) {
+        return say('{airline} at {airport}', { airline: u.airline ? airlineName(u.airline) : say('an airline'), airport: place(codesOf([u.airport])[0]) });
+      }).join(', ');
+    } : null;
+  }
+
+  // ── AN AIRLINE LOGO OF THE LIBRARY AT THE GATES (v24285) ──────────────────
+  // At the gates of one airport, an airline can show a logo of the library
+  // instead of its usual one (overrides:<airport>; the gates read it within
+  // 5 minutes: getAirlineLogoOverride, fids-core.js). Only an Admin changes it.
+  function loadOverrides(code, again) {
+    load(state.overrides, code, function () { return read('/api/airline-override/' + encodeURIComponent(code)).then(function (d) { return plainObject(d.overrides); }); }, again);
+  }
+  function standsFor(i, admin) {
+    var code = state.airport, box = state.overrides[code];
+    if ((i.category || 'ads') !== 'airline-logo') return el('p', { class: 'hint', id: 'item-stands-for' }, say('Save it as an airline logo first. Then pick the airline it stands for.'));
+    if (!pictureUrl(i.url)) return null;
+    if (!box) loadOverrides(code);
+    // a read that failed: what failed, and Try again, as everywhere on the page
+    if (!ready(box)) return box && box.failed ? el('div', { class: 'ask', id: 'item-stands-for' },
+      el('p', { class: 'line bad' }, el('span', { class: 'mark' }, icon('warn')), el('span', {}, notReadLine(later('the airline logos of {airport}', { airport: placed(code) }), box.status))),
+      outcome(box.status) === 'not-admin' ? null : el('div', { class: 'actions left' }, button('Try again', { id: 'stands-again', on: { click: function () { loadOverrides(code, true); draw(); } } })))
+      : el('p', { class: 'quiet' }, say('Reading the airline logos of {airport}...', { airport: place(code) }));
+    var mine = Object.keys(box.data).filter(function (al) { return plainObject(box.data[al]).library_id === i.id; }).sort();
+    return el('div', { class: 'ask', id: 'item-stands-for' },
+      el('span', { class: 'over' }, say('At the gates of {airport}, it stands for', { airport: place(code) })),
+      // (the boards keep a band file or a lettering of their own first: fids-core.js, the band of the gate)
+      el('p', { class: 'hint' }, say('It shows where the gate screens have no logo of their own for that airline. Air Canada and most large airlines keep theirs.')),
+      mine.length ? el('ul', { class: 'rows' }, mine.map(function (al) {
+        return el('li', {}, el('span', { class: 'row-words' }, el('b', {}, airlineName(al))),
+          admin ? button('Remove', { id: 'stands-off-' + al, 'aria-label': say('Remove {name}', { name: airlineName(al) }), on: { click: function () { standOff(code, al, i); } } }, 'quiet-danger') : null);
+      })) : el('p', { class: 'quiet' }, say('No airline yet: each shows its usual logo.')),
+      admin ? el('div', { class: 'ask' }, el('label', { for: 'stands-find' }, say('Add an airline')),
+        finder({ id: 'stands-find', label: 'Add an airline', hint: 'Type a name or code', options: AIRLINES.filter(function (a) { return mine.indexOf(a[0]) === -1; }), free: /^[A-Z0-9]{2,3}$/,
+          none: 'No airline by that name. Its two-letter code works too.', pick: function (al) { standFor(code, al, i); } })) : null,
+      line('override'));
+  }
+  function takeOverride(code, al, value) {
+    var box = state.overrides[code], next = {};
+    Object.keys(ready(box) ? box.data : {}).forEach(function (k) { next[k] = box.data[k]; });
+    if (value) next[al] = value; else delete next[al];
+    state.overrides[code] = fresher(next);
+  }
+  function standFor(code, al, i) {
+    save({
+      line: 'override', record: 'overrides:' + code, what: later('The logo of {airline} at {airport}', { airline: airlineName(al), airport: placed(code) }),
+      words: later('Saved: "{name}" stands for {airline} at the gates of {airport}. {when}', { airline: airlineName(al), name: itemCalled(i), airport: placed(code), when: later(GATE_LATER) }),
+      send: function () { return { method: 'PUT', path: '/api/airline-override/' + encodeURIComponent(code) + '/' + encodeURIComponent(al), body: { library_id: i.id } }; },
+      kept: function (a) { return a.success === true && plainObject(a.override).library_id === i.id; },
+      done: function (a) { takeOverride(code, al, a.override); }
+    });
+  }
+  function standOff(code, al, i) {
+    save({
+      line: 'override', record: 'overrides:' + code, what: later('The logo of {airline} at {airport}', { airline: airlineName(al), airport: placed(code) }),
+      words: later('{airline} shows its usual logo at the gates of {airport} again. {when}', { airline: airlineName(al), airport: placed(code), when: later(GATE_LATER) }), busy: 'Removing...',
+      send: function () { return { method: 'DELETE', path: '/api/airline-override/' + encodeURIComponent(code) + '/' + encodeURIComponent(al) }; },
+      kept: function (a) { return a.success === true; },
+      done: function () { takeOverride(code, al, null); }
+    });
+  }
+
+  // v24285 — AIRLINE LOGOS AT THE GATES THAT NO WINDOW OF THE LIBRARY HAS:
+  // one uploaded for the airline alone (r2Key, the old way: the menu of the
+  // boards, until v24285), or a picture of the library that is not an airline
+  // logo any more. The gates still draw them (getAirlineLogoOverride,
+  // fids-core.js), so they are listed here, with Remove, and only when there
+  // is one.
+  function otherLogos(admin) {
+    var code = state.airport, box = state.overrides[code];
+    if (!box) loadOverrides(code);
+    if (!ready(box)) return null;
+    var shown = function (al) {
+      var i = itemById(plainObject(box.data[al]).library_id);
+      return !!i && i.category === 'airline-logo' && !!pictureUrl(i.url);
+    };
+    var others = Object.keys(box.data).filter(function (al) { return !shown(al); }).sort();
+    if (!others.length) return null;
+    return el('div', { class: 'ask', id: 'other-logos' },
+      el('span', { class: 'over' }, say('Other airline logos at {airport}', { airport: place(code) })),
+      el('p', { class: 'hint' }, say('Shown at the gates instead of the usual logo, and in no window of the library.')),
+      el('ul', { class: 'rows' }, others.map(function (al) {
+        var ov = plainObject(box.data[al]), url = pictureUrl(ov.url), i = itemById(ov.library_id);
+        return el('li', {}, url ? el('span', { class: 'thumb' }, picture(url, airlineName(al))) : null,
+          el('span', { class: 'row-words' }, el('b', {}, airlineName(al)),
+            el('span', {}, i ? say('From the library: "{name}".', { name: itemName(i) }) : say('Not in the library.'))),
+          admin ? button('Remove', { id: 'other-off-' + al, 'aria-label': say('Remove {name}', { name: airlineName(al) }), on: { click: function () { otherOff(code, al, ov); } } }, 'quiet-danger') : null);
+      })));
+  }
+  function otherOff(code, al, ov) {
+    question({
+      title: later('Remove this logo of {airline}?', { airline: airlineName(al) }), yes: 'Remove it',
+      body: [later('At the gates of {airport}, {airline} shows its usual logo again.', { airline: airlineName(al), airport: placed(code) }),
+        ov.r2Key ? 'Its file is deleted. It is not in the library, so it cannot be brought back.' : ''].filter(Boolean),
+      run: function () {
+        save({
+          line: 'library', record: 'overrides:' + code, what: later('The logo of {airline} at {airport}', { airline: airlineName(al), airport: placed(code) }),
+          words: later('{airline} shows its usual logo at the gates of {airport} again. {when}', { airline: airlineName(al), airport: placed(code), when: later(GATE_LATER) }), busy: 'Removing...',
+          send: function () { return { method: 'DELETE', path: '/api/airline-override/' + encodeURIComponent(code) + '/' + encodeURIComponent(al) }; },
+          kept: function (a) { return a.success === true; },
+          done: function () { takeOverride(code, al, null); }
+        });
+      }
+    });
+  }
+
   // v24247 — THE LOGO OF AN AIRPORT IS NOT DELETED. The server refuses it
   // (handleDeleteLibraryItem, 409 with the airports); this page names them
   // first, and says what to do instead.
@@ -3278,7 +3577,7 @@
       : 'Under Airport, pick another logo for that airport or take its logo off. Then this one can be deleted.';
   }
   function deleteItem(i, used) {
-    var logos = logoOf(i);
+    var logos = logoOf(i), tvs = i.type === 'image' ? backgroundOf(i.id) : [];
     if (logos.length) {
       question({ title: later('"{name}" cannot be deleted', { name: itemCalled(i) }), body: [function () { return logoWords(logos); }, logoInstead(logos)] });
       return;
@@ -3287,6 +3586,7 @@
       title: later('Delete "{name}"?', { name: itemCalled(i) }), yes: 'Delete it',
       body: ['It is taken out of the library and its file is deleted. It cannot be brought back.',
         used.length ? later('It stops playing on the gate screens of {airlines}.', { airlines: used.map(airlineName).join(', ') }) : '',
+        tvs.length ? later('It is taken off the background of {screens}.', { screens: tvs.join(', ') }) : '',
         i.category === 'airport-logo' ? (ready(state.logos) ? 'No airport has it as its logo.' : 'If an airport has it as its logo, it is not deleted.') : ''].filter(Boolean),
       run: function () {
         save({
@@ -3295,16 +3595,12 @@
           why: function (a) {
             var codes = a.status === 409 && a.data ? codesOf(a.data.airports) : [];
             if (codes.length) return function () { return say('Not deleted: {reason}', { reason: smallFirst(logoWords(codes)) }) + ' ' + say(logoInstead(codes)); };
-            // an airline logo the old staff menu put on the boards of an airport
-            var airlines = a.status === 409 && a.data && Array.isArray(a.data.airlines) ? a.data.airlines.filter(function (u) { return u && codesOf([u.airport]).length; }) : [];
-            return airlines.length ? later('Not deleted: the old staff menu on a board has it as the logo of {airlines}. Take it off there first. Then this one can be deleted.', { airlines: function () {
-              return airlines.map(function (u) {
-                return say('{airline} at {airport}', { airline: u.airline ? airlineName(u.airline) : say('an airline'), airport: place(codesOf([u.airport])[0]) });
-              }).join(', ');
-            } }) : '';
+            // an airline logo that stands for an airline at the gates of an airport
+            var airlines = standingFor(a);
+            return airlines ? later('Not deleted: at the gates, it stands for {airlines}. Remove that first, in its window. Then this one can be deleted.', { airlines: airlines }) : '';
           },
           kept: function (a) { return a.success === true && !hasItem(a, i.id); },
-          done: function (a) { takeLibrary(a); loadMedia(true); }
+          done: function (a) { takeLibrary(a); loadMedia(true); if (tvs.length) loadScreens(true); }
         }).then(function (ok) { if (!ok) loadMedia(true); });
       }
     });
@@ -3325,7 +3621,7 @@
             el('p', { class: 'hint', id: 'file-words' }, fileWords(kind))),
           el('div', { class: 'ask' }, el('label', { for: 'file-name' }, say('Name')), el('input', { type: 'text', id: 'file-name', class: 'field', maxlength: '80', value: name, on: { input: function (e) { name = e.target.value; } } })),
           line('file'),
-          el('div', { class: 'actions' }, button('Cancel', { on: { click: function () { panel.close(); } } }), button('Upload', { id: 'upload', on: { click: send } }, 'primary'))
+          el('div', { class: 'actions' }, button('Cancel', { on: { click: function () { panel.dismiss(); } } }), button('Upload', { id: 'upload', on: { click: send } }, 'primary'))
         ];
       }
     });
@@ -3368,83 +3664,162 @@
       title: 'Add a YouTube video or playlist', focus: 'youtube-address', typed: function () { return !!tidy(address) || !!tidy(name); }, draw: function () {
         return [
           el('div', { class: 'ask' }, el('label', { for: 'youtube-address' }, say('Address of the video or playlist')), el('input', { type: 'text', id: 'youtube-address', class: 'field', inputmode: 'url', autocomplete: 'off', spellcheck: 'false', placeholder: 'https://www.youtube.com/watch?v=...', value: address, on: { input: function (e) { address = e.target.value; }, keydown: enter } }),
-            el('p', { class: 'hint' }, say('A playlist plays its videos one after the other on the gate screens.'))),
+            el('p', { class: 'hint' }, say('Playlist: one whole video each turn.'))),
           el('div', { class: 'ask' }, el('label', { for: 'youtube-name' }, say('Name')), el('input', { type: 'text', id: 'youtube-name', class: 'field', maxlength: '80', value: name, on: { input: function (e) { name = e.target.value; }, keydown: enter } })),
           line('youtube'),
-          el('div', { class: 'actions' }, button('Cancel', { on: { click: function () { panel.close(); } } }), button('Add it', { id: 'add-it', on: { click: send } }, 'primary'))
+          el('div', { class: 'actions' }, button('Cancel', { on: { click: function () { panel.dismiss(); } } }), button('Add it', { id: 'add-it', on: { click: send } }, 'primary'))
         ];
       }
     });
   }
 
+  // ── STOCK PICTURES (v24285) ───────────────────────────────────────────────
+  // Found on Vecteezy through the server (the key stays there: /api/vecteezy),
+  // and copied into the library as it is: photos, pictures without ground
+  // (png) and videos. No vector drawings. Only an Admin.
+  var STOCK_KINDS = [
+    { value: 'photo', label: 'Photos' },
+    { value: 'png', label: 'Pictures without ground' },
+    { value: 'video', label: 'Videos' }
+  ];
+  // The small pictures of the results, from Vecteezy itself: only from its
+  // picture address, the one _headers lets in.
+  var STOCK_PICTURES = /^https:\/\/static\.vecteezy\.com\//;
+  function stockPanel() {
+    var s = { words: '', kind: 'photo', forWhat: 'ads', page: 0, last: 0, found: [], added: {} };
+    state.lines.stock = null;
+    var look = function (more) {
+      var term = tidy(s.words);
+      if (!term) { note('stock', 'bad', 'Type what to look for.'); return; }
+      var page = more ? s.page + 1 : 1, kind = s.kind;
+      note('stock', 'busy', 'Searching...');
+      read('/api/vecteezy/search?term=' + encodeURIComponent(term) + '&content_type=' + kind + '&page=' + page + '&per_page=24').then(function (d) {
+        var list = (Array.isArray(d.resources) ? d.resources : []).filter(function (r) { return r && /^\d+$/.test(String(r.id)); });
+        s.found = more ? s.found.concat(list) : list; s.page = page; s.last = Number(d.lastPage) || page;
+        note('stock', '', s.found.length ? '' : 'Nothing found. Try other words.');
+        if (layers.indexOf(panel) !== -1) panel.draw();
+      }, function (e) {
+        var status = e instanceof Trouble ? e.status : 0;
+        // (said when drawn, so a change of language says it again)
+        note('stock', 'bad', status === 503 ? 'Stock pictures are not set up on the server.' : function () { return notReadLine('the stock pictures', status); });
+      });
+    };
+    var add = function (r) {
+      var label = (tidy(r.title) || '#' + r.id).slice(0, 80), forWhat = s.kind === 'video' ? 'ads' : s.forWhat;
+      save({
+        line: 'stock', record: 'library', what: later('The stock picture "{name}"', { name: label }), busy: 'Adding... Keep this page open.',
+        words: function () { return say('Added "{name}" to the library.', { name: label }) + (UPLOADED_WORDS[forWhat] ? ' ' + say(UPLOADED_WORDS[forWhat]) : ''); },
+        send: function () { return { method: 'POST', path: '/api/vecteezy/import', body: { id: String(r.id), label: label, category: forWhat } }; },
+        kept: function (a) { var i = plainObject(a.item); return !!i.id && hasItem(a, i.id); },
+        done: function (a) { takeLibrary(a); s.added[r.id] = true; }
+      });
+    };
+    var panel = openPanel({
+      title: 'Search stock pictures', wide: true, focus: 'stock-words',
+      draw: function () {
+        return [
+          el('div', { class: 'together' },
+            el('input', { type: 'search', id: 'stock-words', class: 'field', autocomplete: 'off', spellcheck: 'false', placeholder: say('What to look for'), 'aria-label': say('What to look for'), value: s.words,
+              on: { input: function (e) { s.words = e.target.value; }, keydown: function (e) { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); look(false); } } } }),
+            button('Search', { id: 'stock-go', on: { click: function () { look(false); } } }, 'primary')),
+          el('div', { class: 'ask' }, el('span', { class: 'over' }, say('Kind')),
+            choice({ id: 'stock-kind', label: 'Kind', options: STOCK_KINDS, value: s.kind, pick: function (v) { s.kind = v; s.found = []; s.page = 0; if (tidy(s.words)) look(false); else panel.draw(); } })),
+          s.kind === 'video' ? el('p', { class: 'hint' }, say('Videos are ads.')) : el('div', { class: 'ask' }, el('span', { class: 'over' }, say('What it is for')),
+            choice({ id: 'stock-for', label: 'What it is for', options: UPLOAD_KINDS, value: s.forWhat, pick: function (v) { s.forWhat = v; panel.draw(); } })),
+          line('stock'),
+          s.found.length ? el('ul', { class: 'grid' }, s.found.map(function (r, n) {
+            var pic = STOCK_PICTURES.test(String(r.thumbnailUrl || '')) ? r.thumbnailUrl : '', title = tidy(r.title) || '#' + r.id;
+            return el('li', {}, el('div', { class: 'tile-button stock' },
+              el('span', { class: 'thumb' }, pic ? picture(pic) : el('span', { class: 'thumb-video' }, icon(s.kind === 'video' ? 'play' : 'media'))),
+              el('span', { class: 'thumb-name' }, title),
+              s.added[r.id] ? el('span', { class: 'thumb-words' }, say('In the library')) :
+                button('Add it', { id: 'stock-add-' + n, 'aria-label': say('Add {name} to the library', { name: title }), on: { click: function () { add(r); } } })));
+          })) : null,
+          s.page && s.page < s.last ? el('div', { class: 'actions left' }, button('Show more', { id: 'stock-more', on: { click: function () { look(true); } } })) : null,
+          el('div', { class: 'actions foot' }, button('Close', { on: { click: function () { panel.close(); } } }))
+        ];
+      }
+    });
+  }
+
+  // ── ADS BY AIRLINE, AND FOR EVERY AIRLINE ─────────────────────────────────
+  // v24285 — Every airline (EVERY here, every in /api/media-assignments) is
+  // one more list: the gate screens play it where an airline has no ads of
+  // its own (_resolveAssignedItems, fids-core.js).
   function adsCard() {
     if (!ready(state.ads)) return waiting(state.ads, 'the ads', loadMedia);
     var ads = state.ads.data, admin = isAdmin(), code = state.airline;
-    var playing = Object.keys(ads).filter(function (c) { return adIds(ads[c]).length; }).sort(function (a, b) { return airlineName(a).localeCompare(airlineName(b)); });
+    var playing = Object.keys(ads).filter(function (c) { return c !== EVERY && adIds(ads[c]).length; }).sort(function (a, b) { return airlineName(a).localeCompare(airlineName(b)); });
     var ids = code ? adIds(ads[code]) : [];
+    var pill = function (c, id) {
+      return el('button', { type: 'button', id: id, class: 'pill' + (c === code ? ' on' : ''), 'aria-pressed': c === code ? 'true' : 'false', on: { click: function () { state.airline = c === code ? '' : c; state.lines.ads = null; draw(); } } },
+        airlineName(c), el('span', { class: 'n' }, String(adIds(ads[c]).length)));
+    };
     return card('Ads by airline', 'the gate screens of that airline, at every airport', [
-      el('div', { class: 'picks' }, playing.map(function (c) {
-        return el('button', { type: 'button', id: 'ads-' + c, class: 'pill' + (c === code ? ' on' : ''), 'aria-pressed': c === code ? 'true' : 'false', on: { click: function () { state.airline = c === code ? '' : c; state.lines.ads = null; draw(); } } },
-          airlineName(c), el('span', { class: 'n' }, String(adIds(ads[c]).length)));
-      }), playing.length ? null : el('span', { class: 'quiet' }, say('No airline plays an ad of yours yet.'))),
+      el('div', { class: 'picks' }, pill(EVERY, 'ads-every'), playing.map(function (c) { return pill(c, 'ads-' + c); })),
       el('div', { class: 'ask' }, el('label', { for: 'ads-airline' }, say(playing.length ? 'Another airline' : 'Airline')),
         finder({ id: 'ads-airline', label: 'Airline', hint: 'Type a name or code', options: AIRLINES, free: /^[A-Z0-9]{2}$/, none: 'No airline by that name. Its two-letter code works too.', pick: function (c) { state.airline = c; state.lines.ads = null; draw(); } })),
       code ? el('div', { class: 'ads' },
         el('div', { class: 'between' }, el('h3', {}, airlineName(code)), admin ? button('Add from the library', { id: 'add-ads', on: { click: function () { adsPanel(code); } } }, 'primary') : null),
+        code === EVERY ? el('p', { class: 'hint' }, say('Plays where an airline has no ads of its own.')) : null,
         ids.length ? ['videos', 'images'].map(function (slot) { return adsList(code, slot, admin); })
-          : el('p', { class: 'quiet' }, say('Nothing of yours plays here yet. Its gate screens show their usual pages.'))) : null,
+          : el('p', { class: 'quiet' }, say(code === EVERY ? 'Nothing here yet.' : 'Nothing of yours plays here yet. Its gate screens show their usual pages.'))) : null,
       line('ads'),
-      el('p', { class: 'hint' }, say('They take turns with the usual pages. {when} The YouTube streams play pictures only.', { when: say(GATE_LATER) }))
+      el('p', { class: 'hint' }, say('The YouTube streams play pictures only.'))
     ]);
   }
-  /** One of an airline's two lists (videos, pictures): how it plays, its main ad, its order. */
+  /** One of an airline's two lists (videos, pictures). How it plays and its
+   *  order only from two ads up; with One ad only, the others fold away. */
   function adsList(code, slot, admin) {
     var all = adIds(state.ads.data[code]);
     var entry = plainObject(plainObject(state.ads.data[code])[slot]);
     var list = Array.isArray(entry.itemIds) ? entry.itemIds : [];
     if (!list.length) return null;
     // the number of each row runs on across both lists, as adIds has them
-    var from = slot === 'videos' ? 0 : all.length - list.length;
-    var mode = state.adModes[code + '/' + slot] || (entry.mode === 'single' ? 'single' : 'rotate');
+    var from = slot === 'videos' ? 0 : all.length - list.length, many = list.length > 1, key = code + '/' + slot;
+    var mode = state.adModes[key] || (entry.mode === 'single' ? 'single' : 'rotate');
     // the star goes where the gate screens play from: an ad no longer in the
     // library is skipped there, so the first one still in it takes the star
     var inLibrary = function (x) { return !!itemById(x); };
     var main = list.indexOf(entry.primaryId) !== -1 && inLibrary(entry.primaryId) ? entry.primaryId : (list.filter(inLibrary)[0] || list[0]);
-    var films = slot === 'videos';
+    var films = slot === 'videos', folded = many && mode === 'single' && !state.adOpen[key];
+    var shown = folded ? [main] : list;
     return el('div', { class: 'ad-list' },
       el('h4', {}, say(films ? 'Videos' : 'Pictures')),
-      choice({ id: 'ads-mode-' + slot, label: films ? 'How the videos play' : 'How the pictures play', options: AD_MODES, value: mode, disabled: !admin, pick: function (v) { adsMode(code, slot, v); } }),
-      el('p', { class: 'hint' }, mode === 'single' ? say(films ? 'Only the main ad plays, every time the videos come round.' : 'Only the main ad plays, every time the pictures come round.') + (adCities(itemById(main)).length ? ' ' + say('On a flight it is not for, the first ad for that flight plays instead.') : '') : say('Each takes its turn, in this order, starting from the main ad.')),
-      el('ul', { class: 'rows' }, list.map(function (id, k) {
-        var i = itemById(id), n = from + k, name = i ? itemCalled(i) : later('it'), isMain = id === main;
+      many ? choice({ id: 'ads-mode-' + slot, label: films ? 'How the videos play' : 'How the pictures play', options: AD_MODES, value: mode, disabled: !admin, pick: function (v) { adsMode(code, slot, v); } }) : null,
+      many ? el('p', { class: 'hint' }, mode === 'single' ? say('Only the main ad plays.') + (adCities(itemById(main)).length ? ' ' + say('On a flight it is not for, the first ad for that flight plays instead.') : '') : say('They take turns, in this order, from the main ad.')) : null,
+      el('ul', { class: 'rows' }, shown.map(function (id) {
+        var k = list.indexOf(id), i = itemById(id), n = from + k, name = i ? itemCalled(i) : later('it'), isMain = many && id === main;
         return el('li', {}, i ? thumb(i) : null,
           el('span', { class: 'row-words' },
             el('b', {}, i ? itemName(i) : say('Not in the library any more'), isMain ? el('span', { class: 'main-mark' }, ' ★ ' + say('Main ad')) : null),
-            el('span', {}, i ? itemWords(i) + '. ' + playWords(i) + '.' : say('It does not play.'))),
+            el('span', {}, i ? adLine(i) : say('It does not play.'))),
           admin ? el('span', { class: 'actions' },
-            isMain || !i ? null : button('Make it the main ad', { id: 'ad-main-' + n, 'aria-label': say('Make {name} the main ad of {airline}', { name: name, airline: airlineName(code) }), on: { click: function () { adsMain(code, slot, id, name); } } }),
-            k > 0 ? button('Up', { id: 'ad-up-' + n, 'aria-label': say('Move {name} up', { name: name }), on: { click: function () { adsMove(code, slot, id, -1, name); } } }) : null,
-            k < list.length - 1 ? button('Down', { id: 'ad-down-' + n, 'aria-label': say('Move {name} down', { name: name }), on: { click: function () { adsMove(code, slot, id, 1, name); } } }) : null,
+            !many || isMain || !i ? null : button('Make it the main ad', { id: 'ad-main-' + n, 'aria-label': say('Make {name} the main ad of {airline}', { name: name, airline: airlineName(code) }), on: { click: function () { adsMain(code, slot, id, name); } } }),
+            many && mode !== 'single' && k > 0 ? button('Up', { id: 'ad-up-' + n, 'aria-label': say('Move {name} up', { name: name }), on: { click: function () { adsMove(code, slot, id, -1, name); } } }) : null,
+            many && mode !== 'single' && k < list.length - 1 ? button('Down', { id: 'ad-down-' + n, 'aria-label': say('Move {name} down', { name: name }), on: { click: function () { adsMove(code, slot, id, 1, name); } } }) : null,
             button('Take off', { id: 'ad-off-' + n, 'aria-label': say('Take {name} off {airline}', { name: name, airline: airlineName(code) }), on: { click: function () { takeOff(code, id, i); } } }, 'quiet-danger')) : null);
-      })));
+      })),
+      many && mode === 'single' ? el('div', { class: 'actions left' }, button(folded ? later('Show the others ({n})', { n: list.length - 1 }) : 'Fold the others away', { id: 'ads-others-' + slot, 'aria-expanded': folded ? 'false' : 'true',
+        on: { click: function () { if (folded) state.adOpen[key] = true; else delete state.adOpen[key]; draw(); } } })) : null);
   }
   function adsMode(code, slot, mode) {
     var key = code + '/' + slot;
     state.adModes[key] = mode; draw();
     // shown while it is saved; what the server kept is shown after, saved or not
-    return adsChange(code, later(slot === 'videos' ? '{how} for the videos of {airline}. {when}' : '{how} for the pictures of {airline}. {when}', { how: later(labelOf(AD_MODES, mode)), airline: airlineName(code), when: later(GATE_LATER) }),
+    return adsChange(code, later(slot === 'videos' ? '{how} for the videos of {airline}. {when}' : '{how} for the pictures of {airline}. {when}', { how: later(labelOf(AD_MODES, mode)), airline: airlineOf(code), when: later(GATE_LATER) }),
       function (mine) { mine[slot].mode = mode; },
       function (ids, l) { return plainObject(l[slot]).mode === mode; })
       .then(function (ok) { delete state.adModes[key]; draw(); return ok; }, function () { delete state.adModes[key]; draw(); return false; });
   }
   function adsMain(code, slot, id, name) {
-    return adsChange(code, later('"{name}" is the main ad of {airline}. {when}', { name: name, airline: airlineName(code), when: later(GATE_LATER) }),
+    return adsChange(code, later('"{name}" is the main ad of {airline}. {when}', { name: name, airline: airlineOf(code), when: later(GATE_LATER) }),
       function (mine) { if (mine[slot].itemIds.indexOf(id) !== -1) mine[slot].primaryId = id; },
       function (ids, l) { return plainObject(l[slot]).primaryId === id; });
   }
   function adsMove(code, slot, id, step, name) {
     var want = null;
-    return adsChange(code, later(step < 0 ? 'Moved "{name}" up for {airline}. {when}' : 'Moved "{name}" down for {airline}. {when}', { name: name, airline: airlineName(code), when: later(GATE_LATER) }),
+    return adsChange(code, later(step < 0 ? 'Moved "{name}" up for {airline}. {when}' : 'Moved "{name}" down for {airline}. {when}', { name: name, airline: airlineOf(code), when: later(GATE_LATER) }),
       function (mine) {
         var l = mine[slot].itemIds, at = l.indexOf(id), to = at + step;
         if (at !== -1 && to >= 0 && to < l.length) { l[at] = l[to]; l[to] = id; }
@@ -3452,16 +3827,26 @@
       },
       function (ids, l) { return sameThing(plainObject(l[slot]).itemIds, want); });
   }
-  /** The ads are one list for every airline, replaced whole: read, change one. */
+  /** What the server keeps, as this page works with it: the lists of the
+   *  airlines, and Every airline under EVERY. */
+  function adsOf(d) {
+    var out = {}, have = plainObject(d.airlines);
+    Object.keys(have).forEach(function (c) { if (c !== EVERY) out[c] = have[c]; });
+    if (adIds(d.every).length) out[EVERY] = plainObject(d.every);
+    return out;
+  }
+  /** The ads are one list for every airline, replaced whole: read, change
+   *  one. Every airline is sent on its own (every), and only when it is the
+   *  one changed: left out, the server keeps it as it is. */
   function adsChange(code, words, edit, kept, line, after) {
     return save({
-      line: line || 'ads', record: 'ads', words: words, what: later('The ads of {airline}', { airline: airlineName(code) }),
+      line: line || 'ads', record: 'ads', words: words, what: later('The ads of {airline}', { airline: airlineOf(code) }),
       send: function () {
         return read('/api/media-assignments').then(function (d) {
-          var all = {}, have = plainObject(d.airlines);
-          Object.keys(have).forEach(function (c) { all[c] = have[c]; });
+          var all = {}, have = plainObject(d.airlines), from = code === EVERY ? plainObject(d.every) : plainObject(have[code]);
+          Object.keys(have).forEach(function (c) { if (c !== EVERY) all[c] = have[c]; });
           var slot = function (name) {
-            var s = plainObject(plainObject(have[code])[name]), out = {};
+            var s = plainObject(from[name]), out = {};
             Object.keys(s).forEach(function (k) { out[k] = s[k]; });
             out.mode = s.mode || 'rotate';
             out.itemIds = Array.isArray(s.itemIds) ? s.itemIds.slice() : [];
@@ -3470,19 +3855,24 @@
           var mine = { videos: slot('videos'), images: slot('images') };
           edit(mine);
           ['videos', 'images'].forEach(function (n) { if (mine[n].itemIds.indexOf(mine[n].primaryId) === -1) mine[n].primaryId = mine[n].itemIds[0] || null; });
-          all[code] = mine;
-          return { method: 'PUT', path: '/api/media-assignments', body: { airlines: all } };
+          if (code !== EVERY) { all[code] = mine; return { method: 'PUT', path: '/api/media-assignments', body: { airlines: all } }; }
+          var every = {};
+          ['videos', 'images'].forEach(function (n) { if (mine[n].itemIds.length) every[n] = { mode: mine[n].mode === 'single' ? 'single' : 'rotate', itemIds: mine[n].itemIds, primaryId: mine[n].primaryId }; });
+          return { method: 'PUT', path: '/api/media-assignments', body: { airlines: all, every: Object.keys(every).length ? every : null } };
         });
       },
-      kept: function (a) { var l = plainObject(plainObject(a.config).airlines)[code]; return !!l && kept(adIds(l), plainObject(l)); },
-      done: function (a) { state.ads = fresher(plainObject(a.config.airlines)); }, after: after
+      kept: function (a) {
+        var c = plainObject(a.config), l = code === EVERY ? plainObject(c.every) : plainObject(plainObject(c.airlines)[code]);
+        return (code === EVERY || !!plainObject(c.airlines)[code]) && kept(adIds(l), l);
+      },
+      done: function (a) { state.ads = fresher(adsOf(plainObject(a.config))); }, after: after
     });
   }
   function takeOff(code, id, item) {
     question({
-      title: item ? later('Take "{name}" off {airline}?', { name: itemCalled(item), airline: airlineName(code) }) : later('Take it off {airline}?', { airline: airlineName(code) }), body: 'It stays in the library.', yes: 'Take it off',
+      title: item ? later('Take "{name}" off {airline}?', { name: itemCalled(item), airline: airlineOf(code) }) : later('Take it off {airline}?', { airline: airlineOf(code) }), body: 'It stays in the library.', yes: 'Take it off',
       run: function () {
-        adsChange(code, later('Taken off the gate screens of {airline}. They drop it within about 5 minutes.', { airline: airlineName(code) }),
+        adsChange(code, later('Taken off the gate screens of {airline}. They drop it within about 5 minutes.', { airline: airlineOf(code) }),
           function (mine) { ['videos', 'images'].forEach(function (n) { mine[n].itemIds = mine[n].itemIds.filter(function (x) { return x !== id; }); }); },
           function (ids) { return ids.indexOf(id) === -1; });
       }
@@ -3493,7 +3883,7 @@
     state.lines['ads-add'] = null;
     var have = adIds(state.ads.data[code]);
     var panel = openPanel({
-      title: later('Add ads for {airline}', { airline: airlineName(code) }), wide: true, focus: 'ads-words', typed: function () { return Object.keys(chosen).length > 0; }, draw: function () {
+      title: later('Add ads for {airline}', { airline: airlineOf(code) }), wide: true, focus: 'ads-words', typed: function () { return Object.keys(chosen).length > 0; }, draw: function () {
         var items = state.library.data.filter(function (i) { return (i.category || 'ads') === 'ads' && have.indexOf(i.id) === -1 && fold(i.label).indexOf(fold(words)) !== -1; });
         var picked = Object.keys(chosen);
         return [
@@ -3504,7 +3894,7 @@
               thumb(i), el('span', { class: 'thumb-name' }, itemName(i)), el('span', { class: 'thumb-words' }, itemWords(i))));
           })) : el('p', { class: 'quiet' }, say('Nothing to add. Put a picture or a video in the library first.')),
           line('ads-add'),
-          el('div', { class: 'actions foot' }, button('Cancel', { on: { click: function () { panel.close(); } } }),
+          el('div', { class: 'actions foot' }, button('Cancel', { on: { click: function () { panel.dismiss(); } } }),
             button(picked.length ? later('Add {n}', { n: picked.length }) : 'Add', { id: 'ads-go', disabled: !picked.length, on: { click: go } }, 'primary'))
         ];
       }
@@ -3512,7 +3902,7 @@
     function go() {
       var items = Object.keys(chosen).map(function (k) { return chosen[k]; });
       if (!items.length) return;
-      adsChange(code, later('Saved for the gate screens of {airline} at every airport. {when}', { airline: airlineName(code), when: later(GATE_LATER) }),
+      adsChange(code, code === EVERY ? later('Saved for every airline with no ads of its own. {when}', { when: later(GATE_LATER) }) : later('Saved for the gate screens of {airline} at every airport. {when}', { airline: airlineOf(code), when: later(GATE_LATER) }),
         function (mine) { items.forEach(function (i) { var l = mine[i.type === 'video' ? 'videos' : 'images'].itemIds; if (l.indexOf(i.id) === -1) l.push(i.id); }); },
         function (ids) { return items.every(function (i) { return ids.indexOf(i.id) !== -1; }); }, 'ads-add',
         function () { state.lines.ads = state.lines['ads-add']; state.lines['ads-add'] = null; panel.close(); });
@@ -3520,7 +3910,7 @@
   }
 
   // ── PEOPLE ────────────────────────────────────────────────────────────────
-  var ROLE_WORDS = 'An Admin can change everything here. A Manager can change the look, the name and logo, and the screens of their own airports, the ones beside their name, and on a screen they are signed in on, its gate or the status of a flight. A User can only look. Removing someone, or giving them a lower role, signs them out of every screen within about a minute.';
+  var ROLE_WORDS = 'Admin: everything. Manager: their airports. User: can only look.';
   var USER_NAME = /^[a-z0-9][a-z0-9._-]{1,31}$/;
   var PASSWORD_REFUSED = {
     'password-short': 'Not saved: the password needs 10 characters or more.',
@@ -3539,16 +3929,14 @@
       el('div', { class: 'between' }, el('h2', {}, count(list.length, '{n} person', '{n} people')), button('Add a person', { id: 'add-person', on: { click: personPanel } }, 'primary')),
       el('p', { class: 'hint' }, say(ROLE_WORDS)),
       el('ul', { class: 'rows people' }, list.map(function (u) {
-        var name = String(u.username), role = String(u.role || ''), draft = state.roleDrafts[name], mine = name === me, shown = tidy(u.displayName) || name;
+        var name = String(u.username), role = String(u.role || ''), mine = name === me, shown = tidy(u.displayName) || name;
+        // v24285 — the role as a word, and one Change for the role and the airports
         return el('li', {},
           el('span', { class: 'row-words' }, el('b', {}, shown), el('span', {}, say('Signs in as {name}.', { name: name }) + (mine ? ' ' + say('This is you.') : '')),
-            role === 'operator' ? el('span', { class: 'airports-words', id: 'airports-of-' + name }, airportsWords(u.airports)) : null,
-            // under the name, so the buttons on the right keep their room
-            draft && !mine ? el('span', { class: 'not-yet warn-words', id: 'role-not-yet-' + name }, say('Not saved yet')) : null),
-          mine ? el('span', { class: 'quiet' }, roleLabel(role)) : choice({ id: 'role-' + name, label: later('Role of {name}', { name: shown }), options: ROLES, value: draft || role, pick: function (v) { if (v === role) delete state.roleDrafts[name]; else state.roleDrafts[name] = v; draw(); } }),
+            el('span', { class: 'role-word', id: 'role-word-' + name }, roleLabel(role)),
+            role === 'operator' ? el('span', { class: 'airports-words', id: 'airports-of-' + name }, airportsWords(u.airports)) : null),
           el('span', { class: 'actions' },
-            draft && !mine ? button('Save', { id: 'save-role-' + name, on: { click: function () { saveRole(name, shown, draft); } } }, 'primary') : null,
-            role === 'operator' && !mine ? button('Airports', { id: 'airports-' + name, 'aria-label': say('The airports of {name}', { name: shown }), on: { click: function () { airportsPanel(name, shown, u.airports); } } }) : null,
+            mine ? null : button('Change', { id: 'role-' + name, 'aria-label': say('Change the role of {name}', { name: shown }), on: { click: function () { rolePanel(name, shown, u); } } }),
             button('New password', { id: 'password-' + name, 'aria-label': mine ? say('A new password for you') : say('A new password for {name}', { name: shown }), on: { click: function () { passwordPanel(name, shown); } } }),
             mine ? null : button('Remove', { id: 'remove-person-' + name, 'aria-label': say('Remove the account of {name}', { name: shown }), on: { click: function () { removePerson(name, shown); } } }, 'quiet-danger')));
       }))))];
@@ -3566,56 +3954,59 @@
     };
     return look();
   }
+  // the airports of a Manager, under the word Manager of the row (not said twice)
   function airportsWords(list) {
     var codes = codesOf(list);
-    return codes.length ? say('Manager of {airports}.', { airports: codes.map(place).join(', ') }) : say('No airport yet, so they can change nothing.');
+    return codes.length ? say(codes.length > 1 ? 'Airports: {airports}.' : 'Airport: {airports}.', { airports: codes.map(place).join(', ') }) : say('No airport yet, so they can change nothing.');
   }
-  /** The airports a Manager may change, picked by an Admin. */
-  function airportsPanel(name, shown, had) {
-    var picked = codesOf(had);
-    state.lines.airports = null;
-    var press = function () {
-      var sent = picked.slice();
-      save({
-        line: 'airports', record: 'person:' + name, what: later('The airports of {name}', { name: shown }),
-        words: later(sent.length ? 'Saved: {name} is a Manager of {airports}. It applies from the next thing they do.' : 'Saved: {name} has no airport, so they can change nothing.', { name: shown, airports: allPlaced(sent) }),
-        send: function () { return { method: 'PUT', path: '/auth/users/' + encodeURIComponent(name), body: { airports: sent } }; },
-        kept: function (a) { return a.success === true && peopleNow(function (l) { return l.some(function (u) { return u.username === name && sameThing(codesOf(u.airports), sent); }); }); },
-        after: function () { state.lines.people = state.lines.airports; state.lines.airports = null; panel.close(); }
-      });
-    };
-    var panel = openPanel({
-      title: later('The airports of {name}', { name: shown }), focus: 'airports-find',
-      typed: function () { return picked.slice().sort().join() !== codesOf(had).slice().sort().join(); },
-      draw: function () {
-        return [
-          el('p', { class: 'quiet' }, say('{name} can change the look, the name and logo, and the screens of these airports, and nothing else.', { name: shown })),
-          picked.length ? el('ul', { class: 'rows' }, picked.map(function (c) {
-            return el('li', {}, el('span', { class: 'row-words' }, el('b', {}, place(c))),
-              button('Take off', { id: 'airport-off-' + c, 'aria-label': say('Take {name} off', { name: place(c) }), on: { click: function () { picked.splice(picked.indexOf(c), 1); panel.draw(); } } }, 'quiet-danger'));
-          })) : el('p', { class: 'quiet' }, say('No airport yet, so {name} can change nothing.', { name: shown })),
-          el('div', { class: 'ask' }, el('label', { for: 'airports-find' }, say('Add an airport')),
-            finder({ id: 'airports-find', label: 'Add an airport', hint: 'Type a name or code', shown: '', none: 'No airport of ours by that name or code.',
-              options: airportChoices(function (c) { return picked.indexOf(c) === -1; }),
-              pick: function (c) { if (picked.indexOf(c) === -1) picked.push(c); panel.draw(); } })),
-          line('airports'),
-          el('div', { class: 'actions foot' }, button('Cancel', { on: { click: function () { panel.close(); } } }), button('Save', { id: 'save-airports', on: { click: press } }, 'primary'))
-        ];
-      }
-    });
+  /** v24285 — the airports a Manager may change, picked in the window of
+   *  their role (or of a new person): `list` is changed in place. */
+  function airportsPick(list, panel, shown) {
+    return el('div', { class: 'ask', id: 'airports-part' }, el('span', { class: 'over' }, say('Airports')),
+      list.length ? el('ul', { class: 'rows' }, list.map(function (c) {
+        return el('li', {}, el('span', { class: 'row-words' }, el('b', {}, place(c))),
+          button('Take off', { id: 'airport-off-' + c, 'aria-label': say('Take {name} off', { name: place(c) }), on: { click: function () { list.splice(list.indexOf(c), 1); panel.draw(); } } }, 'quiet-danger'));
+      })) : el('p', { class: 'quiet' }, say('No airport yet, so {name} can change nothing.', { name: shown })),
+      el('label', { for: 'airports-find' }, say('Add an airport')),
+      finder({ id: 'airports-find', label: 'Add an airport', hint: 'Type a name or code', shown: '', none: 'No airport of ours by that name or code.',
+        options: airportChoices(function (c) { return list.indexOf(c) === -1; }),
+        pick: function (c) { if (list.indexOf(c) === -1) list.push(c); panel.draw(); } }));
   }
   function lastAdmin(words) { return function (a) { return a.status === 409 ? words : ''; }; }
   var RANK = { viewer: 1, operator: 2, admin: 3 };
-  function saveRole(name, shown, role) {
-    var had = ((state.people && state.people.data) || []).filter(function (u) { return u && u.username === name; })[0];
-    var lower = had && RANK[role] < (RANK[had.role] || 0);
-    save({
-      line: 'people', record: 'person:' + name, why: lastAdmin('Not saved: this is the last Admin, so it has to stay an Admin.'),
+  /** v24285 — the role of a person, and the airports of a Manager, in one window. */
+  function rolePanel(name, shown, u) {
+    var had = String(u.role || ''), hadAirports = codesOf(u.airports), f = { role: had, airports: hadAirports.slice() }, first = JSON.stringify(f);
+    state.lines.role = null;
+    var press = function () {
+      var role = f.role, sent = f.airports.slice(), body = {};
+      if (role !== had) body.role = role;
+      if (role === 'operator' && sent.slice().sort().join() !== hadAirports.slice().sort().join()) body.airports = sent;
+      if (!Object.keys(body).length) { panel.close(); return; }
       // a lower role ends every sign-in they have (the server, at once)
-      words: later(lower ? 'Saved: {name} is {role}. They are signed out of every screen, within about a minute, and sign in again as {role}.' : 'Saved: {name} is {role}. It applies from the next thing they do, within about a minute.', { name: shown, role: function () { return aRole(role); } }),
-      send: function () { return { method: 'PUT', path: '/auth/users/' + encodeURIComponent(name), body: { role: role } }; },
-      kept: function (a) { return a.success === true && peopleNow(function (l) { return l.some(function (u) { return u.username === name && u.role === role; }); }); },
-      done: function () { delete state.roleDrafts[name]; }
+      var lower = RANK[role] < (RANK[had] || 0);
+      var words = body.role ? later(lower ? 'Saved: {name} is {role}. They are signed out of every screen, within about a minute, and sign in again as {role}.' : 'Saved: {name} is {role}. It applies from the next thing they do, within about a minute.', { name: shown, role: function () { return aRole(role); } })
+        : later(sent.length ? 'Saved: {name} is a Manager of {airports}. It applies from the next thing they do.' : 'Saved: {name} has no airport, so they can change nothing.', { name: shown, airports: allPlaced(sent) });
+      save({
+        line: 'role', record: 'person:' + name, what: later('The role of {name}', { name: shown }), words: words, why: lastAdmin('Not saved: this is the last Admin, so it has to stay an Admin.'),
+        send: function () { return { method: 'PUT', path: '/auth/users/' + encodeURIComponent(name), body: body }; },
+        kept: function (a) { return a.success === true && peopleNow(function (l) { return l.some(function (x) { return x.username === name && x.role === role && (!body.airports || sameThing(codesOf(x.airports).slice().sort(), sent.slice().sort())); }); }); },
+        after: function () { state.lines.people = state.lines.role; state.lines.role = null; panel.close(); }
+      });
+    };
+    var panel = openPanel({
+      title: later('The role of {name}', { name: shown }), focus: 'role-of-' + name + '-0',
+      typed: function () { return JSON.stringify(f) !== first; },
+      draw: function (layer) {
+        return [
+          el('div', { class: 'ask' }, el('span', { class: 'over' }, say('Role')),
+            choice({ id: 'role-of-' + name, label: later('Role of {name}', { name: shown }), options: ROLES, value: f.role, stack: true, pick: function (v) { f.role = v; panel.draw(); } })),
+          el('p', { class: 'hint' }, say(ROLE_WORDS)),
+          f.role === 'operator' ? airportsPick(f.airports, layer, shown) : null,
+          line('role'),
+          el('div', { class: 'actions foot' }, button('Cancel', { on: { click: function () { panel.dismiss(); } } }), button('Save', { id: 'save-role', on: { click: press } }, 'primary'))
+        ];
+      }
     });
   }
   function removePerson(name, shown) {
@@ -3647,17 +4038,20 @@
     if (f.pass.length < 10) return 'The password needs 10 characters or more.';
     if (f.pass.length > 200) return 'The password is too long. 200 characters at most.';
     if (f.pass !== f.pass.trim()) return 'A password cannot start or end with a space.';
-    if (f.pass !== f.again) return 'The two passwords are not the same.';
+    // the second box is there only while the password is hidden
+    if (!f.show && f.pass !== f.again) return 'The two passwords are not the same.';
     return '';
   }
-  /** Two password fields, Show, and Make one for me. f holds them while the panel is open. */
+  /** The password, the same again while it is hidden (v24285: once it is
+   *  shown, a typing mistake can be seen), Show, and Make one for me. f holds
+   *  them while the panel is open. */
   function passwordFields(f, panel, label) {   // label: said already
     var field = function (id, words, key) {
       return el('div', { class: 'ask' }, el('label', { for: id }, words),
         el('input', { type: f.show ? 'text' : 'password', id: id, class: 'field', value: f[key], maxlength: '200', autocomplete: 'new-password', autocapitalize: 'none', spellcheck: 'false', on: { input: function (e) { f[key] = e.target.value; } } }));
     };
     return [
-      field('pass-1', label, 'pass'), field('pass-2', say('The same password again'), 'again'),
+      field('pass-1', label, 'pass'), f.show ? null : field('pass-2', say('The same password again'), 'again'),
       el('p', { class: 'hint' }, say('10 characters or more, with no space at the start or the end.')),
       el('div', { class: 'actions left' },
         button(f.show ? 'Hide' : 'Show', { id: 'pass-show', 'aria-pressed': f.show ? 'true' : 'false', on: { click: function () { f.show = !f.show; panel.draw(); } } }),
@@ -3666,7 +4060,7 @@
   }
   function forget(f) { f.pass = ''; f.again = ''; f.show = false; }
   function personPanel() {
-    var f = { name: '', shown: '', role: 'viewer', pass: '', again: '', show: false };
+    var f = { name: '', shown: '', role: 'viewer', airports: [], pass: '', again: '', show: false };
     state.lines.person = null;
     var press = function () {
       var name = tidy(f.name).toLowerCase(), shown = tidy(f.shown).slice(0, 60) || name, role = f.role;
@@ -3678,7 +4072,11 @@
       save({
         line: 'person', record: 'person:' + name, what: later('Adding {name}', { name: shown }), keep: false, busy: 'Adding...',
         words: later('Added {name} as {role}. They sign in as {user}.', { name: shown, role: function () { return aRole(role); }, user: name }),
-        send: function () { return { method: 'POST', path: '/auth/users', body: { username: name, displayName: shown, role: role, password: secret } }; },
+        send: function () {
+          var body = { username: name, displayName: shown, role: role, password: secret };
+          if (role === 'operator' && f.airports.length) body.airports = f.airports.slice();
+          return { method: 'POST', path: '/auth/users', body: body };
+        },
         why: function (a) { return a.status === 409 ? 'Not saved: that user name is taken. Pick another.' : passwordRefusal(a); },
         kept: function (a) { return a.success === true && peopleNow(function (l) { return l.some(function (u) { return u.username === name && u.role === role; }); }); },
         after: function () { state.lines.people = state.lines.person; state.lines.person = null; panel.close(); }
@@ -3686,7 +4084,7 @@
     };
     var panel = openPanel({
       title: 'Add a person', focus: 'person-name', closed: function () { forget(f); },
-      typed: function () { return !!(tidy(f.name) || tidy(f.shown) || f.pass || f.again || f.role !== 'viewer'); },
+      typed: function () { return !!(tidy(f.name) || tidy(f.shown) || f.pass || f.again || f.role !== 'viewer' || f.airports.length); },
       draw: function (layer) {
         return el('form', { class: 'stack-form', 'aria-label': say('Add a person'), on: { submit: function (e) { e.preventDefault(); press(); } } },
           el('div', { class: 'ask' }, el('label', { for: 'person-name' }, say('User name')),
@@ -3695,13 +4093,14 @@
               if (low !== t.value) { t.value = low; try { t.setSelectionRange(at, at); } catch (x) {} }
               f.name = low;
             } } }),
-            el('p', { class: 'hint' }, say('What they type to sign in: 2 to 32 small letters, numbers, dots, dashes or underscores, with no spaces.'))),
+            el('p', { class: 'hint' }, say('Small letters and numbers, no spaces.'))),
           el('div', { class: 'ask' }, el('label', { for: 'person-shown' }, say('Name shown on this page')),
             el('input', { type: 'text', id: 'person-shown', class: 'field', value: f.shown, maxlength: '60', autocomplete: 'off', placeholder: say('Gate desk'), on: { input: function (e) { f.shown = e.target.value; } } })),
           el('div', { class: 'ask' }, el('span', { class: 'over' }, say('Role')), choice({ id: 'person-role', label: 'Role', options: ROLES, value: f.role, pick: function (v) { f.role = v; panel.draw(); } })),
+          f.role === 'operator' ? airportsPick(f.airports, layer, tidy(f.shown) || tidy(f.name) || say('they')) : null,
           passwordFields(f, layer, say('Password')),
           line('person'),
-          el('div', { class: 'actions foot' }, button('Cancel', { on: { click: function () { panel.close(); } } }), button('Add', { id: 'save-person', type: 'submit', on: { click: function (e) { if (e && e.preventDefault) e.preventDefault(); press(); } } }, 'primary')));
+          el('div', { class: 'actions foot' }, button('Cancel', { on: { click: function () { panel.dismiss(); } } }), button('Add', { id: 'save-person', type: 'submit', on: { click: function (e) { if (e && e.preventDefault) e.preventDefault(); press(); } } }, 'primary')));
       }
     });
   }
@@ -3740,7 +4139,7 @@
           el('p', { class: 'quiet' }, say(mine ? 'Your other sign-ins end when it is saved. This one goes on.' : 'Their other sign-ins end when it is saved. Tell them the new password yourself.')),
           passwordFields(f, layer, say('New password')),
           line('password'),
-          el('div', { class: 'actions foot' }, button('Cancel', { on: { click: function () { panel.close(); } } }), button('Save', { id: 'save-password', type: 'submit', on: { click: function (e) { if (e && e.preventDefault) e.preventDefault(); press(); } } }, 'primary')));
+          el('div', { class: 'actions foot' }, button('Cancel', { on: { click: function () { panel.dismiss(); } } }), button('Save', { id: 'save-password', type: 'submit', on: { click: function (e) { if (e && e.preventDefault) e.preventDefault(); press(); } } }, 'primary')));
       }
     });
   }
@@ -3796,7 +4195,7 @@
   }
   /** Back to the board from the sign-in box: what was not saved before the sign-in ended is asked about first. */
   function backFromSignIn() {
-    var left = state.resend && (state.resend.changes.length || lookDrafts() || nameTyped() || tidy(state.setName) || Object.keys(state.roleDrafts).length);
+    var left = state.resend && (state.resend.changes.length || lookDrafts() || nameTyped() || tidy(state.setName));
     if (!left) { goToBoard(); return; }
     paintSignIn = function () {
       fill(byId('signin'), el('div', { class: 'signin', role: 'alertdialog', 'aria-labelledby': 'signin-ask' },
@@ -3896,7 +4295,6 @@
   /** The role or the airports changed: draw again. Choices not saved that can no longer be saved here go. */
   function redrawForAccount() {
     if (!canHere()) { state.drafts = {}; state.nameDraft = null; state.setName = ''; state.rows = freshRows(); }
-    if (!isAdmin()) state.roleDrafts = {};
     closeAll(); buildApp(); loadSection(true);
   }
   /** Back to the sign-in box with nothing kept: by hand, or from another tab. */
@@ -3992,7 +4390,8 @@
       SCREEN_BOARDS: SCREEN_BOARDS, SCREEN_LANGS: SCREEN_LANGS, SCREEN_VIEWS: SCREEN_VIEWS, SCREEN_TURNS: SCREEN_TURNS, SCREEN_BLOCKS: SCREEN_BLOCKS, BELT: BELT, ROLES: ROLES, MEDIA_KINDS: MEDIA_KINDS, UPLOAD_KINDS: UPLOAD_KINDS, LIMITS: LIMITS, SCREEN_CODE: SCREEN_CODE, GATE: GATE,
       COLOUR_KEYS: COLOUR_KEYS, COLOUR_PARTS: COLOUR_PARTS, AIRLINES: AIRLINES, AD_MODES: AD_MODES, AD_SECONDS: AD_SECONDS, AD_CITIES_MOST: AD_CITIES_MOST, TICKER_MESSAGES: TICKER_MESSAGES, DAY_NIGHT_LOOKS: DAY_NIGHT_LOOKS,
       BOARD_LANGS: BOARD_LANGS, QUEBEC: QUEBEC, ENGLISH_SPANISH: ENGLISH_SPANISH, SERVER_SAYS: SERVER_SAYS, SERVER_WHATS: SERVER_WHATS,
-      SCREEN_BGS: SCREEN_BGS, SCREEN_BG_PICS_MAX: SCREEN_BG_PICS_MAX
+      SCREEN_BGS: SCREEN_BGS, SCREEN_BG_PICS_MAX: SCREEN_BG_PICS_MAX,
+      SCREEN_FLIGHTS: SCREEN_FLIGHTS, SCREEN_REGIONS: SCREEN_REGIONS, TRAFFIC_AIRPORTS: TRAFFIC_AIRPORTS, STOCK_KINDS: STOCK_KINDS, AD_FITS: AD_FITS, AD_PLACES: AD_PLACES
     },
     words: { say: say, languages: LANGUAGES, savedLine: savedLine, notSavedLine: inWords(notSavedLine), outcome: outcome, place: place, dockLists: dockLists, screenProblem: inWords(screenProblem), choicesProblem: inWords(choicesProblem), choicesWords: choicesWords, fileProblem: inWords(fileProblem), fileTypes: fileTypes, fileWords: fileWords, youtubeId: youtubeId, youtubeRef: youtubeRef, adSeconds: adSeconds, adCities: adCities, playWords: playWords, PASSWORD_REFUSED: PASSWORD_REFUSED, USER_NAME: USER_NAME, madePassword: madePassword, NOT_SENT: NOT_SENT, usualLangs: usualLangs, langsOf: langsOf, langsProblem: inWords(langsProblem) },
     colours: { readable: readable, contrast: contrast },

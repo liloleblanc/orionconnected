@@ -67,6 +67,12 @@ test('the Colours card and the sample, drawn at five widths in two languages', {
   assert.ok(fonts.length > 20, 'every font: ' + fonts.length);
   const p = await open({ airports: { SYD: { displayName: 'Sydney', logo: logo('syd') }, YQM: { displayName: 'Moncton', logo: logo('yqm'), rowPalette: 'airport' }, YXX: { displayName: 'Abbotsford' } } });
   const faults = [];
+  // v24285 - the typeface first, then its weight or its width (a menu each)
+  const pickFont = async (v) => {
+    const g = lists.FONTS.find((x) => (x.items || [x]).some((f) => f.value === v));
+    await p.js(change('font-face', g.group));
+    if ((g.items || []).length > 1) await p.js(change('font', v));
+  };
   const read = async (what, how) => { for (const f of await p.js(how)) faults.push(what + ': ' + f); };
   try {
     for (const lang of ['en', 'fr']) {
@@ -77,7 +83,7 @@ test('the Colours card and the sample, drawn at five widths in two languages', {
         for (const [id, n] of [['numbers-', numbers], ['airline-', airline], ['weather-', weather]]) await p.js(change(id + n));
         // the switches with the usual font, then every font with everything on
         for (const font of numbers || weather ? ['bricolage'] : fonts) {
-          await p.js(change('font', font));
+          await pickFont(font);
           for (const size of [0, 1, 2]) {
             await p.js(change('size-' + size));
             for (const [w, h] of WIDTHS) { await p.size(w, h); await p.still(); await read([lang, font, 'size ' + size, w, numbers, airline, weather].join(' '), SAMPLE); }

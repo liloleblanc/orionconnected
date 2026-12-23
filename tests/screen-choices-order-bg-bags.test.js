@@ -199,7 +199,7 @@ test('each new value is checked: anything else is a 400, and nothing is kept', a
     ['BAGS22', { bagSize: 2 }, /bagSize must be small, medium or large/],
     ['GATE44', { bagSize: 'large' }, /only a baggage board has a bag row size/],
     ['HALL22', { bagSize: 'small' }, /only a baggage board has a bag row size/],
-    ['GATE44', { size: 'large' }, /choices can only be langs, view, turned, blocks, bg and bagSize/]
+    ['GATE44', { size: 'large' }, /choices can only be langs, view, turned, blocks, bg, bagSize and flights/]
   ];
   const before = w.kv.m.get('screens');
   for (const [id, choices, why] of bad) {
@@ -210,7 +210,10 @@ test('each new value is checked: anything else is a 400, and nothing is kept', a
   }
   // the page offers the values the server takes, and the same number of pictures
   const lists = settingsLists();
-  assert.deepEqual(lists.SCREEN_BGS.map((b) => b.value), [''].concat(JSON.parse(/const SCREEN_BG_MODES = (\[[^\]]*\]);/.exec(WORKER)[1])));
+  // v24285: the server still takes airline scenes (old records), the page no
+  // longer offers them, and the TV reads them as the city photo
+  assert.deepEqual(lists.SCREEN_BGS.map((b) => b.value), [''].concat(JSON.parse(/const SCREEN_BG_MODES = (\[[^\]]*\]);/.exec(WORKER)[1]).filter((m) => m !== 'airline')));
+  assert.deepEqual(JSON.parse(/const SCREEN_BG_MODES = (\[[^\]]*\]);/.exec(WORKER)[1]), ['photo', 'airline', 'custom']);
   assert.equal(lists.SCREEN_BAG_SIZES, undefined, 'the page offers no bag row size: the belt sign does not follow one yet');
   assert.equal(lists.SCREEN_BG_PICS_MAX, +/const SCREEN_BG_PICS_MAX = (\d+);/.exec(WORKER)[1]);
   // and the boards read the same sizes and modes
@@ -385,45 +388,46 @@ test('the TV reads its order, background and bag size as it starts, on its own b
   assert.deepEqual(host('http://127.0.0.1/gids.html?screen=GATE44', kept('GATE44', { bg: { mode: 'sky' } })).stored(), {});
 });
 
-test('a gate TV lays its blocks out in its own order; with none, in the order this browser keeps, as before', () => {
+// v24285 — what one browser kept for the old menu (the blocks and their order,
+// the background mode, its pictures, the airline scene, the row size of a bag
+// screen) is read by no board: the line of the TV, else the usual.
+test('a gate TV lays its blocks out in its own order; with none, the usual order, whatever this browser keeps', () => {
   const parts = { aircraft: 'A', media: 'M', map: 'P' };
   const browserOrder = JSON.stringify({ order: ['media', 'aircraft', 'map'], enabled: { aircraft: true, media: true, map: true } });
   const staff = { fids_gids_blocks: browserOrder, fids_signed_in_keys: JSON.stringify({ fids_gids_blocks: 1 }) };
-  // no choice: the browser order (staff saved it), or the usual one
-  assert.equal(loadTv('gids', '?ap=YQM&screen=GATE44&gate=4', staff).GIDSBlocks.assemble(parts), 'MAP');
+  // no choice: the usual order, the copy of this browser is not read
+  assert.equal(loadTv('gids', '?ap=YQM&screen=GATE44&gate=4', staff).GIDSBlocks.assemble(parts), 'AMP');
   assert.equal(loadTv('gids', '?ap=YQM&screen=GATE44&gate=4', {}).GIDSBlocks.assemble(parts), 'AMP');
-  // its own order, over the browser order
+  // its own order
   const own = loadTv('gids', '?ap=YQM&screen=GATE44&gate=4', Object.assign({}, staff, kept('GATE44', { blocks: { aircraft: true, media: true, map: true, order: ['map', 'aircraft', 'media'] } })));
   assert.equal(own.GIDSBlocks.assemble(parts), 'PAM');
-  assert.equal(own.GIDSBlocks.orderFromScreen(), true);
-  assert.equal(own.GIDSBlocks.fromScreen(), true);
-  // its own order that is the usual one: over the browser order too
   const back = loadTv('gids', '?ap=YQM&screen=GATE44&gate=4', Object.assign({}, staff, kept('GATE44', { blocks: { aircraft: true, media: true, map: true, order: ['aircraft', 'media', 'map'] } })));
-  assert.equal(back.GIDSBlocks.assemble(parts), 'AMP', 'the usual order from the line, not the one staff moved in the browser');
-  assert.equal(back.GIDSBlocks.orderFromScreen(), true);
+  assert.equal(back.GIDSBlocks.assemble(parts), 'AMP', 'the usual order from the line');
   // its own order with a block off
   const off = loadTv('gids', '?ap=YQM&screen=GATE44&gate=4', kept('GATE44', { blocks: { aircraft: false, media: true, map: true, order: ['map', 'media', 'aircraft'] } }));
   assert.equal(off.GIDSBlocks.assemble(parts), 'PM');
-  // a line of v24231 with a block off and no order: the browser order, as before
+  // a line of v24231 with a block off and no order: the usual order
   const old = loadTv('gids', '?ap=YQM&screen=GATE44&gate=4', Object.assign({}, staff, kept('GATE44', { blocks: { aircraft: true, media: true, map: false } })));
-  assert.equal(old.GIDSBlocks.assemble(parts), 'MA');
-  assert.equal(old.GIDSBlocks.orderFromScreen(), false);
+  assert.equal(old.GIDSBlocks.assemble(parts), 'AM');
   // the order is the board's: a departures page never takes it
   assert.equal(loadTv('fids', '?ap=YQM&screen=GATE44', kept('GATE44', { blocks: { aircraft: true, media: true, map: true, order: ['map', 'aircraft', 'media'] } })).GIDSBlocks.assemble(parts), 'AMP');
+  for (const k of ['set', 'reset', 'fromScreen', 'orderFromScreen']) assert.equal(own.GIDSBlocks[k], undefined, k + ' is gone');
 });
 
-test('a gate TV starts on its own background: over the mode this browser keeps; with none, as before', () => {
+test('a gate TV starts on its own background; with none, the city photo, whatever mode this browser keeps', () => {
   const mode = (seed) => loadTv('gids', '?ap=YQM&screen=GATE44&gate=4', seed).__the('GATE_BG_MODE');
   const staffAirline = { fids_gate_bg_mode: 'airline', fids_signed_in_keys: JSON.stringify({ fids_gate_bg_mode: 1 }) };
   assert.equal(mode({}), 'photo', 'nothing anywhere: the city photo');
-  assert.equal(mode(staffAirline), 'airline', 'no choice: the mode staff saved here, as before');
-  assert.equal(mode({ fids_gate_bg_mode: 'custom' }), 'photo', 'a mode nobody signed for is still no mode');
-  assert.equal(mode(Object.assign({}, staffAirline, kept('GATE44', { bg: { mode: 'photo' } }))), 'photo', 'the line over the browser');
+  assert.equal(mode(staffAirline), 'photo', 'no choice: the mode staff saved here is not read');
+  assert.equal(mode({ fids_gate_bg_mode: 'custom' }), 'photo');
+  assert.equal(mode(Object.assign({}, staffAirline, kept('GATE44', { bg: { mode: 'photo' } }))), 'photo', 'the line');
   assert.equal(mode(kept('GATE44', { bg: { mode: 'custom', pics: ['aaaa-1111'] } })), 'custom');
-  assert.equal(mode(Object.assign({}, staffAirline, kept('HALL22', { bg: { mode: 'photo' } }))), 'airline', 'the line of another TV is not this one');
+  assert.equal(mode(Object.assign({}, staffAirline, kept('HALL22', { bg: { mode: 'photo' } }))), 'photo', 'the line of another TV is not this one');
+  // v24285 — airline scenes drew a plain dark background at a gate with no flight
+  assert.equal(mode(kept('GATE44', { bg: { mode: 'airline' } })), 'photo', 'airline scenes on the line: the city photo');
 });
 
-test('a gate TV with its own pictures shows them, from the library, in its order; with none, the list of this browser', async () => {
+test('a gate TV with its own pictures shows them, from the library, in its order; with none, the city photo', async () => {
   const shown = async (seed, lib) => {
     const B = loadTv('gids', '?ap=YQM&screen=GATE44&gate=4', seed);
     const seen = [];
@@ -441,76 +445,42 @@ test('a gate TV with its own pictures shows them, from the library, in its order
   // none of its pictures left: the quiet gradient, as an empty list always drew
   const b = await shown(tv, { items: [] });
   assert.deepEqual([b.seen, b.div.style.background], [[], 'gradient']);
-  // no choice: the list staff saved in this browser, exactly as before
+  // no choice: the list staff saved in this browser is not read; the city photo
   const mine = ['https://example.test/one.jpg', 'https://example.test/two.jpg'];
   const staff = { fids_gate_bg_mode: 'custom', fids_custom_bg_urls: JSON.stringify(mine), fids_signed_in_keys: JSON.stringify({ fids_gate_bg_mode: 1, fids_custom_bg_urls: 1 }) };
-  const c = await shown(staff, LIBRARY);
-  assert.deepEqual(c.seen, [mine[1], mine[0], mine[1]]);
-  // a line with the photo over a browser kept on custom: the TV starts on the photo
-  assert.equal(loadTv('gids', '?ap=YQM&screen=GATE44&gate=4', Object.assign({}, staff, kept('GATE44', { bg: { mode: 'photo' } }))).__the('GATE_BG_MODE'), 'photo');
+  assert.equal(loadTv('gids', '?ap=YQM&screen=GATE44&gate=4', staff).__the('GATE_BG_MODE'), 'photo');
+  assert.doesNotMatch(CORE.replace(/\/\/.*$/gm, ''), /fids_custom_bg_urls|fids_gate_bg_mode|fids_airline_bg_pick/);
 });
 
-test('a gate TV with its own background: the menu controls change nothing; with none they work as before', () => {
-  const run = (choice, role) => {
-    const B = loadTv('gids', '?ap=YQM&screen=GATE44&gate=4', Object.assign({ fids_token: signedToken(role || 'admin') }, choice ? kept('GATE44', { bg: choice }) : {}));
-    const was = B.__the('GATE_BG_MODE');
-    B.setGateBgMode('airline');
-    const after = B.__the('GATE_BG_MODE');
-    let opened = 0;
-    const base = B.document;
-    B.document = new Proxy(base, { get(t, k) {
-      if (k === 'getElementById') return () => null;   // no window open yet
-      if (k === 'createElement') return () => { opened++; return t.createElement(); };
-      return t[k];
-    } });
-    B.manageCustomBgUrls();
-    return { was, after, savedMode: B.store.fids_gate_bg_mode, opened };
-  };
-  assert.deepEqual(run({ mode: 'photo' }), { was: 'photo', after: 'photo', savedMode: undefined, opened: 0 }, 'the line decides');
-  const none = run(null);
-  assert.deepEqual([none.was, none.after, none.savedMode], ['photo', 'airline', 'airline'], 'no line: the pill sets the mode, as before');
-  assert.ok(none.opened > 0, 'and the gear opens the window, as before');
-  assert.equal(run(null, 'viewer').after, 'photo', 'a viewer changes nothing, as before');
+test('the background controls of the menu are gone, with the airline scene picked in one browser', () => {
+  const B = loadTv('gids', '?ap=YQM&gate=4', { fids_token: signedToken('admin'), fids_airline_bg_pick: '2', fids_signed_in_keys: JSON.stringify({ fids_airline_bg_pick: 1 }) });
+  for (const n of ['setGateBgMode', 'manageCustomBgUrls', 'closeCustomBgManager', 'setAirlineBgPick', 'refreshAirlineBgPicker', 'getAirlineBgSlideLabel', 'setDedicatedBgMode']) {
+    assert.equal(vm.runInContext('typeof ' + n, B), 'undefined', n);
+  }
+  assert.equal(vm.runInContext('typeof GATE_AIRLINE_BG_PICK', B), 'undefined', 'no scene of one browser: the scenes take turns');
+  assert.doesNotMatch(MENU_HTML, /Auto \(rotate every 45s\)|smBg_|airlineBgPick/);
+  assert.match(CORE, /\}, 45000\);/, 'the scenes of a TV set to them take turns every 45 seconds');
 });
 
-test('the airline scene picked in the menu is kept for staff, like the mode: editors only, signed for', () => {
-  const B = loadTv('gids', '?ap=YQM&gate=4', { fids_token: signedToken('operator') });
-  B.setAirlineBgPick('2');
-  assert.equal(B.store.fids_airline_bg_pick, '2');
-  assert.ok(JSON.parse(B.store.fids_signed_in_keys).fids_airline_bg_pick, 'signed for');
-  B.setAirlineBgPick('<img>');
-  assert.equal(B.store.fids_airline_bg_pick, '2', 'only Auto or a scene number');
-  const V = loadTv('gids', '?ap=YQM&gate=4', { fids_token: signedToken('viewer') });
-  V.setAirlineBgPick('1');
-  assert.equal(V.store.fids_airline_bg_pick, undefined, 'a viewer picks nothing');
-  // read like the mode: one nobody signed for is Auto on a signed-out screen
-  assert.equal(loadTv('gids', '?ap=YQM&gate=4', { fids_airline_bg_pick: '1' }).__the('GATE_AIRLINE_BG_PICK'), 'auto');
-  assert.equal(loadTv('gids', '?ap=YQM&gate=4', { fids_airline_bg_pick: '1', fids_signed_in_keys: JSON.stringify({ fids_airline_bg_pick: 1 }) }).__the('GATE_AIRLINE_BG_PICK'), '1');
-  // the menu list says what it does: 45 seconds, as the timer has it
-  assert.match(MENU_HTML, /<option value="auto">Auto \(rotate every 45s\)<\/option>/);
-  assert.match(CORE, /\}, 45000\);/);
-});
-
-test('a baggage TV shows its own row size from the first paint, over the size picked on it; with none, as before', () => {
+test('a baggage TV shows its own row size from the first paint; with none, the start size, whatever this browser keeps', () => {
   const tv = (seed) => loadTv('bids', '?ap=YQM&screen=BAGS22', seed);
   const B = tv(kept('BAGS22', { bagSize: 'large' }));
   assert.equal(B.body.dataset.fidsLogoSize, 'large', 'the first paint');
   B.getAirportConfig = () => ({ updatedAt: 2000, logoSize: 'medium' });
   B.applyAirportConfigToBoard('YQM');
   assert.equal(B.body.dataset.fidsLogoSize, 'large', 'and every pass after');
-  // over a size an editor saved for this bag screen, signed in or not
   const staff = { fids_bag_size_YQM: 'medium', fids_signed_in_keys: JSON.stringify({ fids_bag_size_YQM: 1 }) };
   const S = tv(Object.assign({}, staff, kept('BAGS22', { bagSize: 'small' })));
   S.applyAirportConfigToBoard('YQM');
   assert.equal(S.body.dataset.fidsLogoSize, 'small');
   const I = tv(Object.assign({ fids_token: signedToken('admin'), fids_customize_YQM: JSON.stringify({ logoSize: 'medium', savedAt: 9e12 }) }, kept('BAGS22', { bagSize: 'large' })));
   I.applyAirportConfigToBoard('YQM');
-  assert.equal(I.body.dataset.fidsLogoSize, 'large', 'over the Customize copy of a signed-in screen too');
-  // no choice: as before (the size picked on it, else the start size)
+  assert.equal(I.body.dataset.fidsLogoSize, 'large', 'signed in, the line too');
+  // no choice: the start size; the size an older menu kept is not read
   const N = tv(staff);
-  assert.equal(N.body.dataset.fidsLogoSize, 'small', 'the start size at first paint, as before');
+  assert.equal(N.body.dataset.fidsLogoSize, 'small', 'the start size at first paint');
   N.applyAirportConfigToBoard('YQM');
-  assert.equal(N.body.dataset.fidsLogoSize, 'medium');
+  assert.equal(N.body.dataset.fidsLogoSize, 'small', 'and after');
   const E = tv({});
   E.applyAirportConfigToBoard('YQM');
   assert.equal(E.body.dataset.fidsLogoSize, 'small');
@@ -535,7 +505,7 @@ test('from the server to the TV: what the settings page saves is what the TV sho
   assert.equal(reloads, 1, 'new choices: the TV starts again with them');
   const G2 = loadTv('gids', '?ap=YQM&screen=GATE44&gate=4', G.store);
   assert.equal(G2.GIDSBlocks.assemble({ aircraft: 'A', media: 'M', map: 'P' }), 'PMA');
-  assert.equal(G2.__the('GATE_BG_MODE'), 'airline');
+  assert.equal(G2.__the('GATE_BG_MODE'), 'photo', 'v24285: airline scenes on the line are the city photo');
   const bags = (await w.call('GET', '/api/screens/BAGS22')).json;
   const B = loadTv('bids', '?ap=YQM&screen=BAGS22', {});
   B.location.reload = () => {};
@@ -553,113 +523,19 @@ test('from the server to the TV: what the settings page saves is what the TV sho
 });
 
 // ═══ THE OLD MENU ═════════════════════════════════════════════════════════
-
-function menuBox(tv) {
-  const els = {};
-  const el = (id) => (els[id] = els[id] || { id, disabled: false, style: {}, attrs: {}, setAttribute(k, v) { this.attrs[k] = String(v); }, getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; }, removeAttribute(k) { delete this.attrs[k]; } });
-  const box = {
-    document: { getElementById: (id) => (/^(smBg_|smBgManage|smBgTv)/.test(id) ? el(id) : null) },
-    _fidsTvBg: () => tv.bg || null, _fidsTvBagSize: () => tv.bagSize || ''
-  };
-  vm.createContext(box);
-  vm.runInContext('var _CU_TV_SET = ' + /var _CU_TV_SET = ('[^']*');/.exec(MENU)[1] + ';' + lift(MENU, '_cuTvLock') + lift(MENU, '_cuTvChoiceLocks') + '\nthis.locks = _cuTvChoiceLocks;', box);
-  return { box, els, el };
-}
-
-// (v24267 — the row size buttons of a baggage screen left the menu: the size on
-// the line of a baggage TV is read by the board alone, _fidsTvBagSize)
-test('the old menu: on a TV with its own background, those controls are switched off and say where they are set', () => {
-  assert.match(MENU, /var _CU_TV_SET = 'Set for this TV on the settings page\.';/);
-  const on = menuBox({ bg: { mode: 'airline' }, bagSize: 'large' });
-  assert.deepEqual(JSON.parse(JSON.stringify(on.box.locks())), { bg: true });
-  for (const id of ['smBg_photo', 'smBg_airline', 'smBg_custom', 'smBgManage']) {
-    assert.equal(on.els[id].disabled, true, id);
-    assert.equal(on.els[id].getAttribute('title'), 'Set for this TV on the settings page.', id);
+// v24285 — Customize is gone, and with it the Background controls, their
+// switched-off state on a TV with its own background, the block arrows and the
+// note that told a visitor what this browser kept: the line of the TV decides.
+test('the old menu is gone: no Background controls, no block arrows, no note of this browser', () => {
+  for (const n of ['_cuTvLock', '_cuTvChoiceLocks', '_CU_TV_SET', '_cuVisitorDiff', '_cuDeviceKeys', '_cuGidsBlocksUI', 'cuMoveGidsBlock']) {
+    assert.equal(MENU.includes(n), false, n);
   }
-  assert.equal(on.els.smBgTv.style.display, '');
-  const off = menuBox({});
-  off.el('smBg_custom').setAttribute('title', 'Set for this TV on the settings page.');
-  assert.deepEqual(JSON.parse(JSON.stringify(off.box.locks())), { bg: false });
-  for (const id of ['smBg_photo', 'smBg_airline', 'smBg_custom', 'smBgManage']) {
-    assert.equal(off.els[id].disabled, false, id);
-    assert.equal(off.els[id].getAttribute('title'), null, id);
-  }
-  assert.equal(off.els.smBgTv.style.display, 'none');
-  // the notes are in the staff part of the menu, with the controls they name
-  const tab = MENU_HTML.slice(MENU_HTML.indexOf('id="smTab_customize"'), MENU_HTML.indexOf('id="smTab_airport"'));
-  assert.match(MENU_HTML, /id="smTab_customize" class="sm-tab-content active" data-operator/);
-  assert.match(tab, /<button class="sm-pill" id="smBgManage" onclick="manageCustomBgUrls\(\)"[\s\S]{0,300}<div id="smBgTv" style="display:none;[^"]*">Set for this TV on the settings page\./);
-  // painted when the menu opens and when Customize is painted
-  assert.match(lift(MENU, '_syncMenu'), /_cuTvChoiceLocks\(\);/);
-  assert.match(lift(MENU, '_cuPaintForm'), /_cuTvChoiceLocks\(\);/);
-  // v24250 — the bar of the gate had a second copy of these controls (the
-  // Background squares and their gear, moved into Display of the menu bar),
-  // switched off the same way. It is gone: Customize > Background, above, is
-  // the one, and it is switched off on such a TV. Nothing on a board page or
-  // in fids-core.js builds or paints that copy now.
+  assert.doesNotMatch(MENU_HTML, /smBg_|smBgManage|smBgTv|cuGidsBlocks|smTab_customize/);
   for (const f of ['fids.html', 'gids.html', 'bids.html', 'traffic.html']) {
     assert.doesNotMatch(read('fids-current', f), /id="ctrlBgGroup"|class="ctrl-bg-(group|btn)"/, f + ' has no Background squares');
   }
   assert.doesNotMatch(CORE, /getElementById\('ctrlBgGroup'\)|\.ctrl-bg-btn|bgCtrls/, 'fids-core.js paints no copy');
   assert.doesNotMatch(read('fids-current', 'js', 'menubar.js'), /move\('ctrlBgGroup'/, 'the bar moves none');
-  // the note is the menu one, a top-level var of menu.js
-  assert.match(MENU, /\nvar _CU_TV_SET = 'Set for this TV on the settings page\.';/);
-});
-
-test('the old menu says when an airline scene kept here is not one visitors get (it is signed for now)', () => {
-  const run = (store) => {
-    const c = { localStorage: { getItem: (k) => (k in store ? store[k] : null) }, getAirportConfig: () => null, document: { getElementById: () => null } };
-    vm.createContext(c);
-    vm.runInContext(lift(MENU, '_cuDeviceKeys') + lift(MENU, '_cuVisitorDiff') + ';this.diff = _cuVisitorDiff;', c);
-    return Array.from(c.diff('YQM').keys);
-  };
-  assert.deepEqual(run({ fids_airline_bg_pick: '2' }), ['airline scene'], 'a scene picked before v24246, or while signed out');
-  assert.deepEqual(run({ fids_airline_bg_pick: '2', fids_signed_in_keys: JSON.stringify({ fids_airline_bg_pick: 1 }) }), [], 'picked again while signed in');
-  assert.deepEqual(run({ fids_airline_bg_pick: 'auto' }), [], 'Auto is what visitors get anyway');
-  assert.deepEqual(run({ fids_gate_bg_mode: 'airline' }), ['background mode'], 'the others as before');
-});
-
-test('the old menu: on a TV with its own block order, the arrows are switched off and say where it is set; the order of a TV is never kept in the browser', () => {
-  const from = MENU.indexOf('(function _cuGidsBlocksUI()');
-  const ui = MENU.slice(from, MENU.indexOf('})();', from) + 5);
-  const make = (fromScreen, orderFromScreen) => {
-    let saved = { order: ['aircraft', 'media', 'map'], enabled: { aircraft: true, media: true, map: true } };
-    const host = { innerHTML: '' };
-    const ctx = {
-      _CU_TV_SET: 'Set for this TV on the settings page.',
-      document: { getElementById: (id) => (id === 'cuGidsBlocks' ? host : null) },
-      requestGateRebuild() {},
-      GIDSBlocks: {
-        get: () => (orderFromScreen ? { order: ['map', 'aircraft', 'media'], enabled: { aircraft: true, media: false, map: true } } : JSON.parse(JSON.stringify(saved))),
-        // as the real set (gids-layout.js): what is given replaces that part only
-        set: (c) => { saved = Object.assign({}, saved, JSON.parse(JSON.stringify(c))); ctx.sets.push(c); },
-        reset() {}, fromScreen: () => fromScreen, orderFromScreen: () => orderFromScreen
-      },
-      sets: []
-    };
-    ctx.window = ctx;
-    vm.createContext(ctx);
-    vm.runInContext(ui, ctx);
-    ctx.cuRenderGidsBlocks();
-    return { ctx, host };
-  };
-  const own = make(true, true);
-  assert.match(own.host.innerHTML, /Set for this TV on the settings page\. This TV is in the Screens list: its gate blocks and their order are set on its line there\./);
-  assert.equal((own.host.innerHTML.match(/ disabled title="Set for this TV on the settings page\."/g) || []).length, 6, 'all six arrows');
-  own.ctx.cuMoveGidsBlock('map', 1);
-  assert.deepEqual(own.ctx.sets, [], 'an arrow changes nothing');
-  // the blocks from the line, the order still this browser's: the arrows move it, and only it
-  const blocks = make(true, false);
-  assert.match(blocks.host.innerHTML, /its gate blocks are set on its line there\. The arrows here still order them\./);
-  assert.doesNotMatch(blocks.host.innerHTML, /disabled title=/);
-  blocks.ctx.cuMoveGidsBlock('map', -1);
-  assert.deepEqual(JSON.parse(JSON.stringify(blocks.ctx.sets)), [{ order: ['aircraft', 'map', 'media'] }], 'the order only, never the blocks of the line');
-  // no line: as before
-  const none = make(false, false);
-  assert.doesNotMatch(none.host.innerHTML, /Screens list/);
-  none.ctx.cuMoveGidsBlock('map', -1);
-  assert.deepEqual(none.ctx.sets[0].order, ['aircraft', 'map', 'media']);
-  assert.ok(none.ctx.sets[0].enabled, 'the whole layout of this browser, as before');
 });
 
 // ═══ THE SETTINGS PAGE ════════════════════════════════════════════════════
@@ -799,159 +675,180 @@ async function settings(who, opts) {
   await ui.until(() => ui.has('main') && !/Reading /.test(ui.words()), 'the section to load');
   return ui;
 }
-/** The labels of the gate blocks, in the order the panel lists them. */
-const blockList = (ui, code) => [...walk(ui.$('choices-area-' + code))].filter((n) => n instanceof Element && /^block-(aircraft|media|map)-/.test(n.id) && n.tagName === 'input').map((n) => n.id.split('-')[1]);
+/** The labels of the gate blocks, in the order the window of the TV lists them. */
+const blockList = (ui, code) => [...walk(ui.$('layers'))].filter((n) => n instanceof Element && new RegExp('^block-(aircraft|media|map)-' + code + '$').test(n.id) && n.tagName === 'input').map((n) => n.id.split('-')[1]);
 
 test('Screens list: Up and Down order a gate TV\'s blocks, from the left; Save sends the order with the screen as it is', async () => {
   const ui = await settings('admin');
-  ui.click('choices-GATE44');
+  ui.click('change-GATE44');
   assert.deepEqual(blockList(ui, 'GATE44'), ['aircraft', 'media', 'map'], 'the usual order');
   assert.ok(!ui.has('block-up-aircraft-GATE44'), 'the first has no Up');
   assert.ok(!ui.has('block-down-map-GATE44'), 'the last has no Down');
-  assert.match(ui.text('choices-area-GATE44'), /From the left of the screen: the first one here is on the left\. Up and Down move a block\./);
+  assert.match(ui.text('layers'), /Top of the list = left of the screen\./);
   // no order of its own yet: the page says the TV may show another one
-  assert.equal(ui.text('block-order-tv-GATE44'), 'No order of its own yet: the TV shows the order kept on it, which is this one unless staff moved a block in the menu on that TV. Moving a block here gives this TV its own order.');
+  assert.equal(ui.text('block-order-tv-GATE44'), 'This TV may have its own order. Move a block to set it here.');
   ui.click('block-up-map-GATE44');
   assert.ok(!ui.has('block-order-tv-GATE44'), 'moved: an order of its own');
   ui.click('block-up-map-GATE44');
   assert.deepEqual(blockList(ui, 'GATE44'), ['map', 'aircraft', 'media']);
   assert.deepEqual(ui.writes(), [], 'nothing is sent before Save');
-  ui.click('save-choices-GATE44');
-  assert.equal(await ui.line('choices-GATE44', /^Saved/), 'Saved for screen ' + NASTY + ' (GATE44). The TV changes within 2 minutes.');
+  ui.click('save-screen');
+  assert.equal(await ui.line('screens', /^Saved/), 'Saved for screen ' + NASTY + ' (GATE44). The TV changes within 2 minutes.');
   assert.deepEqual(ui.writes().map((w) => [w.method, w.path, w.body]), [['PUT', '/api/screens/GATE44',
     { name: NASTY, airport: 'YQM', board: 'gids', gate: '4', belt: '', choices: { blocks: { aircraft: true, media: true, map: true, order: ['map', 'aircraft', 'media'] } } }]]);
   assert.deepEqual(ui.screen('GATE44').choices, { blocks: { aircraft: true, media: true, map: true, order: ['map', 'aircraft', 'media'] } });
   assert.equal(ui.text('own-GATE44'), 'Own choices: From the left: map and weather, then aircraft, then advertisement.');
-  assert.ok(!ui.has('block-order-tv-GATE44'), 'the line has an order now');
   // back to the usual order, with a block off: the usual order is kept, so
   // the TV shows it whatever order the browser on it keeps
+  ui.click('change-GATE44');
+  assert.ok(!ui.has('block-order-tv-GATE44'), 'the line has an order now');
   ui.click('block-down-map-GATE44');
   ui.click('block-down-map-GATE44');
   ui.tick('block-media-GATE44', false);
-  ui.click('save-choices-GATE44');
+  ui.click('save-screen');
   await ui.until(() => (ui.screen('GATE44').choices.blocks || {}).media === false, 'the block off');
   assert.deepEqual(ui.screen('GATE44').choices, { blocks: { aircraft: true, media: false, map: true, order: ['aircraft', 'media', 'map'] } });
   assert.equal(ui.text('own-GATE44'), 'Own choices: Without the advertisement. From the left: aircraft, then map and weather.');
   // a TV of v24231 with a block off and no order: Save leaves the order out
   const old = await settings('admin', { screens: { GATE44: { name: 'Gate 4', airport: 'YQM', board: 'gids', gate: '4', choices: { blocks: { aircraft: true, media: true, map: false } } } } });
-  old.click('choices-GATE44');
+  old.click('change-GATE44');
   assert.ok(old.has('block-order-tv-GATE44'));
-  old.choose('turned-GATE44-2');
-  old.click('save-choices-GATE44');
-  await old.line('choices-GATE44', /^Saved/);
+  old.choose('turned-GATE44'); old.choose('turn-GATE44-1');
+  old.click('save-screen');
+  await old.line('screens', /^Saved/);
   assert.deepEqual(old.screen('GATE44').choices, { turned: '90', blocks: { aircraft: true, media: true, map: false } });
 });
 
 test('Screens list: a gate TV\'s background, and pictures from the library that take turns', async () => {
   const ui = await settings('admin');
-  ui.click('choices-GATE44');
+  ui.click('change-GATE44');
   assert.equal(ui.$('bg-GATE44-0').checked, true, 'As the TV has it, at first');
-  assert.match(ui.text('choices-area-GATE44'), /The city photo, or what staff picked in the menu on this TV\. It shows where a gate shows a picture: when no flight is at the gate, at a gate for arrivals only, and on the welcome panel\./);
-  ui.choose('bg-GATE44-2');
-  assert.match(ui.text('choices-area-GATE44'), /For this TV, over what was picked in the menu on it\. It shows where a gate shows a picture:/);
-  ui.click('save-choices-GATE44');
-  await ui.line('choices-GATE44', /^Saved/);
-  assert.deepEqual(ui.screen('GATE44').choices, { bg: { mode: 'airline' } });
-  assert.equal(ui.text('own-GATE44'), 'Own choices: Background: airline scenes.');
+  assert.match(ui.text('layers'), /Shown when no flight is at the gate\./);
+  // v24285 — no airline scenes: at a gate with no flight they drew plain dark
+  assert.ok(ui.has('bg-GATE44-2') && !ui.has('bg-GATE44-3'), 'as the TV has it, the city photo, pictures of the library');
+  assert.doesNotMatch(ui.text('layers'), /Airline scenes/);
+  ui.choose('bg-GATE44-1');
+  assert.equal(ui.text('bg-picked-GATE44'), 'City photo', 'a pick shows alone');
+  assert.ok(!ui.has('bg-GATE44-0') && ui.has('bg-other-GATE44'));
+  ui.click('save-screen');
+  await ui.line('screens', /^Saved/);
+  assert.deepEqual(ui.screen('GATE44').choices, { bg: { mode: 'photo' } });
+  assert.equal(ui.text('own-GATE44'), 'Own choices: Background: city photo.');
   // custom: no picture yet is not a background
-  ui.choose('bg-GATE44-3');
-  await ui.until(() => /No pictures yet\./.test(ui.text('choices-area-GATE44')) && !/Reading the library/.test(ui.text('choices-area-GATE44')), 'the library read');
+  ui.click('change-GATE44');
+  ui.click('bg-other-GATE44');
+  ui.choose('bg-GATE44-2');
+  await ui.until(() => /No pictures yet\./.test(ui.text('layers')) && !/Reading the library/.test(ui.text('layers')), 'the library read');
   const n = ui.writes().length;
-  ui.click('save-choices-GATE44');
-  assert.equal(ui.text('line-choices-GATE44'), 'Add at least one picture from the library, or pick another background.');
+  ui.click('save-screen');
+  assert.equal(ui.text('line-screen'), 'Add at least one picture from the library, or pick another background.');
   assert.equal(ui.writes().length, n, 'nothing sent');
   // Add a picture: the pictures of the library, no films
   ui.click('bgpic-add-GATE44');
-  assert.equal(ui.layers(), 1, 'a panel');
+  assert.equal(ui.layers(), 2, 'a panel over the window of the TV');
   const tiles = [...walk(ui.$('layers'))].filter((x) => x instanceof Element && /^bgpick-\d+$/.test(x.id));
   assert.deepEqual(tiles.map((t) => t.textContent), ['Harbour at duskBackgrounds', 'Bridge in fogBackgrounds', NASTY + 'Gate screen ads'], 'names as text, never markup; the backgrounds first, then ads and logos');
   ui.type('bgpick-words', 'fog');
   ui.click('bgpick-0');
-  assert.equal(ui.layers(), 0, 'the panel closes');
+  assert.equal(ui.layers(), 1, 'the panel closes, the window stays');
   ui.click('bgpic-add-GATE44');
   ui.click('bgpick-0');
-  assert.match(ui.text('choices-area-GATE44'), /Bridge in fogPicture 1 of 2\.[\s\S]*Harbour at duskPicture 2 of 2\./);
+  assert.match(ui.text('layers'), /Bridge in fogPicture 1 of 2\.[\s\S]*Harbour at duskPicture 2 of 2\./);
   ui.click('bgpic-up-1-GATE44');
-  assert.match(ui.text('choices-area-GATE44'), /Harbour at duskPicture 1 of 2\.[\s\S]*Bridge in fogPicture 2 of 2\./);
-  ui.click('save-choices-GATE44');
+  assert.match(ui.text('layers'), /Harbour at duskPicture 1 of 2\.[\s\S]*Bridge in fogPicture 2 of 2\./);
+  ui.click('save-screen');
   await ui.until(() => (ui.screen('GATE44').choices.bg || {}).mode === 'custom', 'the pictures saved');
   assert.deepEqual(ui.screen('GATE44').choices, { bg: { mode: 'custom', pics: ['aaaa-1111', 'eeee-5555'] } });
   assert.equal(ui.text('own-GATE44'), 'Own choices: Background: 2 pictures from the library.');
   // a picture taken out of the library since: shown as such, left out of the next save
   const ui2 = await settings('admin', { screens: JSON.parse(ui.kv.m.get('screens')).screens, drop: ['eeee-5555'] });
-  ui2.click('choices-GATE44');
-  await ui2.until(() => /Not in the library any more/.test(ui2.text('choices-area-GATE44')), 'the library read');
-  assert.match(ui2.text('choices-area-GATE44'), /It is left out when the choices are saved\./);
+  ui2.click('change-GATE44');
+  await ui2.until(() => /Not in the library any more/.test(ui2.text('layers')), 'the library read');
+  assert.match(ui2.text('layers'), /It is left out when the choices are saved\./);
   ui2.click('bgpic-off-0-GATE44');
-  ui2.click('save-choices-GATE44');
-  assert.equal(ui2.text('line-choices-GATE44'), 'Add at least one picture from the library, or pick another background.', 'the one left is not in the library: no background');
+  ui2.click('save-screen');
+  assert.equal(ui2.text('line-screen'), 'Add at least one picture from the library, or pick another background.', 'the one left is not in the library: no background');
   ui2.click('bgpic-add-GATE44');
   ui2.click('bgpick-0');
-  ui2.click('save-choices-GATE44');
-  await ui2.line('choices-GATE44', /^Saved/);
+  ui2.click('save-screen');
+  await ui2.line('screens', /^Saved/);
   assert.deepEqual(ui2.screen('GATE44').choices.bg.pics, ['aaaa-1111'], 'the vanished one is left out');
   // back to As the TV has it: no background kept
-  ui2.choose('bg-GATE44-0');
-  ui2.click('save-choices-GATE44');
+  ui2.click('change-GATE44'); ui2.click('bg-other-GATE44'); ui2.choose('bg-GATE44-0');
+  ui2.click('save-screen');
   await ui2.until(() => !('choices' in ui2.screen('GATE44')), 'the background cleared');
+  // airline scenes on a line: the city photo here, as on the TV, and a save sends it
+  const ui3 = await settings('admin', { screens: { GATE44: { name: 'Gate 4', airport: 'YQM', board: 'gids', gate: '4', choices: { bg: { mode: 'airline' } } } } });
+  assert.equal(ui3.text('own-GATE44'), 'Own choices: Background: city photo.');
+  ui3.click('change-GATE44');
+  assert.equal(ui3.text('bg-picked-GATE44'), 'City photo');
+  ui3.type('screen-name', 'Gate four');
+  ui3.click('save-screen');
+  await ui3.line('screens', /^Saved/);
+  assert.deepEqual(ui3.screen('GATE44').choices, { bg: { mode: 'photo' } });
 });
 
-test('Screens list: a baggage TV has no row size to pick (the belt sign does not follow one); Undo sends nothing; a Manager of another airport only looks', async () => {
+test('Screens list: a baggage TV has no row size to pick (the belt sign does not follow one); Cancel sends nothing; a Manager of another airport only looks', async () => {
   const ui = await settings('yqm.manager');
-  ui.click('choices-BAGS22');
+  ui.click('change-BAGS22');
   assert.ok(!ui.has('bg-BAGS22-0') && !ui.has('block-map-BAGS22'), 'a baggage TV has no background and no gate blocks');
   // no row size control: the belt rows of today (bidsv3) are sized by the
   // width of the list (--b3u), so a size would change nothing on the TV
-  const area = [...walk(ui.$('choices-area-BAGS22'))].filter((n) => n instanceof Element);
+  const area = [...walk(ui.$('layers'))].filter((n) => n instanceof Element);
   assert.deepEqual(area.filter((n) => /^bagsize-/.test(n.id)).map((n) => n.id), [], 'no bagsize- control');
-  assert.doesNotMatch(ui.text('choices-area-BAGS22'), /Row size|belt rows/);
+  assert.doesNotMatch(ui.text('layers'), /Row size|belt rows/);
   assert.doesNotMatch(PAGE, /bagsize-/, 'nor anywhere on the page');
   assert.match(CORE, /var _BIDSV3_ON = true;/, 'the belt sign of today is the one that sizes its rows by the list width');
-  // its other choices still work: a turn, Undo sends nothing
-  ui.choose('turned-BAGS22-2');
-  ui.click('save-choices-BAGS22');
-  await ui.line('choices-BAGS22', /^Saved/);
+  // its other choices still work: a turn; Cancel sends nothing
+  ui.choose('turned-BAGS22'); ui.choose('turn-BAGS22-1');
+  ui.click('save-screen');
+  await ui.line('screens', /^Saved/);
   assert.deepEqual(ui.screen('BAGS22').choices, { turned: '90' });
-  ui.choose('turned-BAGS22-1');
+  ui.click('change-BAGS22');
+  ui.choose('turn-BAGS22-0');
   const n = ui.writes().length;
-  ui.click('undo-choices-BAGS22');
+  ui.click('cancel-screen'); ui.click('answer-yes');
   assert.equal(ui.writes().length, n);
-  assert.equal(ui.$('turned-BAGS22-2').checked, true, 'back to what is kept');
+  ui.click('change-BAGS22');
+  assert.equal(ui.$('turn-BAGS22-1').checked, true, 'what is kept');
+  ui.click('cancel-screen');
+  assert.equal(ui.layers(), 0, 'nothing picked: nothing to ask');
   // a size put on the line some other way: not shown, and a save from here
   // leaves it out, so the TV (and its menu size pills) are its own again
   const sized = await settings('yqm.manager', { screens: { BAGS22: { name: 'Belts', airport: 'YQM', board: 'bids', gate: '', choices: { bagSize: 'large', turned: '90' } } } });
   assert.equal(sized.text('own-BAGS22'), 'Own choices: Turned right.');
-  sized.click('choices-BAGS22');
-  sized.choose('turned-BAGS22-0');
-  sized.click('save-choices-BAGS22');
+  sized.click('change-BAGS22');
+  sized.tick('turned-BAGS22', false);
+  sized.click('save-screen');
   await sized.until(() => !('choices' in sized.screen('BAGS22')), 'the line saved without the size');
   assert.equal(sized.writes().pop().body.choices, null);
-  // a list holding a TV of another airport: its choices shown, switched off
+  // a list holding a TV of another airport: its window, switched off
   const all = JSON.parse(ui.kv.m.get('screens'));
   const ro = await settings('yqm.manager', { list: all });
-  ro.click('choices-HFX222');
+  ro.click('change-HFX222');
   assert.deepEqual(blockList(ro, 'HFX222'), ['map', 'aircraft', 'media'], 'its own order, as kept');
   assert.ok(!ro.has('block-order-tv-HFX222'), 'it has an order of its own');
-  assert.equal(ro.$('bg-HFX222-2').checked, true);
-  assert.ok(ro.$('bg-HFX222-0').disabled && ro.$('block-map-HFX222').disabled);
+  assert.equal(ro.text('bg-picked-HFX222'), 'City photo', 'airline scenes are the city photo');
+  assert.ok(!ro.has('bg-other-HFX222') && ro.$('block-map-HFX222').disabled);
   assert.ok(!ro.has('block-up-aircraft-HFX222') && !ro.has('block-down-map-HFX222'), 'no Up or Down to press');
-  assert.equal(ro.text('own-HFX222'), 'Own choices: From the left: map and weather, then aircraft, then advertisement. Background: airline scenes.');
+  assert.equal(ro.text('own-HFX222'), 'Own choices: From the left: map and weather, then aircraft, then advertisement. Background: city photo.');
 });
 
-test('Screens list: the new choices fit a phone 390 px wide', () => {
+test('Screens list: the blocks and pictures of a TV fit a phone 390 px wide', () => {
   // the blocks list: on a wide screen the tick box and the arrows on one
   // line; on a phone the arrows under the name on every row (one shape for
   // all three, as the other lists of the page); the pictures wrap like every list
-  assert.match(CSS, /\.choices \.rows \.actions \{ margin-top: 0; \}/);
+  assert.match(CSS, /\.panel \.ask \.rows \.actions \{ margin-top: 0; \}/);
   assert.match(CSS, /\.rows\.order \.ticks \{ flex: 1 1 180px; min-width: 0; margin-top: 0; \}/);
   assert.match(CSS, /\.rows\.order \.actions \{ flex: 0 1 auto; \}/);
   const phone = /@media \(max-width: 800px\) \{([\s\S]*?)\n\}/.exec(CSS)[1];
   assert.match(phone, /\.rows > li \{ flex-wrap: wrap; \}/);
   assert.match(phone, /\.rows\.order \.actions \{ flex: 1 1 100%; \}/, 'on a phone the arrows take their own line on every row');
   assert.ok(CSS.indexOf('.rows.order .actions { flex: 1 1 100%; }') > CSS.indexOf('.rows.order .actions { flex: 0 1 auto; }'), 'and the phone rule comes after, so it wins');
-  const room = 390 - 32 - 32 - 24 - 5;
+  // 390 less the shade (12 + 12), the window (22 + 22) and its borders (2)
+  const room = 390 - 24 - 44 - 2;
   assert.ok(180 <= room, 'a block fits beside nothing');
-  const fixed = [...CSS.matchAll(/\.(?:choices|rows\.order|rows\.pics)[^{]*\{([^}]*)\}/g)].flatMap((m) => [...m[1].matchAll(/(?:^|;)\s*(?:width|min-width)\s*:\s*(\d+)px/g)].map((x) => +x[1]));
+  const fixed = [...CSS.matchAll(/\.(?:panel|rows\.order|rows\.pics)[^{]*\{([^}]*)\}/g)].flatMap((m) => [...m[1].matchAll(/(?:^|;)\s*(?:min-width)\s*:\s*(\d+)px/g)].map((x) => +x[1]));
   assert.ok(fixed.every((px) => px <= room), 'fixed widths ' + fixed.join(', ') + ' within ' + room);
 });
 

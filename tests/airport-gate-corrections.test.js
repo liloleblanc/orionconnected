@@ -181,7 +181,7 @@ function boardSrc() {
   if (BOARD_SRC) return BOARD_SRC;
   const optional = (re) => { const m = re.exec(CORE); return m ? m[0] : ''; };
   BOARD_SRC = [
-    line(CORE, /var FIDS_ROLES = \[[^\]]*\];/, 'FIDS_ROLES'), line(CORE, /var FIDS_SIGNED_KEYS = '[^']+';/, 'FIDS_SIGNED_KEYS'),
+    line(CORE, /var FIDS_ROLES = \[[^\]]*\];/, 'FIDS_ROLES'),
     optional(/var FIDS_EDITOR_ROLES = \[[^\]]*\];/), optional(/var FIDS_SIGNED_OUT_KEY = '[^']+';/),
     line(CORE, /var FIDS_OPS_MATCH_MS = [^;]+;/, 'FIDS_OPS_MATCH_MS'), line(CORE, /var FIDS_OPS_MESSAGES = \[[^\]]*\];/, 'FIDS_OPS_MESSAGES'),
     line(CORE, /var _FIDS_OPS_FIELDS = \[[^\]]*\];/, '_FIDS_OPS_FIELDS'), 'var _fidsOpsCache = Object.create(null);', 'var _fidsOpsTestRows = Object.create(null);',
@@ -194,8 +194,8 @@ function boardSrc() {
 function board(w, o) {
   const opts = o || {};
   const d = dom();
-  for (const id of ['govGate', 'govAircraft', 'govReg', 'govEquipCode', 'govStatus', 'govRevisedTime', 'govMessage']) d.make('input', id, 'gov-input');
-  for (const id of ['govFlightTag', 'govStatusMsg', 'govList', 'tfList', 'overrideBtn', 'testFlightBtn', 'screenTypeSel', 'overlayMenu']) d.make('div', id);
+  for (const id of ['govGate', 'govAircraft', 'govReg', 'govStatus', 'govRevisedTime', 'govMessage']) d.make('input', id, 'gov-input');
+  for (const id of ['govFlightTag', 'govStatusMsg', 'govList', 'tfList', 'overrideBtn', 'testFlightBtn', 'screenTypeSel']) d.make('div', id);
   // v24232 — the airport panel closed, as the boards draw it (class ap-panel hidden):
   // one press of Esc now closes one layer, so an airport panel left open here
   // took a press of its own
@@ -223,7 +223,7 @@ function board(w, o) {
     _gateCsPick: (x) => x, _gateFlightLive: () => true, _gateHoldYields: () => false, _heritageCode: () => '',
     render() { ctx.renders = (ctx.renders || 0) + 1; }, dedicatedRenderKey: '', subScreenVal: '4', screenType: 'gate',
     _applyScreenChrome() {}, updateSubScreens() {}, _placeLatLon: () => null, fetchTomorrowWeather() {}, _fidsDemoClockChanged() {},
-    applyAirportConfigToBoard() {}, returnToLobby: () => lobby.push(1), closeOverlayMenu() {}, renders: 0
+    applyAirportConfigToBoard() {}, returnToLobby: () => lobby.push(1), renders: 0
   };
   ctx.window = ctx;
   if (opts.framed) ctx.top = {}; else ctx.top = ctx;
@@ -591,7 +591,7 @@ test('a test flight shows on every paired TV of the airport and to signed-in sta
   assert.equal(staff.ctx.fidsTestFlightsSeenHere(), true, 'a signed-in browser sees test flights');
   assert.equal(staff.ctx.data.dep.filter((f) => f._opsTest).length, 1, 'signed-in staff see the test flight');
   // the form lists it with its end time and removes it in one tap
-  A.ctx.showAllOverrides(true);
+  A.ctx.showAllOverrides();
   const list = A.d.document.getElementById('tfList');
   assert.match(list.textContent, /JZA8800/);
   assert.match(list.textContent, /ends 00:30/, 'its end time, at the airport');
@@ -736,7 +736,7 @@ test('(review) with no flight at the gate, SAVE says so, and the panel keeps no 
   A.ctx.loadOverrideFields();
   assert.match($('govFlightTag').textContent, /no flight at this gate/, 'the panel says there is no flight');
   assert.doesNotMatch($('govFlightTag').textContent, /AC1987/, 'and no longer names the flight that left');
-  for (const id of ['govGate', 'govAircraft', 'govReg', 'govEquipCode', 'govStatus', 'govRevisedTime', 'govMessage']) {
+  for (const id of ['govGate', 'govAircraft', 'govReg', 'govStatus', 'govRevisedTime', 'govMessage']) {
     assert.equal($(id).value, '', id + ': no value of the flight that left');
     assert.equal($(id).classList.contains('has-override'), false, id);
   }
@@ -860,14 +860,13 @@ test('(review) the panel sends no aircraft the board cannot name, and the form n
   A.ctx.formatAircraft = (c) => NAMES[c] || c;   // as the board does: a code it does not know comes back as typed
   A.ctx.data.dep = [depRow()];
   A.ctx._gateCurrentFlight = A.ctx.data.dep[0];
-  for (const [field, v] of [['govAircraft', 'delayed'], ['govEquipCode', 'FULL']]) {
-    for (const id of ['govAircraft', 'govEquipCode']) $(id).value = '';
-    $(field).value = v;
+  // v24285 — one Aircraft type box, for a name code (DH8D) or a short one (7M8)
+  for (const v of ['delayed', 'FULL']) {
+    $('govAircraft').value = v;
     assert.equal(await A.ctx.saveOverride(), null, v + ' is not sent');
     assert.match($('govStatusMsg').textContent, new RegExp('does not know the aircraft ' + v.toUpperCase()));
   }
   assert.equal(w.kept('airport:YQM').ops, undefined, 'nothing reached the airport');
-  $('govEquipCode').value = '';
   $('govAircraft').value = 'dh8d';
   assert.equal((await A.ctx.saveOverride()).status, 200, 'a type the board names is saved');
   assert.equal(A.ctx.data.dep[0]._aircraft, 'De Havilland Dash 8-400');

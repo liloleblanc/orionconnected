@@ -1,9 +1,11 @@
 # Vecteezy stock search & import
 
-The old staff menu (Stock pictures, for Admins) can search Vecteezy's
-royalty-free library and import photos, PNGs and videos directly into the
-media library. The library itself, and the ads each airline plays, are on the
-settings page (Media). Everything goes through the fids-proxy worker —
+The settings page (Media, Library, Search stock pictures, for Admins) can
+search Vecteezy's royalty-free library and import photos, PNGs and videos
+directly into the media library, where the ads each airline plays are picked
+too. Since v24285 the boards have no stock search of their own (the Stock
+pictures tab of the old staff menu is gone). Everything goes through the
+fids-proxy worker —
 the browser never sees the Vecteezy credentials, and imported files are
 copied into R2 like any other upload, so displays keep working even if the
 Vecteezy resource later disappears.
@@ -22,8 +24,8 @@ or `wrangler secret put`):
 - `VECTEEZY_ACCOUNT_ID` — numeric account id (V2 URL path segment)
 
 Until both are set, `/api/vecteezy/*` answers `503 Vecteezy not configured`
-and nothing else in the worker changes. The menu surfaces that 503 as a
-readable message in the search box. (A `VECTEEZY_RAPIDAPI_KEY` secret may
+and nothing else in the worker changes. The settings page says so in the
+search window: "Stock pictures are not set up on the server." (A `VECTEEZY_RAPIDAPI_KEY` secret may
 linger from a briefly-used fallback route removed the same day it was
 added — Vecteezy does not support their RapidAPI listing, which only fronts
 the retired V1 API. The code ignores that secret.)
@@ -66,12 +68,12 @@ players, delete — R2 object is removed with the item).
 ## Quotas and attribution
 
 - Every search and download consumes Vecteezy API quota
-  (`X-QUOTA-REMAINING` response headers upstream). The menu only searches
-  on explicit clicks and never auto-refreshes results.
-- Free-tier resources can require attribution. The import stores
-  `attribution.required` / `attribution.url` on the library item and the
-  list under Stock pictures, Sort the library shows "credit required" on such
-  items — check before putting one on a public display.
+  (`X-QUOTA-REMAINING` response headers upstream). The settings page only
+  searches on explicit clicks and never auto-refreshes results.
+- Free-tier resources can require attribution. The import still stores
+  `attribution.required` / `attribution.url` on the library item. No page
+  shows a "credit required" label any more (v24285): the licence in use needs
+  no credit on the boards.
 
 ## Gate card plates
 

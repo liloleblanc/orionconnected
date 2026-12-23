@@ -130,11 +130,8 @@ const NON_PASSENGER = {
   'fids-current/js/host-airport.js': 'code: maps an airport code to the code passengers see',
   'fids-current/js/menu.js': 'operator: the operator menu (the words a visitor meets in it are the store\'s, bar* keys)',
   'fids-current/js/menubar.js': 'operator: the operator menu bar (the words a visitor meets in it are the store\'s, bar* keys)',
-  'fids-current/js/editor-roles.js': 'operator: editor role checks',
   'fids-current/js/auth.js': 'operator: sign-in',
   'fids-current/js/ui-options.js': 'operator: operator display options',
-  'fids-current/js/local-media.js': 'operator: media library',
-  'fids-current/js/media-adjust.js': 'operator: media adjustment panel',
   'fids-current/js/studio-schema.js': 'operator: the Studio document schema and editor labels',
   // loaded only by the Studio editor (studio/index.html), an operator page
   'fids-current/js/studio.js': 'operator: the Studio editor',
@@ -455,17 +452,12 @@ const OPERATOR_FUNCTIONS = {
     saveOverride: 'operator: gate override panel',
     clearOverride: 'operator: gate override panel',
     updateOverrideBtn: 'operator: gate override panel',
-    refreshAirlineBgPicker: 'operator: background picker',
-    manageCustomBgUrls: 'operator: custom background manager',
     attemptLogin: 'operator: sign-in',
     _paintFeedSource: 'operator: the control bar\'s feed-source badge (#apiLabel)',
     openTestFlight: 'operator: the test-flight form',
     submitTestFlight: 'operator: the test-flight form',
-    getAirlineBgSlideLabel: 'operator: the background picker\'s slide names (menu dropdown)',
     setCityCodeAccent: 'operator: the menu\'s code-accent switch',
-    showAllOverrides: 'operator: the overrides list',
-    vecteezySearchStock: 'operator: the stock-footage search',
-    vecteezyImportLibraryItem: 'operator: the stock-footage import'
+    showAllOverrides: 'operator: the overrides list'
   },
   'fids-current/index.html': {
     attemptLogin: 'operator: sign-in'

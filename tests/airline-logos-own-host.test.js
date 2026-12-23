@@ -358,7 +358,7 @@ const NOT_LOGO_HOSTS = {
   // our own
   [OWN_WORKER]: { why: 'the worker of the boards: the flight feeds, the lookups of an aircraft and an operator, the sign-in of the menu', at: ['/'] },
   // (media.orionconnected.com left with the media address field of the menu, v24236)
-  'settings.orionconnected.com': { why: 'the settings page of the staff, a link of the menu that opens it in a new tab (a page, never an image)', at: ['/'] },
+  'settings.orionconnected.com': { why: 'the settings page of the staff, the first link of the menu bar, opened in a new tab (a page, never an image)', at: ['/'] },
   // feeds the boards read themselves
   'tampaairportwebprod.prod.acquia-sites.com': { why: 'the flight feed of Tampa', at: ['/api/flight-status?'] },
   'raw.githubusercontent.com': { why: 'the open list of airports (their places), when the board has none: that one file of that one repository', at: ['/mwgg/Airports/master/airports.json'] },
@@ -374,11 +374,9 @@ const NOT_LOGO_HOSTS = {
   // hotels
   'all.accor.com': { why: 'the page of a hotel, the link of its card (a page, never an image)', at: ['/hotel/'] },
   // videos
-  'img.youtube.com': { why: 'the still of a video, in the list of the menu', at: ['/vi/'] },
   'www.youtube.com': { why: 'the video player', at: ['/embed/'] },
-  'youtube.com': { why: 'an example typed as the hint of a field in the menu', at: ['/watch?v='] },
+  // (youtube.com, the hint of a field of the old menu, left with it, v24285)
   // the rest
-  'example.com': { why: 'an example typed as the hint of the address field of a background', at: ['/image.jpg'] },
   'www.w3.org': { why: 'the name space of an inline drawing (svg), not an address that is fetched', at: ['/2000/svg', '/1999/xlink'] }
 };
 // the hosts that serve any file of anybody: never let in whole
@@ -458,7 +456,7 @@ function addressesNamed(line) {
 // THE SWEEP, over the files of a site folder: every line of code, the hosts and paths it names
 // against the list, and every address joined from a scheme and a value. Run on the real folder by
 // the test below, and on a copy with a line added by the test after it.
-const SWEPT = ['js/fids-core.js', 'js/shared-names.js', 'js/menu.js', 'js/boarding-sequence.js', 'js/feed-router.js', 'js/traffic.js',
+const SWEPT = ['js/fids-core.js', 'js/shared-names.js', 'js/menu.js', 'js/menubar.js', 'js/boarding-sequence.js', 'js/feed-router.js', 'js/traffic.js',
   'app.html', 'fids.html', 'gids.html', 'bids.html', 'traffic.html', 'screen.html', 'rotate.html', 'menu.html', 'data/airline-colors.js'];
 function sweep(site) {
   const found = [], seen = {}, seenAt = {};

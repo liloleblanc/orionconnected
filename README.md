@@ -50,18 +50,14 @@ npm run assets:build
 
 The boards show visitors, of the menu, only what moves them around the
 boards and finds a flight, and the way in for staff. On a screen over 700 px
-wide, the top edge brings a slim menu bar with five things: the screen type
-and the gate or belt (Display), the search box, Find a Flight (Search), the
-Show only filters with Clear Filters (Board), and **Sign in** at the right
-end, which opens the login dialog. The bar stays folded until the pointer
-reaches the top edge, so a wall screen or a stream nobody touches never shows
-it. They change that screen and its
-address only (a board remembers its last screen type in that browser, as
-before); nothing is sent anywhere. Everything else in the menu (the rest of
-the bar, Customize, Operations with Override and Add flight, the Airport,
-Media and Users tabs, the languages, view mode, orientation and Copy Screen
-URL) is drawn only while someone is signed in. At 700 px and under a visitor
-gets no menu bar.
+wide, the top edge brings a slim menu bar: the screen type and the gate or
+belt (Display), the search box, Find a Flight (Search), the Show only filters
+with Clear Filters (Board, on the departures and arrivals board), and
+**Sign in** at the right end, which opens the login dialog. The bar stays
+folded until the pointer reaches the top edge, so a wall screen or a stream
+nobody touches never shows it. They change that screen and its address only
+(a board remembers its last screen type in that browser, as before); nothing
+is sent anywhere. At 700 px and under a visitor gets no menu bar.
 
 To sign in, move the pointer to the top edge and click **Sign in** at the
 right end of the bar, or add `login` to the address of any board (FIDS, GIDS
@@ -82,37 +78,45 @@ address the screen shows. The entry page, `index.html?entry=1`, is the other
 way in; it continues to the picker. A screen with neither an address bar nor
 a keyboard can only be set up from another browser window on the same address.
 
-Once signed in, move the pointer to the top edge for the menu bar.
-Options → Sign out ends the session in every tab of this browser on that
-address and reloads the screen signed out. A session lasts 24 hours. If the
-server refuses a session (for example after its signing secret is replaced),
-the next save signs that screen out and opens the login dialog.
+Once signed in, move the pointer to the top edge for the menu bar. It holds
+the Settings page link (in a new tab), Display (the screen type, the gate or
+belt, air traffic and the airport), Operations (a test flight on the
+departures board and a gate screen, a gate correction on a gate screen: only
+for an admin, or an operator of the airport of the board), Board (Show only,
+the languages, departures or arrivals, how the screen stands and Copy Screen
+URL), Search, and **Sign out** at the right end, which ends the session in
+every tab of this browser on that address and reloads the screen signed out.
+On a screen of 700 px or less the same list comes down as a sheet. A session
+lasts 24 hours. If the server refuses a session (for example after its
+signing secret is replaced), the next save signs that screen out and opens
+the login dialog.
 
-Roles: Operations (Override, Add flight) and every setting a signed-out screen
-shows need an operator or an admin; a viewer account is read-only. The look of
-an airport (theme, colours, font, row size, weather icons, the bottom of the
-board) is set on the settings page, settings.orionconnected.com, Look, by an
-admin or an operator of that airport. Customize on a board keeps what belongs
-to one screen.
+Everything else is set on the settings page, settings.orionconnected.com: the
+look of an airport (Look), its name, logo and dry dock (Airport), every TV and
+what it shows, with which flights a departures board shows and the air
+traffic screen (Screens), the library, the ads of each airline and of every
+airline, the airline logos of the gates and the stock pictures (Media), and
+who can sign in (People). An admin changes everything, an operator the
+airports beside their name, and a viewer looks.
 
-What a signed-out screen shows:
+What a screen shows, signed in or not:
 
-- the airport look saved to the cloud, never a look kept in that browser. A
-  signed-in screen shows the same look;
-- settings kept in that browser (ticker text, gate blocks, middle-screen
-  media, logo overrides, the media host, custom backgrounds, the Day and night
-  schedule) only when an operator or admin saved them while signed in (a
-  Designer template kept in a browser is read by nothing since v24238);
-- gate overrides and added flights saved by an operator or admin, for the
-  departure they were saved for, until 12 hours after its time.
+- the airport look saved to the cloud, never a look kept in that browser;
+- what its line in the Screens list says (languages, departures or arrivals,
+  which flights, how it stands, the gate blocks and the background), else the
+  airport, else the usual. What the old board menu kept in one browser (gate
+  blocks, backgrounds, middle-screen media and its framing, logo position
+  and size) is read by no board since v24285;
+- gate corrections saved by an admin or an operator of the airport, on every
+  screen of the airport until the flight leaves, and test flights, on the TVs
+  in the Screens list (and a signed-in screen) until their end time.
 
 Kept in the browser and applied whoever set them, on purpose: the board
-languages (no risk, and the render checks set them), the console theme (the
-menu only), the custom font files (they only register a font), the airport
-override key (nothing writes it), the airline background slide, the city-code
-accent and the last screen type (cosmetic or navigation only: no text, media
-or flight data), and the logo size (owned by the one-size logos change). A
-theme, colours or a board font kept in a browser are read by no board.
+languages, how the screen stands and Show only (Board writes them in the
+address too, for Copy Screen URL), the custom font files (they only register
+a font), the city-code accent and the last screen type (cosmetic or
+navigation only: no text, media or flight data). A theme, colours or a board
+font kept in a browser are read by no board.
 
 ## Documentation
 

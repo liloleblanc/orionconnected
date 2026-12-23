@@ -12,13 +12,15 @@
 //      the copy that is online (51885aa7) when git holds it;
 //   2. what one browser kept of those looks is drawn by no board, so no screen
 //      is stuck on a look the menu can no longer change. It stays stored;
-//   3. the colour sets only a browser holds are offered to the airport, with
-//      one press each, to the people who may change that airport, and can be
-//      taken out of the browser;
+//   3. the colour sets only a browser holds are offered to the airport, to
+//      the people who may change that airport;
 //   4. what one browser kept before of the two choices that followed in v24267
-//      (the logo position, the row size of a baggage screen) still reaches the
-//      board the same way, on that screen alone. The buttons are gone
-//      (tests/menu-idle-buttons-gone.test.js).
+//      (the logo position, the row size of a baggage screen) reached the
+//      board on that screen alone until v24285; now no board reads it.
+// v24285 — Customize itself is gone (the board menu keeps only what works and
+// is needed): the lines that said where each copy went went with it, the
+// Settings page link is first in the bar, and the colour sets of this browser
+// are one line in Board with one button, Save to the airport.
 // ═══════════════════════════════════════════════════════════════════════════
 
 const test = require('node:test');
@@ -34,7 +36,6 @@ const FC = path.join(ROOT, 'fids-current');
 const read = (...p) => fs.readFileSync(path.join(ROOT, ...p), 'utf8');
 const MENU = read('fids-current', 'js', 'menu.js');
 const CORE = read('fids-current', 'js', 'fids-core.js');
-const ROLES = read('fids-current', 'js', 'editor-roles.js');
 const WORKER = read('workers', 'fids-proxy.js');
 const PAGE_HERE = read('settings-site', 'public', 'settings.js');
 const ONLINE = '51885aa7';
@@ -90,14 +91,11 @@ function offered(page, list) {
   assert.ok(at > 0, list);
   return [...page.slice(at, page.indexOf('\n  ];', at)).matchAll(/\{ value: '([^']*)'/g)].map((m) => m[1]);
 }
-const SITE = 'https:\\/\\/settings\\.orionconnected\\.com\\/#look" target="_blank" rel="noopener noreferrer"';
-const line = (before, after) => new RegExp('class="sm-moved"[^>]*>' + before + '<a href="' + SITE + '>settings page<\\/a>' + after);
 
 const COPIES = [
   {
     what: 'Theme', field: 'theme',
     html: /cuThemeSelect|cuThemeChanged/, js: ['cuThemeSelect', 'cuThemeChanged', '_cuApplyThemeLive', 'cuPublishLook'],
-    said: line('The theme, your own colours and the colour sets: the ', ' \\(Look, Colours\\), for every screen of the airport\\.'),
     // the old select: the airport default (Teal), Teal, Deep teal, Mist, the own colours
     values: (page) => assert.deepEqual(offered(page, 'THEMES'), ['tus-teal', 'tus-teal-deep', 'mist', 'custom']),
     card: [/saveLook\('colours', \['theme', 'customColors', 'rowPalette'\], TABLE_BOARDS, body\)/],
@@ -108,7 +106,6 @@ const COPIES = [
   {
     what: 'the Custom Colors editor', field: 'customColors',
     html: /cuCol[A-Z]|cuCustomPanel|type="color"/, js: ['cuColHdrText', '_cuReadColorsFromEditor', '_cuContrastAudit'],
-    said: line('The theme, your own colours and the colour sets: the ', ' \\(Look, Colours\\)'),
     values: (page, here) => {
       const at = page.indexOf('  var COLOUR_PARTS = [');
       const keys = [...page.slice(at, page.indexOf('\n  ];', at)).matchAll(here ? /kept: '(\w+)'/g : /key: '(\w+)'/g)].map((m) => m[1]).sort();
@@ -122,7 +119,6 @@ const COPIES = [
   {
     what: 'Save as preset and Delete preset', field: 'presets',
     html: /cuPresetName|cuSavePreset|cuDeletePreset|sm-color-row/, js: ['cuSavePreset', 'cuDeletePreset', '_cuPresetsPush', '_cuPresetsPull', 'smActivatePreset', '_cuMergePresets'],
-    said: line('The theme, your own colours and the colour sets: the ', ' \\(Look, Colours\\)'),
     values: () => {},
     card: [/button\('Keep these as a set', \{ id: 'keep-set'/, /admin \? button\('Remove a set', \{ id: 'remove-sets'/, /body: \{ presets: edit\(Array\.isArray\(cfg\.presets\) \? cfg\.presets : \[\]\) \}/],
     // (the whole of "My own colours" is only for who may change it)
@@ -131,47 +127,50 @@ const COPIES = [
   {
     what: 'Font', field: 'font',
     html: /cuFontSelect|Custom fonts/, js: ['cuFontSelect', '_cuApplyFont', '_cuFontOffered'],
-    said: line('The font of every screen of the airport: the ', ' \\(Look, Font\\)\\. One font for many airports at once is there too, for Admins\\.'),
     values: (page) => {
       const keys = [.../const BULK_FONT_KEYS = new Set\(\[([\s\S]*?)\]\);/.exec(WORKER)[1].matchAll(/"([^"]+)"/g)].map((m) => m[1]);
       const at = page.indexOf('  var FONTS = [');
       assert.deepEqual([...page.slice(at, page.indexOf('\n  ];', at)).matchAll(/\{ value: '([^']+)'/g)].map((m) => m[1]).sort(), keys.sort(), 'every approved font');
     },
-    card: [/fontMenu\('font', font, !canHere\(\), function \(v\) \{ pickLook\('font', v, 'font'\); \}\)/]
+    card: [/fontMenu\('font', font, !canHere\(\), function \(v\) \{ pickLook\('font', v, 'font'\); \}\)/],
+    // v24285 — two lists: the font, then its width or weight
+    here: [/pickLook\('font', g\.items\[0\]\.value, 'font'\)/, /pickLook\('font', e\.target\.value, 'font'\)/]
   },
   {
     what: 'the row size of the departures and arrivals', field: 'logoSize',
     html: /Row size <span/, js: ['_cuFormSize', '_cuSizePush'],
-    said: line('The departures and arrivals boards: the ', ' \\(Look, Row size\\), for every screen of the airport\\.'),
     values: (page) => assert.deepEqual(offered(page, 'ROW_SIZES'), ['small', 'medium', 'large']),
-    card: [/simpleCard\(\{ key: 'size', title: 'Row size', boards: 'departures and arrivals', field: 'logoSize', options: ROW_SIZES/]
+    card: [/simpleCard\(\{ key: 'size', title: 'Row size', boards: 'departures and arrivals', field: 'logoSize', options: ROW_SIZES/],
+    // v24285 — one card for the rows, with one Save: the size is a part of it
+    here: [/part\('size', 'Row size', 'logoSize', ROW_SIZES/]
   },
   {
     what: 'Weather icons', field: 'wxIcons',
     html: /cuWxIcons/, js: ['cuWxIcons', 'wxDropped'],
-    said: line('Flight numbers, the airline column, the weather column, the weather icons and the bottom of the board: the ', ''),
     values: (page) => assert.deepEqual(offered(page, 'WEATHER_ICONS'), ['', 'classic', 'colour', 'solid']),
     card: [/key: 'icons', title: 'Weather icons', boards: 'gate screens, departures and arrivals', field: 'wxIcons', options: WEATHER_ICONS/]
   },
   {
     what: 'Bottom of the board', field: 'floor',
     html: /cuFloor/, js: ['cuFloor', 'floorDropped'],
-    said: line('Flight numbers, the airline column, the weather column, the weather icons and the bottom of the board: the ', ''),
     values: (page) => assert.deepEqual(offered(page, 'FLOORS'), ['', 'classic']),
-    card: [/simpleCard\(\{ key: 'floor', title: 'Bottom of the board', boards: 'departures and arrivals', field: 'floor', options: FLOORS/]
+    card: [/simpleCard\(\{ key: 'floor', title: 'Bottom of the board', boards: 'departures and arrivals', field: 'floor', options: FLOORS/],
+    // v24285 — shorter words: the card says no boards
+    here: [/simpleCard\(\{ key: 'floor', title: 'Bottom of the board', field: 'floor', options: FLOORS/]
   }
 ];
 
-test('each copy is gone from Customize, and one line with a link says where it is', () => {
+test('each copy is gone with Customize, and the Settings page link of the bar is the way to them', () => {
   for (const c of COPIES) {
     assert.doesNotMatch(HTML, c.html, c.what + ' is gone from menu.html');
     for (const name of c.js) assert.ok(!CODE.includes(name), c.what + ': ' + name + ' is gone from menu.js');
-    assert.match(HTML, c.said, c.what + ': where it went');
   }
+  assert.doesNotMatch(HTML, /smTab_customize|class="sm-moved"/, 'no Customize, and no line of it');
+  assert.match(read('fids-current', 'js', 'menubar.js'), /var SETTINGS_PAGE = 'https:\/\/settings\.orionconnected\.com\/';/);
   // Publish this look: nothing kept in a browser shows any more, so nothing is left to publish
   assert.doesNotMatch(HTML + CODE, /cuPublishLook|Publish this look/);
   // and nothing on a board page calls what is gone
-  for (const f of ['js/fids-core.js', 'js/fids-v2.js', 'js/menubar.js', 'js/editor-roles.js', 'js/ui-options.js', 'js/gids-layout.js', 'fids.html', 'gids.html', 'bids.html', 'traffic.html']) {
+  for (const f of ['js/fids-core.js', 'js/fids-v2.js', 'js/menubar.js', 'js/ui-options.js', 'js/gids-layout.js', 'fids.html', 'gids.html', 'bids.html', 'traffic.html']) {
     assert.doesNotMatch(noComments(read('fids-current', f)), /cuApplyAndSave|cuPublishLook|cuThemeChanged|cuThemeSelect|cuFontSelect|cuWxIcons|cuFloor|_cuPresets|cuSavePreset|smActivatePreset/, f);
   }
 });
@@ -264,9 +263,8 @@ test('a board draws the look of the airport, whatever this browser kept, signed 
   for (const page of ['', 'gids', 'bids', 'traffic']) {
     for (const [what, cfg] of Object.entries(RECORDS)) {
       for (const role of [null, 'viewer', 'operator', 'admin']) {
-        // a baggage screen keeps the row size picked on it (part 4)
-        const store = page === 'bids' ? Object.assign({}, HELD, { fids_customize_YQM: Object.assign({}, OLD, { logoSize: undefined }) }) : HELD;
-        const clean = stamped({ cfg, role, page }), held = stamped({ cfg, role, page, store });
+        // v24285 — a baggage screen too: the row size one browser kept is read nowhere (part 4)
+        const clean = stamped({ cfg, role, page }), held = stamped({ cfg, role, page, store: HELD });
         const said = [page || 'fids', what, role || 'signed out'].join(', ');
         for (const k of ['html', 'vars', 'data', 'changed']) assert.deepEqual(held[k], clean[k], said + ': ' + k);
         assert.deepEqual(held.kept.customColors, COLOURS, said + ': nothing this browser holds is thrown away');
@@ -294,8 +292,8 @@ test('and the airport look is what it draws', () => {
 
 // ── 3. the colour sets only a browser holds ───────────────────────────────
 
-const SETS = ['_cuSetColours', '_cuSetName', '_cuKeptSets', '_cuPaintKeptSets', 'cuAddKeptSet', 'cuDropKeptSet'];
-function setsPage({ cfg = {}, store = {}, may = true, signed = true, answer, sure } = {}) {
+const SETS = ['_cuSetColours', '_cuSetName', '_cuKeptSets', '_cuPaintKeptSets', 'cuSaveKeptSets'];
+function setsPage({ cfg = {}, store = {}, may = true, signed = true, answer } = {}) {
   const make = (tag) => ({
     tag, style: {}, children: [], _t: '', disabled: false,
     appendChild(c) { this.children.push(c); return c; },
@@ -304,11 +302,10 @@ function setsPage({ cfg = {}, store = {}, may = true, signed = true, answer, sur
     querySelector() { return null; },
     all(t) { return this.children.flatMap((c) => (c.tag === t ? [c] : []).concat(c.all(t))); }
   });
-  const host = make('div'), calls = [], asked = [];
+  const host = make('div'), calls = [];
   const ctx = {
     document: { getElementById: (id) => (id === 'cuKeptSets' ? host : null), createElement: make },
-    localStorage: { getItem: (k) => (k in store ? JSON.stringify(store[k]) : null), setItem(k, v) { if (sure === undefined) throw new Error('nothing is written to this browser'); store[k] = JSON.parse(v); } },
-    confirm: (q) => { asked.push(q); return sure === true; },
+    localStorage: { getItem: (k) => (k in store ? JSON.stringify(store[k]) : null), setItem() { throw new Error('nothing is written to this browser'); }, removeItem() { throw new Error('nothing is taken out of this browser'); } },
     _acCurrentCode: () => 'YQM', _acGetToken: () => (signed ? 'tok' : null), _menuMayPublish: () => may,
     _airportConfigCache: { YQM: cfg }, getAirportConfig: () => cfg,
     _AC_WORKER_URL: 'https://worker.test', Promise, Object, JSON,
@@ -321,8 +318,8 @@ function setsPage({ cfg = {}, store = {}, may = true, signed = true, answer, sur
     refreshAirportConfig: (c) => { calls.push({ again: c }); return Promise.resolve(); }
   };
   vm.createContext(ctx);
-  vm.runInContext('var _cuKeptSaid = null, _cuKeptBusy = false;' + SETS.map((n) => lift(MENU, n)).join('\n') + ';this.sets = _cuKeptSets; this.paint = _cuPaintKeptSets; this.add = cuAddKeptSet; this.drop = cuDropKeptSet;', ctx);
-  return { ctx, host, calls, asked, store, names: () => JSON.parse(JSON.stringify(ctx.sets('YQM'))).map((p) => p.name) };
+  vm.runInContext('var _cuKeptSaid = null, _cuKeptBusy = false;' + SETS.map((n) => lift(MENU, n)).join('\n') + ';this.sets = _cuKeptSets; this.paint = _cuPaintKeptSets; this.save = cuSaveKeptSets;', ctx);
+  return { ctx, host, calls, store, names: () => JSON.parse(JSON.stringify(ctx.sets('YQM'))).map((p) => p.name) };
 }
 const NIGHT = { id: 'p_9_a', name: 'Night', colors: COLOURS, savedAt: 9 };
 
@@ -344,11 +341,11 @@ test('a set only this browser has is listed once; one the airport has, or a repe
   assert.deepEqual(setsPage({ store: { fids_presets: 'junk', fids_user_presets: [null, {}, 7] } }).names(), [], 'junk is no set');
 });
 
-test('the list shows to whoever may change the airport, and to nobody else', () => {
+test('the line shows to whoever may change the airport, and to nobody else', () => {
   const store = { fids_presets: [NIGHT] };
   const shows = (o) => { const p = setsPage(Object.assign({ store }, o)); p.ctx.paint(); return p.host.style.display === '' ? p.host.textContent : ''; };
-  assert.equal(shows({}), 'This browser holds one colour set that is not in the list of YQM.NightAdd to YQMRemove');
-  assert.match(shows({ store: { fids_presets: [NIGHT, { id: 'p_8', name: 'Summer', colors: { bg: '#101010', text: '#ffffff' } }] } }), /^This browser holds 2 colour sets that are not in the list of YQM\./);
+  assert.equal(shows({}), 'Colour sets in this browserSave to the airport');
+  assert.equal(shows({ store: { fids_presets: [NIGHT, { id: 'p_8', name: 'Summer', colors: { bg: '#101010', text: '#ffffff' } }] } }), 'Colour sets in this browserSave to the airport', 'one line for any number');
   assert.equal(shows({ may: false }), '', 'a User, or a Manager of another airport');
   assert.equal(shows({ signed: false }), '', 'signed out');
   assert.equal(shows({ store: {} }), '', 'nothing to offer: nothing shown');
@@ -356,55 +353,55 @@ test('the list shows to whoever may change the airport, and to nobody else', () 
   const may = (role, mine) => vm.runInNewContext(lift(MENU, '_menuMayPublish') + ';_menuMayPublish("YQM");',
     { _menuIsAdmin: () => role === 'admin', fidsSignedInRole: () => role, fidsCanChangeAirport: (c) => role === 'admin' || (role === 'operator' && mine.includes(c)) });
   assert.deepEqual([may('admin', []), may('operator', ['YQM']), may('operator', ['YHZ']), may('viewer', ['YQM'])], [true, true, false, false]);
-  assert.match(HTML, /<div id="cuKeptSets" data-sec="look-adv" style="display:none;/);
-  assert.match(ROLES, /'look-adv':\s+RANK\.operator/);
-  // Remove takes the ink of the words beside it, so it reads on the bar and in either console
-  const p = setsPage({ store });
+  assert.match(HTML, /<div id="cuKeptSets" data-operator style="display:none;/);
+  // one button; the names of the sets on the line, for who points at it
+  const p = setsPage({ store: { fids_presets: [NIGHT, { id: 'p_8', name: 'Summer', colors: COLOURS }] } });
   p.ctx.paint();
-  const [add, drop] = p.host.all('button');
-  assert.deepEqual([add.textContent, drop.textContent, drop.title], ['Add to YQM', 'Remove', 'From this browser only']);
-  assert.match(drop.style.cssText, /color:inherit/);
+  const buttons = p.host.all('button');
+  assert.deepEqual(buttons.map((b) => [b.id, b.textContent]), [['cuKeptSave', 'Save to the airport']]);
+  assert.equal(p.host.all('span')[0].title, 'Night, Summer');
 });
 
-test('one press adds the set to the sets of the airport as they are now, and changes nothing else', async () => {
+test('one press adds the sets to the sets of the airport as they are now, and changes nothing else', async () => {
   const there = { id: 'p_1', name: 'Day', colors: COLOURS, savedAt: 1 };
-  const p = setsPage({ store: { fids_presets: [NIGHT, { id: 'p_8', name: 'Summer', colors: COLOURS }] }, cfg: { theme: 'mist', presets: [there] } });
+  const summer = { id: 'p_8', name: 'Summer', colors: COLOURS, savedAt: 8 };
+  const p = setsPage({ store: { fids_presets: [NIGHT, summer] }, cfg: { theme: 'mist', presets: [there] } });
   p.ctx.paint();
   assert.equal(p.calls.length, 0, 'nothing is sent before a press');
-  await p.ctx.add('p_9_a');
+  await p.ctx.save();
   assert.deepEqual(JSON.parse(JSON.stringify(p.calls)), [
     { read: 'https://worker.test/api/airport-config/YQM', cache: 'no-cache' },
-    { send: 'https://worker.test/api/airport-config/YQM', method: 'PUT', body: { presets: [there, NIGHT] } },
+    { send: 'https://worker.test/api/airport-config/YQM', method: 'PUT', body: { presets: [there, NIGHT, Object.assign({}, summer, { colors: COLOURS })] } },
     { again: 'YQM' }
-  ], 'the list read again, the one set added, the theme not sent');
-  assert.match(p.host.textContent, /✓ "Night" is now one of the colour sets of YQM on the settings page \(Look, Colours\)\. The boards did not change\.$/);
-  // a failure is said, and the set stays in the list
+  ], 'the list read again, the sets added, the theme not sent');
+  assert.match(p.host.textContent, /Saved: the colour sets of YQM on the settings page \(Look, Colours\) have them now\. The boards did not change\.$/);
+  // a failure is said, and the line stays
   for (const answer of [{ read: { ok: false, status: 500 } }, { read: { ok: true, status: 200, json: () => Promise.resolve({}) }, send: { ok: false, status: 403 } },
     { read: { ok: true, status: 200, json: () => Promise.resolve({}) }, send: { ok: true, json: () => Promise.resolve({ config: { presets: [] } }) } }]) {
     const q = setsPage({ store: { fids_presets: [NIGHT] }, answer });
-    await q.ctx.add('p_9_a');
-    assert.match(q.host.textContent, /Add to YQMRemove⚠ "Night" was not added\. Check the connection or sign in again, then press it once more\.$/);
+    await q.ctx.save();
+    assert.equal(q.host.textContent, 'Colour sets in this browserSave to the airportNot saved. Check the connection or sign in again, then press it once more.');
   }
-  // an airport with no record yet (404) starts its list with it
+  // an airport with no record yet (404) starts its list with them
   const first = setsPage({ store: { fids_presets: [NIGHT] }, answer: { read: { ok: false, status: 404 } } });
-  await first.ctx.add('p_9_a');
+  await first.ctx.save();
   assert.deepEqual(JSON.parse(JSON.stringify(first.calls[1].body)), { presets: [NIGHT] });
   // and nobody else sends a thing
   for (const o of [{ may: false }, { signed: false }]) {
     const q = setsPage(Object.assign({ store: { fids_presets: [NIGHT] } }, o));
-    await q.ctx.add('p_9_a');
+    await q.ctx.save();
     assert.equal(q.calls.length, 0);
   }
 });
 
-test('the list says only what it knows: a set of another airport, or one taken off this airport, is not called the only one', () => {
+test('the line says only what it knows: a set of another airport, or one taken off this airport, is not called the only one', () => {
   // the old menu copied the sets of every airport opened in this browser, so a
   // set that is safe in the list of Halifax is in this browser at Moncton too
   const harbour = { id: 'p_yhz', name: 'Halifax harbour', colors: COLOURS, savedAt: 5 };
   const p = setsPage({ store: { fids_presets: [harbour] }, cfg: { presets: [] } });
   p.ctx._airportConfigCache.YHZ = { presets: [harbour] };
   p.ctx.paint();
-  assert.equal(p.host.all('summary')[0].textContent, 'This browser holds one colour set that is not in the list of YQM.');
+  assert.equal(p.host.all('span')[0].textContent, 'Colour sets in this browser');
   assert.doesNotMatch(noComments(lift(MENU, '_cuPaintKeptSets')), /only in this browser/);
 });
 
@@ -412,48 +409,25 @@ test('a name the airport has already gets a number: one name, one set, as on the
   assert.match(PAGE_HERE, /if \(taken\) \{ note\('sets', 'bad', later\('There is a set called "\{name\}" already\. /, 'the settings page refuses a second set of one name');
   const other = (id, name) => ({ id, name, colors: { bg: '#101010', text: '#ffffff' }, savedAt: 1 });
   const p = setsPage({ store: { fids_presets: [NIGHT] }, cfg: { presets: [other('p_1', 'NIGHT'), other('p_2', 'Night 2')] } });
-  await p.ctx.add('p_9_a');
+  await p.ctx.save();
   assert.deepEqual(p.calls[1].body.presets.map((s) => s.name), ['NIGHT', 'Night 2', 'Night 3']);
-  assert.match(p.host.textContent, /✓ "Night 3" is now one of the colour sets of YQM/);
+  assert.match(p.host.textContent, /Saved: the colour sets of YQM/);
   // a long name keeps room for the number
   const long = 'N'.repeat(40);
   const q = setsPage({ store: { fids_presets: [Object.assign({}, NIGHT, { name: long })] }, cfg: { presets: [other('p_1', long)] } });
-  await q.ctx.add('p_9_a');
+  await q.ctx.save();
   assert.equal(q.calls[1].body.presets[1].name, 'N'.repeat(36) + ' 2');
-  // a save that fails names the set as the list does
-  const r = setsPage({ store: { fids_presets: [NIGHT] }, cfg: { presets: [other('p_1', 'Night')] }, answer: { read: { ok: true, status: 200, json: () => Promise.resolve({ presets: [other('p_1', 'Night')] }) }, send: { ok: false } } });
-  await r.ctx.add('p_9_a');
-  assert.match(r.host.textContent, /⚠ "Night" was not added\./);
+  // two sets of this browser with one name each get their own
+  const r = setsPage({ store: { fids_presets: [NIGHT, Object.assign({}, NIGHT, { id: 'p_9_b', colors: { bg: '#202020', text: '#ffffff' } })] }, cfg: { presets: [] } });
+  await r.ctx.save();
+  assert.deepEqual(r.calls[1].body.presets.map((s) => s.name), ['Night', 'Night 2']);
 });
 
-test('Remove takes a set out of this browser alone, after a question, and sends nothing', () => {
-  const summer = { id: 'p_8', name: 'Summer', colors: { bg: '#101010', text: '#ffffff' } };
-  const held = () => ({ fids_presets: [NIGHT, summer], fids_user_presets: [Object.assign({}, NIGHT, { id: 'u_1' })], fids_customize_YQM: { customColors: COLOURS, logoPosition: 'right', savedAt: 7 } });
-  // No: nothing changes
-  const no = setsPage({ store: held(), sure: false });
-  no.ctx.drop('p_9_a');
-  assert.deepEqual(no.store, held());
-  assert.deepEqual(no.asked, ['Remove "Night" from this browser? It cannot be brought back here. The colour sets of the airports and the boards stay as they are.']);
-  // Yes: the set, its repeat and the same colours of this screen go; the rest of the copy stays as it is
-  const p = setsPage({ store: held(), sure: true });
-  p.ctx.drop('p_9_a');
-  assert.deepEqual(p.store, { fids_presets: [summer], fids_user_presets: [], fids_customize_YQM: { logoPosition: 'right', savedAt: 7 } });
-  assert.deepEqual(p.names(), ['Summer']);
-  assert.match(p.host.textContent, /"Night" is no longer in this browser\.$/);
-  p.ctx.drop('p_8');
-  assert.equal(p.host.textContent, '"Summer" is no longer in this browser.', 'the last one: the list goes, the words stay');
-  // the colours of one screen on their own
-  const own = setsPage({ store: { fids_customize_YQM: { customColors: COLOURS, logoSize: 'small', savedAt: 7 } }, sure: true });
-  own.ctx.drop('p_screen_YQM');
-  assert.deepEqual(own.store, { fids_customize_YQM: { logoSize: 'small', savedAt: 7 } });
-  assert.deepEqual(own.names(), []);
-  for (const x of [no, p, own]) assert.equal(x.calls.length, 0, 'nothing is sent');
-  // nobody else is asked, and nothing goes
-  for (const o of [{ may: false }, { signed: false }]) {
-    const q = setsPage(Object.assign({ store: held(), sure: true }, o));
-    q.ctx.drop('p_9_a');
-    assert.deepEqual([q.asked.length, q.store], [0, held()]);
-  }
+test('nothing is taken out of this browser: no Remove, and a press writes nothing here', async () => {
+  for (const gone of ['cuAddKeptSet', 'cuDropKeptSet']) assert.equal(CODE.includes(gone), false, gone + ' is gone');
+  const p = setsPage({ store: { fids_presets: [NIGHT] } });
+  await p.ctx.save();   // the stand-in localStorage throws on any write or removal
+  assert.match(p.host.textContent, /^Colour sets in this browserSave to the airportSaved:/);
 });
 
 test('a set from the older grid goes over with the seven colours a board drew for it', () => {
@@ -464,40 +438,30 @@ test('a set from the older grid goes over with the seven colours a board drew fo
 });
 
 // ── 4. what one screen kept before ─────────────────────────────────────────
+// v24285 — the logo position and the row size one browser kept for a screen
+// are read by no board: a screen follows its TV line on the server, else the
+// airport, else the usual.
 
-test('a logo position one screen kept before is still read there while someone is signed in', () => {
-  assert.match(CORE, /const _layout = \(_userCfg && _userCfg\.logoPosition\)/);
-});
-
-test('the row size of a baggage screen stays its own: signed in from this browser, and never on another kind of board', () => {
-  const cfg = { logoSize: 'large', updatedAt: 1000 };
-  const store = { fids_customize_YQM: { logoSize: 'medium', savedAt: 2000 } };
-  assert.equal(stamped({ cfg, store, role: 'operator', page: 'bids' }).data.fidsLogoSize, 'medium');
-  assert.equal(stamped({ cfg, store, page: 'bids' }).data.fidsLogoSize, 'small', 'signed out, not signed for: the start size of a bag screen');
-  for (const page of ['', 'gids']) assert.equal(stamped({ cfg, store, role: 'operator', page }).data.fidsLogoSize, 'large', 'the size of the airport');
-});
-
-test('a row size older than the airport save is given up on every kind of screen, so the size signed for shows on the baggage screen', () => {
-  const cfg = { logoSize: 'small', updatedAt: 2000 };
-  const old = (extra) => ({ fids_customize_YQM: Object.assign({ logoSize: 'large', savedAt: 1000, customColors: COLOURS }, extra), fids_bag_size_YQM: 'medium', fids_signed_in_keys: { fids_bag_size_YQM: 1 } });
-  for (const extra of [{ logoPosition: 'left' }, {}]) {
-    // one signed-in browser: another board first, then the baggage screen
-    for (const first of ['', 'gids', 'traffic']) {
-      const a = stamped({ cfg, store: old(extra), role: 'admin', page: first });
-      assert.deepEqual(a.kept, { savedAt: 2000, customColors: COLOURS }, first + ': both old picks go, the colours stay');
-      assert.equal(stamped({ cfg, store: a.store, role: 'admin', page: 'bids' }).data.fidsLogoSize, 'medium', first + ', then bags');
-    }
-    assert.equal(stamped({ cfg, store: old(extra), role: 'admin', page: 'bids' }).data.fidsLogoSize, 'medium', 'bags alone');
+test('a logo position one screen kept before is read nowhere', () => {
+  assert.doesNotMatch(noComments(CORE), /_userCfg|logoPosition\)\s*\|\|\s*_pref/);
+  const cfg = { logo: { url: 'x.png', position: 'center' }, updatedAt: 1000 };
+  const store = { fids_customize_YQM: { logoPosition: 'left', savedAt: 9e12 } };
+  for (const role of [null, 'operator', 'admin']) {
+    assert.equal(stamped({ cfg, store, role }).data.fidsLayout, stamped({ cfg, role }).data.fidsLayout, (role || 'signed out') + ': the position of the airport');
   }
-  // a pick newer than the airport save is kept, whatever board is opened first
-  const newer = old({ savedAt: 3000 });
-  const b = stamped({ cfg, store: newer, role: 'admin', page: '' });
-  assert.equal(b.kept.logoSize, 'large');
-  assert.equal(stamped({ cfg, store: b.store, role: 'admin', page: 'bids' }).data.fidsLogoSize, 'large');
 });
 
-test('the panel says that the settings page opens on the airport picked there, and the row size of a baggage screen changes no picture today', () => {
-  assert.match(HTML, /The theme, your own colours and the colour sets: the <a [^>]*>settings page<\/a> \(Look, Colours\), for every screen of the airport\. On the settings page, pick the airport at the top first\.<\/div>/);
+test('the row size one baggage screen kept is read nowhere: the start size of a bag screen, or its TV line', () => {
+  const cfg = { logoSize: 'large', updatedAt: 1000 };
+  const store = { fids_customize_YQM: { logoSize: 'medium', savedAt: 2000 }, fids_bag_size_YQM: 'medium', fids_signed_in_keys: { fids_bag_size_YQM: 1 } };
+  for (const role of [null, 'operator', 'admin']) {
+    assert.equal(stamped({ cfg, store, role, page: 'bids' }).data.fidsLogoSize, 'small', (role || 'signed out') + ': the start size of a bag screen');
+    for (const page of ['', 'gids']) assert.equal(stamped({ cfg, store, role, page }).data.fidsLogoSize, 'large', 'the size of the airport');
+  }
+  assert.doesNotMatch(noComments(CORE), /fids_bag_size_|fidsBagRowSize|fids_signed_in_keys/);
+});
+
+test('the row size of a baggage screen changes no picture today', () => {
   // true while the hall board is the default and returns before the size is read,
   // and no style of it or of the belt sign (b3-, b5-) follows the size
   const at = CORE.indexOf('if (_bids5On(iata)) { _b5Render(bView, iata, now); return; }');

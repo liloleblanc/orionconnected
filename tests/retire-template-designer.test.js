@@ -35,6 +35,8 @@ const { pathToFileURL } = require('node:url');
 const ROOT = path.resolve(__dirname, '..');
 const FC = path.join(ROOT, 'fids-current');
 const read = (...p) => fs.readFileSync(path.join(ROOT, ...p), 'utf8');
+// the stamp of this build: a changed file is asked for again at each build
+const BUILD = /FIDS_BUILD_TAG = 'v(\d+)'/.exec(read('fids-current', 'js', 'fids-core.js'))[1];
 const MENU_HTML = read('fids-current', 'menu.html');
 // what the menu shows and runs (a comment may tell the history)
 const noHtmlComments = (s) => { let prev; do { prev = s; s = s.replace(/<!--[\s\S]*?-->/g, ''); } while (s !== prev); return s; };
@@ -160,58 +162,14 @@ test('a board ignores a template kept in its browser: nothing reads it, so the b
 
 // ═══ THE MENUS ═══════════════════════════════════════════════════════════
 
-test('the old staff menu carries one link, Open the Display Studio, for the airport of the board', () => {
-  assert.doesNotMatch(MENU_SHOWN, /designer\.html|Template Designer|dgnCaptureBtn|Copy this screen/);
-  const links = MENU_HTML.match(/<a [^>]*id="cuStudioLink"[^>]*>/g) || [];
-  assert.equal(links.length, 1);
-  assert.match(links[0], /href="studio\/"/);
-  assert.match(links[0], /target="_blank"/);
-  assert.match(links[0], /rel="noopener"/);
-  assert.match(links[0], /data-sec="look-adv"/, 'for editors, as the Designer was');
-  assert.match(MENU_HTML, /<span class="studio-menu-card-title">Open the Display Studio<\/span>/);
-  assert.match(read('fids-current', 'css', 'menu.css'), /\.studio-menu-card \{/);
-  assert.doesNotMatch(read('fids-current', 'css', 'menu.css'), /dgn-/);
-  // its address, made when it is pressed
-  const ctx = { document: { getElementById: () => null }, sessionStorage: mem(), localStorage: mem(), URLSearchParams };
-  vm.createContext(ctx);
-  vm.runInContext(lift(MENU, 'cuStudioAddress') + '\n' + lift(MENU, '_cuWireStudioLink'), ctx);
-  assert.equal(ctx.cuStudioAddress(), 'studio/', 'no airport known: the Studio decides');
-  ctx.localStorage.setItem('fids_airport', 'yhz');
-  assert.equal(ctx.cuStudioAddress(), 'studio/?ap=YHZ');
-  ctx.document.getElementById = (id) => (id === 'apSel' ? { value: 'yqm' } : null);
-  assert.equal(ctx.cuStudioAddress(), 'studio/?ap=YQM', 'the board shown wins');
-  ctx.document.getElementById = (id) => (id === 'apSel' ? { value: 'Y"><x' } : null);
-  assert.equal(ctx.cuStudioAddress(), 'studio/', 'nothing but letters and digits reaches the address');
-  // and where it is opened from: the board, and the gate of a gate board
-  ctx.document.getElementById = (id) => (id === 'apSel' ? { value: 'YQM' } : null);
-  const from = (pathname, search) => { ctx.location = { pathname, search: search || '' }; return ctx.cuStudioAddress(); };
-  assert.equal(from('/gids.html', '?ap=YQM&gate=4'), 'studio/?ap=YQM&from=gids&gate=4');
-  assert.equal(from('/gids', '?gate=E53'), 'studio/?ap=YQM&from=gids&gate=E53');
-  assert.equal(from('/gids', '?gate=%22%3E'), 'studio/?ap=YQM&from=gids', 'a gate is a gate, or left out');
-  assert.equal(from('/bids', '?gate=4'), 'studio/?ap=YQM&from=bids', 'a belt board has no gate');
-  // a board that picked its gate itself, or moved to another one: the gate it shows
-  const boxed = (gate) => { ctx.document.getElementById = (id) => (id === 'apSel' ? { value: 'YQM' } : id === 'subScreenSel' ? { value: gate } : null); };
-  boxed('3');
-  assert.equal(from('/gids.html', '?ap=YQM'), 'studio/?ap=YQM&from=gids&gate=3', 'no gate in its address');
-  assert.equal(from('/gids.html', '?ap=YQM&gate=4'), 'studio/?ap=YQM&from=gids&gate=3', 'the one on the screen, not the one it was opened with');
-  assert.equal(from('/bids'), 'studio/?ap=YQM&from=bids', 'the belt of a belt board is no gate');
-  boxed('');
-  assert.equal(from('/gids.html', '?ap=YQM&gate=4'), 'studio/?ap=YQM&from=gids&gate=4', 'before the box has one, the address');
-  ctx.document.getElementById = (id) => (id === 'apSel' ? { value: 'YQM' } : null);
-  assert.equal(from('/fids.html'), 'studio/?ap=YQM&from=fids');
-  assert.equal(from('/home.html'), 'studio/?ap=YQM', 'no other page is a way back');
-  delete ctx.location;
-  // wired on the link, before the browser follows it
-  ctx.document.getElementById = (id) => (id === 'apSel' ? { value: 'YHZ' } : null);
-  const heard = {};
-  const a = { href: 'studio/', setAttribute(k, v) { this[k] = v; }, addEventListener(e, f) { heard[e] = f; } };
-  ctx._cuWireStudioLink({ querySelector: (s) => (s === '#cuStudioLink' ? a : null) });
-  assert.equal(a.href, 'studio/?ap=YHZ');
-  ctx.document.getElementById = (id) => (id === 'apSel' ? { value: 'YUL' } : null);
-  heard.pointerdown();
-  assert.equal(a.href, 'studio/?ap=YUL', 'a board that changed airport opens that one');
-  assert.ok(heard.click && heard.focus);
-  assert.match(MENU, /_cuWireStudioLink\(container\);/, 'wired when the menu is put in the page');
+// v24285 — the board menu keeps only what works and is needed: the Studio
+// card of Customize went with Customize. Staff open the Studio from the
+// settings page (Design), which the first link of the bar opens.
+test('the board menu carries no Template Designer and no Studio card: the Studio opens from the settings page', () => {
+  assert.doesNotMatch(MENU_SHOWN, /designer\.html|Template Designer|dgnCaptureBtn|Copy this screen|cuStudioLink|studio-menu-card|Open the Display Studio/);
+  assert.doesNotMatch(MENU, /function cuStudioAddress\(|function _cuWireStudioLink\(/);
+  assert.doesNotMatch(read('fids-current', 'css', 'menu.css'), /\.studio-menu-card|dgn-/);
+  assert.match(read('fids-current', 'js', 'menubar.js'), /var SETTINGS_PAGE = 'https:\/\/settings\.orionconnected\.com\/';/);
 });
 
 test('the settings page Design section is one link to the Studio, for the airport chosen there', () => {
@@ -223,43 +181,15 @@ test('the settings page Design section is one link to the Studio, for the airpor
   assert.equal((view.match(/el\('a', /g) || []).length, 1, 'one link');
 });
 
-test('the gate block controls beside it still work: on and off, up and down, reset', () => {
-  assert.match(MENU_HTML, /<div id="cuGidsBlocks"/);
-  assert.match(MENU_HTML, /onclick="cuResetGidsBlocks\(\)">Reset blocks</);
-  const from = MENU.indexOf('(function _cuGidsBlocksUI()');
-  const to = MENU.indexOf('})();', from) + 5;
-  assert.ok(from > 0 && to > from);
-  const DEFAULT = () => ({ order: ['aircraft', 'media', 'map'], enabled: { aircraft: true, media: true, map: true } });
-  let saved = DEFAULT();
-  let rebuilds = 0;
-  const host = { innerHTML: '' };
-  const ctx = {
-    document: { getElementById: (id) => (id === 'cuGidsBlocks' ? host : null) },
-    requestGateRebuild: () => { rebuilds++; },
-    GIDSBlocks: {
-      get: () => JSON.parse(JSON.stringify(saved)),
-      set: (c) => { saved = JSON.parse(JSON.stringify(c)); },
-      reset: () => { saved = DEFAULT(); },
-      fromScreen: () => false
-    }
-  };
-  ctx.window = ctx;
-  vm.createContext(ctx);
-  vm.runInContext(MENU.slice(from, to), ctx);
-  ctx.cuRenderGidsBlocks();
-  assert.equal((host.innerHTML.match(/type="checkbox"/g) || []).length, 3);
-  assert.match(host.innerHTML, /Aircraft info[\s\S]*Advertisement[\s\S]*Map &amp; weather|Aircraft info[\s\S]*Advertisement[\s\S]*Map & weather/);
-  ctx.cuToggleGidsBlock('media');
-  assert.equal(saved.enabled.media, false, 'off');
-  ctx.cuMoveGidsBlock('map', -1);
-  assert.deepEqual(saved.order, ['aircraft', 'map', 'media'], 'up');
-  ctx.cuMoveGidsBlock('aircraft', 1);
-  assert.deepEqual(saved.order, ['map', 'aircraft', 'media'], 'down');
-  ctx.cuMoveGidsBlock('map', -1);
-  assert.deepEqual(saved.order, ['map', 'aircraft', 'media'], 'the first stays first');
-  ctx.cuResetGidsBlocks();
-  assert.deepEqual(saved, DEFAULT(), 'reset');
-  assert.equal(rebuilds, 4, 'the gate is rebuilt after each change');
+// v24285 — the gate blocks of one browser are gone from the board menu: a
+// gate TV takes them from its line on the settings page (Screens), else the
+// usual three in the usual order.
+test('the gate blocks are set on the line of a TV on the settings page; the board menu has none', () => {
+  assert.doesNotMatch(MENU_SHOWN, /cuGidsBlocks|cuResetGidsBlocks|Reset blocks/);
+  assert.doesNotMatch(MENU, /_cuGidsBlocksUI|cuToggleGidsBlock|cuMoveGidsBlock/);
+  assert.match(SETTINGS, /if \(board === 'gids' && c\.blocks && typeof c\.blocks === 'object'\) \{/);
+  const layout = read('fids-current', 'js', 'gids-layout.js');
+  assert.doesNotMatch(layout, /\bset: |\breset: |fids_gids_blocks'/);
 });
 
 // ═══ WHAT THE STUDIO TOOK OVER ═══════════════════════════════════════════
@@ -479,7 +409,7 @@ test('designs kept at fids.orionconnected.com/studio/ before move to the airport
     assert.ok(STUDIO.includes('const ' + name + " = '" + value + "';"), name);
   }
   // the changed files are asked for again
-  for (const page of ['index.html', 'player.html']) assert.match(read('fids-current', 'studio', page), /studio-schema\.js\?v=24284"/, page);
+  for (const page of ['index.html', 'player.html']) assert.match(read('fids-current', 'studio', page), new RegExp('studio-schema\\.js\\?v=' + BUILD + '"'), page);
 });
 
 test('the player opens for the airport the Studio opens for, and its link to the Studio keeps it', () => {
@@ -532,7 +462,7 @@ test('the words over an ad\'s picture are as big as a plain ad\'s', () => {
   assert.ok(css.includes('.fx-ad-picture .mod-band b{font-size:1.75em}'), 'the headline as a plain ad\'s (3.2 x 1.75 = 5.6)');
   assert.ok(css.includes('.fx-ad-picture .mod-band span{font-size:.8125em}'), 'the line as a plain ad\'s (3.2 x .8125 = 2.6)');
   assert.match(css, /\.fx-ad-picture \.mod-band\{flex-wrap:wrap;/, 'on two lines rather than cut');
-  for (const page of ['index.html', 'player.html']) assert.match(read('fids-current', 'studio', page), /studio-canvas\.css\?v=24284"/, page);
+  for (const page of ['index.html', 'player.html']) assert.match(read('fids-current', 'studio', page), new RegExp('studio-canvas\\.css\\?v=' + BUILD + '"'), page);
 });
 
 test('the canvas background: a colour and a picture under every module, nothing when unset', () => {

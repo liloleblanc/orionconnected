@@ -42,7 +42,6 @@ const ROOT = path.resolve(__dirname, '..');
 const read = (...p) => fs.readFileSync(path.join(ROOT, ...p), 'utf8');
 const CORE = read('fids-current', 'js', 'fids-core.js');
 const MENU = read('fids-current', 'js', 'menu.js');
-const LOCAL = read('fids-current', 'js', 'local-media.js');
 const PAGE = read('settings-site', 'public', 'settings.js');
 
 function fnSource(name, src = CORE) {
@@ -94,12 +93,13 @@ test('take turns plays every ad in list order, starting from the main ad', () =>
   assert.deepEqual(ids(fidsAdSlotPlan(list(undefined, null, ['a', 'b']))), ['a', 'b']);
 });
 
-test('links pasted on one screen are not in the airline list: they keep their turn after it', () => {
+test('an entry marked local is not in the airline list: it keeps its turn after it (the board makes none since v24285)', () => {
   const local = [{ item: item('loc_1'), mode: 'rotate', primaryId: null, local: true }, { item: item('loc_2'), mode: 'rotate', primaryId: null, local: true }];
   assert.deepEqual(ids(fidsAdSlotPlan(list('single', 'b', ['a', 'b']).concat(local))), ['b', 'loc_1', 'loc_2']);
   assert.deepEqual(ids(fidsAdSlotPlan(list('rotate', 'b', ['a', 'b']).concat(local))), ['b', 'a', 'loc_1', 'loc_2']);
   assert.deepEqual(ids(fidsAdSlotPlan(local)), ['loc_1', 'loc_2'], 'no airline list: the pasted links alone');
-  assert.match(LOCAL, /out\.push\(\{ item: it, mode: 'rotate', primaryId: null, local: true \}\);/, 'local-media.js marks its entries');
+  // v24285 — the links pasted on one screen (local-media.js) went with the old menu
+  assert.ok(!fs.existsSync(path.join(ROOT, 'fids-current', 'js', 'local-media.js')), 'no board pastes links of its own');
   assert.deepEqual(Array.from(fidsAdSlotPlan([])), []);
   assert.deepEqual(Array.from(fidsAdSlotPlan(null)), []);
   assert.deepEqual(ids(fidsAdSlotPlan([null, { mode: 'single' }].concat(list('single', 'a', ['a'])))), ['a'], 'a broken entry is passed over');
@@ -277,7 +277,7 @@ test('every 5 minutes a gate page reads the ads again; a change waits for the ne
   assert.deepEqual(fetched, []);
 });
 
-test('the turn takes the held lists first; the poll never repaints the slide up; admin saves drop a stale held copy', () => {
+test('the turn takes the held lists first; the poll never repaints the slide up; a fresh read drops a stale held copy', () => {
   const tick = fnSource('_restartGateAdsTimer');
   const take = tick.indexOf('_fidsMediaApplyPending()');
   assert.ok(take > 0 && take < tick.indexOf('totalSlots = _getGateAdTotalSlots()'), 'taken before the deck is counted for the turn');
@@ -285,8 +285,10 @@ test('the turn takes the held lists first; the poll never repaints the slide up;
   const poll = fnSource('_fidsMediaPoll');
   assert.doesNotMatch(poll, /dispatchEvent|renderGateAd/, 'the ready events repaint the slide up: the poll sends none');
   assert.match(CORE, /setInterval\(function \(\) \{ try \{ _fidsMediaPoll\(\); \} catch \(e\) \{\} \}, FIDS_MEDIA_POLL_MS\);/);
+  // v24285 — the admin saves of the library left the boards with the old
+  // menu (the settings page makes them); a board reads the lists only
   for (const fn of ['uploadLibraryFile', 'vecteezyImportLibraryItem', 'updateLibraryItem']) {
-    assert.match(fnSource(fn), /_mediaLibCache = json\.library;\n\s*_mediaPending = null;/, fn);
+    assert.equal(CORE.indexOf('function ' + fn + '('), -1, fn + ' is gone from the boards');
   }
   // a fresh read (the menu reloads the lists) drops the held copy of the same list only
   assert.match(fnSource('loadMediaLibrary'), /_mediaLibCache = await res\.json\(\);\n.*\n\s*try \{ if \(_mediaPending\) _mediaPending\.lib = null; \} catch/);

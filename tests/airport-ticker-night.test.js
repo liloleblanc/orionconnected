@@ -314,16 +314,13 @@ test('a board follows a new pick within one refresh of the airport record', () =
   assert.match(fn('applyAirportConfigToBoard'), /try \{ if \(typeof updateTicker === 'function'\) updateTicker\(\); \} catch \(eTk\) \{\}/);
 });
 
-test('the four lists of messages are one: the server, the boards, the settings page and the old menu', () => {
+test('the three lists of messages are one: the server, the boards and the settings page; the board menu has none', () => {
   const B = vm.runInNewContext('(function () {\n' + TICKER_SRC + '\n})()', { BoardStrings: BS, langs: ['en'], document: {}, window: {} });
   const page = listIn(PAGE, /var TICKER_MESSAGES = (\[[\s\S]*?\n {2}\]);/, 'the messages of the settings page').map((m) => m.value);
   assert.deepEqual([...Object.keys(B.TICKER_PICK_KEYS)].sort(), [...IDS].sort(), 'the boards');
   assert.deepEqual([...page].sort(), [...IDS].sort(), 'the settings page');
-  // the old menu names the picks of the airport (cuRenderTicker): an id it
-  // did not know would show there as the bare id
-  const menu = listIn(MENU_JS, /var _CU_TICKER_NAMES = (\{[\s\S]*?\n\});/, 'the names of the messages in the old menu');
-  assert.deepEqual(Object.keys(menu).sort(), [...IDS].sort(), 'the old menu');
-  for (const [id, name] of Object.entries(menu)) assert.ok(typeof name === 'string' && name.length > 3 && name !== id, 'the old menu names ' + id);
+  // v24285 — the old menu (Customize) is gone: the board menu names no message
+  assert.doesNotMatch(MENU_JS, /_CU_TICKER_NAMES|cuRenderTicker/, 'the board menu has no list of messages');
   assert.equal(new Set(IDS).size, IDS.length);
   assert.ok(IDS.length >= 6 && IDS.length <= 8, 'six to eight ready-made messages');
   for (const id of IDS) assert.match(id, /^[a-z]+(-[a-z]+)+$/, 'an id is a word of code, never words shown: ' + id);

@@ -220,12 +220,11 @@ test('what the review found, held so it stays fixed', () => {
   // manageCustomBgUrls() by accident, so it installed itself only when an
   // operator opened the custom-background dialog and never on a live board
   // or gate — found on a gate at 4:3, where a stacked lane pair kept its bar.
-  const passAt = SRC.indexOf('function _fidsPairSeparators(root)');
-  const hostAt = SRC.indexOf('function manageCustomBgUrls() {');
-  assert.ok(passAt >= 0 && hostAt >= 0);
-  assert.ok(passAt < hostAt, 'the pair pass must be defined at top level, before manageCustomBgUrls, not inside it');
-  const hostBody = SRC.slice(hostAt, SRC.indexOf('function render() {', hostAt));
-  assert.doesNotMatch(hostBody, /_fidsPairSeparators|_fidsPairMO/, 'nothing of the pass may live inside the dialog');
+  // v24285 — that dialog is gone with the old menu; the pass stays at the
+  // top level of the file, never inside another function.
+  const passAt = SRC.indexOf('\nfunction _fidsPairSeparators(root)');
+  assert.ok(passAt >= 0, 'the pair pass must be defined at the top level');
+  assert.doesNotMatch(SRC, /function manageCustomBgUrls\(/, 'the custom-background dialog is gone');
   assert.match(SRC, /window\._fidsPairMO\.observe\(document\.body, \{ childList: true, subtree: true, characterData: true \}\)/,
     'and it must watch the whole document, which is how it reaches the gate');
   // The lane line lost its nowrap armour and its stacking guard when it got

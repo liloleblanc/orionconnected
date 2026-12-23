@@ -89,11 +89,10 @@ img, video, svg { display: block; max-width: 100%; }
 /* in a tight bar only who is signed in gets narrower: it goes on two or three
    lines, the name and the role both whole (an ellipsis hid the role) */
 .who { min-width: 0; white-space: normal; overflow-wrap: break-word; line-height: 1.25; }
-.top .old-menu, #sign-out { flex: none; }
+#sign-out { flex: none; }
 .who b { color: #fff; font-weight: 600; }
 /* v24278 — back to the board: at every width, with its words */
 .btn.back { display: inline-flex; align-items: center; justify-content: center; gap: 10px; flex: none; white-space: nowrap; }
-.top .old-menu { color: #fff; font-weight: 600; text-underline-offset: 3px; }
 /* English or French: the two names side by side, the one in use filled in */
 .tongues { display: inline-flex; flex: none; gap: 4px; white-space: nowrap; }
 .tongues button { min-height: 38px; padding: 6px 10px; border: 1px solid transparent; border-radius: 9px; background: none; color: inherit; font-size: 15px; font-weight: 600; }
@@ -122,8 +121,8 @@ kbd { display: inline-block; padding: 2px 8px; border: 1px solid #486787; border
 .nav { background: var(--paper); border-right: 1px solid var(--rule); padding: 18px 12px; }
 .nav ul { position: sticky; top: 82px; display: grid; gap: 4px; }
 .nav-open { display: none; }
-.nav li button { position: relative; display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 12px; border: 0; border-radius: 10px; background: none; text-align: left; }
-.nav li button:hover { background: var(--ground); }
+.nav li button, .nav li .nav-link { position: relative; display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 12px; border: 0; border-radius: 10px; background: none; text-align: left; color: inherit; text-decoration: none; }
+.nav li button:hover, .nav li .nav-link:hover { background: var(--ground); }
 .nav li button.on { background: var(--accent-soft); }
 .nav li button.on::before { content: ""; position: absolute; left: -12px; top: 8px; bottom: 8px; width: 4px; border-radius: 0 4px 4px 0; background: var(--accent); }
 .tile { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 9px; background: var(--ground); color: var(--ink-2); }
@@ -131,8 +130,7 @@ kbd { display: inline-block; padding: 2px 8px; border: 1px solid #486787; border
 .nav-words { display: grid; line-height: 1.3; }
 .nav-words b { font-size: 16px; font-weight: 600; }
 .nav-words span { font-size: 14px; color: var(--ink-2); }
-.nav-old { margin-top: 14px; padding: 14px 12px 0; border-top: 1px solid var(--rule); font-size: 14px; line-height: 1.45; color: var(--ink-2); }
-.nav-old p + p { margin-top: 6px; }
+.nav-old { margin-top: 14px; padding: 14px 12px 0; border-top: 1px solid var(--rule); font-size: 15px; line-height: 1.45; color: var(--ink-2); }
 
 main { padding: 28px 32px 64px; min-width: 0; }
 h1 { font: 700 28px/1.2 var(--display); letter-spacing: -.015em; text-wrap: balance; }
@@ -174,6 +172,7 @@ select.field { padding-right: 8px; }
 .together .btn { flex: none; }
 .ask { margin-top: 16px; }
 .ask > label, .over { display: block; margin-bottom: 6px; font-size: 15px; font-weight: 600; }
+.over.over-gap { margin-top: 14px; }
 .ask .hint { margin-top: 6px; }
 .code-big { font: 700 22px/1.2 var(--body); letter-spacing: .16em; text-transform: uppercase; }
 
@@ -322,21 +321,17 @@ select.field { padding-right: 8px; }
   .rows.people .row-words { flex: 1 1 180px; }
   .rows.people .actions { flex: 0 1 auto; flex-wrap: wrap; margin-left: auto; }
 }
-/* v24231 — a TV's own choices open under its line, across the whole row */
+/* v24231 — the list of TVs: a line wraps on a narrow screen */
 .rows.screens > li { flex-wrap: wrap; }
 .rows.screens .row-words { flex: 1 1 260px; }
 .btn[aria-expanded="true"] { border-color: var(--accent-line); background: var(--accent-soft); }
-.choices { flex: 1 1 100%; min-width: 0; margin: 4px 0 0 50px; padding: 4px 16px 16px; border: 1px solid var(--rule); border-left: 4px solid var(--accent-line); border-radius: 10px; }
-.card .choices h3 { margin: 12px 0 0; }
-.choices .notice { margin-top: 10px; }
 .pair { display: grid; grid-template-columns: repeat(2, minmax(0, 260px)); gap: 0 14px; }
-.choices .pair { grid-template-columns: repeat(2, minmax(0, 220px)); }
-.choices .ticks { margin-top: 0; }
-.choices .actions { margin-top: 14px; }
-/* v24246 — a gate TV: its blocks in their order, and the pictures of its background */
-.choices .rows { margin-top: 4px; }
-.choices .rows > li { padding: 4px 0; gap: 10px; }
-.choices .rows .actions { margin-top: 0; }
+/* v24246 — a gate TV: its blocks in their order, and the pictures of its
+   background (v24285: in the window of the TV), and the short lists of a window */
+.panel .ask .rows { margin-top: 4px; }
+.panel .ask .rows > li { padding: 4px 0; gap: 10px; }
+.panel .ask .rows .actions { margin-top: 0; }
+.panel .ask .ticks.one { margin-top: 0; }
 .rows.order .ticks { flex: 1 1 180px; min-width: 0; margin-top: 0; }
 .rows.order .ticks label { padding: 6px 4px; }
 .rows.order .actions { flex: 0 1 auto; }
@@ -444,8 +439,7 @@ img.broken { visibility: hidden; }
   .sample .floor { height: min(4cqw, 14px); }
 }
 /* v24278 — the way back took room in the bar: the airport picker keeps its own,
-   and the words beside it go first (the mark stays, and Old staff menu is
-   under the sections at every width) */
+   and the words beside it go first (the mark stays) */
 @media (max-width: 1440px) {
   .top .brand { width: auto; }
   .top .brand-word, .who-words { display: none; }
@@ -455,12 +449,8 @@ img.broken { visibility: hidden; }
   .top:lang(fr) .brand { width: auto; }
   .top:lang(fr) .brand-word, :lang(fr) > .who-words { display: none; }
 }
-@media (max-width: 1400px) {
-  .top:lang(fr) .old-menu { display: none; }
-}
 @media (max-width: 1180px) {
   .btn.back kbd { display: none; }
-  .top .old-menu { display: none; }
   .top { gap: 16px; }
 }
 @media (max-width: 1023px) {
@@ -499,7 +489,6 @@ img.broken { visibility: hidden; }
   /* v24246 — on a phone the gate blocks keep one shape: the name on its
      line, Up and Down under it on every row, as in the other lists */
   .rows.order .actions { flex: 1 1 100%; }
-  .choices { margin-left: 0; }
 }
 @media (max-width: 700px) {
   /* Back and Sign out on one line, the airport under them, then who is signed
@@ -522,8 +511,7 @@ img.broken { visibility: hidden; }
   .colour { grid-template-columns: 46px minmax(0, 1fr); }
   .colour .code { grid-column: 2; }
   .segments.stack { flex-direction: column; }
-  .choices { padding: 2px 12px 14px; }
-  .pair, .choices .pair { grid-template-columns: minmax(0, 1fr); }
+  .pair { grid-template-columns: minmax(0, 1fr); }
   .shade { padding: 12px; place-items: end center; }
   .panel { max-height: calc(100dvh - 24px); }
   .panel-head { padding-left: 16px; }
@@ -539,4 +527,18 @@ img.broken { visibility: hidden; }
   .segment.on, .chip.on, .pill.on, .tile-button.on, .option[aria-pressed="true"], .dot[aria-pressed="true"] { outline: 2px solid Highlight; }
   /* what shows a colour keeps it */
   .mini i, .dot, .parts i, .thin i, .board, .board * { forced-color-adjust: none; }
+}
+
+/* ── v24285: one window for a TV, an item, a role ───────────────────────── */
+.panel .pair { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.panel .ask .ask { margin-top: 8px; }
+/* a card with no Changes line under its title: the choices keep the same room below it */
+.card > h2 + .segments { margin-top: 14px; }
+.panel .actions.foot { flex-wrap: wrap; }
+.panel .actions.foot #delete-item { margin-right: auto; }
+.role-word { font-weight: 600; color: var(--ink); }
+.tile-button.stock { cursor: default; }
+.tile-button.stock .btn { justify-self: start; margin-top: 4px; }
+@media (max-width: 560px) {
+  .panel .pair { grid-template-columns: minmax(0, 1fr); }
 }

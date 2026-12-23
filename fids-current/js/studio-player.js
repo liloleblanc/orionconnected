@@ -321,7 +321,7 @@
     const namesReady = new Promise(function (done) {
       if (window.FIDS_SHARED_OFF_BOARD) { done(); return; }
       const names = document.createElement('script');
-      names.src = '../js/shared-names.js?v=24284';
+      names.src = '../js/shared-names.js?v=24285';
       names.async = true;
       names.addEventListener('load', function () { done(); });
       names.addEventListener('error', function () { done(); });
@@ -329,7 +329,7 @@
     });
     pilotRouterPromise = new Promise(function (resolve, reject) {
       const script = document.createElement('script');
-      script.src = '../js/feed-router.js?v=24284';
+      script.src = '../js/feed-router.js?v=24285';
       script.async = true;
       script.addEventListener('load', function () {
         if (typeof window.adbFetch === 'function') namesReady.then(function () { resolve(window.adbFetch); });
@@ -354,7 +354,8 @@
   function boardAddress(line) {
     // the normal board of a check-in TV is the departures of its airport
     // (the same page as fids-core.js _fidsScreenBoardPage)
-    const page = line.board === 'fids' || line.board === 'checkin' ? 'fids.html' : line.board === 'bids' ? 'bids.html' : 'gids.html';
+    // v24285 - and the planes map of an air traffic TV is traffic.html
+    const page = line.board === 'fids' || line.board === 'checkin' ? 'fids.html' : line.board === 'bids' ? 'bids.html' : line.board === 'traffic' ? 'traffic.html' : 'gids.html';
     let address = '/' + page + '?ap=' + encodeURIComponent(line.airport) + '&screen=' + encodeURIComponent(tvScreen);
     if (line.gate) address += '&gate=' + encodeURIComponent(line.gate);
     if (line.belt && line.board === 'bids') address += '&belt=' + encodeURIComponent(line.belt);

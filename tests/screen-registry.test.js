@@ -146,7 +146,8 @@ test('the settings page reports a refused change instead of faking it', () => {
   const panel = settingsFn('function screenPanel(s) {');
   assert.match(panel, /send: function \(\) \{ return \{ method: 'PUT', path: '\/api\/screens\/' \+ send\.code, body: body \}; \}/);
   // only what the server kept is shown as saved
-  assert.match(panel, /kept: function \(a\) \{ var k = plainObject\(a\.screen\); return Object\.keys\(body\)\.every\(function \(n\) \{ return k\[n\] === body\[n\]; \}\); \}/);
+  // (v24285: one window for a TV, its line and its choices: each field is compared)
+  assert.match(panel, /kept: function \(a\) \{\s*var k = plainObject\(a\.screen\);\s*return k\.board === body\.board && k\.name === body\.name && k\.airport === body\.airport && String\(k\.gate \|\| ''\) === body\.gate && String\(k\.belt \|\| ''\) === belt\s*&& sameThing\(k\.choices \|\| null, choices \|\| null\)/);
   assert.match(panel, /done: function \(a\) \{ state\.screens\.data\[send\.code\] = a\.screen;/, 'the list is the server answer');
   const attempt = settingsFn('function attempt(change, mayRepeat) {');
   assert.match(attempt, /if \(kind !== 'ok'\) \{ report\(change, 'bad'/, 'a refusal is said');
@@ -213,7 +214,7 @@ test('the settings page explains the field rather than letting the server refuse
   assert.match(problem, /if \(f\.board === 'gids' && f\.gate && !GATE\.test\(f\.gate\)\) return 'A gate looks like 4, A4, C77 or 12B\.';/,
     'the useful message is about what the field is for, not a 400');
   const panel = settingsFn('function screenPanel(s) {');
-  assert.match(panel, /var body = \{ name: send\.name, airport: send\.airport, board: send\.board, gate: send\.gate \};/, 'and it is actually sent');
+  assert.match(panel, /var body = \{ name: send\.name, airport: send\.airport, board: send\.board, gate: send\.gate, belt: belt, choices: choicesBody\(c, f\.board\) \};/, 'and it is actually sent');
   const shows = settingsFn('function showsWords(s) {');
   assert.match(shows, /s\.board === 'gids' \? \(s\.gate \? say\('Gate \{gate\}', \{ gate: s\.gate \}\) : say\('A gate the TV picks by itself'\)\)/,
     'and shown in the list, so a wrong gate is visible without walking to the TV');
@@ -226,7 +227,7 @@ test('the gate field shows only when it applies', () => {
   const panel = settingsFn('function screenPanel(s) {');
   assert.match(panel, /f\.board === 'gids' \? text\('screen-gate', say\('Gate'\), 'gate'/, 'gate boards only');
   assert.match(panel, /gate: f\.board === 'gids' \? tidy\(f\.gate\)\.toUpperCase\(\) : ''/, 'and nothing is sent for another board');
-  assert.match(panel, /pick: function \(v\) \{ f\.board = v; panel\.draw\(\); \}/, 'it follows the board type as it changes');
+  assert.match(panel, /pick: function \(v\) \{ f\.board = v; f\.design = ''; fitChoices\(f\); keep\(\); \}/, 'it follows the board type as it changes');
 });
 
 // ═══════════════════════════════════════════════════════════════════════════

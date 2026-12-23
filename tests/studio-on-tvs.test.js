@@ -479,7 +479,9 @@ test('the server knows the modules of the Studio, kind by kind', () => {
   // v24278: a check-in design has its TV; a baggage office one has none,
   // since nothing measures the numbers it shows
   assert.deepEqual(workerConst('STUDIO_BOARD_FAMILY'), { fids: 'fids', gids: 'gids', bids: 'bids', checkin: 'checkin' });
-  assert.match(WORKER, /const SCREEN_BOARDS = \["fids", "gids", "bids", "checkin"\];/);
+  // v24285: and the air traffic TV, which plays no design
+  assert.match(WORKER, /const SCREEN_BOARDS = \["fids", "gids", "bids", "checkin", "traffic"\];/);
+  assert.equal(workerConst('STUDIO_BOARD_FAMILY').traffic, undefined);
 });
 
 // ═══ THE LINE IN THE SCREENS LIST ═════════════════════════════════════════
@@ -870,7 +872,7 @@ test('a check-in TV: the server takes the line and its design, with languages an
   for (const board of ['fids', 'gids', 'bids', 'checkin']) {
     assert.match((await put({ board, design: 'ramp-look' })).json.error, /made for another kind of screen/, board);
   }
-  assert.match((await put({ board: 'baggage' })).json.error, /board must be fids, gids, bids or checkin/);
+  assert.match((await put({ board: 'baggage' })).json.error, /board must be fids, gids, bids, checkin or traffic/);
   // set to another board, it is an ordinary TV again: no design, no view of its own
   assert.equal((await put({ board: 'fids' })).status, 200);
   const hall = (await w.call('GET', '/api/screens/CHKN22')).json;
@@ -1368,25 +1370,26 @@ async function settings(who, more) {
   return ui;
 }
 
-test('Screens list: each TV line has a Design choice, Board of the airport or a published design that fits; Save sends it only when it changed', async () => {
+test('Screens list: the window of each TV has a Design choice, Board of the airport or a published design that fits; Save sends it only when it changed', async () => {
   const ui = await settings('yqm.manager');
+  const change = async (code) => { ui.click('change-' + code); await ui.until(() => ui.has('design-of-' + code), 'the Design choice of ' + code); };
   // a TV that plays a design says so on its line
   await ui.until(() => ui.has('design-PLAY22') && /Winter gate/.test(ui.text('design-PLAY22')), 'the design named on the line');
-  assert.equal(ui.text('design-PLAY22'), 'Plays the Studio design "Winter gate" instead of the board of the airport.');
+  assert.equal(ui.text('design-PLAY22'), 'Plays the design "Winter gate".');
   assert.ok(!ui.has('design-GATE44'), 'a TV on its normal board says nothing more');
-  ui.click('choices-GATE44');
-  await ui.until(() => ui.has('design-of-GATE44'), 'the Design choice');
+  await change('GATE44');
   assert.deepEqual(ui.options('design-of-GATE44'), [['', 'Board of the airport'], ['gate-look', 'Winter gate (version 2)']], 'a published design for a gate screen only');
   assert.equal(ui.$('design-of-GATE44').value, '');
-  assert.match(ui.text('choices-area-GATE44'), /Board of the airport is what the website shows for [^:]+: its usual board, or the design put on it in the Display Studio\. A TV that cannot play its own design shows it too\./);
+  ui.click('cancel-screen');
   // a departures TV is offered the departures design
-  ui.click('choices-HALL22');
-  await ui.until(() => ui.has('design-of-HALL22'), 'the Design choice of the hall');
+  await change('HALL22');
   assert.deepEqual(ui.options('design-of-HALL22'), [['', 'Board of the airport'], ['hall-look', 'Hall look (version 1)']]);
+  ui.click('cancel-screen');
   // pick, save: the line as it is, with its design
+  await change('GATE44');
   ui.pick('design-of-GATE44', 'gate-look');
-  ui.click('save-choices-GATE44');
-  await ui.line('choices-GATE44', /^Saved/);
+  ui.click('save-screen');
+  await ui.line('screens', /^Saved/);
   const first = ui.writes().pop();
   assert.deepEqual([first.method, first.path], ['PUT', '/api/screens/GATE44']);
   assert.equal(first.body.design, 'gate-look');
@@ -1395,30 +1398,32 @@ test('Screens list: each TV line has a Design choice, Board of the airport or a 
   assert.deepEqual(ui.screen('GATE44').choices, { langs: ['fr', 'en'] });
   await ui.until(() => ui.has('design-GATE44'), 'the line to say it');
   // other choices saved alone leave the design out, and the server keeps it
+  await change('GATE44');
   ui.pick('langs-main-GATE44', 'de');
-  ui.click('save-choices-GATE44');
+  ui.click('save-screen');
   await ui.until(() => ui.screen('GATE44').choices.langs[0] === 'de', 'the language saved');
   assert.equal('design' in ui.writes().pop().body, false, 'the design was not sent');
   assert.equal(ui.screen('GATE44').design, 'gate-look', 'and is kept');
   // back to the normal board
+  await change('GATE44');
   ui.pick('design-of-GATE44', '');
-  ui.click('save-choices-GATE44');
+  ui.click('save-screen');
   await ui.until(() => ui.screen('GATE44').design === undefined, 'the design cleared');
   assert.equal(ui.writes().pop().body.design, null);
   assert.ok(!ui.has('design-GATE44'));
 });
 
-test('Screens list: the design a TV plays is picked in its list, and one the server refuses is not kept', async () => {
+test('Screens list: the design a TV plays is picked in its window, and one the server refuses is not kept', async () => {
   const ui = await settings('admin');
   const index = JSON.parse(ui.kv.m.get('studio:index:YQM'));
-  ui.click('choices-PLAY22');
+  ui.click('change-PLAY22');
   await ui.until(() => ui.has('design-of-PLAY22'), 'the Design choice');
   assert.equal(ui.$('design-of-PLAY22').value, 'gate-look');
   assert.equal(index.docs['gate-look'].published.version, 2);
   // the server keeps the rule: a design that is not published is refused
   ui.pick('design-of-PLAY22', 'draft-look');
-  ui.click('save-choices-PLAY22');
-  await ui.line('choices-PLAY22', /That design is not published for YQM/);
+  ui.click('save-screen');
+  await ui.line('screen', /That design is not published for YQM/);
   assert.equal(ui.screen('PLAY22').design, 'gate-look', 'nothing changed');
 });
 
@@ -1426,32 +1431,34 @@ test('a check-in TV on the settings page: added as Check-in, it is offered the c
   const ui = await settings('yqm.manager');
   ui.click('add-screen');
   const options = [...walk(ui.$('layers'))].filter((n) => n instanceof Element && n.getAttribute('name') === 'screen-board');
-  assert.equal(options.length, 4);
+  assert.equal(options.length, 5, 'and the air traffic screen, at Moncton');
   options[3].checked = true; send(options[3], 'change');
   assert.ok(!ui.has('screen-gate'), 'no gate to give');
-  assert.match(ui.text('layers'), /Check-in.*It shows the departures until you give it a check-in design/);
   ui.type('screen-code', 'CHKN22'); ui.type('screen-name', 'Check-in hall');
+  // no check-in design published yet: it says so
+  await ui.until(() => ui.has('design-of-new'), 'the Design line');
+  assert.equal(ui.text('design-of-new'), 'Make a check-in design first.');
   ui.click('save-screen');
-  await ui.until(() => ui.screen('CHKN22') && ui.has('choices-CHKN22'), 'the TV in the list');
+  await ui.until(() => ui.screen('CHKN22') && ui.has('change-CHKN22'), 'the TV in the list');
   assert.deepEqual([ui.screen('CHKN22').board, ui.screen('CHKN22').gate], ['checkin', '']);
-  // no check-in design published yet: it says so, and what the TV shows meanwhile
-  ui.click('choices-CHKN22');
-  await ui.until(() => ui.has('design-of-CHKN22'), 'the Design choice');
-  assert.deepEqual(ui.options('design-of-CHKN22'), [['', 'No design (the departures board)']]);
-  assert.match(ui.text('choices-area-CHKN22'), /No check-in design is published at Moncton \(YQM\) yet, so this TV shows the departures/);
-  for (const id of ['view-CHKN22-0', 'belt-CHKN22']) assert.ok(!ui.has(id), id);
-  assert.ok(ui.has('turned-CHKN22-0') && ui.has('langs-main-CHKN22'));
+  ui.click('change-CHKN22');
+  await ui.until(() => ui.has('design-of-CHKN22'), 'the Design line');
+  assert.equal(ui.text('design-of-CHKN22'), 'Make a check-in design first.');
+  for (const id of ['view-CHKN22-0', 'belt-CHKN22', 'flights-CHKN22', 'block-map-CHKN22', 'bg-CHKN22-0']) assert.ok(!ui.has(id), id);
+  assert.ok(ui.has('turned-CHKN22') && ui.has('langs-main-CHKN22'));
+  ui.click('cancel-screen');
   // once one is published, it is offered, alone, and kept by the server
   const index = JSON.parse(ui.kv.m.get('studio:index:YQM'));
   index.docs['desk-look'] = { id: 'desk-look', name: 'Desk', family: 'checkin', updatedAt: 1, published: { version: 3, publishedAt: 1 } };
   ui.kv.m.set('studio:index:YQM', JSON.stringify(index));
   const again = await settings('yqm.manager', (kv) => { kv.m.set('studio:index:YQM', JSON.stringify(index)); kv.m.set('screens', ui.kv.m.get('screens')); });
-  again.click('choices-CHKN22');
-  await again.until(() => again.has('design-of-CHKN22'), 'the Design choice');
+  again.click('change-CHKN22');
+  await again.until(() => again.has('design-of-CHKN22') && again.$('design-of-CHKN22').tagName === 'select', 'the Design choice');
   assert.deepEqual(again.options('design-of-CHKN22'), [['', 'No design (the departures board)'], ['desk-look', 'Desk (version 3)']]);
+  assert.match(again.text('layers'), /With none, it shows the departures of Moncton \(YQM\)\./);
   again.pick('design-of-CHKN22', 'desk-look');
-  again.click('save-choices-CHKN22');
-  await again.line('choices-CHKN22', /^Saved/);
+  again.click('save-screen');
+  await again.line('screens', /^Saved/);
   assert.equal(again.screen('CHKN22').design, 'desk-look');
 });
 
@@ -1463,13 +1470,12 @@ test('Screens list: a gate TV that plays a check-in design says what its normal 
     list.screens.GATE44 = { name: 'Gate 4', airport: 'YQM', board: 'checkin', gate: '', design: 'desk-look', before: { board: 'gids', gate: '4', choices } };
     kv.m.set('studio:index:YQM', JSON.stringify(index)); kv.m.set('screens', JSON.stringify(list));
   });
-  ui.click('choices-GATE44');
+  ui.click('change-GATE44');
   await ui.until(() => ui.has('design-of-GATE44'), 'the Design choice');
   assert.deepEqual(ui.options('design-of-GATE44'), [['', 'Board of the airport (Gate 4)'], ['desk-look', 'Desk (version 3)']]);
-  assert.match(ui.text('choices-area-GATE44'), /Board of the airport puts back what this TV showed before the design\./);
   ui.pick('design-of-GATE44', '');
-  ui.click('save-choices-GATE44');
-  await ui.line('choices-GATE44', /^Saved/);
+  ui.click('save-screen');
+  await ui.line('screens', /^Saved/);
   const line = ui.screen('GATE44');
   assert.deepEqual([line.board, line.gate, line.choices, line.design, line.before], ['gids', '4', choices, undefined, undefined]);
 });
