@@ -290,7 +290,7 @@ test('the days of a video: the first and the last are in, over the new year too,
   assert.match(board.dayIn('', at), /^\d\d-\d\d$/, 'no zone known: the day of this computer');
   // the Studio says the days as people say them, and keeps a day in its month
   const Studio = require('../fids-current/js/studio-board.js');
-  assert.equal(Studio.daysLine(xmas), 'Shows only from Dec 1 to Dec 26.'); assert.equal(Studio.daysLine(wrap), 'Shows only from Dec 20 to Jan 2.'); assert.equal(Studio.daysLine(undefined), 'Shows every day.');
+  assert.equal(Studio.daysLine(xmas), 'Shows every year from Dec 1 to Dec 26.'); assert.equal(Studio.daysLine(wrap), 'Shows every year from Dec 20 to Jan 2.'); assert.equal(Studio.daysLine(undefined), 'Shows every day.');
   assert.deepEqual([Studio.dayMoved('01-31', 2, 0), Studio.dayMoved('03-31', 4, 0), Studio.dayMoved('12-20', 0, 5), Studio.dayMoved('02-10', 0, 29)], ['02-29', '04-30', '12-05', '02-29']);
   const start = Studio.firstDays(new Date(2026, 11, 21, 12).getTime()); assert.deepEqual(start, { from: '12-21', to: '01-03' }, 'today and the 13 days after it');
   for (const d of [start.from, start.to]) assert.ok(board.check('fids', design('fids', { ...VIDEO, floorWhen: start })).design, d);

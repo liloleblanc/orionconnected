@@ -88,7 +88,8 @@
   // Phones have their own cards: a design is for TVs.
   function small() {
     var w = root.innerWidth || (HTML && HTML.clientWidth) || 0;
-    return !!w && w < (FAMILY === 'fids' ? 800 : 700);
+    // v24286 — nor up to the phone width of the page (fids.html: 800px, its phone list)
+    return !!w && (w < (FAMILY === 'fids' ? 800 : 700) || w <= (+root.ocPhoneMaxW || 0));
   }
   function live(norm) {
     if (!D || small()) return false;

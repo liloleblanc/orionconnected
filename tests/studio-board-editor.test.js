@@ -564,7 +564,7 @@ test('the editor of the real boards, in a browser', { timeout: 600000 * PACE }, 
       ['floorWhen', async () => { assert.match((await s.state()).panel, /Shows every day/); await s.press('Only some days'); }, (d) => assert.deepEqual(d.changes.floorWhen, Board.firstDays(Date.now()))],
       ['floorWhen', async () => {
         for (const [what, value] of [['fromMonth', '12'], ['fromDay', '20'], ['toMonth', '1'], ['toDay', '2']]) { await s.pick(what, value); await s.answered(); }
-        assert.match((await s.state()).panel, /Shows only from Dec 20 to Jan 2\./);
+        assert.match((await s.state()).panel, /Shows every year from Dec 20 to Jan 2\./);
       }, { from: '12-20', to: '01-02' }],
       ['tickerMessages', async () => { await s.part('Message bar'); await s.press('Have a pleasant journey'); await s.press('Welcome to the city'); }, ['welcome-city', 'pleasant-journey']],
       ['dayNight', async () => { await s.part('Night look'); await s.press('Other colours'); await s.press('Light'); await s.pick('nightStart', '20:30'); }, { enabled: true, day: '', night: 'mist', dayStart: '07:00', nightStart: '20:30' }],

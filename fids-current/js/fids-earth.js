@@ -156,7 +156,7 @@
   var BLOB_BUDGET = 8e6;            // compressed pictures kept at hand, bytes
   var RETRY_MS = 600000;            // a floor with no picture is tried again after this
   var WAIT_MS = 60000;              // a planet not up by then: the old backdrop meanwhile
-  var PLACES_URL = '/js/earth-places.js?v=24285';   // every other place's position and zone (loadPlaces)
+  var PLACES_URL = '/js/earth-places.js?v=24286';   // every other place's position and zone (loadPlaces)
   var PLACES_WAIT_MS = 6000;        // the most a floor waits for them before it is drawn without
   var HALO = '#020a1c';
 
@@ -2408,8 +2408,11 @@
   // rotation, never one page), a strip for the next flight still to come;
   // the key names the view, so two pages, or two sets of places, that frame
   // the planet alike share one lit floor.
+  // v24286 — a page too narrow for a planet: under 800px, or the phone list
+  // of the page (fids.html sets window.ocPhoneMaxW to 800; a turned TV sets 0)
+  function narrowPage(pageW) { return pageW < MIN_PAGE_W || pageW <= (+root.ocPhoneMaxW || 0); }
   function planFor(w, h, shows, pageW) {
-    var md = (!shows || pageW < MIN_PAGE_W) ? 'none' : modeFor(w, h, !!here);
+    var md = (!shows || narrowPage(pageW)) ? 'none' : modeFor(w, h, !!here);
     if (md === 'none') return { md: md, key: 'none', view: null };
     var dir = P.dir, sig, mk, view;
     if (Object.keys(viewMemo).length > 64) viewMemo = {};
@@ -2531,7 +2534,7 @@
       var pageW = root.innerWidth || w;
       // no planet is coming (a screen too narrow for one), or none has come in
       // WAIT_MS: the old backdrop, as before, until one is up
-      if (!painted && (pageW < MIN_PAGE_W || now - bornAt > WAIT_MS)) endWait();
+      if (!painted && (narrowPage(pageW) || now - bornAt > WAIT_MS)) endWait();
       bare = !tableShown;
       // A NEW SIZE (a page with more rows or fewer, the other direction, the
       // board settling its rows) is acted on once it has held SETTLE_MS, so
@@ -2547,7 +2550,7 @@
       // sliver under the last row is the board's plain ground, never a strip
       // of the old picture (unless the pictures failed: then, until the
       // retry, the old backdrop stays, as it does for a floor that failed)
-      if (md === 'none' && !painted && shows && here && pageW >= MIN_PAGE_W && W >= MIN_W && H < MIN_ANY && Date.now() >= retryAt) setPainted(true);
+      if (md === 'none' && !painted && shows && here && !narrowPage(pageW) && W >= MIN_W && H < MIN_ANY && Date.now() >= retryAt) setPainted(true);
       var at = nowFor(apTz(AP0)), key = plan.key;
       var lsig = layoutSig();
       if (key !== curKey) { curKey = key; LSIG = lsig; select(key, md, plan.view); refreshWords(); return; }

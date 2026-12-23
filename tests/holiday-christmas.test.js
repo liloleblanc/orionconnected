@@ -257,7 +257,8 @@ function page(width = 1920, slotSel) {
     createElement: () => el('', [0, 0, 0, 0])
   };
   const getComputedStyle = (e, pseudo) => (pseudo === '::after' && e._after) || { position: 'static', top: 'auto' };
-  const run = new Function('document', 'getComputedStyle', fn('_tgEdges') + fn('_xsPanel') + fn('_xsRibbon')
+  // v24286 — _ocPhonePage: no layer over the phone list of fids.html (no window here: never a phone)
+  const run = new Function('document', 'getComputedStyle', fn('_ocPhonePage') + fn('_tgEdges') + fn('_xsPanel') + fn('_xsRibbon')
     + CORE.slice(CORE.indexOf('var _XMAS_LAYERS = ['), CORE.indexOf('];', CORE.indexOf('var _XMAS_LAYERS = [')) + 2)
     + fn('_fidsXmasLayers') + 'return _fidsXmasLayers;')(document, getComputedStyle);
   return { run, body, banner, band, bags, bin };

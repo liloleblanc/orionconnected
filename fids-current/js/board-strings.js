@@ -2512,7 +2512,9 @@
       var id = q.get('design') || '';
       if (!iata || !/^[A-Za-z0-9_-]{3,64}$/.test(id) || q.get('studio') === '1') return '';
       var m = /(gids|bids)(\.html)?$/.exec(String(location.pathname || '')), family = m ? m[1] : 'fids';
-      if ((window.innerWidth || document.documentElement.clientWidth) < (family === 'fids' ? 800 : 700)) return '';
+      var dw = window.innerWidth || document.documentElement.clientWidth;
+      // v24286 — and up to the phone width of the page (fids.html: 800px, its phone list)
+      if (dw < (family === 'fids' ? 800 : 700) || dw <= (+window.ocPhoneMaxW || 0)) return '';
       var d = (JSON.parse(localStorage.getItem('oc_board_design:' + iata + ':' + id) || 'null') || {}).document;
       var l = d && d.base === 'board' && d.family === family && d.changes && d.changes.langs;
       return Array.isArray(l) ? l.join(',') : '';
