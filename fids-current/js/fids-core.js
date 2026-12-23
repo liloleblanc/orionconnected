@@ -31016,7 +31016,7 @@ function _fidsHolidayLayers() {
       var tR = _tgEdges(fb, '#hdrBoard > *, .fids-board-label > *, .fids-board-icon', fr, 'right');
       var pL = _tgEdges(fb, '#fidsAirportPill', fr, 'left'), pR = _tgEdges(fb, '#fidsAirportPill', fr, 'right');
       var cL = _tgEdges(fb, '#clock, #clockDate > *, .fids-banner-time', fr, 'left');
-      if (fr.width < 700 || H < 48 || tR == null || cL == null) { fall.forEach(function (e) { if (e) e.style.display = 'none'; }); }
+      if (fr.width < 700 || _ocPhonePage() || H < 48 || tR == null || cL == null) { fall.forEach(function (e) { if (e) e.style.display = 'none'; }); }
       else {
         if (pL == null || pR == null) { pL = pR = fr.width / 2; }
         var A0 = tR + pad, A1 = pL - pad, B0 = pR + pad, B1 = cL - pad;
@@ -31130,7 +31130,7 @@ function _fidsXmasLayers() {
       var tR = _tgEdges(fb, '#hdrBoard > *, .fids-board-label > *, .fids-board-icon', fr, 'right');
       var pL = _tgEdges(fb, '#fidsAirportPill', fr, 'left'), pR = _tgEdges(fb, '#fidsAirportPill', fr, 'right');
       var cL = _tgEdges(fb, '#clock, #clockDate > *, .fids-banner-time', fr, 'left');
-      if (fr.width < 700 || H < 48 || tR == null || cL == null) {
+      if (fr.width < 700 || _ocPhonePage() || H < 48 || tR == null || cL == null) {
         fa.style.display = 'none'; if (fbx) fbx.style.display = 'none';
       } else {
         if (pL == null || pR == null) { pL = pR = fr.width / 2; }
@@ -31768,7 +31768,7 @@ function _fidsNewYearLayers() {
       var pL = _tgEdges(fb, '#fidsAirportPill', fr, 'left'), pR = _tgEdges(fb, '#fidsAirportPill', fr, 'right');
       var cL = _tgEdges(fb, '#clock, #clockDate > *, .fids-banner-time', fr, 'left');
       var plan = null;
-      if (fr.width >= 700 && H >= 48 && tR != null && cL != null) {
+      if (fr.width >= 700 && !_ocPhonePage() && H >= 48 && tR != null && cL != null) {
         if (pL == null || pR == null) { pL = pR = fr.width / 2; }
         var hd = _nyHold('dep', fr.width, H, [[tR + pad, pL - pad], [pR + pad, cL - pad]], H - rh, st);
         plan = _nyPlan('dep', hd.g, 0, hd.y1, ya, yb);
@@ -42724,7 +42724,7 @@ try { if (typeof window !== 'undefined') { window._gateLbl = _gateLbl; window._G
 
 // On-screen BUILD TAG (bottom-left, faint) — ends the 'which build am I
 // looking at' guessing during preview reviews. Bump with the cache token.
-var FIDS_BUILD_TAG = 'v24285';
+var FIDS_BUILD_TAG = 'v24286';
 // v23333 — THE SECOND STREAM MOVES TO THE AIRPORT TOUR. The stream box loads
 // rotate.html?ap=MIA&stream=2 once and keeps that page for weeks; only the
 // boards inside it reload on a build-tag change (this line). Miami has had
@@ -53296,7 +53296,16 @@ function renderChangesFeed() {
 // wall board's "+1" for a later day, and nothing cut.
 var _M_PHONE_ROWS = 80;
 function _fidsPhoneList() {
+  // v24286 — never on a turned TV (fids-rot90/270): its innerWidth is the short
+  // side, but the stylesheets lay out the wall board, so the flip runs there
+  try { if (/\bfids-rot(90|270)\b/.test(document.documentElement.className)) return false; } catch (e) {}
   try { return (window.innerWidth || 0) > 0 && window.innerWidth <= 800; } catch (e) { return false; }
+}
+// v24286 — THE PHONE WIDTH OF THE PAGE. fids.html sets window.ocPhoneMaxW to
+// 800 (its phone list); a page that does not set it is no phone here, and
+// keeps its own tests (700px on the gate and belt screens).
+function _ocPhonePage() {
+  try { var m = +window.ocPhoneMaxW || 0, w = window.innerWidth || 0; return m > 0 && w > 0 && w <= m; } catch (e) { return false; }
 }
 function fidsMobileTab(m) {
   if (m !== 'dep' && m !== 'arr') return;
@@ -71740,7 +71749,8 @@ window.ALLIANCE_SIZE_OVERRIDE_V21864 = {
   try {
     var mq = window.matchMedia('(min-width: 701px)');
     function pin() {
-      if (!mq.matches) return;
+      // v24286 — not the phone list of fids.html (to 800px): it scrolls
+      if (!mq.matches || _ocPhonePage()) return;
       var se = document.scrollingElement || document.documentElement;
       if (se.scrollTop) se.scrollTop = 0;
       if (window.scrollX || window.scrollY) window.scrollTo(0, 0);

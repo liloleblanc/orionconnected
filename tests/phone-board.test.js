@@ -255,3 +255,95 @@ test('in the dark every status of the phone list has colours of its own', () => 
   assert.ok(light.size >= 12, 'the statuses are read: ' + light.size);
   assert.deepEqual([...light].filter((c) => !dark.has(c)), []);
 });
+
+// v24286 — from 701px the wall board comes in (display-overrides.css,
+// flight-display.css, menu.css and their scripts), while the card list runs to
+// 800px (fids.css). A tablet held upright (744 or 768px) got a white clock on
+// the white header, the date over the logo, the holiday band over all of it,
+// no red strip in the Acadian season, the visitor bar. phone.css holds each of
+// those at its 700px value, and the scripts take the same 800px from
+// window.ocPhoneMaxW, which fids.html sets before any of them runs.
+test('701 to 800px: the phone list stays the phone list, over every look', () => {
+  const FIDSCSS = rd('fids-current/css/fids.css');
+  const OVR = rd('fids-current/css/display-overrides.css');
+  assert.match(FIDSCSS, /@media \(max-width: 800px\) \{\n  \/\* Hide desktop table \*\/\n  \.content-area \{ display: none !important; \}\n  \/\* Show mobile cards \*\/\n  #mobileView \{ display: flex !important; \}/, 'the card list runs to 800px');
+  const at = CSS.indexOf('@media (min-width: 701px) and (max-width: 800px) {');
+  assert.ok(at > 0, 'the 701 to 800px block');
+  let d = 0, end = -1;
+  for (let i = CSS.indexOf('{', at); i < CSS.length; i++) { if (CSS[i] === '{') d++; else if (CSS[i] === '}' && --d === 0) { end = i; break; } }
+  const block = CSS.slice(at, end + 1).replace(/\/\*[\s\S]*?\*\//g, '');
+  const ids = (sel) => (sel.match(/:not\(#_\)/g) || []).length + (sel.match(/#[A-Za-z]/g) || []).length;
+  const rules = block.slice(block.indexOf('{') + 1).split('}').map((r) => r.slice(0, r.lastIndexOf('{'))).filter((r) => r.trim());
+  const sels = rules.join(',').split(/,(?![^(]*\))/).map((x) => x.trim()).filter(Boolean);
+  assert.ok(sels.length >= 30, sels.length + ' selectors');
+  // the strongest rule of the wall board over the header (the holiday band), and every header selector here beats it
+  const holiday = [...OVR.matchAll(/html body\[data-fids-holiday="(?:new-year|christmas-snow|thanksgiving-ca)"\][^{,]*/g)].map((m) => ids(m[0]));
+  assert.ok(holiday.length >= 6);
+  const strong = sels.filter((x) => /fids-banner|#mbarHotzone|^html(?::not\(#_\))+$/.test(x) || /^html:not\(\.fids-signed-in\)/.test(x));
+  assert.ok(strong.length >= 25, strong.length);
+  for (const x of strong) assert.ok(ids(x) >= 30 && ids(x) > Math.max(...holiday), x.slice(-70) + ': ' + ids(x) + ' ids, the holiday band has ' + Math.max(...holiday));
+  // the rules that keep the selectors of their 700px source, on purpose
+  for (const x of sels.filter((y) => !strong.includes(y))) assert.match(x, /^\.ctrl\b|#fidsFeedNotice \.ffn-half$|#panelEmpty\.fids-feed-down \.ffn-half$/, x);
+  const N30 = ':not\\(#_\\)'.repeat(30);
+  for (const rule of [
+    /\.fids-banner \{ border-radius: 0 !important; background: var\(--ph-head\) !important; background-image: none !important; \}/,
+    /\.fids-banner::after \{ display: none !important; \}/,
+    /\.fids-banner #clockDate \{ display: none !important; \}/,
+    /\.fids-banner \.fids-banner-time-block \{ justify-content: normal !important; border-radius: 0 !important; z-index: 2 !important; \}/,
+    // the clock: the wall board paints it white with -webkit-text-fill-color
+    /\.fids-banner :is\(\.fids-banner-time-block, \.fids-banner-time-block \*, \.fids-banner-time, \.fids-banner-date, \.fids-banner-time-text\) \{ -webkit-text-fill-color: currentColor !important; \}/,
+    new RegExp('html body\\[data-fids-banner="silk"\\]' + N30 + ' \\.fids-banner :is\\(\\.fids-banner-time-block, \\.fids-banner-time-block \\*, \\.fids-banner-time, \\.fids-banner-date, \\.fids-banner-time-text\\) \\{ -webkit-text-fill-color: #14213a !important; \\}'),
+    /\.fids-banner \.fids-airport-pill :is\(\.fids-airport-iata, \.fids-airport-name\) \{ -webkit-text-fill-color: currentColor !important; \}/,
+    /#hdrBoard \{ display: block !important; flex-direction: row !important;/,
+    /#hdrBoard > \.fbl-fr \{ display: inline !important; font-size: inherit !important; line-height: inherit !important;/,
+    /#hdrBoard > \.fbl-fr::before \{ content: ' \\00b7 ' !important;/,
+    /\.fids-banner \.fids-board-icon::before \{ content: '' !important; display: block !important; \}/,
+    new RegExp('html body\\.fids-acadian' + N30 + ' \\.fids-banner \\.fids-banner-board \\{ background: #D21034 !important; \\}'),
+    new RegExp('html body\\[data-fids-holiday="thanksgiving-ca"\\]' + N30 + ' \\.fids-banner \\.fids-board-icon \\{ width: 24px !important; height: 24px !important; \\}'),
+    /html:not\(\.fids-signed-in\) body(?::not\(#_\)){30} #mbarHotzone \{ display: none !important;/,
+    /html(?::not\(#_\)){30} \{ overflow-y: auto !important; \}/
+  ]) assert.match(block, rule);
+  // the colours held are the ones the 700px page draws
+  assert.match(OVR, /body\[data-fids-banner="silk"\](?::not\(#_\))+ \.fids-banner-time-block \*,[\s\S]{0,1500}?color: #14213a !important;\n  -webkit-text-fill-color: #14213a !important;/, 'the silk ink of v23215');
+  assert.match(OVR, /body\.fids-acadian \.fids-banner-board \{\n  background: #D21034 !important;\n\}/, 'the Acadian red strip');
+  // every holiday layer the wall board puts in the band is hidden here
+  const layers = new Set([...OVR.matchAll(/#fidsBanner > (?:div)?\.((?:xs|ny|tg)-[a-z-]+)/g)].map((m) => m[1]));
+  assert.ok(layers.size >= 9, [...layers].join(' '));
+  for (const l of layers) assert.ok(block.includes('.fids-banner > .' + l + ',') || block.includes('.fids-banner > .' + l + ' {'), 'hidden: ' + l);
+});
+
+test('the scripts take the 800px of the phone list from the page, and only fids.html sets it', () => {
+  const head = HTML.slice(0, HTML.indexOf('</head>'));
+  const set = head.indexOf('<script>window.ocPhoneMaxW = 800;</script>');
+  assert.ok(set > 0, 'fids.html sets its phone width in its head');
+  assert.ok(set < head.indexOf('js/board-strings.js'), 'before board-strings.js reads it');
+  for (const page of ['gids.html', 'bids.html', 'traffic.html', 'app.html', 'menu.html', 'index.html']) {
+    assert.doesNotMatch(rd('fids-current/' + page), /ocPhoneMaxW/, page + ' keeps its own widths');
+  }
+  const BS = rd('fids-current/js/board-strings.js');
+  assert.match(BS, /if \(dw < \(family === 'fids' \? 800 : 700\) \|\| dw <= \(\+window\.ocPhoneMaxW \|\| 0\)\) return '';/, 'a saved design: not on the phone list');
+  // the languages are not the layout: a tablet keeps the board pair it showed (one language under 700px only)
+  assert.match(BS, /phone = \(window\.innerWidth \|\| document\.documentElement\.clientWidth\) < 700;\n\s+if \(phone\) \{/, 'the boot languages: one language under 700px, as before');
+  assert.match(CORE, /function _ocPhonePage\(\) \{\n  try \{ var m = \+window\.ocPhoneMaxW \|\| 0, w = window\.innerWidth \|\| 0; return m > 0 && w > 0 && w <= m; \} catch \(e\) \{ return false; \}\n\}/);
+  assert.match(CORE, /phone: \(window\.innerWidth \|\| document\.documentElement\.clientWidth\) < 700, phoneSaved/, 'the board languages: as before');
+  assert.match(CORE, /var _isMobile = \(window\.innerWidth \|\| document\.documentElement\.clientWidth\) < 700;\n\s+if \(!_isMobile\) return;/, 'the language lock: under 700px, as before');
+  assert.match(CORE, /if \(!mq\.matches \|\| _ocPhonePage\(\)\) return;/, 'the kiosk scroll pin leaves the phone list alone');
+  assert.equal((CORE.match(/fr\.width < 700 \|\| _ocPhonePage\(\) \|\| H < 48/g) || []).length, 2, 'no fall leaves, no snow over the phone list');
+  assert.match(CORE, /fr\.width >= 700 && !_ocPhonePage\(\) && H >= 48/, 'no New Year art over it');
+  assert.match(rd('fids-current/js/board-design.js'), /return !!w && \(w < \(FAMILY === 'fids' \? 800 : 700\) \|\| w <= \(\+root\.ocPhoneMaxW \|\| 0\)\);/);
+  assert.match(rd('fids-current/js/remembrance.js'), /if \(!look \|\| window\.innerWidth < 800 \|\| window\.innerWidth <= \(\+window\.ocPhoneMaxW \|\| 0\)\) \{ clear\(\); return; \}/);
+  assert.match(rd('fids-current/js/menubar.js'), /var WIDE_PX = Math\.max\(700, \+window\.ocPhoneMaxW \|\| 0\);/);
+  assert.match(rd('fids-current/js/fids-earth.js'), /function narrowPage\(pageW\) \{ return pageW < MIN_PAGE_W \|\| pageW <= \(\+root\.ocPhoneMaxW \|\| 0\); \}/, 'no planet under the phone list');
+  // a turned TV is a wall board: its short side (720, 768, 800px) is never the phone list
+  const rotAt = head.indexOf("Object.defineProperty(window, 'innerHeight', { get: function () { return w0; } });");
+  assert.ok(rotAt > set, 'the turned TV script runs after the phone width is set');
+  assert.match(head.slice(rotAt, rotAt + 600), /\} catch \(e2\) \{\}\n(?:\s*\/\/[^\n]*\n)+\s*window\.ocPhoneMaxW = 0;/, 'and sets it back to none');
+  assert.match(CORE, /function _fidsPhoneList\(\) \{\n(?:\s*\/\/[^\n]*\n)+\s*try \{ if \(\/\\bfids-rot\(90\|270\)\\b\/\.test\(document\.documentElement\.className\)\) return false; \} catch \(e\) \{\}/, 'nor the phone list test of fids-core');
+  assert.match(head, /window\.innerHeight > window\.innerWidth && window\.innerWidth > 800\)\) \{\n\s+de\.classList\.add\('fids-portrait'\);/, 'no portrait kiosk class on the phone list');
+  assert.match(head, /get\('floor'\) !== 'classic' && \(window\.innerWidth \|\| 0\) >= 800 && \(window\.innerWidth \|\| 0\) > \(\+window\.ocPhoneMaxW \|\| 0\)\) \{/, 'no planet wait on the phone list');
+  // the one test, run: 800 is the phone list on fids.html, and a page without the setting is no phone here
+  const fn = CORE.slice(CORE.indexOf('function _ocPhonePage()'), CORE.indexOf('\n}\n', CORE.indexOf('function _ocPhonePage()')) + 2);
+  const run = (w, m) => new Function('window', fn + '\nreturn _ocPhonePage();')({ innerWidth: w, ocPhoneMaxW: m });
+  assert.deepEqual([390, 700, 744, 768, 800, 801, 1680].map((w) => run(w, 800)), [true, true, true, true, true, false, false]);
+  assert.deepEqual([390, 700, 768].map((w) => run(w, undefined)), [false, false, false]);
+});

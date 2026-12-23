@@ -77,7 +77,7 @@ test('the floor has its off switch and pauses with the board', () => {
   assert.match(MOD, /RETRY_MS = 600000/, 'a floor with no picture is tried again after 10 minutes');
   // a busy board whose rows leave under 28 px shows its plain ground, never a
   // sliver of the old picture; but not while a failed floor waits to retry
-  assert.match(MOD, /if \(md === 'none' && !painted && shows && here && pageW >= MIN_PAGE_W && W >= MIN_W && H < MIN_ANY && Date\.now\(\) >= retryAt\) setPainted\(true\);/);
+  assert.match(MOD, /if \(md === 'none' && !painted && shows && here && !narrowPage\(pageW\) && W >= MIN_W && H < MIN_ANY && Date\.now\(\) >= retryAt\) setPainted\(true\);/);
   assert.match(MOD, /'aria-hidden', 'true'/);
   // it never writes to the rows
   assert.doesNotMatch(code(MOD), /fidsTable[^;\n]*\.(innerHTML|textContent|style|classList|setAttribute)/);
@@ -287,14 +287,15 @@ test('a board just opened shows its plain ground until the planet is up, never t
   assert.ok(at > 0, 'fids.html stamps the wait in its head, before the first frame');
   const stamp = head.slice(head.lastIndexOf('<script>', at), head.indexOf('</script>', at));
   assert.match(stamp, /get\('floor'\) !== 'classic'/, '?floor=classic is never stamped');
-  assert.match(stamp, /window\.innerWidth \|\| 0\) >= 800/, 'nor a screen too narrow for a planet (MIN_PAGE_W)');
+  assert.match(stamp, /\(window\.innerWidth \|\| 0\) >= 800 && \(window\.innerWidth \|\| 0\) > \(\+window\.ocPhoneMaxW \|\| 0\)\) \{/, 'nor a screen too narrow for a planet (MIN_PAGE_W), nor the phone list of the page (to 800px)');
   assert.match(stamp, /if \(!window\.__ocFloor\) document\.documentElement\.removeAttribute\('data-fids-floor-wait'\); \}, 30000\)/, 'a page whose module never runs loses it');
   assert.match(MOD, /var MIN_ANY = 28, MIN_ROUTES = 60, MIN_FULL = 150, MIN_W = 400, MIN_PAGE_W = 800;/, 'the same 800 px as the module');
+  assert.match(MOD, /function narrowPage\(pageW\) \{ return pageW < MIN_PAGE_W \|\| pageW <= \(\+root\.ocPhoneMaxW \|\| 0\); \}/, 'and the phone list of the page is no floor');
   // the module ends it either way: a planet up, or a floor torn down
   assert.match(MOD, /function setPainted\(on\) \{\s*painted = !!on;\s*if \(on\) HTML\.setAttribute\('data-fids-floor', 'earth'\); else HTML\.removeAttribute\('data-fids-floor'\);\s*endWait\(\);\s*\}/);
   assert.match(MOD, /function teardown\(\) \{ clearLayer\(\); curKey = ''; setPainted\(false\); \}/, 'a failure, an error or a classic airport brings the old backdrop back');
   assert.match(MOD, /if \(!wanted\(\)\) \{ if \(painted \|\| cur\) teardown\(\); endWait\(\); return; \}/, 'the airport chose Classic before any planet');
-  assert.match(MOD, /if \(!painted && \(pageW < MIN_PAGE_W \|\| now - bornAt > WAIT_MS\)\) endWait\(\);/, 'too narrow, or no planet in a minute');
+  assert.match(MOD, /if \(!painted && \(narrowPage\(pageW\) \|\| now - bornAt > WAIT_MS\)\) endWait\(\);/, 'too narrow, or no planet in a minute');
   assert.match(MOD, /var WAIT_MS = 60000;/);
   assert.match(MOD, /if \(!EARTH_FLOOR_ON\) \{ try \{ root\.document\.documentElement\.removeAttribute\('data-fids-floor-wait'\); \} catch \(e\) \{\} \}/, 'switched off: the old backdrop at once');
 });

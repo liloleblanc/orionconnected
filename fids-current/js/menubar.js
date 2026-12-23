@@ -38,7 +38,8 @@
   // v24200 — the one class of what a visitor may use, and the width over which
   // a visitor gets the bar (menu.css: 700 px)
   var VISITOR = 'mbar-visitor';
-  var WIDE_PX = 700;
+  // v24286 — or the phone width of the page (fids.html: 800px, its phone list)
+  var WIDE_PX = Math.max(700, +window.ocPhoneMaxW || 0);
   // v24226 — the settings page, linked first in the bar for staff
   var SETTINGS_PAGE = 'https://settings.orionconnected.com/';
   // v24266 — a link to the settings page opens it on the airport of this board,

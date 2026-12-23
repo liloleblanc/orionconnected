@@ -237,7 +237,7 @@
   const MONTH_DAYS = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
   function two(n) { return (n < 10 ? '0' : '') + n; }
   function dayName(day) { const at = String(day || '').split('-').map(Number); return MONTHS[at[0] - 1] + ' ' + at[1]; }
-  function daysLine(when) { return when ? 'Shows only from ' + dayName(when.from) + ' to ' + dayName(when.to) + '.' : 'Shows every day.'; }
+  function daysLine(when) { return when ? 'Shows every year from ' + dayName(when.from) + ' to ' + dayName(when.to) + '.' : 'Shows every day.'; }
   // the days a person starts from: today and the 13 after it
   function firstDays(now) {
     const day = function (d) { return two(d.getMonth() + 1) + '-' + two(d.getDate()); };

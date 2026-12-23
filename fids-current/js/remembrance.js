@@ -609,8 +609,9 @@
       if (look && cur !== look) document.body.dataset.fidsHoliday = look;
       else if (!look && LOOKS[cur]) delete document.body.dataset.fidsHoliday;
     } catch (eH) {}
-    // a screen narrower than 800px (a phone) keeps its own layout
-    if (!look || window.innerWidth < 800) { clear(); return; }
+    // a screen narrower than 800px (a phone) keeps its own layout; v24286: and
+    // up to the phone width of the page (fids.html: 800px, its phone list)
+    if (!look || window.innerWidth < 800 || window.innerWidth <= (+window.ocPhoneMaxW || 0)) { clear(); return; }
     var loader = document.getElementById('fidsLoader');
     var tz = tzOf(ap), w = wall(t, tz);
     if (!w) { clear(); return; }
