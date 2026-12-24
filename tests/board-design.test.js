@@ -143,14 +143,16 @@ const NIGHT = { enabled: true, day: 'mist', night: 'custom', dayStart: '07:00', 
 const GOOD = {
   fids: {
     langs: ['fr', 'es'], font: 'cabinet-bold', theme: 'mist', customColors: COLOURS, rowSize: 'large', band: '#14665a', logo: { url: R2 + '/media-library/mark.svg', size: 'large' },
-    floor: 'pictures', floorPics: ['sea', 'hills'], hideWeather: true, tickerMessages: ['de-icing'], dayNight: NIGHT, foot: 'large'
+    floor: 'pictures', floorPics: ['sea', 'hills'], hideWeather: true, hideGate: true, hideDate: true, tickerMessages: ['de-icing'], dayNight: NIGHT, foot: 'large', corners: 'square'
   },
-  gids: { langs: ['ja'], font: 'cabinet-bold', blocks: { aircraft: true, media: true, map: false, order: ['media', 'aircraft', 'map'] }, bg: { mode: 'custom', pics: ['hills'] } },
-  bids: { langs: ['en', 'fr'], font: 'cabinet-bold', customColors: { ...COLOURS, hdr: '#0a5c4a' }, foot: 'small' }
+  gids: { langs: ['ja'], font: 'cabinet-bold', blocks: { aircraft: true, media: true, map: false, order: ['media', 'aircraft', 'map'] }, hideClock: true, bg: { mode: 'custom', pics: ['hills'] } },
+  bids: { langs: ['en', 'fr'], font: 'cabinet-bold', customColors: { ...COLOURS, hdr: '#0a5c4a' }, foot: 'small', corners: 'square' }
 };
 // the video at the bottom of the flight list, and its days (over the new year):
 // with the pictures it cannot be, so it is tried on its own
 const VIDEO = { floor: 'video', floorVideo: 'clip', floorWhen: { from: '12-20', to: '01-02' } };
+// the message bar left out: with messages for it, it cannot be, so it is tried on its own too
+const QUIET = { hideTicker: true };
 const ADDED = {
   fids: [{ id: 'sky', type: 'box', place: 'left', span: 2, props: { fill: '#102a43' } }, text({ color: '#ffffff', align: 'left' }, { span: 2 }), { id: 'now', type: 'clock', place: 'right', span: 1, props: { showDate: false } }, { id: 'off', type: 'text', enabled: false, place: 'left', span: 3, props: { text: nine('Later') } }],
   gids: [{ id: 'pic', type: 'image', place: 'card', props: { src: R2 + '/media-library/sea.jpg', fit: 'cover' } }, text({}, { place: 'card' })],
@@ -179,7 +181,7 @@ test('the server and the board have the same lists: kinds of board, changes, col
   assert.deepEqual(listOf(WORKER, 'STUDIO_CHANGE_SIZES'), listOf(BOARD, 'SIZES'));
   assert.deepEqual(listOf(WORKER, 'STUDIO_PLACES'), listOf(BOARD, 'PLACES'));
   // the lists here try every change there is
-  for (const f of ['fids', 'gids', 'bids']) assert.deepEqual([...new Set(Object.keys(GOOD[f]).concat(f === 'fids' ? Object.keys(VIDEO) : []))].sort(), Array.from(boardDesign().changes(f)).sort(), f);
+  for (const f of ['fids', 'gids', 'bids']) assert.deepEqual([...new Set(Object.keys(GOOD[f]).concat(f === 'fids' ? Object.keys(VIDEO).concat(Object.keys(QUIET)) : []))].sort(), Array.from(boardDesign().changes(f)).sort(), f);
 });
 
 for (const f of ['fids', 'gids', 'bids']) {
@@ -201,7 +203,10 @@ for (const f of ['fids', 'gids', 'bids']) {
     const pairs = { floor: ['floorPics'], floorPics: ['floor'], dayNight: ['customColors'] };
     for (const k of Object.keys(GOOD[f])) await keep(Object.fromEntries(Object.keys(GOOD[f]).filter((x) => x === k || (pairs[k] || []).includes(x)).map((x) => [x, GOOD[f][x]])));
     if (f === 'fids') { await keep({ floor: 'video', floorVideo: 'clip' }); await keep(VIDEO); const { floorPics, ...rest } = GOOD.fids; await keep({ ...rest, ...VIDEO }); }
+    if (f === 'fids') { await keep(QUIET); const { tickerMessages, ...rest } = GOOD.fids; await keep({ ...rest, ...QUIET }); }
     const d = await keep(GOOD[f], ADDED[f]);
+    // kept in the order of the list, as the Studio keeps them (the clock of a gate stands between its boxes and its background)
+    assert.deepEqual(Object.keys(d.changes), listOf(BOARD, 'KEYS')[f].filter((k) => k in d.changes), 'in the order of the list');
     assert.deepEqual(d.modules.map((m) => [m.id, m.type, m.enabled, m.order, m.place, m.span]), ADDED[f].map((m, i) => [m.id, m.type, m.enabled !== false, i, m.place, m.span || 1]));
     const kept = board.check(f, d).design.modules;
     assert.equal(kept.length, ADDED[f].filter((m) => m.enabled !== false).length, 'what is off is not drawn');
@@ -214,17 +219,18 @@ for (const f of ['fids', 'gids', 'bids']) {
   test(f + ': a change, a value or an added thing the board does not have is refused by the server and by the board', async () => {
     const w = await studio(), board = boardDesign();
     const own = f === 'bids' ? { ...COLOURS, hdr: '#0a5c4a' } : COLOURS;
-    const other = { fids: ['blocks', 'bg', 'wxIcons', 'rowPalette', 'css'], gids: ['rowSize', 'foot', 'customColors', 'logo', 'hideWeather'], bids: ['theme', 'rowSize', 'band', 'logo', 'dayNight'] }[f];
+    const other = { fids: ['blocks', 'bg', 'wxIcons', 'rowPalette', 'css', 'hideClock'], gids: ['rowSize', 'foot', 'customColors', 'logo', 'hideWeather', 'hideGate', 'corners'], bids: ['theme', 'rowSize', 'band', 'logo', 'dayNight', 'hideGate', 'hideClock'] }[f];
     const bad = [...other.map((k) => ({ [k]: GOOD.fids[k] || GOOD.gids[k] || 'x' })), { v: 2 }, { langs: ['en', 'fr', 'es'] }, { langs: ['nl'] }, { langs: ['en', 'en'] }, { font: 'comic sans' }];
-    if (f !== 'gids') bad.push({ customColors: { ...own, text: 'red' } }, { customColors: { ...own, text: undefined } }, { customColors: { ...own, extra: '#000000' } }, { customColors: { ...own, bg: '#000;}' } }, { foot: 'huge' });
+    if (f !== 'gids') bad.push({ customColors: { ...own, text: 'red' } }, { customColors: { ...own, text: undefined } }, { customColors: { ...own, extra: '#000000' } }, { customColors: { ...own, bg: '#000;}' } }, { foot: 'huge' }, { corners: 'oval' }, { corners: 'rounded' }, { corners: true });
     if (f === 'fids') bad.push({ theme: 'navy' }, { theme: 'custom' }, { rowSize: 3 }, { band: 'url(x)' }, { logo: { url: 'https://example.com/a.png' } }, { logo: { url: R2 + '/media-library/a.mp4' } }, { logo: { size: 'xxl' } }, { logo: { link: 1 } }, { floor: 'pictures' }, { floor: 'earth', floorPics: ['sea'] }, { floorPics: ['sea'] }, { hideWeather: 'yes' },
+      { hideGate: 'yes' }, { hideDate: 1 }, { hideTicker: 'true' }, { hideTicker: true, tickerMessages: ['de-icing'] }, { hideTicker: true, tickerMessages: [] },
       { dayNight: { ...NIGHT, enabled: false } }, { dayNight: { ...NIGHT } }, { dayNight: { ...NIGHT, night: 'mist', nightStart: '07:00' } }, { dayNight: { ...NIGHT, night: 'mist', dayStart: '7' } }, { dayNight: { ...NIGHT, night: 'mist', more: 1 } });
     // a video needs its video, and days go with a video only, each a day of the year
     const days = (from, to, more) => ({ ...VIDEO, floorWhen: { from, to, ...more } });
     if (f === 'fids') bad.push({ floor: 'video' }, { floorVideo: 'clip' }, { floor: 'earth', floorVideo: 'clip' }, { floor: 'pictures', floorPics: ['sea'], floorVideo: 'clip' }, { floor: 'video', floorVideo: '../clip' }, { floor: 'video', floorVideo: ['clip'] },
       { floor: 'pictures', floorPics: ['sea'], floorWhen: VIDEO.floorWhen }, { floorWhen: VIDEO.floorWhen }, days('13-01', '01-02'), days('12-20', '02-30'), days('00-10', '01-02'), days('12-1', '01-02'), days('12-20', '01-32'), days(1220, '01-02'),
       days('12-20', undefined), days('12-20', '01-02', { every: 'year' }), { ...VIDEO, floorWhen: ['12-20', '01-02'] }, { ...VIDEO, floorWhen: '12-20' });
-    if (f === 'gids') bad.push({ blocks: { aircraft: false } }, { blocks: { media: false } }, { blocks: { map: 'no' } }, { blocks: { order: ['map', 'map', 'media'] } }, { blocks: { clock: true } }, { bg: { mode: 'video' } }, { bg: { mode: 'custom', pics: [] } }, { bg: { mode: 'custom' } });
+    if (f === 'gids') bad.push({ hideClock: 'no' }, { blocks: { aircraft: false } }, { blocks: { media: false } }, { blocks: { map: 'no' } }, { blocks: { order: ['map', 'map', 'media'] } }, { blocks: { clock: true } }, { bg: { mode: 'video' } }, { bg: { mode: 'custom', pics: [] } }, { bg: { mode: 'custom' } });
     for (const c of bad) {
       const r = await w.put(design(f, c));
       assert.equal(r.status, 400, f + ' ' + JSON.stringify(c)); assert.ok(r.json.error.length > 5, 'with the reason');
@@ -249,6 +255,30 @@ for (const f of ['fids', 'gids', 'bids']) {
     assert.equal((await w.put(design(f, {}, [text({ text: '<img src=x onerror=1>' }, { place })]))).status, 400, 'words are plain words');
   });
 }
+
+test('a piece shown and round corners, said all the same, are kept and read as the board as it is; the corners are the words of the check-in screens', async () => {
+  const w = await studio(), board = boardDesign();
+  const Schema = require('../fids-current/js/studio-schema.js');
+  for (const [f, changes] of [['fids', { corners: 'round' }], ['fids', { hideGate: false }], ['fids', { hideDate: false, hideTicker: false, tickerMessages: ['de-icing'] }], ['gids', { hideClock: false }], ['bids', { corners: 'round' }]]) {
+    const r = await w.put(design(f, changes));
+    assert.equal(r.status, 200, f + ' ' + JSON.stringify(changes) + ' ' + JSON.stringify(r.json));
+    assert.deepEqual(r.json.document.changes, { v: 1, ...changes });
+    const c = board.check(f, r.json.document);
+    assert.ok(c.design, 'the board reads it: ' + c.error);
+    assert.equal(JSON.stringify(c.design.changes), JSON.stringify(r.json.document.changes));
+  }
+  // one list of corners for the check-in screens, the boards and the server
+  assert.deepEqual(listOf(BOARD, 'CORNERS'), listOf(WORKER, 'STUDIO_CHECKIN_LOOK').corners);
+  assert.deepEqual(listOf(BOARD, 'CORNERS'), [...Schema.CHECKIN_LOOK.corners]);
+  // refused with the reason: the words of the check-in screens, and the bar
+  const oval = await w.put(design('bids', { corners: 'oval' }));
+  assert.equal(oval.status, 400); assert.match(oval.json.error, /corners can only be round or square/);
+  const quiet = await w.put(design('fids', { hideTicker: true, tickerMessages: ['de-icing'] }));
+  assert.equal(quiet.status, 400); assert.match(quiet.json.error, /message bar shown/);
+  assert.equal(board.check('fids', design('fids', { hideTicker: true, tickerMessages: ['de-icing'] })).error, 'tickerMessages');
+  assert.equal(board.check('fids', design('fids', { hideGate: 'yes' })).error, 'hideGate');
+  assert.equal(board.check('bids', design('bids', { corners: 'oval' })).error, 'corners');
+});
 
 test('a picture named by its id is one of the library, when the design is saved and again when it is published', async () => {
   const w = await studio(), doc = design('fids', { floor: 'pictures', floorPics: ['sea'] });

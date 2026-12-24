@@ -533,6 +533,8 @@ test('the editor of the real boards, in a browser', { timeout: 600000 * PACE }, 
     for (const key of keys) assert.equal(after[key], undefined, name + ': ' + key);
     assert.deepEqual(Object.keys(after), Object.keys(before).filter((key) => !keys.includes(key)), name + ' leaves the rest');
   };
+  // the switches of a page, by their words, and whether each is on
+  const switches = () => s.js(`[].map.call(document.querySelectorAll('#easyPanel [role="switch"]'),function(n){return [n.textContent.trim(),n.getAttribute('aria-checked')];})`);
   const choosePictures = async (names) => { await s.window('Pick your pictures'); await s.window(names[0]); for (const name of names) await s.press(name, 'dialog[open]'); await s.press(names.length > 1 ? 'Use these ' + names.length : 'Use it', 'dialog[open]'); };
 
   await t.test('the flight list: every change has its control, is sent, kept, undone and redone', async () => {
@@ -553,7 +555,10 @@ test('the editor of the real boards, in a browser', { timeout: 600000 * PACE }, 
       ['band', () => s.colour('[data-colour="band"]', ['#222222', '#333366']), '#333366'],
       ['logo', async () => { await s.part('Airport logo'); assert.equal(await s.js(`document.querySelector('#easyPanel [data-act="logoSize"][aria-pressed="true"]').textContent.trim()`), 'Large', 'the size the board has'); await s.press('Medium'); }, { size: 'medium' }],
       ['logo', async () => { await s.press('Choose another logo'); await s.window('Mark'); await s.press('Mark', 'dialog[open]'); }, { url: R2 + 'mark.svg', size: 'medium' }],
-      ['hideWeather', async () => { await s.part('Weather'); await s.press('Leave it out'); }, true],
+      ['hideWeather', async () => { await s.part('Pieces'); assert.deepEqual(await switches(), [['Weather', 'true'], ['Gate', 'true'], ['Date', 'true'], ['Message bar', 'true']], 'all shown as usual'); await s.press('Weather'); }, true],
+      ['hideGate', async () => { assert.doesNotMatch((await s.state()).panel, /belt column/); await s.press('Gate'); assert.match((await s.state()).panel, /Arrivals keep the belt column\./); }, true],
+      ['hideDate', async () => { await s.press('Date'); assert.deepEqual(await switches(), [['Weather', 'false'], ['Gate', 'false'], ['Date', 'false'], ['Message bar', 'true']]); }, true],
+      ['corners', async () => { await s.part('Corners'); await s.press('Square'); }, 'square'],
       ['floor', async () => { await s.part('Under the flights'); await s.press('The city'); }, 'classic'],
       ['floorPics', async () => { await s.press('My pictures'); await choosePictures(['Sea', 'Hills']); }, (d) => assert.deepEqual([d.changes.floor, d.changes.floorPics], ['pictures', ['sea', 'hills']])],
       ['floorVideo', async () => {
@@ -567,6 +572,10 @@ test('the editor of the real boards, in a browser', { timeout: 600000 * PACE }, 
         assert.match((await s.state()).panel, /Shows every year from Dec 20 to Jan 2\./);
       }, { from: '12-20', to: '01-02' }],
       ['tickerMessages', async () => { await s.part('Message bar'); await s.press('Have a pleasant journey'); await s.press('Welcome to the city'); }, ['welcome-city', 'pleasant-journey']],
+      // the bar left out takes its messages with it; its page then leads back to the switch
+      ['hideTicker', async () => { await s.part('Pieces'); await s.press('Message bar'); assert.equal((await switches())[3].join(), 'Message bar,false'); }, (d) => assert.deepEqual([d.changes.hideTicker, d.changes.tickerMessages], [true, undefined], 'a bar left out runs no messages')],
+      ['hideTicker', async () => { await s.part('Message bar'); assert.match((await s.state()).panel, /The message bar is left out\./); await s.press('Pieces', '#easyPanel .board-list'); await s.press('Message bar'); }, undefined],
+      ['tickerMessages', async () => { await s.part('Message bar'); await s.press('Have a pleasant journey'); }, ['pleasant-journey']],
       ['dayNight', async () => { await s.part('Night look'); await s.press('Other colours'); await s.press('Light'); await s.pick('nightStart', '20:30'); }, { enabled: true, day: '', night: 'mist', dayStart: '07:00', nightStart: '20:30' }],
       ['foot', async () => { await s.press('← All parts'); await s.press('Clock'); await s.lit(3); await s.press('Middle', '.board-places'); await s.press('High'); }, 'large']
     ], tried);
@@ -579,7 +588,7 @@ test('the editor of the real boards, in a browser', { timeout: 600000 * PACE }, 
     for (let i = 0; i < 60 && (await s.state()).redo; i++) await s.js(`document.querySelector('#easyRedo').click()`);
     d = await s.now();
     assert.deepEqual([d.changes, d.modules], was[was.length - 1], 'all of it again');
-    for (const [name, keys] of [['Letters', ['font']], ['Languages', ['langs']], ['Size of the rows', ['rowSize']], ['Airport logo', ['logo']], ['Top band', ['band']], ['Weather', ['hideWeather']], ['Under the flights', ['floor', 'floorPics', 'floorVideo', 'floorWhen']], ['Message bar', ['tickerMessages']]]) await backToUsual(name, keys);
+    for (const [name, keys] of [['Letters', ['font']], ['Languages', ['langs']], ['Size of the rows', ['rowSize']], ['Airport logo', ['logo']], ['Top band', ['band']], ['Pieces', ['hideWeather', 'hideGate', 'hideDate', 'hideTicker']], ['Corners', ['corners']], ['Under the flights', ['floor', 'floorPics', 'floorVideo', 'floorWhen']], ['Message bar', ['tickerMessages']]]) await backToUsual(name, keys);
     // where "The usual" is one of the choices, it is the only way back
     for (const [name, key] of [['Night look', 'dayNight'], ['Colours', 'theme']]) {
       await s.part(name);
@@ -689,6 +698,7 @@ test('the editor of the real boards, in a browser', { timeout: 600000 * PACE }, 
     const was = await walk([
       ['blocks', async () => { await s.part('The boxes'); await s.press('Move Pictures and boarding to the left'); }, { aircraft: true, media: true, map: true, order: ['media', 'aircraft', 'map'] }],
       ['blocks', () => s.press('Leave it out'), { aircraft: true, media: true, map: false, order: ['media', 'aircraft', 'map'] }],
+      ['hideClock', async () => { await s.part('Pieces'); assert.deepEqual(await switches(), [['Clock and date', 'true']]); await s.press('Clock and date'); assert.deepEqual(await switches(), [['Clock and date', 'false']]); }, true],
       ['bg', async () => { await s.part('Gate with no flight'); await s.press('City photos'); }, { mode: 'photo' }],
       ['bg', () => s.press('Airline scenes'), { mode: 'airline' }],
       ['bg', async () => { await s.press('My pictures'); await choosePictures(['Hills']); }, { mode: 'custom', pics: ['hills'] }],
@@ -727,6 +737,7 @@ test('the editor of the real boards, in a browser', { timeout: 600000 * PACE }, 
       ['customColors', async () => { await s.press('My own colours'); await s.colour('[data-colour="part"][data-key="hdr"]', ['#222222']); }, (d) => { assert.equal(d.changes.customColors.hdr, '#222222'); assert.deepEqual(Object.keys(d.changes.customColors), Board.COLOUR_KEYS.bids); }],
       ['font', async () => { await s.part('Letters'); await s.press('Bricolage'); }, 'bricolage'],
       ['langs', async () => { await s.part('Languages'); await s.pick('lang1', 'fr'); }, ['fr', 'en']],
+      ['corners', async () => { await s.part('Corners'); await s.press('Square'); }, 'square'],
       ['foot', async () => { await s.press('← All parts'); await s.press('Colour box'); await s.lit(3); await s.press('Right', '.board-places'); await s.press('Low'); }, 'small']
     ], tried);
     assert.deepEqual([...tried].sort(), Board.KEYS.bids.slice().sort());

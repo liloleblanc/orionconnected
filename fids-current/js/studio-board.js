@@ -27,9 +27,9 @@
   // the keys of each board, in the order a design keeps them: two designs
   // that are the same read the same, so undo and "published already" are exact
   const KEYS = {
-    fids: ['langs', 'font', 'theme', 'customColors', 'rowSize', 'band', 'logo', 'floor', 'floorPics', 'floorVideo', 'floorWhen', 'hideWeather', 'tickerMessages', 'dayNight', 'foot'],
-    gids: ['langs', 'font', 'blocks', 'bg'],
-    bids: ['langs', 'font', 'customColors', 'foot']
+    fids: ['langs', 'font', 'theme', 'customColors', 'rowSize', 'band', 'logo', 'floor', 'floorPics', 'floorVideo', 'floorWhen', 'hideWeather', 'hideGate', 'hideDate', 'hideTicker', 'tickerMessages', 'dayNight', 'foot', 'corners'],
+    gids: ['langs', 'font', 'blocks', 'hideClock', 'bg'],
+    bids: ['langs', 'font', 'customColors', 'foot', 'corners']
   };
   const INSIDE = {
     customColors: ['bg', 'rowOdd', 'rowEven', 'text', 'hdr', 'hdrText'], logo: ['url', 'size'], dayNight: ['enabled', 'day', 'night', 'dayStart', 'nightStart'],
@@ -102,6 +102,8 @@
     if (key === 'theme' && value !== 'custom' && !(changes.dayNight && (changes.dayNight.day === 'custom' || changes.dayNight.night === 'custom'))) delete changes.customColors;
     if (key === 'floor' && value !== 'pictures') delete changes.floorPics;
     if (key === 'floor' && value !== 'video') { delete changes.floorVideo; delete changes.floorWhen; }
+    // a bar that is left out runs no messages (the board refuses the two together)
+    if (key === 'hideTicker' && value === true) delete changes.tickerMessages;
     doc.changes = tidyChanges(doc.family, changes);
     // the strip has a height of its own only while something is on it
     if (!(doc.modules || []).length) delete doc.changes.foot;
@@ -254,35 +256,35 @@
   const PARTS = {
     fids: {
       logo: { name: 'Airport logo', page: 'logo' }, band: { name: 'Top band', page: 'band' }, title: { name: 'Top band', page: 'band', as: 'band' }, clock: { name: 'Top band', page: 'band', as: 'band' },
-      columns: { name: 'Column titles', page: 'colours' }, rows: { name: 'Flights', page: 'rows' }, weather: { name: 'Weather', page: 'weather' }, messages: { name: 'Message bar', page: 'messages' },
+      columns: { name: 'Column titles', page: 'colours' }, rows: { name: 'Flights', page: 'rows' }, weather: { name: 'Weather', page: 'pieces' }, messages: { name: 'Message bar', page: 'messages' },
       airline: { as: 'rows' }, flight: { as: 'rows' }, destination: { as: 'rows' }, gate: { as: 'rows' }, time: { as: 'rows' }, status: { as: 'rows' }, bottom: { name: 'Under the flights', page: 'bottom' }
     },
     gids: {
       aircraft: { name: BOX_NAMES.aircraft, page: 'boxes' }, media: { name: BOX_NAMES.media, page: 'boxes' }, map: { name: BOX_NAMES.map, page: 'boxes' }, background: { name: 'Empty gate', page: 'empty' },
       logo: { name: 'Airline logo', line: 'It is the logo of the airline.' }, band: { name: 'Top band', line: 'It has the colours of the airline.' },
-      gate: { name: 'Gate number', line: 'Each TV shows its own gate.' }, clock: { name: 'Clock and date', line: 'They use the languages of the gate.', go: 'langs' },
+      gate: { name: 'Gate number', line: 'Each TV shows its own gate.' }, clock: { name: 'Clock and date', page: 'pieces' },
       later: { name: 'Later at this gate', line: 'The next flights at this gate.', go: 'langs' }, message: { name: 'Message', line: 'It changes by itself with the flight.' }
     },
     bids: {
       rows: { name: 'Flights', page: 'colours' }, columns: { name: 'Column titles', page: 'colours' }, empty: { name: 'Flights', page: 'colours' }, pager: { name: 'Later flights', page: 'colours' },
-      band: { name: 'Top band', line: 'It shows the city, the time and the weather.' }, belt: { name: 'Belt number', line: 'It comes with the flight.' }, map: { name: 'Map of the hall', line: 'This part cannot change.' }
+      band: { name: 'Top band', line: 'It shows the city, the time and the weather.' }, belt: { name: 'Belt number', line: 'It comes with the flight.' }, map: { name: 'Map of the hall', page: 'corners' }
     }
   };
   // the pages of the panel, in the order of its list
   const PAGES = {
-    fids: [['colours', 'Colours', 'rows'], ['letters', 'Letters', ''], ['langs', 'Languages', ''], ['rows', 'Size of the rows', 'rows'], ['band', 'Top band', 'band'], ['logo', 'Airport logo', 'logo'], ['weather', 'Weather', 'weather'], ['bottom', 'Under the flights', 'bottom'], ['messages', 'Message bar', 'messages'], ['night', 'Night look', '']],
-    gids: [['boxes', 'The boxes', ''], ['empty', 'Gate with no flight', ''], ['letters', 'Letters', ''], ['langs', 'Languages', '']],
-    bids: [['colours', 'Colours', 'rows'], ['letters', 'Letters', ''], ['langs', 'Languages', '']]
+    fids: [['colours', 'Colours', 'rows'], ['letters', 'Letters', ''], ['langs', 'Languages', ''], ['rows', 'Size of the rows', 'rows'], ['band', 'Top band', 'band'], ['logo', 'Airport logo', 'logo'], ['pieces', 'Pieces', ''], ['corners', 'Corners', ''], ['bottom', 'Under the flights', 'bottom'], ['messages', 'Message bar', 'messages'], ['night', 'Night look', '']],
+    gids: [['boxes', 'The boxes', ''], ['pieces', 'Pieces', ''], ['empty', 'Gate with no flight', ''], ['letters', 'Letters', ''], ['langs', 'Languages', '']],
+    bids: [['colours', 'Colours', 'rows'], ['letters', 'Letters', ''], ['langs', 'Languages', ''], ['corners', 'Corners', '']]
   };
   // the keys of a page: "Back to the usual" takes them out
   const PAGE_KEYS = {
-    colours: ['theme', 'customColors'], letters: ['font'], langs: ['langs'], rows: ['rowSize'], band: ['band'], logo: ['logo'], weather: ['hideWeather'], bottom: ['floor', 'floorPics', 'floorVideo', 'floorWhen'],
-    messages: ['tickerMessages'], night: ['dayNight'], boxes: ['blocks'], empty: ['bg']
+    colours: ['theme', 'customColors'], letters: ['font'], langs: ['langs'], rows: ['rowSize'], band: ['band'], logo: ['logo'], pieces: ['hideWeather', 'hideGate', 'hideDate', 'hideTicker', 'hideClock'], corners: ['corners'],
+    bottom: ['floor', 'floorPics', 'floorVideo', 'floorWhen'], messages: ['tickerMessages'], night: ['dayNight'], boxes: ['blocks'], empty: ['bg']
   };
   // what a refused design had wrong (board-design.js check), in words
   const REASONS = {
     langs: 'languages', font: 'letters', theme: 'colours', customColors: 'colours', rowSize: 'size', band: 'colour', logo: 'logo', floor: 'picture', floorPics: 'pictures', floorVideo: 'video', floorWhen: 'days', hideWeather: 'choice',
-    tickerMessages: 'messages', dayNight: 'night look', foot: 'height', blocks: 'order', bg: 'background', modules: 'addition', module: 'addition'
+    hideGate: 'choice', hideDate: 'choice', hideTicker: 'choice', hideClock: 'choice', corners: 'corners', tickerMessages: 'messages', dayNight: 'night look', foot: 'height', blocks: 'order', bg: 'background', modules: 'addition', module: 'addition'
   };
   function refusedLine(reason) {
     const key = String(reason || '').replace(/^unknown /, '').split(/[ .]/)[0];
@@ -862,6 +864,11 @@
         return '<button type="button" data-act="' + act + '" data-value="' + esc(item[0]) + '" aria-pressed="' + (item[0] === now) + '"' + (item[2] ? ' disabled title="' + esc(item[2]) + '"' : '') + '>' + esc(item[1]) + '</button>';
       }).join('') + '</div>';
     }
+    // a piece of the board on or off, in one line: the switch of the check-in
+    // screens (studio.js onOff, studio.css .easy-onoff), pressed as the rest here
+    function onOff(key, label, on) {
+      return '<button type="button" class="easy-onoff" role="switch" data-act="piece" data-value="' + esc(key) + '" aria-checked="' + !!on + '"><i></i><span>' + esc(label) + '</span></button>';
+    }
     // one choice with its name beside it: a panel that shows everything at once
     function row(name, html) { return '<div class="board-row"><span>' + name + '</span>' + html + '</div>'; }
     // how the lines stand, as every writing program draws it
@@ -893,8 +900,10 @@
       if (name === 'rows') return c.rowSize ? SIZE_NAMES[c.rowSize] : 'The usual';
       if (name === 'band') return c.band ? 'My own colour' : 'The usual';
       if (name === 'logo') return c.logo ? c.logo.url ? 'Another logo' : SIZE_NAMES[c.logo.size] : 'The usual';
-      if (name === 'weather') return (c.hideWeather === undefined ? u.hideWeather : c.hideWeather) ? 'Left out' : 'Shown';
+      if (name === 'pieces') { const n = PAGE_KEYS.pieces.filter(function (key) { return key === 'hideWeather' ? doc().family === 'fids' && weatherHidden() : c[key] === true; }).length; return n ? n + ' left out' : 'All shown'; }
+      if (name === 'corners') return c.corners === 'square' ? 'Square' : 'The usual';
       if (name === 'bottom') return { earth: 'The Earth', classic: oldFloor(iata).name, pictures: 'My pictures', video: 'A video' }[c.floor || u.floor] + (c.floorWhen ? ', ' + dayName(c.floorWhen.from) + ' to ' + dayName(c.floorWhen.to) : '');
+      if (name === 'messages' && c.hideTicker) return 'Left out';
       if (name === 'messages') { const n = (c.tickerMessages || u.messages).length; return n ? n + (n === 1 ? ' message more' : ' messages more') : 'The usual'; }
       if (name === 'night') return c.dayNight ? 'From ' + hourName(c.dayNight.nightStart) : 'The usual';
       if (name === 'boxes') {
@@ -904,6 +913,8 @@
       if (name === 'empty') return c.bg ? { photo: 'City photos', airline: 'Airline scenes', custom: 'My pictures' }[c.bg.mode] : 'The usual';
       return '';
     }
+    // the weather of the list as the board shows it: the design, else the airport
+    function weatherHidden() { return doc().changes.hideWeather === undefined ? facts().hideWeather : doc().changes.hideWeather; }
     // as the clock field beside it writes it, in the way of this computer
     function hourName(time) { const at = time.split(':'); return new Date(2000, 0, 1, Number(at[0]), Number(at[1])).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); }
     function lookName(value) { const hit = LOOKS.filter(function (item) { return item.value === value; })[0]; return hit ? hit.label : value === 'custom' ? 'My own' : 'The usual'; }
@@ -1002,9 +1013,18 @@
         return head('Airport logo') + (src ? '<p class="board-logo"><img src="' + esc(src) + '" alt=""></p>' : '') + noteSpot('logo') + '<div class="easy-row"><button type="button" class="easy-button" data-act="logo-pick">Choose another logo</button></div>' +
           '<h3>Size</h3>' + choices('logoSize', SIZES.map(function (key) { return [key, SIZE_NAMES[key]]; }), now.size || facts().logoSize) + usualButton('logo');
       },
-      weather: function () {
-        const hidden = doc().changes.hideWeather === undefined ? facts().hideWeather : doc().changes.hideWeather;
-        return head('Weather') + '<p class="easy-line">The weather where each flight goes.</p><br>' + choices('weather', [['show', 'Show it'], ['hide', 'Leave it out']], hidden ? 'hide' : 'show') + usualButton('weather');
+      pieces: function () {
+        const c = doc().changes;
+        if (doc().family === 'gids') {
+          return head('Pieces') + '<h3>Show</h3>' + onOff('hideClock', 'Clock and date', !c.hideClock) + '<p class="easy-line easy-under">The airport code beside the clock goes with it. The gate, the flight, its times and status always stay.</p>' + usualButton('pieces') +
+            '<h3>Map and plane</h3><div class="board-list"><button type="button" data-go="boxes"' + (changedPage('boxes') ? ' class="is-changed"' : '') + '><strong>The boxes</strong><span>' + esc(state('boxes')) + '</span></button></div>';
+        }
+        return head('Pieces') + '<h3>Show</h3>' + onOff('hideWeather', 'Weather', !weatherHidden()) + onOff('hideGate', 'Gate', !c.hideGate) + onOff('hideDate', 'Date', !c.hideDate) + onOff('hideTicker', 'Message bar', !c.hideTicker) +
+          '<p class="easy-line easy-under">The airline, flight, city, time and status always stay.</p>' +
+          (c.hideGate ? '<p class="easy-line">Arrivals keep the belt column. Gate changes then show only on the gate screens.</p>' : '') + usualButton('pieces');
+      },
+      corners: function () {
+        return head('Corners') + choices('corners', [['round', 'Rounded'], ['square', 'Square']], doc().changes.corners === 'square' ? 'square' : 'round') + usualButton('corners');
       },
       bottom: function () {
         const c = doc().changes, now = c.floor || facts().floor;
@@ -1015,6 +1035,10 @@
           '<p class="board-note is-calm" data-room hidden>The flights fill the board now. This shows when there are fewer.</p>' + usualButton('bottom');
       },
       messages: function () {
+        // a bar that is left out has nothing to choose: the way back to it
+        if (doc().changes.hideTicker) {
+          return head('Message bar') + '<p class="easy-line">The message bar is left out.</p><br><div class="board-list"><button type="button" data-go="pieces"' + (changedPage('pieces') ? ' class="is-changed"' : '') + '><strong>Pieces</strong><span>' + esc(state('pieces')) + '</span></button></div>';
+        }
         const on = doc().changes.tickerMessages || facts().messages;
         return head('Message bar') + '<p class="easy-line">These run before the usual lines.</p><br><div class="board-ticks">' + MESSAGES.map(function (item) {
           return '<button type="button" data-act="message" data-value="' + item[0] + '" aria-pressed="' + (on.indexOf(item[0]) !== -1) + '"><i aria-hidden="true"></i><span>' + esc(item[1]) + '</span></button>';
@@ -1316,7 +1340,13 @@
         if (usualConfig && value === facts().logoSize) delete next.size;
         setChange(doc(), 'logo', next.url || next.size ? next : undefined); done();
       },
-      weather: function (value) { choose('hideWeather', value === 'hide', facts().hideWeather); },
+      // a piece on or off: the weather has a usual of the airport, the rest are shown as usual
+      piece: function (key) {
+        if (key === 'hideWeather') { choose('hideWeather', !weatherHidden(), facts().hideWeather); return; }
+        if (PAGE_KEYS.pieces.indexOf(key) === -1) return;
+        setChange(doc(), key, doc().changes[key] ? undefined : true); done();
+      },
+      corners: function (value) { setChange(doc(), 'corners', value === 'square' ? 'square' : undefined); done(); },
       floor: function (value) {
         if (value === 'pictures') { acts.pics(); return; }
         if (value === 'video') { acts['video-pick'](); return; }

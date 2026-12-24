@@ -3414,9 +3414,9 @@ __name(studioModuleId, "studioModuleId");
 // lists is refused with the reason, so what staff saw is what is kept.
 const STUDIO_BASE = "board";
 const STUDIO_CHANGE_KEYS = {
-  fids: ["v", "langs", "font", "theme", "customColors", "rowSize", "band", "logo", "floor", "floorPics", "floorVideo", "floorWhen", "hideWeather", "tickerMessages", "dayNight", "foot"],
-  gids: ["v", "langs", "font", "blocks", "bg"],
-  bids: ["v", "langs", "font", "customColors", "foot"]
+  fids: ["v", "langs", "font", "theme", "customColors", "rowSize", "band", "logo", "floor", "floorPics", "floorVideo", "floorWhen", "hideWeather", "hideGate", "hideDate", "hideTicker", "tickerMessages", "dayNight", "foot", "corners"],
+  gids: ["v", "langs", "font", "blocks", "hideClock", "bg"],
+  bids: ["v", "langs", "font", "customColors", "foot", "corners"]
 };
 const STUDIO_CHANGE_COLOURS = { fids: ["bg", "rowOdd", "rowEven", "text", "hdrText"], bids: ["bg", "rowOdd", "rowEven", "text", "hdr", "hdrText"] };
 const STUDIO_CHANGE_THEMES = ["tus-teal", "tus-teal-deep", "mist", "custom"];
@@ -3504,11 +3504,21 @@ function studioChanges(raw, family, ap) {
     if (typeof raw.hideWeather !== "boolean") studioRefuse("hideWeather must be true or false");
     out.hideWeather = raw.hideWeather;
   }
+  // v24289 — pieces of the board left out (true): the gate column, the date
+  // and the message bar of the flight list, the clock of a gate
+  for (const k of ["hideGate", "hideDate", "hideTicker", "hideClock"]) {
+    if (set(k)) {
+      if (typeof raw[k] !== "boolean") studioRefuse(k + " must be true or false");
+      out[k] = raw[k];
+    }
+  }
   if (set("tickerMessages")) {
     const t = tickerMessagesOf(raw.tickerMessages);
     if (!t) studioRefuse("The messages of the bar must be ready-made ones, each once");
     out.tickerMessages = t;
   }
+  // messages for a bar that is left out would be shown to no one
+  if (out.hideTicker === true && out.tickerMessages) studioRefuse("Messages need the message bar shown");
   if (set("dayNight")) {
     const d = dayNightOf(raw.dayNight);
     if (d.error) studioRefuse(d.error);
@@ -3517,6 +3527,12 @@ function studioChanges(raw, family, ap) {
     out.dayNight = d.value;
   }
   if (set("foot")) out.foot = one(raw.foot, STUDIO_CHANGE_SIZES, "The height of the strip");
+  // v24289 — square corners on the flight list and the belt: the words of the
+  // check-in screens (STUDIO_CHECKIN_LOOK), round being the board as it is
+  if (set("corners")) {
+    if (STUDIO_CHECKIN_LOOK.corners.indexOf(raw.corners) === -1) studioRefuse(STUDIO_CHECKIN_LOOK_SAID.corners);
+    out.corners = raw.corners;
+  }
   if (set("blocks") || set("bg")) {
     const c = screenChoicesOf({ blocks: raw.blocks, bg: raw.bg }, "gids");
     if (c.error) studioRefuse(c.error);
@@ -3527,7 +3543,12 @@ function studioChanges(raw, family, ap) {
     }
     if (got.bg) out.bg = got.bg;
   }
-  return out;
+  // v24289 — kept in the order of the list, as the Studio keeps them (two
+  // designs that are the same read the same): the clock of a gate stands
+  // between its boxes and its background
+  const kept = {};
+  for (const k of known) if (out[k] !== undefined) kept[k] = out[k];
+  return kept;
 }
 __name(studioChanges, "studioChanges");
 

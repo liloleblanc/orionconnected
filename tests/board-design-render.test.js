@@ -306,7 +306,7 @@ const middle = (b) => [b.x + b.w / 2, b.y + b.h / 2];
 test('the flight list: every change shows, reads back, and is gone again when it is taken off', { timeout: 280000 * PACE }, async (t) => {
   const w = await open(t); if (!w) return;
   const s = await studio(w, 'fids'), p0 = await s.parts();
-  assert.deepEqual(s.ready.changes, ['langs', 'font', 'theme', 'customColors', 'rowSize', 'band', 'logo', 'floor', 'floorPics', 'floorVideo', 'floorWhen', 'hideWeather', 'tickerMessages', 'dayNight', 'foot']);
+  assert.deepEqual(s.ready.changes, ['langs', 'font', 'theme', 'customColors', 'rowSize', 'band', 'logo', 'floor', 'floorPics', 'floorVideo', 'floorWhen', 'hideWeather', 'hideGate', 'hideDate', 'hideTicker', 'tickerMessages', 'dayNight', 'foot', 'corners']);
   const rowAt = async (p, i) => { const r = await s.inside(`(function(){var r=[].filter.call(document.querySelectorAll('#fidsTable tbody tr'),function(x){return !/row-(?!click)[a-z]/.test(x.className.replace('fids-row-clickable',''));})[${i}].getBoundingClientRect();return {y:r.top+r.height/2,h:r.height};})()`); return p.at(p0.box('gate').x + p0.box('gate').w - 12, r.y); };
   const lum = (c) => (c[0] * 3 + c[1] * 6 + c[2]) / 2550;
   const homeRow = await rowAt(s.home, 0);
@@ -327,6 +327,24 @@ test('the flight list: every change shows, reads back, and is gone again when it
     logo: [{ logo: { url: R2 + 'teal.png', size: 'small' } }, null, async (p) => { const b = (await s.parts()).box('logo'); assert.ok(near(p.at(...middle(b)), PICS.teal, 6), hexOf(p.at(...middle(b)))); await w.till('the band takes the colours of the logo', () => s.inside('!!document.body.dataset.fidsBandPalette'), 10000); }],
     floor: [{ floor: 'pictures', floorPics: ['orange'] }, null, async (p) => { const b = (await s.parts()).box('bottom'); assert.ok(near(p.at(300, b.y + b.h - 8), PICS.orange, 6), hexOf(p.at(300, b.y + b.h - 8))); }],
     hideWeather: [{ hideWeather: true }, null, async () => assert.ok(p0.names.includes('weather') && !(await s.parts()).names.includes('weather'))],
+    // the gate column goes on the departures only: on the arrivals the same cells hold the belt
+    hideGate: [{ hideGate: true }, null, async () => {
+      assert.ok(p0.names.includes('gate') && !(await s.parts()).names.includes('gate'), 'no gate column on the departures');
+      await w.js("send({action:'dir',dir:'arr'})");
+      await w.till('the belt column on the arrivals', async () => (await s.inside("/Arrivals/.test(document.querySelector('.fids-banner-board').textContent)")) && (await s.parts()).names.includes('gate'), 8000);
+      await w.js("send({action:'dir',dir:'dep'})");
+      await w.till('the departures again', () => s.inside("/Departures/.test(document.querySelector('.fids-banner-board').textContent)"), 8000);
+    }],
+    hideDate: [{ hideDate: true }, null, async () => {
+      assert.equal(await s.inside("getComputedStyle(document.getElementById('clockDate')).display"), 'none');
+      assert.ok((await s.parts()).names.includes('clock'), 'the clock stays');
+    }],
+    hideTicker: [{ hideTicker: true }, null, async () => {
+      const bar = p0.box('messages'), q = await s.parts();
+      assert.ok(bar && !q.names.includes('messages'), 'no message bar');
+      const bottom = await s.inside("Math.round(document.querySelector('#fidsBoard > .content-area').getBoundingClientRect().bottom)");
+      assert.ok(Math.abs(bottom - (bar.y + bar.h)) <= 1, 'the flights reach the bottom of the bar that was: ' + bottom + ' / ' + (bar.y + bar.h));
+    }],
     tickerMessages: [{ tickerMessages: ['de-icing'] }, null, async (p) => { assert.match(await s.inside("document.querySelector('#fidsBoard > .ticker').textContent"), /de-?icing/i); assert.ok(differ(s.home, p, p0.box('messages')) > 100); }],
     dayNight: [{ dayNight: { enabled: true, day: 'mist', night: 'tus-teal', dayStart: '07:00', nightStart: '19:00' } }, null, async (p) => assert.ok(lum(await rowAt(p, 0)) > 0.7, 'the day look at ten in the morning')],
     foot: [{ foot: 'large' }, [{ id: 'a', type: 'image', place: 'left', span: 1, props: { src: R2 + 'orange.png', fit: 'cover' } }, { id: 'b', type: 'box', place: 'middle', span: 1, props: { fill: '#ffcc33' } }, { id: 'c', type: 'text', place: 'middle', span: 1, props: { text: words('Welcome', 'Bienvenue'), color: '#ffffff' } }, { id: 'd', type: 'clock', place: 'right', span: 1, props: { showDate: true } }], async (p, a) => {
@@ -335,6 +353,11 @@ test('the flight list: every change shows, reads back, and is gone again when it
       assert.deepEqual(a.notes, [{ part: 'c', why: 'contrast', shown: '#111111' }], 'white words on yellow are corrected, and said');
       assert.ok(differ(s.home, p, { x: r.x + 20, y: r.y + 10, w: r.w - 40, h: r.h - 20 }) > 500, 'the clock'); assert.match(await s.inside("document.querySelector('#ocDesignFoot .oc-d-clock').textContent"), /10:10/);
       assert.ok(q.box('rows').y + q.box('rows').h <= l.y, 'no row under the strip'); assert.equal(l.y + l.h, q.box('messages').y, 'it stands on the bar');
+    }],
+    corners: [{ corners: 'square' }, null, async () => {
+      assert.equal(await s.inside("getComputedStyle(document.getElementById('fidsBanner')).borderTopLeftRadius"), '0px');
+      const clips = await s.inside("[].map.call(document.querySelectorAll('#fidsTable thead th'),function(th){return getComputedStyle(th).clipPath;}).join(' | ')");
+      assert.doesNotMatch(clips, /round/, 'the column titles end square: ' + clips);
     }]
   };
   // (the video at the bottom and its days have a test of their own: a video at the bottom of the flight list)
@@ -354,8 +377,14 @@ test('the flight list: every change shows, reads back, and is gone again when it
   const note = await w.till('the white logo is said', async () => (a.notes.concat(...(await w.js("log.filter(function(m){return m.event==='applied';}).map(function(m){return m.notes;})")))).find((n) => n.part === 'logo'), 10000);
   assert.equal(note.why, 'light'); assert.equal(await s.inside("!!document.querySelector('#fidsAirportPill img[src*=\"whitelogo\"]')"), false); await s.back('the white logo');
   // a design with one wrong value is refused whole, the board stays
-  for (const bad of [design('fids', { nope: 1 }), design('fids', { rowSize: 'huge' }), design('fids', { theme: 'custom' }), { ...design('fids', {}), family: 'bids' }, { ...design('fids', {}), base: undefined }, 'x']) assert.equal((await s.show(bad)).event, 'refused');
+  for (const bad of [design('fids', { nope: 1 }), design('fids', { rowSize: 'huge' }), design('fids', { theme: 'custom' }), design('fids', { hideTicker: true, tickerMessages: ['de-icing'] }), design('fids', { corners: 'oval' }), { ...design('fids', {}), family: 'bids' }, { ...design('fids', {}), base: undefined }, 'x']) assert.equal((await s.show(bad)).event, 'refused');
   assert.equal(differ(s.home, await w.still(true)), 0);
+  // round corners and pieces shown, said all the same, are the board as it is
+  for (const same of [{ corners: 'round' }, { hideGate: false, hideDate: false, hideTicker: false }]) {
+    assert.equal((await s.show(design('fids', same))).event, 'applied', JSON.stringify(same));
+    assert.equal(differ(s.home, await w.still(true)), 0, JSON.stringify(same));
+  }
+  await s.show(null);
   // a fault where the lettering of the rows is chosen costs the list nothing
   await s.inside("window.__art=boardDesign.rowArt;window.__asked=0;[].forEach.call(document.querySelectorAll('#fidsTable tbody tr'),function(r){r.dataset.before='1';});boardDesign.rowArt=function(){__asked++;throw new Error('x');};1");
   await s.show(design('fids', { theme: 'custom', customColors: OWN }));
@@ -376,7 +405,7 @@ test('the flight list: every change shows, reads back, and is gone again when it
 test('the gate: the order of the boxes, the map, the background and an added picture', { timeout: 200000 * PACE }, async (t) => {
   const w = await open(t); if (!w) return;
   const s = await studio(w, 'gids', '&gate=4&scene=ad'), p0 = await s.parts();
-  assert.deepEqual(s.ready.changes, ['langs', 'font', 'blocks', 'bg']);
+  assert.deepEqual(s.ready.changes, ['langs', 'font', 'blocks', 'hideClock', 'bg']);
   assert.ok(p0.box('aircraft').x < p0.box('media').x && p0.box('media').x < p0.box('map').x, 'the usual order');
   // the middle turns by itself: the comparison is of the boxes around it
   const rail = p0.box('aircraft');
@@ -385,7 +414,15 @@ test('the gate: the order of the boxes, the map, the background and an added pic
     ['langs', { langs: ['fr', 'es'] }, async (p) => { assert.ok(differ(s.home, p, rail) > 300); assert.match(await s.inside("document.querySelector('#gateView .g8-r1-right').textContent"), /Porte[\s\S]*Puerta/); }],
     ['font', { font: 'cabinet-bold' }, async (p) => assert.ok(differ(s.home, p, band) > 300)],
     ['the order', { blocks: { aircraft: true, media: true, map: true, order: ['media', 'map', 'aircraft'] } }, async () => w.till('picture, map, flight', async () => { const q = await s.parts(); return q.box('media').x < q.box('map').x && q.box('map').x < q.box('aircraft').x; }, 10000)],
-    ['no map', { blocks: { map: false } }, async () => w.till('no map, and the picture box takes the room', async () => { const q = await s.parts(); return !q.box('map') && q.box('media').w > p0.box('media').w * 1.3; }, 10000)]
+    ['no map', { blocks: { map: false } }, async () => w.till('no map, and the picture box takes the room', async () => { const q = await s.parts(); return !q.box('map') && q.box('media').w > p0.box('media').w * 1.3; }, 10000)],
+    // the clock and date left out: nothing else moves
+    ['no clock', { hideClock: true }, async () => {
+      const q = await s.parts();
+      assert.ok(p0.box('clock') && !q.box('clock'), 'no clock and date');
+      for (const n of ['band', 'gate', 'aircraft']) assert.deepEqual(q.box(n), p0.box(n), n + ' stays where it is');
+      // boarding brings a simple clock back at the top with heavy rules: the choice still wins
+      assert.equal(await s.inside("(() => { const t = document.querySelector('#gateView .g8-r1-timebox'), w = t && t.closest('.g8-wrap'); if (!w) return 'missing'; const had = w.classList.contains('g8-takeover'); w.classList.add('g8-takeover'); const d = getComputedStyle(t).display; if (!had) w.classList.remove('g8-takeover'); return d; })()"), 'none', 'the clock stays out during boarding too');
+    }]
   ]) {
     assert.equal((await s.show(design('gids', changes))).event, 'applied', k); await read(await w.still(true));
     await s.back(k, rail); await s.back(k, band); assert.deepEqual(await s.parts().then((q) => q.names), p0.names);
@@ -407,14 +444,14 @@ test('the gate: the order of the boxes, the map, the background and an added pic
   await w.js("send({action:'state',state:'empty'})"); await w.till('an empty gate', () => s.inside("!document.querySelector('#gateView .g8-r1-gate')"), 8000); s.home = await w.still(true);
   assert.equal((await s.show(design('gids', { bg: { mode: 'custom', pics: ['orange'] } }))).event, 'applied');
   let seen = null; await w.till('the picture behind the empty gate', async () => { seen = (await w.grab()).at(W / 2, H / 2); return seen[0] > seen[1] + 20 && seen[1] > seen[2]; }, 15000).catch(async () => { w.keep('gids-bg', await w.grab()); assert.fail('the picture behind the empty gate: ' + hexOf(seen) + ' ' + await s.inside("GATE_BG_MODE+' '+[].map.call(document.querySelectorAll('#gateBgEmpty,#gateBgArr'),function(e){return e.outerHTML.slice(0,300);}).join(' | ')")); }); await s.back('the background');
-  for (const bad of [{ blocks: { media: false } }, { blocks: { order: ['map'] } }, { bg: { mode: 'custom', pics: [] } }, { bg: { mode: 'photo', pics: ['orange'] } }, { rowSize: 'small' }]) assert.equal((await s.show(design('gids', bad))).event, 'refused', JSON.stringify(bad));
+  for (const bad of [{ blocks: { media: false } }, { blocks: { order: ['map'] } }, { bg: { mode: 'custom', pics: [] } }, { bg: { mode: 'photo', pics: ['orange'] } }, { rowSize: 'small' }, { corners: 'square' }, { hideClock: 'yes' }]) assert.equal((await s.show(design('gids', bad))).event, 'refused', JSON.stringify(bad));
   assert.deepEqual(w.errors, []);
 });
 
 test('the baggage belt: the colours of the sign and the strip under its list', { timeout: 200000 * PACE }, async (t) => {
   const w = await open(t); if (!w) return;
   const s = await studio(w, 'bids'), p0 = await s.parts(), own = { ...OWN, hdr: '#0a5c4a' };
-  assert.deepEqual(s.ready.changes, ['langs', 'font', 'customColors', 'foot']);
+  assert.deepEqual(s.ready.changes, ['langs', 'font', 'customColors', 'foot', 'corners']);
   for (const [k, changes, mods, read] of [
     ['langs', { langs: ['fr', 'es'] }, null, async () => assert.match(await s.inside("document.querySelector('#baggageView .b5-cols').textContent"), /Carrousel[\s\S]*Carrusel/)],
     ['font', { font: 'cabinet-bold' }, null, async (p) => assert.ok(differ(s.home, p, p0.box('rows')) > 500)],
@@ -426,6 +463,13 @@ test('the baggage belt: the colours of the sign and the strip under its list', {
     ['foot', { foot: 'large' }, [{ id: 'say', type: 'text', place: 'left', span: 2, props: { text: words('Welcome', 'Bienvenue') } }, { id: 'pic', type: 'image', place: 'right', span: 1, props: { src: R2 + 'orange.png', fit: 'cover' } }], async (p) => {
       const q = await s.parts(); assert.equal(q.box('foot').h, 120); assert.ok(near(p.at(...middle(q.places[2].rect)), PICS.orange, 6));
       for (const n of ['rows', 'pager']) assert.ok(q.box(n).y + q.box(n).h <= q.box('foot').y, n + ' is clear of the strip'); assert.deepEqual(q.box('map'), p0.box('map'), 'the plan of the hall keeps its size');
+    }],
+    // square boxes; the discs of the plan stay round, and nothing moves
+    ['corners', { corners: 'square' }, null, async () => {
+      assert.equal(await s.inside("getComputedStyle(document.querySelector('#baggageView .b5-row')).borderTopLeftRadius"), '0px');
+      const round = await s.inside("[].map.call(document.querySelectorAll('#baggageView .b5-disc'),function(e){return getComputedStyle(e).borderTopLeftRadius;})");
+      assert.ok(round.length > 0 && round.every((r) => r === '50%'), 'the discs stay round: ' + round.join());
+      const q = await s.parts(); for (const n of ['rows', 'map']) assert.deepEqual(q.box(n), p0.box(n), n + ' keeps its place');
     }]
   ]) {
     assert.equal((await s.show(design('bids', changes, mods))).event, 'applied', k); await read(await w.still(true)); await s.back(k);

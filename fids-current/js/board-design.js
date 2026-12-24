@@ -99,14 +99,17 @@
   function here() { return live(booted ? shownAirport() || APT : APT); }
 
   // ── READING A DESIGN ─────────────────────────────────────────────────────
-  var HEX = /^#[0-9a-f]{6}$/i, SIZES = ['small', 'medium', 'large'], PLACES = ['left', 'middle', 'right'];
+  var HEX = /^#[0-9a-f]{6}$/i, SIZES = ['small', 'medium', 'large'], CORNERS = ['round', 'square'], PLACES = ['left', 'middle', 'right'];
   var THEMES = ['tus-teal', 'tus-teal-deep', 'mist', 'custom'], FLOORS = ['earth', 'classic', 'pictures', 'video'];
   var COLOURS = { fids: ['bg', 'rowOdd', 'rowEven', 'text', 'hdrText'], bids: ['bg', 'rowOdd', 'rowEven', 'text', 'hdr', 'hdrText'] };
   var KEYS = {
-    fids: ['v', 'langs', 'font', 'theme', 'customColors', 'rowSize', 'band', 'logo', 'floor', 'floorPics', 'floorVideo', 'floorWhen', 'hideWeather', 'tickerMessages', 'dayNight', 'foot'],
-    gids: ['v', 'langs', 'font', 'blocks', 'bg'],
-    bids: ['v', 'langs', 'font', 'customColors', 'foot']
+    fids: ['v', 'langs', 'font', 'theme', 'customColors', 'rowSize', 'band', 'logo', 'floor', 'floorPics', 'floorVideo', 'floorWhen', 'hideWeather', 'hideGate', 'hideDate', 'hideTicker', 'tickerMessages', 'dayNight', 'foot', 'corners'],
+    gids: ['v', 'langs', 'font', 'blocks', 'hideClock', 'bg'],
+    bids: ['v', 'langs', 'font', 'customColors', 'foot', 'corners']
   };
+  // v24289 — the pieces a design may leave out (true), each the word css()
+  // reads on the page; absent, or false, is the board as it is
+  var HIDES = { hideGate: 'gate', hideDate: 'date', hideTicker: 'ticker', hideClock: 'clock' };
   var TYPES = ['text', 'image', 'clock', 'box'], BOXES = ['aircraft', 'media', 'map'], TIME = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
   var PIC_ID = /^[A-Za-z0-9-]{1,64}$/;
   var SITE_PIC = /^\/(logos|assets|images)\/[A-Za-z0-9._~%@&+\/-]+\.(svg|png|jpe?g|webp|gif)(\?v=\d{1,12})?$/i;
@@ -188,7 +191,12 @@
     if ((c.floor === 'video') !== (c.floorVideo !== undefined)) return no('floorVideo');
     if (c.floorWhen !== undefined && (c.floor !== 'video' || !plain(c.floorWhen) || !only(c.floorWhen, ['from', 'to']) || !monthDay(c.floorWhen.from) || !monthDay(c.floorWhen.to))) return no('floorWhen');
     if (c.hideWeather !== undefined && typeof c.hideWeather !== 'boolean') return no('hideWeather');
+    for (k in HIDES) if (has(HIDES, k) && c[k] !== undefined && typeof c[k] !== 'boolean') return no(k);
     if (c.tickerMessages !== undefined && !(Array.isArray(c.tickerMessages) && (!c.tickerMessages.length || strings(c.tickerMessages, function (x) { return /^[a-z-]{1,40}$/.test(x); }, 20)))) return no('tickerMessages');
+    // messages for a bar that is left out would be shown to no one
+    if (c.hideTicker === true && c.tickerMessages !== undefined) return no('tickerMessages');
+    // the words of the check-in screens (studio-schema.js CHECKIN_LOOK): round is the board as it is
+    if (c.corners !== undefined && CORNERS.indexOf(c.corners) === -1) return no('corners');
     if (c.dayNight !== undefined) {
       var dn = c.dayNight, looks = [''].concat(THEMES);
       if (!plain(dn) || !only(dn, ['enabled', 'day', 'night', 'dayStart', 'nightStart']) || dn.enabled !== true) return no('dayNight');
@@ -954,6 +962,25 @@
     if (el.textContent !== css) el.textContent = css;
   }
 
+  // ── WHAT IS LEFT OUT, AND THE CORNERS ────────────────────────────────────
+  // v24289 — said on the page (<html>), and the rules of css() follow it: the
+  // board itself is drawn as always, so a design that says nothing of them,
+  // a phone (here() is false there) or another airport is the board as it is.
+  var lookHid = '';
+  function lookPaint() {
+    if (!HTML) return;
+    var c = here() ? D.changes : {}, list = [], k;
+    for (k in HIDES) if (has(HIDES, k) && c[k] === true) list.push(HIDES[k]);
+    var hid = list.join(' ');
+    if (hid) HTML.setAttribute('data-oc-design-hide', hid); else HTML.removeAttribute('data-oc-design-hide');
+    if (c.corners === 'square') HTML.setAttribute('data-oc-design-corners', 'square'); else HTML.removeAttribute('data-oc-design-corners');
+    if (hid === lookHid) return;
+    lookHid = hid;
+    // the logo of the band is fitted to what stands beside it (the date):
+    // now, not at the next of its turns
+    if (FAMILY === 'fids') { try { _fidsAirportLogoFit(); _fidsBannerBand(); } catch (e) {} }
+  }
+
   function listNotes() {
     var c = D && FAMILY === 'fids' && live(APT) ? D.changes : null;
     if (!c) return;
@@ -975,12 +1002,13 @@
     var up = String(iata || '').toUpperCase();
     // the board of the airport: another airport on screen has its own design, or none
     if (MAIN && up && up !== APT && up === shownAirport()) { airportNow(up); return; }
-    if (APT && up !== APT) { footOff(); floorOff(); filmOff(); beltPaint(); return; }
+    if (APT && up !== APT) { footOff(); floorOff(); filmOff(); beltPaint(); lookPaint(); return; }
     css();
     bandOff();
     floorPaint();
     if (FAMILY === 'fids') filmPaint();
     beltPaint();
+    lookPaint();
     footPaint();
     var card = cardMods(), under = card && card.filter(function (m) { return m.type === 'box'; })[0];
     if (card) card.forEach(function (m) { inkNote(m, under ? under.fill : CARD_GROUND); });
@@ -1151,6 +1179,7 @@
     footOff(); floorOff(); filmOff();
     APT = up; ID = ''; D = null; sig = ''; version = 0;
     beltPaint();
+    lookPaint();
     var rec = cloudRecord(up), id = rec === undefined ? mainKept(up) : mainOf(rec);
     if (rec !== undefined) mainAt[up] = rec && rec.updatedAt;
     if (!id) { mainKeep(up, ''); return; }
@@ -1205,23 +1234,23 @@
   // with none is named all the same, so the Studio can say it cannot change.
   var PARTS = {
     fids: [
-      ['logo', '#fidsAirportPill', ['logo']], ['clock', '.fids-banner-time-block', ['band']], ['title', '.fids-banner-board', ['band']], ['band', '#fidsBanner', ['band', 'logo']],
-      ['columns', '#fidsTable thead tr', ['customColors', 'theme']],
+      ['logo', '#fidsAirportPill', ['logo']], ['clock', '.fids-banner-time-block', ['band', 'hideDate']], ['title', '.fids-banner-board', ['band']], ['band', '#fidsBanner', ['band', 'logo', 'corners']],
+      ['columns', '#fidsTable thead tr', ['customColors', 'theme', 'corners']],
       ['airline', '#fidsTable tbody td.td-airline', ['rowSize', 'theme', 'customColors']], ['flight', '#fidsTable tbody td.td-flight', ['rowSize', 'font', 'theme', 'customColors']],
       ['weather', '#fidsTable tbody td.td-wx', ['hideWeather']], ['destination', '#fidsTable tbody td.td-dest', ['rowSize', 'font', 'langs', 'theme', 'customColors']],
-      ['gate', '#fidsTable tbody td.td-gate', ['rowSize', 'theme', 'customColors']], ['time', '#fidsTable tbody td.td-time, #fidsTable tbody td.td-time-rev', ['rowSize', 'theme', 'customColors']],
+      ['gate', '#fidsTable tbody td.td-gate', ['rowSize', 'theme', 'customColors', 'hideGate']], ['time', '#fidsTable tbody td.td-time, #fidsTable tbody td.td-time-rev', ['rowSize', 'theme', 'customColors']],
       ['status', '#fidsTable tbody td.td-status', ['rowSize', 'langs', 'theme', 'customColors']],
-      ['rows', '#fidsTable tbody', ['rowSize', 'font', 'theme', 'customColors', 'dayNight']], ['foot', '#ocDesignFoot', ['foot']], ['messages', '#fidsBoard > .ticker', ['tickerMessages', 'langs']]
+      ['rows', '#fidsTable tbody', ['rowSize', 'font', 'theme', 'customColors', 'dayNight']], ['foot', '#ocDesignFoot', ['foot']], ['messages', '#fidsBoard > .ticker', ['tickerMessages', 'hideTicker', 'langs']]
     ],
     gids: [
-      ['logo', '#gateView .g8-r1-logoslot', []], ['clock', '#gateView .g8-r1-timebox', ['langs']], ['gate', '#gateView .g8-r1-right', []], ['band', '#gateView .g8-r1', []],
+      ['logo', '#gateView .g8-r1-logoslot', []], ['clock', '#gateView .g8-r1-timebox', ['langs', 'hideClock']], ['gate', '#gateView .g8-r1-right', []], ['band', '#gateView .g8-r1', []],
       ['aircraft', '#gateView .gad-aircraft-col', ['blocks']], ['media', '#gateView .gad-media-col', ['blocks']], ['map', '#gateView .gad-map-col-v2', ['blocks']],
       ['later', '#gateView .gl-strip', ['langs']], ['message', '#gateView .g8-r3', []], ['background', '#gateBgEmpty, #gateBgArr', ['bg']]
     ],
     bids: [
-      ['band', '#baggageView .b5-band', []], ['columns', '#baggageView .b5-cols', ['customColors']], ['belt', '#baggageView .b5-bc, #baggageView .b5-tba', []],
-      ['rows', '#baggageView .b5-page.b5-on .b5-row', ['customColors', 'font', 'langs']], ['pager', '#baggageView .b5-strip', ['customColors']], ['map', '#baggageView .b5-side', []],
-      ['empty', '#baggageView .b5-empty', ['customColors', 'langs']], ['foot', '#ocDesignFoot', ['foot']]
+      ['band', '#baggageView .b5-band', ['corners']], ['columns', '#baggageView .b5-cols', ['customColors', 'corners']], ['belt', '#baggageView .b5-bc, #baggageView .b5-tba', ['corners']],
+      ['rows', '#baggageView .b5-page.b5-on .b5-row', ['customColors', 'font', 'langs', 'corners']], ['pager', '#baggageView .b5-strip', ['customColors', 'corners']], ['map', '#baggageView .b5-side', ['corners']],
+      ['empty', '#baggageView .b5-empty', ['customColors', 'langs', 'corners']], ['foot', '#ocDesignFoot', ['foot']]
     ]
   };
   function boxOf(list) {
@@ -1647,7 +1676,22 @@
       '.oc-d-card .oc-d-is-image{flex:2.2 1 0}',
       '.oc-d-card .oc-d-contain{inset:5%;width:90%;height:90%;object-fit:contain}',
       '.oc-d-card .oc-d-contain.oc-d-photo,#ocDesignFoot .oc-d-contain.oc-d-photo{inset:0;width:100%;height:100%}',
-      '.oc-d-card .oc-d-words,.oc-d-card .oc-d-clock{inset:7% 6%}'
+      '.oc-d-card .oc-d-words,.oc-d-card .oc-d-clock{inset:7% 6%}',
+      // v24289 — WHAT A DESIGN LEAVES OUT (lookPaint). The gate column on the
+      // departures only: on the arrivals the same cells hold the belt.
+      'html[data-oc-design-hide~="gate"] body[data-fids-mode="dep"] #fidsTable :is(col.col-gate,th.col-gate,td.td-gate){display:none!important}',
+      // (the id is heavier than the silk band, which shows the date again with its own !important)
+      'html[data-oc-design-hide~="date"] #fidsBanner #clockDate{display:none!important}',
+      'html[data-oc-design-hide~="ticker"] #fidsBoard > .ticker{display:none!important}',
+      // the gate clock: heavier than the boarding takeover, which shows the clock again with twelve ids (display-overrides.css v23211)
+      'html[data-oc-design-hide~="clock"]:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) #gateView .g8-r1-timebox{display:none!important}',
+      // SQUARE CORNERS: the boxes only; discs, dots and pills stay round
+      'html[data-oc-design-corners="square"] #fidsBanner,html[data-oc-design-corners="square"] #fidsBanner :is(.fids-banner-time-block,.fids-airport-pill,.fids-banner-board){border-radius:0!important}',
+      // the round ends of the bar of column titles are a clip (display-overrides.css), its shadow kept
+      'html[data-oc-design-corners="square"]:not(#_) #fidsTable thead th:is(:first-child,:last-child){clip-path:inset(0 0 -12px 0)!important}',
+      'html[data-oc-design-corners="square"] #fidsTable .gate-changed-badge{border-radius:0!important}',
+      'html[data-oc-design-corners="square"] #baggageView .b5 :is(.b5-clockwx,.b5-cols,.b5-row,.b5-chip:not(.b5-sdisc),.b5-tba,.b5-strip,.b5-empty,.b5-mapbox,.b5-krow,.b5-schem){border-radius:0!important}',
+      'html[data-oc-design-corners="square"] #ocDesignFoot.oc-d-bids{border-radius:0}'
     ].join('\n');
     doc.head.appendChild(s);
   }
