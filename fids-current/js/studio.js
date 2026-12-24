@@ -3095,7 +3095,7 @@
     const theirs = airlineNow() ? 'The airline’s' : 'The airport’s';
     const paint = look.paint;
     const colours = choiceRow('paintWay', [['theirs', theirs], ['own', 'My own']], paint ? 'own' : 'theirs') + (paint ? '<h3>Header band</h3>' + swatches('paint-band', paint.band) + '<h3>Rows</h3>' + swatches('paint-rows', paint.rows) +
-      '<h3>Words in the rows</h3>' + swatches('paint-words', paint.words) + (Render.checkinWordsRead(paint) ? '' : '<p class="easy-line easy-under">Hard to read on these rows: the TV shows the words in black or white instead.</p>') : '');
+      '<h3>Words in the rows</h3>' + swatches('paint-words', paint.words) + (Render.checkinWordsRead(paint) ? '' : '<p class="easy-line easy-under">Hard to read on these rows. The TV shows them in black or white.</p>') : '');
     return '<h3>Layout</h3>' + choiceRow('arrange', LAYOUTS, look.arrange) + '<h3>Corners</h3>' + choiceRow('corners', [['round', 'Rounded'], ['square', 'Square']], look.corners) +
       fold('ck-letters', 'Letters', lettersHTML) + fold('ck-colours', 'Colours', colours);
   }

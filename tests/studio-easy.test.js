@@ -2169,7 +2169,7 @@ test('v24287: the whole check-in screen: its layout, corners, letters and colour
   const own = panel('checkin', '', (doc) => { doc.modules.find((m) => m.type === 'airline-brand').props.airline = 'AC'; doc.canvas.paint = { band: '#ffffff', rows: '#f0f0f0', words: '#ffffff' }; });
   assert.deepEqual(pressed(own, 'paintWay'), [['theirs', 'The airline’s', false], ['own', 'My own', true]]);
   for (const name of ['paint-band', 'paint-rows', 'paint-words']) assert.match(own, new RegExp('data-swatch="' + name + '"'), name);
-  assert.match(own, /Hard to read on these rows: the TV shows the words in black or white instead\./);
+  assert.match(own, /Hard to read on these rows\. The TV shows them in black or white\./);
   assert.doesNotMatch(panel('checkin', '', (doc) => { doc.canvas.paint = { band: '#ffffff', rows: '#0b2545', words: '#ffffff' }; }), /Hard to read/);
   // only on a check-in screen, and not in another look
   for (const html of [panel('fids'), panel('checkin', 'night')]) assert.doesNotMatch(html, /data-choice="arrange"|data-choice="corners"|data-ck-font|data-choice="paintWay"/);
