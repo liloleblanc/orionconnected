@@ -4953,7 +4953,10 @@ function _fidsDestColumn() {
     var de = document.documentElement, bd = document.body;
     var key = W + 'x' + (window.innerHeight || 0) + '|' + Array.prototype.map.call(cols, function (c) { return c.className; }).join(',')
       + '|' + de.className + '|' + (bd ? bd.className + '|' + (bd.getAttribute('data-fids-theme') || '') + '|' + (bd.getAttribute('data-fids-airline-style') || '')
-      + '|' + (bd.getAttribute('data-fids-logo-size') || '') + '|' + (bd.getAttribute('data-fids-airline-name') || '') : '');
+      + '|' + (bd.getAttribute('data-fids-logo-size') || '') + '|' + (bd.getAttribute('data-fids-airline-name') || '') : '')
+      // v24289 - and the pieces a Studio design leaves out (board-design.js lookPaint):
+      // a column switched off at the same window size is stretched for anew
+      + '|' + (de.getAttribute('data-oc-design-hide') || '');
     if (cols[0].__destColKey === key) return;
     cols[0].__destColKey = key;
     // v23998 — and the flight number keeps its stretched width too: at the
@@ -4977,6 +4980,11 @@ function _fidsDestColumn() {
       var c = cols[j];
       if (c.classList.contains('col-dest')) continue;
       if (c.classList.contains('col-term')) { term = true; continue; }
+      // v24289 - a gate column left out by a design counts for nothing. Chrome
+      // gives a hidden col the width of its stylesheet and Safari falls back to
+      // its cell (0), so the two would stretch the rest differently. Only the
+      // gate: boards with the weather left out stay exactly as they were.
+      if (c.classList.contains('col-gate') && getComputedStyle(c).display === 'none') continue;
       sum += colW(c);
     }
     if (!(sum > 0)) return;
@@ -4999,6 +5007,7 @@ function _fidsDestColumn() {
         var others = 0;
         for (var n = 0; n < cols.length; n++) {
           if (cols[n].classList.contains('col-dest')) continue;
+          if (cols[n].classList.contains('col-gate') && getComputedStyle(cols[n]).display === 'none') continue;
           var hi = Array.prototype.indexOf.call(held, cols[n]);
           others += hi >= 0 ? ws[hi] : colW(cols[n]);
         }
@@ -42724,7 +42733,7 @@ try { if (typeof window !== 'undefined') { window._gateLbl = _gateLbl; window._G
 
 // On-screen BUILD TAG (bottom-left, faint) — ends the 'which build am I
 // looking at' guessing during preview reviews. Bump with the cache token.
-var FIDS_BUILD_TAG = 'v24288';
+var FIDS_BUILD_TAG = 'v24289';
 // v23333 — THE SECOND STREAM MOVES TO THE AIRPORT TOUR. The stream box loads
 // rotate.html?ap=MIA&stream=2 once and keeps that page for weeks; only the
 // boards inside it reload on a build-tag change (this line). Miami has had
