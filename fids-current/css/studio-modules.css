@@ -184,7 +184,7 @@
 
 /* the band of one airline */
 .ck-head{position:relative;height:100%;overflow:hidden;font-weight:700}
-.ck-head.is-airline{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:minmax(0,1fr) 2.8em;background:var(--ck-dark);border-start-start-radius:2.4em;color:var(--ck-dark)}
+.ck-head.is-airline{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:minmax(0,1fr) 2.8em;background:var(--ck-dark);border-start-start-radius:calc(2.4em * var(--ck-round,1));color:var(--ck-dark)}
 .ck-band{position:relative;min-width:0;min-height:0;display:flex;align-items:center;gap:2em;margin-inline-end:-2.8em;padding-inline:3.8em 5.8em;background:linear-gradient(180deg,var(--ck-band-top),var(--ck-band))}
 /* the folds of the gate band (css/display-overrides.css .g8-r1::before) */
 .ck-band.has-folds::before{content:"";position:absolute;inset:0;background:url("/logos/Backgrounds/banner-geo.jpg?v=23470") center/cover no-repeat;mix-blend-mode:multiply;opacity:.95;filter:contrast(1.45) brightness(.98)}
@@ -194,7 +194,7 @@
 .ck-art .ck-letters{display:block;flex:0 1 auto;min-width:0;max-width:40em;height:8.2em;object-fit:contain;object-position:left center}
 .ck-art.is-lockup{align-items:flex-end}
 .ck-art.is-lockup .ck-letters{height:8.9em;object-position:left bottom}
-.ck-art .ck-mark{display:block;flex:none;width:7.6em;height:7.6em;border-radius:1.2em;object-fit:contain}
+.ck-art .ck-mark{display:block;flex:none;width:7.6em;height:7.6em;border-radius:calc(1.2em * var(--ck-round,1));object-fit:contain}
 .ck-art .ck-name{display:none;font-weight:800;line-height:1.08;white-space:nowrap}
 .ck-art .ck-name.is-long{max-width:20em;white-space:normal}
 .ck-art.no-art .ck-letters{display:none}
@@ -216,7 +216,7 @@
 .ck-datebar{grid-column:1;min-width:0;display:flex;align-items:center;justify-content:space-between;gap:2.2em;padding-inline:3.8em 2em;background:var(--ck-dark);color:#fff;white-space:nowrap}
 .ck-date,.ck-range{flex:0 1 auto;min-width:0;font-size:1.95em;font-weight:700;line-height:1.2}
 .ck-datebar .bs-sep{margin:0 .52em}
-.ck-tab{grid-column:2;grid-row:1 / span 2;position:relative;display:flex;align-items:center;justify-content:center;min-width:0;padding:0 3.4em;background:var(--ck-accent);color:var(--ck-accent-ink);border-inline-start:.5em solid rgba(255,255,255,.92);border-start-start-radius:2.6em;box-shadow:-1.2em 0 2.6em rgba(0,0,0,.32)}
+.ck-tab{grid-column:2;grid-row:1 / span 2;position:relative;display:flex;align-items:center;justify-content:center;min-width:0;padding:0 3.4em;background:var(--ck-accent);color:var(--ck-accent-ink);border-inline-start:.5em solid rgba(255,255,255,.92);border-start-start-radius:calc(2.6em * var(--ck-round,1));box-shadow:-1.2em 0 2.6em rgba(0,0,0,.32)}
 [data-direction="rtl"] .ck-tab{box-shadow:1.2em 0 2.6em rgba(0,0,0,.32)}
 .ck-words{min-width:0;font-weight:700;line-height:1.06;text-align:end;white-space:nowrap}
 .ck-words.is-side{text-align:center}
@@ -229,11 +229,21 @@
 .is-tall .ck-tab{flex-direction:column}
 .is-tall .ck-date{font-size:2.15em}
 .is-tall .ck-range{font-size:2.4em}
+/* v24287: a header with no title (no tab), or with no date and no counters (no
+   bar under the band): the band takes their room */
+.ck-head.is-airline.no-tab{grid-template-columns:minmax(0,1fr)}
+.ck-head.is-airline.no-tab:not(.is-tall) .ck-band{margin-inline-end:0;padding-inline-end:3.8em}
+.ck-head.is-airline.no-bar{grid-template-rows:minmax(0,1fr)}
+.ck-head.is-airline.no-bar .ck-tab{grid-row:1}
+.ck-head.is-airline.is-tall.no-bar{grid-template-rows:11.2em minmax(0,1fr)}
+.ck-head.is-airline.is-tall.no-bar .ck-tab{grid-row:2}
+.ck-head.is-airline.is-tall.no-tab{grid-template-rows:minmax(0,1fr) 2.9em}
+.ck-head.is-airline.is-tall.no-tab.no-bar{grid-template-rows:minmax(0,1fr)}
 
 /* no airline: the silk band of the departures list, the airport in its middle.
    Its four colours (--ck-b1 to --ck-b4) and where each stands are worked out
    with the words and the logo on it (js/studio-render.js ckLight) */
-.ck-head.is-airport{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;border-start-start-radius:3em;color:#fff;
+.ck-head.is-airport{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;border-start-start-radius:calc(3em * var(--ck-round,1));color:#fff;
   background:linear-gradient(var(--ck-turn,100deg),var(--ck-b1) 0%,var(--ck-b1) var(--ck-s1),var(--ck-b2) var(--ck-m1),var(--ck-white) var(--ck-w1),var(--ck-white) var(--ck-w2),var(--ck-b3) var(--ck-m2),var(--ck-b4) var(--ck-s2),var(--ck-b4) 100%)}
 .ck-silk{position:absolute;inset:0;background:url("/logos/Backgrounds/banner-silk-mirror.jpg?v=1") center/cover no-repeat;mix-blend-mode:overlay;opacity:.8}
 .ck-silk::after{content:"";position:absolute;inset:0;background:inherit;mix-blend-mode:screen;opacity:.18}
@@ -297,7 +307,7 @@
 .ck-ny-year{position:relative;display:flex;align-items:flex-end;height:var(--ck-y)}
 .ck-ny-digit{display:block;flex:none;width:auto;height:100%;margin-inline-start:calc(var(--ck-y) * -.06);filter:drop-shadow(0 .14em .2em rgba(0,0,0,.45))}
 .ck-ny-digit:first-child{margin-inline-start:0}
-.ck-ny-cap{display:flex;align-items:center;gap:.55em;height:3.1em;padding:0 1.3em 0 1.1em;border-radius:3em;background:linear-gradient(180deg,rgba(14,24,46,.94),rgba(4,9,22,.94));box-shadow:inset 0 0 0 .1em rgba(232,196,110,.62),0 .08em .25em rgba(0,0,0,.45)}
+.ck-ny-cap{display:flex;align-items:center;gap:.55em;height:3.1em;padding:0 1.3em 0 1.1em;border-radius:calc(3em * var(--ck-round,1));background:linear-gradient(180deg,rgba(14,24,46,.94),rgba(4,9,22,.94));box-shadow:inset 0 0 0 .1em rgba(232,196,110,.62),0 .08em .25em rgba(0,0,0,.45)}
 .ck-ny-glass{flex:none;width:1.35em;height:1.8em;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 16'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' x2='1'%3E%3Cstop offset='0' stop-color='%23B8862B'/%3E%3Cstop offset='.5' stop-color='%23FFF1C4'/%3E%3Cstop offset='1' stop-color='%23C99A3A'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath d='M2 1.2h8M2 14.8h8M3 1.2c0 4.2 6 4.6 6 6.8s-6 2.6-6 6.8M9 1.2c0 4.2-6 4.6-6 6.8s6 2.6 6 6.8' stroke='url%28%23g%29' fill='none' stroke-width='1.3' stroke-linecap='round'/%3E%3Cpath d='M4.1 13.9h3.8L6 11.2z' fill='%23E9C46A'/%3E%3Cpath d='M4.6 4.6h2.8L6 6.6z' fill='%23E9C46A' opacity='.8'/%3E%3C/svg%3E") 50% 50%/100% no-repeat}
 .ck-ny-num{font-size:2.15em;font-weight:500;line-height:1;letter-spacing:.04em;font-variant-numeric:tabular-nums lining-nums;white-space:nowrap;color:transparent;background:linear-gradient(180deg,#FFF3CC 0%,#F2D27E 45%,#C9962F 100%);-webkit-background-clip:text;background-clip:text}
 /* the last ten seconds: the number alone, larger */
@@ -339,7 +349,7 @@
 .is-airport.has-year:not(.is-tall).has-desks .ck-now{padding-block-end:1em}
 
 /* the flights: the head and the rows of the departures list */
-.ck-flights{--ck-gap:calc(28 * var(--dp));height:100%;display:flex;flex-direction:column;overflow:hidden;border-radius:calc(14 * var(--dp));background:var(--ck-back);font-weight:700}
+.ck-flights{--ck-gap:calc(28 * var(--dp));height:100%;display:flex;flex-direction:column;overflow:hidden;border-radius:calc(14 * var(--dp) * var(--ck-round,1));background:var(--ck-back);font-weight:700}
 .ck-cols,.ck-row{display:grid;grid-template-columns:var(--ck-tracks);column-gap:var(--ck-gap);align-items:center;padding:0 calc(24 * var(--dp))}
 .ck-cols{flex:0 0 calc(50 * var(--dp));background:var(--ck-cols,linear-gradient(180deg,#9AA2AC 0%,#7C848E 22%,#626A74 62%,#565E68 100%));border-bottom:calc(3 * var(--dp)) solid var(--ck-cols-line,#FAC120);color:var(--ck-cols-ink,#fff)}
 .ck-h{min-width:0;font-size:3em;font-weight:800;line-height:1.1;white-space:nowrap}
@@ -361,7 +371,7 @@
 .ck-row.is-off{background:#A50D24;color:#fff}
 .ck-row.is-away{background:#A61B2B;color:#fff}
 .ck-who{min-width:0;display:flex;align-items:center;gap:.35em;white-space:nowrap}
-.ck-tile{flex:none;width:1.45em;height:1.45em;display:grid;place-items:center;border-radius:.16em;overflow:hidden}
+.ck-tile{flex:none;width:1.45em;height:1.45em;display:grid;place-items:center;border-radius:calc(.16em * var(--ck-round,1));overflow:hidden}
 .ck-tile img{width:100%;height:100%;object-fit:contain}
 .ck-lettering{flex:none;width:7em;height:1.15em;margin-inline-end:.3em}
 .ck-lettering img{display:block;width:100%;height:100%;object-fit:contain;object-position:left center}
@@ -388,6 +398,8 @@
 .is-two .ck-gate{text-align:end}
 .is-two .ck-to{flex:0 1 auto}
 .is-two .ck-status{flex:0 0 auto;font-size:calc(var(--ck-small) * var(--dp))}
+/* v24287: the status alone on the second line stands at its end, as beside the city */
+.ck-line-two>.ck-status:only-child{margin-inline-start:auto}
 /* none left, or no live data */
 .ck-flights.is-none{justify-content:center}
 .ck-none{display:flex;align-items:center;justify-content:center;gap:.7em;padding:0 .7em;font-weight:800;line-height:1.16}
@@ -395,10 +407,10 @@
 
 /* the cards of the gate sign: one flight */
 .ck-flights.is-cards{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));grid-template-rows:repeat(var(--ck-lines),minmax(0,1fr));gap:calc(14 * var(--dp));background:transparent;border-radius:0}
-.ck-card{position:relative;min-width:0;min-height:0;border-radius:calc(16 * var(--dp));overflow:hidden}
-.ck-orb{position:absolute;inset-inline-start:calc(16 * var(--dp));top:50%;width:calc(var(--ck-orb) * var(--dp));height:calc(var(--ck-orb) * var(--dp));transform:translateY(-50%);display:grid;place-items:center;border-radius:50%;overflow:hidden;background:var(--ck-disc);color:var(--ck-disc-ink);font-size:calc(var(--ck-orb) * var(--dp));box-shadow:0 .04em .12em rgba(0,0,0,.35)}
+.ck-card{position:relative;min-width:0;min-height:0;border-radius:calc(16 * var(--dp) * var(--ck-round,1));overflow:hidden}
+.ck-orb{position:absolute;inset-inline-start:calc(16 * var(--dp));top:50%;width:calc(var(--ck-orb) * var(--dp));height:calc(var(--ck-orb) * var(--dp));transform:translateY(-50%);display:grid;place-items:center;border-radius:calc(50% * var(--ck-round,1));overflow:hidden;background:var(--ck-disc);color:var(--ck-disc-ink);font-size:calc(var(--ck-orb) * var(--dp));box-shadow:0 .04em .12em rgba(0,0,0,.35)}
 /* the light on it, over a tile that fills it too */
-.ck-orb::after{content:"";position:absolute;inset:0;border-radius:50%;background:radial-gradient(ellipse 72% 40% at 50% 14%,rgba(255,255,255,.34),transparent);box-shadow:inset 0 -.08em .16em rgba(0,0,0,.26)}
+.ck-orb::after{content:"";position:absolute;inset:0;border-radius:calc(50% * var(--ck-round,1));background:radial-gradient(ellipse 72% 40% at 50% 14%,rgba(255,255,255,.34),transparent);box-shadow:inset 0 -.08em .16em rgba(0,0,0,.26)}
 .ck-orb .ck-ico{font-size:.62em}
 .ck-orb b{font-size:.36em;font-weight:800;line-height:1}
 /* an emblem: filling the disc, or inside it (in white only where the gate sign
@@ -407,7 +419,7 @@
 .ck-orb.is-fill img{width:100%;height:100%;object-fit:cover}
 .ck-orb:is(.is-full,.is-full-ink) img{width:100%;height:100%}
 .ck-orb.is-over img{width:105.5%;height:105.5%}
-.ck-label{position:absolute;inset-inline-start:calc((var(--ck-orb) + 30) * var(--dp));inset-inline-end:0;top:0;height:calc(var(--ck-tab) * var(--dp));display:flex;align-items:center;padding:0 .5em;font-size:3em;font-weight:800;line-height:1.1;white-space:nowrap;background:linear-gradient(180deg,var(--ck-label),var(--ck-label-end));border-bottom:calc(3 * var(--dp)) solid var(--ck-label-line);border-start-start-radius:calc(8 * var(--dp));color:var(--ck-label-ink)}
+.ck-label{position:absolute;inset-inline-start:calc((var(--ck-orb) + 30) * var(--dp));inset-inline-end:0;top:0;height:calc(var(--ck-tab) * var(--dp));display:flex;align-items:center;padding:0 .5em;font-size:3em;font-weight:800;line-height:1.1;white-space:nowrap;background:linear-gradient(180deg,var(--ck-label),var(--ck-label-end));border-bottom:calc(3 * var(--dp)) solid var(--ck-label-line);border-start-start-radius:calc(8 * var(--dp) * var(--ck-round,1));color:var(--ck-label-ink)}
 /* a delay, a cancellation, a diversion: the tab of the gate sign turns amber */
 .ck-label.is-note{background:#F5A623;border-bottom-color:#F5A623;color:#14213A}
 .ck-value{position:absolute;inset-inline-start:calc((var(--ck-orb) + 34) * var(--dp));inset-inline-end:calc(16 * var(--dp));top:calc(var(--ck-tab) * var(--dp));bottom:0;display:flex;align-items:center;font-weight:900;line-height:1.05;color:var(--ck-ink);white-space:nowrap;text-shadow:var(--ck-ink-shade)}
@@ -419,13 +431,24 @@
 .ck-value.is-warn{color:var(--ck-warn)}
 .ck-value.is-bad{color:var(--ck-bad)}
 
+/* v24287 — the flights as boxes: a box for each flight, in the colours of the
+   rows and in their status colours (each box is a .ck-row of the list) */
+.ck-flights.is-boxes{display:grid;grid-template-columns:repeat(var(--ck-across),minmax(0,1fr));grid-template-rows:repeat(var(--ck-down),minmax(0,1fr));gap:calc(14 * var(--dp));background:transparent;border-radius:0}
+.ck-flights.is-boxes .ck-row{display:flex;flex-direction:column;justify-content:center;gap:calc(var(--ck-px) * .18 * var(--dp));min-width:0;padding:calc(11 * var(--dp)) calc(22 * var(--dp));border-radius:calc(16 * var(--dp) * var(--ck-round,1));overflow:hidden}
+.ck-flights.is-boxes .ck-row::after{display:none}
+.ck-box-line{display:flex;align-items:center;justify-content:space-between;gap:1em;min-width:0}
+.ck-box-line>.ck-to,.ck-box-line>.ck-who{flex:0 1 auto}
+.ck-box-line>.ck-time,.ck-box-line>.ck-status{flex:0 0 auto;margin-inline-start:auto;text-align:end}
+.ck-box .ck-gate{display:flex;align-items:baseline;gap:.3em}
+.ck-box-word{font-size:.6em;font-weight:700;opacity:.85}
+
 /* the counters: a sign each */
 /* v24278: in the order of the hall, the lowest at the left, whatever the
    language: a desk does not change its place when Arabic is on the screen.
    Inside each sign the words keep the direction of their language. */
 .ck-counters{direction:ltr;height:100%;display:grid;grid-auto-rows:minmax(0,1fr);gap:calc(14 * var(--dp))}
 [data-direction="rtl"] .ck-counter{direction:rtl}
-.ck-counter{position:relative;min-width:0;min-height:0;display:flex;flex-direction:column;border-radius:calc(16 * var(--dp));overflow:hidden;color:#fff;font-size:1em}
+.ck-counter{position:relative;min-width:0;min-height:0;display:flex;flex-direction:column;border-radius:calc(16 * var(--dp) * var(--ck-round,1));overflow:hidden;color:#fff;font-size:1em}
 .ck-counter b{flex:1 1 0;min-height:0;display:flex;align-items:center;justify-content:center;font-weight:900;line-height:1}
 .ck-counter b{overflow:hidden;font-size:var(--ck-number)}
 .ck-counter small{flex:none;display:flex;align-items:center;justify-content:center;gap:.42em;height:var(--ck-plate-h,auto);padding:0 .4em;font-size:var(--ck-said);font-weight:800;line-height:1.14;white-space:nowrap}
@@ -439,13 +462,13 @@
 /* a tick, and a bar */
 .ck-sign{flex:none;position:relative;width:1em;height:1em}
 .is-open .ck-sign::before{content:"";position:absolute;left:.36em;top:.06em;width:.3em;height:.62em;border:solid currentColor;border-width:0 .16em .16em 0;transform:rotate(43deg)}
-.is-closed .ck-sign{border-radius:.16em;background:rgba(255,255,255,.92)}
+.is-closed .ck-sign{border-radius:calc(.16em * var(--ck-round,1));background:rgba(255,255,255,.92)}
 .is-closed .ck-sign::before{content:"";position:absolute;left:.2em;right:.2em;top:.41em;height:.18em;background:#262D36}
 .ck-counters.is-side .ck-counter{flex-direction:row}
 .ck-counters.is-side .ck-counter b,.ck-counters.is-side .ck-counter small{flex:1 1 50%}
 
 /* a line of words at the foot */
-.ck-line{height:100%;display:flex;align-items:center;justify-content:center;padding:0 .9em;border-radius:calc(14 * var(--dp));font-weight:700;line-height:1.16;text-align:center;overflow:hidden}
+.ck-line{height:100%;display:flex;align-items:center;justify-content:center;padding:0 .9em;border-radius:calc(14 * var(--dp) * var(--ck-round,1));font-weight:700;line-height:1.16;text-align:center;overflow:hidden}
 .ck-line.ck-example,.ck-ask{border:calc(2 * var(--dp)) dashed #7C8CA0;background:rgba(6,16,31,.35);box-shadow:none;color:#B9C6D6}
 .ck-line.is-wrapped{text-wrap:balance}
 .ck-line.is-wrapped .ck-line-half+.ck-line-half{margin-top:.2em}
@@ -454,4 +477,4 @@
 .ck-time b{font-weight:800;white-space:nowrap}
 .ck-days{font-size:.42em;line-height:1.2;text-align:start;white-space:nowrap}
 .ck-time.is-over .ck-days{text-align:center}
-.ck-ask{height:100%;display:grid;place-items:center;border-radius:calc(14 * var(--dp));font-size:4.4em;font-weight:700}
+.ck-ask{height:100%;display:grid;place-items:center;border-radius:calc(14 * var(--dp) * var(--ck-round,1));font-size:4.4em;font-weight:700}

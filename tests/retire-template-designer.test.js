@@ -590,8 +590,13 @@ test('what was dropped on purpose stays out: no map, no per-element font, no ren
   const faces = RENDER.match(/(?:fontFamily|font-family).{0,32}/g);
   assert.deepEqual([...new Set(faces)], ["font-family:' + escapeHTML(ckFont(context))"], 'the boards\' own fonts, so every language has its letters');
   assert.equal(faces.length, 3, 'the check-in screen, words, a clock');
-  const face = RENDER.slice(RENDER.indexOf('  function ckFont(context)'), RENDER.indexOf('\n  }', RENDER.indexOf('  function ckFont(context)')));
-  assert.match(face, /airportRecord\(/); assert.match(face, /CK_FONTS/); assert.match(face, /Strings\.withScripts\(/);
+  // Since v24287 a check-in screen may name one of those same typefaces for
+  // the whole screen (canvas.font, the Letters page of a board design); with
+  // none it is the airport's. Still never a font of a part.
+  const fn = (name) => RENDER.slice(RENDER.indexOf('  function ' + name + '(context)'), RENDER.indexOf('\n  }', RENDER.indexOf('  function ' + name + '(context)')));
+  const face = fn('ckFont') + fn('ckFontKey');
+  assert.match(face, /airportRecord\(/); assert.match(face, /CK_FONTS/); assert.match(face, /Strings\.withScripts\(/); assert.match(face, /ckChosen\(context\)\.font/);
+  assert.match(face, /hasOwnProperty\.call\(CK_FONTS, own\)/, 'only a typeface of the boards');
   assert.doesNotMatch(face, /props|module|design/, 'never from a part of a design');
   assert.doesNotMatch(RENDER, /remarksMap|statusColors/, 'statuses keep the boards\' nine-language words and colours');
   assert.doesNotMatch(read('workers', 'fids-proxy.js'), /remarksMap|statusColors|fontFamily: \{/);

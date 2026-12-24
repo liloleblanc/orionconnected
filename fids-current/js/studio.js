@@ -3005,6 +3005,8 @@
     if (type === 'airline-brand' || type === 'flight-assignment') {
       html += '<div class="easy-field"><label for="easyAirline">' + (type === 'airline-brand' ? 'Which airline?' : 'Flights of which airline?') + '</label><select id="easyAirline" data-airline>' + airlineOptions(airlineNow()) + '</select><p class="easy-line easy-under" data-no-flights>' + escapeHTML(noFlightsLine(airlineNow())) + '</p></div>';
     }
+    if (type === 'airline-brand') html += headPieces(props);
+    if (type === 'flight-assignment') html += flightPieces(props);
     if (type === 'counter-status') html += counterControls(props);
     (Render.WORD_PROPS[type] || []).forEach(function (key) {
       // the counters have their own control: these words only where a design has them
@@ -3042,6 +3044,107 @@
     }
     if (STAYS_PUT.indexOf(type) === -1) html += fold('exact', 'Exact place and size', exactControls(module));
     return html;
+  }
+
+  // ── THE PIECES OF A CHECK-IN SCREEN (v24287) ────────────────────────────
+  // Each piece of the header and of the next flights on or off; the airline
+  // and the flight number always stay. What is off gives its room to the rest.
+  function headPieces(props) {
+    // the counter numbers only where the screen has some to say
+    const desks = Render.effectiveModules(documentModel, selectedScene).find(function (module) { return module.type === 'counter-status' && module.enabled !== false; });
+    const numbers = !!props.counters || !!desks && Render.countersChosen(desks.props);
+    return '<h3>Show</h3>' + onOff('showClock', 'Clock', props.showClock !== false) + onOff('showDate', 'Date', props.showDate !== false) +
+      (numbers ? onOff('showCounters', 'Counter numbers', props.showCounters !== false) : '') + onOff('showTitle', 'The word Check-in', props.showTitle !== false) +
+      '<p class="easy-line easy-under">The airline always stays.</p>';
+  }
+  const FLIGHT_PIECES = [['time', 'Time'], ['destination', 'City'], ['gate', 'Gate'], ['status', 'Status']];
+  function flightPieces(props) {
+    const shown = Schema.checkinColumns(props), boxes = props.view === 'boxes';
+    return '<h3>Flights as</h3>' + choiceRow('view', [['rows', 'Rows'], ['boxes', 'Boxes']], boxes ? 'boxes' : 'rows') +
+      '<h3>Show</h3>' + FLIGHT_PIECES.map(function (item) { return onOff('col-' + item[0], item[1], shown[item[0]]); }).join('') +
+      onOff('col-heads', boxes ? 'The word Gate' : 'Column titles', shown.heads) +
+      '<p class="easy-line easy-under">The airline and the flight number always stay.</p>';
+  }
+  // A piece of the next flights on or off (props.columns, false is off). In
+  // another look all five are written, so a piece can come back there too.
+  function setColumn(module, key, on) {
+    const usual = Schema.checkinColumns(module.props), now = Schema.checkinColumns((effectiveModuleById(module.id) || module).props);
+    now[key] = on;
+    if (overrideTargetScene()) {
+      const same = Schema.CHECKIN_COLUMNS.every(function (name) { return now[name] === usual[name]; });
+      commitProp(module, 'columns', same ? null : now);
+      return;
+    }
+    const off = {};
+    Schema.CHECKIN_COLUMNS.forEach(function (name) { if (!now[name]) off[name] = false; });
+    commitProp(module, 'columns', Object.keys(off).length ? off : null);
+  }
+
+  // ── THE WHOLE CHECK-IN SCREEN (v24287) ──────────────────────────────────
+  // Its layout, its corners, its letters and its colours: the same in every
+  // look, kept on its canvas (studio-schema.js CHECKIN_LOOK).
+  const LAYOUTS = [['flights-top', 'Flights on top'], ['counters-top', 'Counters on top'], ['side', 'Side by side']];
+  function checkinLookControls() {
+    const look = Schema.checkinLook(documentModel.canvas), letters = Boards.LETTERS;
+    const group = letters.find(function (item) { return item.cuts.some(function (cut) { return cut[0] === look.font; }); });
+    const lettersHTML = '<div class="board-letters"><button type="button" data-ck-font="" aria-pressed="' + !group + '">The airport’s</button>' + letters.map(function (item) {
+      return '<button type="button" data-ck-font="' + item.cuts[0][0] + '" aria-pressed="' + (item === group) + '" style="font-family:\'' + item.face + '\',sans-serif">' + item.label + '</button>';
+    }).join('') + '</div>' + (group && group.cuts.length > 1 ? '<h3>' + (group === letters[0] ? 'How wide' : 'How heavy') + '</h3><div class="board-cuts">' + group.cuts.map(function (cut) {
+      return '<button type="button" data-ck-font="' + cut[0] + '" aria-pressed="' + (cut[0] === look.font) + '" style="font-family:\'' + cut[2] + '\',sans-serif">' + cut[1] + '</button>';
+    }).join('') + '</div>' : '');
+    const theirs = airlineNow() ? 'The airline’s' : 'The airport’s';
+    const paint = look.paint;
+    const colours = choiceRow('paintWay', [['theirs', theirs], ['own', 'My own']], paint ? 'own' : 'theirs') + (paint ? '<h3>Header band</h3>' + swatches('paint-band', paint.band) + '<h3>Rows</h3>' + swatches('paint-rows', paint.rows) +
+      '<h3>Words in the rows</h3>' + swatches('paint-words', paint.words) + (Render.checkinWordsRead(paint) ? '' : '<p class="easy-line easy-under">Hard to read on these rows. The TV shows them in black or white.</p>') : '');
+    return '<h3>Layout</h3>' + choiceRow('arrange', LAYOUTS, look.arrange) + '<h3>Corners</h3>' + choiceRow('corners', [['round', 'Rounded'], ['square', 'Square']], look.corners) +
+      fold('ck-letters', 'Letters', lettersHTML) + fold('ck-colours', 'Colours', colours);
+  }
+  // Each part where the layout puts it; what staff added finds room in it
+  // again, in the usual look and in every other look it stands in. The number
+  // of parts that found none: they stay where they were, to be moved or hidden.
+  function arrangeScreen(value) {
+    const canvas = documentModel.canvas;
+    if (value === 'flights-top') delete canvas.arrange; else canvas.arrange = value;
+    const put = {}, made = {}, extra = {};
+    documentModel.modules.forEach(function (module) {
+      const spot = Schema.checkinSpot(value, module.type);
+      if (!spot || put[module.type]) { extra[module.id] = true; return; }
+      put[module.type] = true;
+      made[module.id] = true;
+      module.layout = spot;
+      // a place it had in a look is of the layout before
+      (documentModel.scenes || []).forEach(function (scene) {
+        const entry = scene.overrides && scene.overrides[module.id];
+        if (!entry || !entry.layout) return;
+        delete entry.layout;
+        if (!Object.keys(entry).length) delete scene.overrides[module.id];
+      });
+    });
+    const lost = {};
+    const looks = ['default'].concat((documentModel.scenes || []).map(function (scene) { return scene.id; }).filter(function (id) { return id !== 'default'; }));
+    looks.forEach(function (id) { inLook(id, function () { roomAgain(made, extra, lost); }); });
+    return Object.keys(lost).length;
+  }
+  // In the look that is being changed: what staff added and the new places
+  // stand over gets a place again, the upper ones first. Each is placed among
+  // the parts in their new places and the ones placed before it; one that
+  // finds no room stays out of the way of the next (lost: by id).
+  function roomAgain(made, extra, lost) {
+    const over = function (module) { return onPicture(placed()).some(function (other) { return made[other.id] && other.type !== 'airline-brand' && boxesMeet(other.layout, module.layout); }); };
+    const waiting = onPicture(placed()).filter(function (module) { return extra[module.id] && over(module); })
+      .sort(function (a, b) { return a.layout.y - b.layout.y || a.layout.x - b.layout.x; }).map(function (module) { return module.id; });
+    const away = waiting.slice();
+    waiting.forEach(function (id) {
+      const room = checkinRoom(placed().filter(function (other) { return away.indexOf(other.id) === -1; }), moduleById(id).type);
+      if (!room) { lost[id] = true; return; }
+      moveAll(room.moves.concat([[moduleById(id), room.layout]]));
+      away.splice(away.indexOf(id), 1);
+    });
+  }
+  function setPaint(key, value) {
+    const canvas = documentModel.canvas;
+    canvas.paint = Object.assign({}, Schema.checkinLook(canvas).paint || Render.checkinColours(documentModel, renderContext()));
+    canvas.paint[key] = String(value).toLowerCase();
   }
 
   // The numbers, for when dragging is not exact enough: the pixels of the
@@ -3101,7 +3204,8 @@
     return '<button type="button" class="easy-link board-up" data-easy="up">← All parts</button><h2>' + escapeHTML(PLAIN_NAMES[module.type] || moduleDefinition(module).label) + '</h2>' +
       (look ? '<p class="easy-in-look">What you change here is only in “' + escapeHTML(lookName(look)) + '”.' + (!born && moduleOverride(module.id) ? ' <button type="button" class="easy-link" data-easy="as-usual">Same as the usual look</button>' : '') + '</p>' : '') +
       partControls(now) +
-      '<div class="easy-row easy-part-foot">' + (fixed ? '' : button('copy', 'Copy')) + (fixed && !look ? '' : button('hide', 'Hide')) + (!look || born ? button('delete', 'Delete', true) : '') + '</div>';
+      // (v24287: the header and the counters can be hidden too; their room goes to the rest)
+      '<div class="easy-row easy-part-foot">' + (fixed ? '' : button('copy', 'Copy')) + button('hide', 'Hide') + (!look || born ? button('delete', 'Delete', true) : '') + '</div>';
   }
 
   // the whole screen: nothing is picked
@@ -3109,7 +3213,7 @@
     const canvas = documentModel.canvas, look = overrideTargetScene(), desk = documentModel.family === 'checkin';
     return (look ? '<p class="easy-in-look">You are changing “' + escapeHTML(lookName(look)) + '”. ' + escapeHTML(lookWhen(look)) + '. The usual look stays as it is.</p>' : '') +
       '<p class="easy-lead">Click anything on the picture to change it.</p>' +
-      (desk ? checkinList() + (look ? '' : pairControls()) : '') + (look ? '' : turnsControl()) +
+      (desk ? checkinList() + (look ? '' : pairControls() + checkinLookControls()) : '') + (look ? '' : turnsControl()) +
       '<h3>Add</h3><div class="easy-add">' + [['text', 'Words'], ['image', 'Picture'], ['clock', 'Clock'], ['box', 'Colour box']].map(function (item) {
         return '<button type="button" class="easy-button" data-easy-add="' + item[0] + '">' + item[1] + '</button>';
       }).join('') + '</div>' +
@@ -3184,7 +3288,9 @@
       languagesWindow(now().props[key], function (map) { commitProp(module, key, map); renderCanvas(); keepSoon(); }, function () { saveDraft(); renderEasyPanel(true); });
     });
     const colour = function (name, value) {
-      if (name === 'background') documentModel.canvas.background = value; else commitProp(module, name, value);
+      if (name === 'background') documentModel.canvas.background = value;
+      else if (name.indexOf('paint-') === 0) setPaint(name.slice(6), value);
+      else commitProp(module, name, value);
     };
     on('[data-swatch]', 'click', function (button) { colour(button.dataset.swatch, button.dataset.colour); shown(); again('[data-colour="' + button.dataset.colour + '"]'); });
     on('[data-any-colour]', 'input', function (input) { colour(input.dataset.anyColour, input.value); renderCanvas(); });
@@ -3192,6 +3298,14 @@
     on('[data-choice]', 'click', function (button) {
       const name = button.dataset.choice, value = button.dataset.value;
       if (name === 'direction') setDirection(module, value);
+      else if (name === 'view') commitChoice(module, 'view', value, 'rows');
+      else if (name === 'arrange') {
+        const lost = arrangeScreen(value);
+        if (lost) toast(lost === 1 ? 'One part found no room in this layout. Move it, or hide it.' : lost + ' parts found no room in this layout. Move them, or hide them.');
+      }
+      else if (name === 'corners') { if (value === 'square') documentModel.canvas.corners = 'square'; else delete documentModel.canvas.corners; }
+      // My own starts from the colours on the screen now
+      else if (name === 'paintWay') { if (value !== 'own') delete documentModel.canvas.paint; else if (!Schema.checkinLook(documentModel.canvas).paint) documentModel.canvas.paint = Render.checkinColours(documentModel, renderContext()); }
       else if (name === 'align') commitChoice(module, 'align', value, 'left');
       else if (name === 'weight') commitChoice(module, 'weight', Number(value), 700);
       else if (name === 'fit') commitChoice(module, 'fit', value, 'contain');
@@ -3208,7 +3322,8 @@
     });
     on('[data-onoff]', 'click', function (button) {
       const name = button.dataset.onoff, turned = button.getAttribute('aria-checked') !== 'true';
-      if (name === 'showDate') commitChoice(module, 'showDate', turned, true);
+      if (name === 'showDate' || name === 'showClock' || name === 'showCounters' || name === 'showTitle') commitChoice(module, name, turned, true);
+      else if (name.indexOf('col-') === 0) setColumn(module, name.slice(4), turned);
       else if (name === 'clock24') commitChoice(module, 'clock24', turned, false);
       else {
         // of the part itself, in every look
@@ -3230,6 +3345,11 @@
     };
     on('[data-slide]', 'input', slid);
     on('[data-slide]', 'change', function (input) { slid(input); saveDraft(); });
+    on('[data-ck-font]', 'click', function (button) {
+      const font = button.dataset.ckFont;
+      if (font) documentModel.canvas.font = font; else delete documentModel.canvas.font;
+      shown(); again('[data-ck-font="' + font + '"]');
+    });
     on('[data-seconds]', 'change', function (input) {
       documentModel.languages.rotationSeconds = Math.min(60, Math.max(4, Math.round(Number(input.value)) || 12));
       input.value = documentModel.languages.rotationSeconds;
@@ -3255,20 +3375,7 @@
       shown();
     });
     on('[data-easy-add]', 'click', function (button) { easyAdd(button.dataset.easyAdd); });
-    on('[data-show-part]', 'click', function (button) {
-      const part = hidden[Number(button.dataset.showPart)];
-      const back = part.id ? moduleById(part.id) : Schema.normalizeModule({ type: part.type, order: topOrder(), layout: Schema.moduleLayoutDefaults(documentModel.family, part.type) }, documentModel.family, documentModel.modules.length);
-      // its place was given away since: it gets a new one, not a place over another part
-      const at = (placed().find(function (module) { return module.id === back.id; }) || back).layout;
-      const taken = makesRoom() && onPicture(placed()).some(function (module) { return module.id !== back.id && boxesMeet(module.layout, at); });
-      const room = taken ? checkinRoom(placed(), back.type) : null;
-      if (taken && !room && roomGivers(placed()).length) { toast(NO_ROOM); return; }
-      if (!part.id) { back.enabled = !overrideTargetScene(); documentModel.modules.push(back); }
-      if (room) { moveAll(room.moves); commitLayout(back, room.layout); }
-      commitEnabled(back, true);
-      selectedModuleId = back.id;
-      shown();
-    });
+    on('[data-show-part]', 'click', function (button) { if (showAgain(hidden[Number(button.dataset.showPart)])) shown(); });
     on('[data-part]', 'click', function (button) { selectModule(button.dataset.part); });
     on('[data-pair]', 'change', function (select) { pickPair(Number(select.dataset.pair), select.value); shown(); again('[data-pair="' + select.dataset.pair + '"]'); });
     on('[data-easy]', 'click', function (button) {
@@ -3287,6 +3394,23 @@
       if (what === 'back-picture') { openAssetPicker(function (path) { documentModel.canvas.backgroundImage = path; documentModel.canvas.backgroundFit = documentModel.canvas.backgroundFit || 'cover'; shown(); }); return; }
       if (what === 'no-back') { delete documentModel.canvas.background; delete documentModel.canvas.backgroundImage; delete documentModel.canvas.backgroundFit; shown(); }
     });
+  }
+
+  // "Not on the picture" > Show: a part hidden, or deleted (made anew where
+  // the layout of the screen puts it, v24287). Where its place was given away
+  // since, it gets a new one, not a place over another part; false, and said,
+  // when there is none.
+  function showAgain(part) {
+    const back = part.id ? moduleById(part.id) : Schema.normalizeModule({ type: part.type, order: topOrder(), layout: Schema.checkinSpot(arrangeNow(), part.type) || Schema.moduleLayoutDefaults(documentModel.family, part.type) }, documentModel.family, documentModel.modules.length);
+    const at = (placed().find(function (module) { return module.id === back.id; }) || back).layout;
+    const taken = makesRoom() && onPicture(placed()).some(function (module) { return module.id !== back.id && boxesMeet(module.layout, at); });
+    const room = taken ? checkinRoom(placed(), back.type) : null;
+    if (taken && !room && roomGivers(placed()).length) { toast(NO_ROOM); return false; }
+    if (!part.id) { back.enabled = !overrideTargetScene(); documentModel.modules.push(back); }
+    if (room) { moveAll(room.moves); commitLayout(back, room.layout); }
+    commitEnabled(back, true);
+    selectedModuleId = back.id;
+    return true;
   }
 
   // in front of, or behind, everything else on the picture
@@ -3335,9 +3459,34 @@
   function boxesMeet(a, b) { return a.x < b.x + b.w - 0.3 && b.x < a.x + a.w - 0.3 && a.y < b.y + b.h - 0.3 && b.y < a.y + a.h - 0.3; }
   function onPicture(modules) { return modules.filter(function (module) { return module.enabled !== false; }); }
   // the flights and the counters, the upper one first, when they stand across the screen
+  // (v24287: in the layout "Side by side", the two beside each other, as one row)
   function roomGivers(modules) {
+    if (arrangeNow() === 'side') return giverRows(modules).reduce(function (all, row) { return all.concat(row.parts); }, []);
     return onPicture(modules).filter(function (module) { return GIVES[module.type] && module.layout.w >= 85; }).sort(function (a, b) { return a.layout.y - b.layout.y; });
   }
+  // the layout of a check-in screen (studio-schema.js CHECKIN_ARRANGE)
+  function arrangeNow() { return Schema.checkinLook(documentModel.canvas).arrange; }
+  // The rows of the givers, the upper one first: one each, or side by side the
+  // flights and the counters that stand in one row across the screen.
+  function giverRows(modules) {
+    if (arrangeNow() !== 'side') return roomGivers(modules).map(function (module) { return rowOf([module]); });
+    const rows = [];
+    onPicture(modules).filter(function (module) { return GIVES[module.type]; }).sort(function (a, b) { return a.layout.y - b.layout.y; }).forEach(function (module) {
+      const last = rows[rows.length - 1];
+      if (last && module.layout.y < last.y + last.h - 0.3) last.parts.push(module); else rows.push({ y: module.layout.y, h: module.layout.h, parts: [module] });
+    });
+    return rows.map(function (row) { return rowOf(row.parts); }).filter(function (row) {
+      const even = row.parts.every(function (module) { return Math.abs(module.layout.y - row.y) < 0.3 && Math.abs(module.layout.h - row.h) < 0.3; });
+      return row.w >= 85 && (row.parts.length === 1 || row.parts.length === 2 && even);
+    });
+  }
+  function rowOf(parts) {
+    const x = Math.min.apply(null, parts.map(function (module) { return module.layout.x; })), y = Math.min.apply(null, parts.map(function (module) { return module.layout.y; }));
+    const r = Math.max.apply(null, parts.map(function (module) { return module.layout.x + module.layout.w; })), b = Math.max.apply(null, parts.map(function (module) { return module.layout.y + module.layout.h; }));
+    return { parts: parts, x: x, y: y, w: r - x, h: b - y };
+  }
+  // how tall the flights or the counters were made in this layout
+  function wasOf(type) { const spot = Schema.checkinSpot(arrangeNow(), type); return spot ? spot.h : WAS[type]; }
   // Where it goes, and what moves for it: { layout, moves: [[module, layout]] }, or null.
   function checkinRoom(modules, type) {
     const least = (ROOM[type] || [8, 12])[0], most = (ROOM[type] || [8, 12])[1], gap = 2;
@@ -3352,41 +3501,48 @@
       return { layout: tidyBox({ x: at.x + half + 1, y: at.y, w: half, h: at.h }), moves: [[alone, tidyBox({ x: at.x, y: at.y, w: half, h: at.h })]] };
     }
     if (!givers.length) return null;
-    const first = givers[0], last = givers[givers.length - 1], end = last.layout.y + last.layout.h;
+    // a row of two side by side gives as one: as much as the one with least to give
+    const rows = giverRows(modules);
+    const first = rows[0], last = rows[rows.length - 1], end = last.y + last.h;
     // something of their own stands between them: the column is not ours to move
-    const column = { x: last.layout.x, y: first.layout.y, w: last.layout.w, h: end - first.layout.y };
+    const column = { x: last.x, y: first.y, w: last.w, h: end - first.y };
     if (there.some(function (module) { return givers.indexOf(module) === -1 && boxesMeet(module.layout, column); })) return null;
-    const spare = givers.reduce(function (sum, module) { return sum + Math.max(0, module.layout.h - GIVES[module.type]); }, 0);
+    const spareOf = function (row) { return Math.min.apply(null, row.parts.map(function (module) { return Math.max(0, module.layout.h - GIVES[module.type]); })); };
+    const spare = rows.reduce(function (sum, row) { return sum + spareOf(row); }, 0);
     const high = Math.min(most, spare - gap);
     if (high < least) return null;
     let need = high + gap;
     const taken = new Map();
     Object.keys(GIVES).forEach(function (name) {
-      givers.filter(function (module) { return module.type === name; }).forEach(function (module) {
-        const some = Math.min(need, Math.max(0, module.layout.h - GIVES[name]));
-        taken.set(module, some); need -= some;
+      rows.filter(function (row) { return row.parts[0].type === name; }).forEach(function (row) {
+        const some = Math.min(need, spareOf(row));
+        taken.set(row, some); need -= some;
       });
     });
     let up = 0;
-    const moves = givers.map(function (module) {
-      const at = module.layout, now = tidyBox({ x: at.x, y: at.y - up, w: at.w, h: at.h - taken.get(module) });
-      up += taken.get(module);
-      return [module, now];
+    const moves = [];
+    rows.forEach(function (row) {
+      const some = taken.get(row) || 0;
+      row.parts.forEach(function (module) { const at = module.layout; moves.push([module, tidyBox({ x: at.x, y: at.y - up, w: at.w, h: at.h - some })]); });
+      up += some;
     });
-    return { layout: tidyBox({ x: last.layout.x, y: end - high, w: last.layout.w, h: high }), moves: moves };
+    return { layout: tidyBox({ x: last.x, y: end - high, w: last.w, h: high }), moves: moves };
   }
   // The other way round, for a part that was deleted or hidden: the one beside
   // it takes its half, or its row goes back to the flights and the counters.
   function checkinClose(modules, gone) {
     const at = gone.layout, there = onPicture(modules).filter(function (module) { return module !== gone; });
-    const made = (Schema.MODULE_REGISTRY.checkin.find(function (part) { return part.type === gone.type; }) || {}).layout;
+    // (in the place its layout made it in: v24287)
+    const made = Schema.checkinSpot(arrangeNow(), gone.type) || (Schema.MODULE_REGISTRY.checkin.find(function (part) { return part.type === gone.type; }) || {}).layout;
     // a part in the place it was made in: the TV gives that away by itself,
     // and it comes back there with "Show"
     if (made && ['x', 'y', 'w', 'h'].every(function (key) { return Math.abs(made[key] - at[key]) < 0.5; })) return [];
     const beside = there.filter(function (module) { return module.layout.y < at.y + at.h - 0.3 && at.y < module.layout.y + module.layout.h - 0.3; });
     if (beside.length === 1) {
       const other = beside[0].layout;
-      return Math.abs(other.y - at.y) < 0.3 && Math.abs(other.h - at.h) < 0.3 && at.w < 50 && other.w < 50 && !boxesMeet(other, at)
+      // side by side, the flights or the counters take the whole row of the other
+      const pair = arrangeNow() === 'side' && GIVES[gone.type] && GIVES[beside[0].type];
+      return Math.abs(other.y - at.y) < 0.3 && Math.abs(other.h - at.h) < 0.3 && (at.w < 50 && other.w < 50 || pair) && !boxesMeet(other, at)
         ? [[beside[0], tidyBox({ x: Math.min(other.x, at.x), y: other.y, w: Math.max(other.x + other.w, at.x + at.w) - Math.min(other.x, at.x), h: other.h })]] : [];
     }
     const givers = roomGivers(there);
@@ -3398,24 +3554,29 @@
       const all = tidyBox({ x: box.x, y: from, w: box.w, h: to - from });
       return there.some(function (module) { return module !== givers[0] && boxesMeet(module.layout, all); }) ? [] : [[givers[0], all]];
     }
-    const last = givers[givers.length - 1], end = last.layout.y + last.layout.h;
+    // a row of two side by side takes it back as one
+    const rows = giverRows(there);
+    const last = rows[rows.length - 1], end = last.y + last.h;
     if (at.y < end - 0.3) return [];
     const between = there.filter(function (module) { return givers.indexOf(module) === -1 && module.layout.y >= end - 0.3 && module.layout.y < at.y; });
     const back = at.h + 2, given = new Map();
     let left = back;
     Object.keys(WAS).forEach(function (name) {
-      const module = givers.find(function (item) { return item.type === name; });
-      const some = module ? Math.min(left, Math.max(0, WAS[name] - module.layout.h)) : 0;
-      if (module) given.set(module, some);
+      const row = rows.find(function (item) { return item.parts.some(function (module) { return module.type === name; }); });
+      if (row && given.has(row)) return;
+      const some = row ? Math.min(left, Math.max(0, Math.min.apply(null, row.parts.map(function (module) { return wasOf(module.type) - module.layout.h; })))) : 0;
+      if (row) given.set(row, some);
       left -= some;
     });
-    given.set(givers[0], (given.get(givers[0]) || 0) + left);
+    given.set(rows[0], (given.get(rows[0]) || 0) + left);
     let down = 0;
-    return givers.map(function (module) {
-      const box = module.layout, now = tidyBox({ x: box.x, y: box.y + down, w: box.w, h: box.h + (given.get(module) || 0) });
-      down += given.get(module) || 0;
-      return [module, now];
-    }).concat(between.map(function (module) { const box = module.layout; return [module, tidyBox({ x: box.x, y: box.y + back, w: box.w, h: box.h })]; }));
+    const moves = [];
+    rows.forEach(function (row) {
+      const some = given.get(row) || 0;
+      row.parts.forEach(function (module) { const box = module.layout; moves.push([module, tidyBox({ x: box.x, y: box.y + down, w: box.w, h: box.h + some })]); });
+      down += some;
+    });
+    return moves.concat(between.map(function (module) { const box = module.layout; return [module, tidyBox({ x: box.x, y: box.y + back, w: box.w, h: box.h })]; }));
   }
   // the parts where they stand in the look that is on the picture
   function placed() { return overrideTargetScene() ? Render.effectiveModules(documentModel, selectedScene) : documentModel.modules; }
@@ -3571,9 +3732,11 @@
     $('#easyDialogBody [data-tv="none"]').addEventListener('click', function () { desks.forEach(function (module) { module.enabled = false; }); next(); });
   }
   // in the design itself, not in the look that is being changed
-  function inDesign(run) {
+  function inDesign(run) { inLook('default', run); }
+  // as if this look (its id) were the one being changed
+  function inLook(id, run) {
     const state = selectedScene;
-    selectedScene = 'default';
+    selectedScene = id;
     try { run(); } finally { selectedScene = state; }
   }
 

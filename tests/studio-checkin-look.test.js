@@ -169,7 +169,8 @@ test('the first disc has the emblem of its airline on its ground, never a square
   assert.doesNotMatch(card('PD')[0], /filter:/);
   for (const code of GATE.codes) assert.equal(T.cardOf(code).white, /ink$/.test(T.cardOf(code).how), code);
   assert.match(card('F8')[0], /--ck-disc-ink:#1C1C1C"><b>F8<\/b>/);
-  assert.match(CSS, /\.ck-orb\{[^}]*border-radius:50%;overflow:hidden;/);
+  // round, unless the screen is square (v24287: --ck-round is 0 there)
+  assert.match(CSS, /\.ck-orb\{[^}]*border-radius:calc\(50% \* var\(--ck-round,1\)\);overflow:hidden;/);
   // the colours of the plate and of its words come with it
   const lh = screen({ 'airline-brand': { airline: 'LH' } }, { context: { rows: { departures: [['LH 474', 'Frankfurt (FRA)', '1', '3:15 PM', 'On time']], arrivals: [] } } }).html;
   assert.match(lh, /--ck-plate:url\(\/textures\/plate-gold-wave\.jpg\?v=22904\);--ck-base:#0B0E14;--ck-blend:normal;--ck-ink:#12161D;/);
@@ -713,4 +714,326 @@ test('the other kinds of screen are drawn as they were before', () => {
   // and no rule of the check-in styles reaches another kind
   const styles = CSS.slice(CSS.indexOf('/* ── CHECK-IN (v24277)')).replace(/\/\*[\s\S]*?\*\//g, '');
   for (const rule of styles.matchAll(/([^{}]+)\{[^{}]*\}/g)) for (const part of rule[1].replace(/\([^()]*\)/g, (inner) => inner.replace(/,/g, ' ')).split(',')) assert.match(part, /\.ck-/, part.trim());
+});
+
+// ═══ v24287 — A CHECK-IN SCREEN SHAPED BY STAFF ═══════════════════════════
+// Every piece of the next flights and of the header on or off, the flights as
+// rows or as boxes, square corners, three layouts, the letters of the boards
+// and colours of their own. What chose none of it is drawn exactly as before.
+const desks5to8 = { 'counter-status': { counterFrom: 5, counterTo: 8 } };
+const fieldsOf = (html) => [...new Set([...html.matchAll(/data-field="(\w+)"/g)].map((m) => m[1]))].sort();
+const laid = (arrange) => (doc) => doc.modules.forEach((m) => { const spot = Schema.checkinSpot(arrange, m.type); if (spot) m.layout = spot; });
+
+test('v24287: every piece of the next flights can be left out, the flight itself stays, and what is left takes the room', () => {
+  const flights = (columns, more) => screen(Object.assign({ 'airline-brand': { airline: 'AC' }, 'flight-assignment': { columns } }, desks5to8), more).parts['flight-assignment'].html;
+  assert.deepEqual(fieldsOf(flights({})), ['city', 'flight', 'gate', 'status', 'time']);
+  assert.match(flights({}), /class="ck-cols"/);
+  for (const [key, field] of [['time', 'time'], ['destination', 'city'], ['gate', 'gate'], ['status', 'status']]) {
+    const html = flights({ [key]: false });
+    assert.ok(!fieldsOf(html).includes(field) && fieldsOf(html).includes('flight'), key + ' is left out, the flight stays');
+    assert.equal((html.match(/class="ck-cell"/g) || []).length, 4, key + ': its title goes with it');
+  }
+  // no titles: no row of them, and the rows have its room
+  const bare = flights({ heads: false });
+  assert.doesNotMatch(bare, /class="ck-cols"/);
+  assert.ok(Number(/--ck-px:(\d+)/.exec(bare)[1]) >= Number(/--ck-px:(\d+)/.exec(flights({}))[1]));
+  // with no city the room left is the flight's
+  assert.match(flights({ destination: false }), /--ck-tracks:minmax\(calc\([\d.]+ \* var\(--dp\)\),1fr\) calc/);
+  // fewer pieces, larger rows (or as large)
+  const px = (columns) => Number(/--ck-px:(\d+)/.exec(flights(columns))[1]);
+  assert.ok(px({ gate: false, status: false, time: false }) >= px({}));
+  // in a narrow part, two lines; the second line goes with both of its pieces
+  const narrow = (columns) => flights(columns, { change: laid('side') });
+  assert.match(narrow({}), /is-two/);
+  assert.deepEqual(fieldsOf(narrow({ destination: false, status: false })), ['flight', 'gate', 'time']);
+  assert.match(CSS, /\.ck-line-two>\.ck-status:only-child\{margin-inline-start:auto\}/, 'a status alone keeps its end');
+  // one flight: the cards left share their lines, twelve parts across
+  const one = (columns, canvas) => screen({ 'airline-brand': { airline: 'AC' }, 'flight-assignment': { columns } }, { context: Object.assign({ rows: { departures: [ROWS[0]], arrivals: [] } }, canvas ? { canvas } : {}), change: canvas ? (doc) => Object.assign(doc.canvas, canvas) : null }).parts['flight-assignment'].html;
+  const cards = (html) => [...html.matchAll(/ck-card ck-card-(\w+)" style="grid-column:span (\d+)/g)].map((m) => [m[1], Number(m[2])]);
+  assert.deepEqual(cards(one({})), [['flight', 4], ['city', 8], ['time', 4], ['gate', 3], ['status', 5]], 'as before');
+  assert.deepEqual(cards(one({ gate: false })), [['flight', 4], ['city', 8], ['time', 5], ['status', 7]]);
+  assert.deepEqual(cards(one({ time: false, gate: false, status: false })), [['flight', 4], ['city', 8]]);
+  assert.match(one({ time: false, gate: false, status: false }), /--ck-lines:1;/, 'one line, as tall as the part');
+  assert.deepEqual(cards(one({}, { width: 1080, height: 1920 })), [['flight', 7], ['gate', 5], ['city', 12], ['time', 7], ['status', 5]], 'upright as before');
+  assert.deepEqual(cards(one({ gate: false }, { width: 1080, height: 1920 })), [['flight', 12], ['city', 12], ['time', 7], ['status', 5]]);
+  assert.doesNotMatch(one({ heads: false }), /class="ck-label/, 'no titles: no tabs');
+  assert.match(one({ heads: false }), /--ck-tab:0\.0;/);
+});
+
+test('v24287: the header without its clock, its date, its counter numbers or the word Check-in; the airline always stays', () => {
+  const head = (props, airline) => screen(Object.assign({ 'airline-brand': Object.assign(airline === '' ? {} : { airline: airline || 'AC' }, props) }, desks5to8)).parts['airline-brand'].html;
+  const all = head({});
+  for (const cls of ['ck-clock', 'ck-date', 'ck-range', 'ck-tab', 'ck-datebar']) assert.match(all, new RegExp('class="' + cls + '"'), cls);
+  assert.doesNotMatch(head({ showClock: false }), /class="ck-clock"|class="ck-bar"/);
+  assert.doesNotMatch(head({ showDate: false }), /class="ck-date"/);
+  assert.doesNotMatch(head({ showCounters: false }), /class="ck-range"/);
+  assert.match(head({ showCounters: false }), /class="ck-date"/, 'the date stays on its bar');
+  const untitled = head({ showTitle: false });
+  assert.doesNotMatch(untitled, /class="ck-tab"/);
+  assert.match(untitled, /class="ck-head is-airline[^"]* no-tab"/);
+  const size = (html) => Number(/class="ck-head[^"]*" style="font-size:([\d.]+)em/.exec(html)[1]);
+  assert.ok(size(untitled) >= size(all), 'the band has the room of the tab');
+  const bare = head({ showClock: false, showDate: false, showCounters: false, showTitle: false });
+  assert.match(bare, /no-tab no-bar"/);
+  assert.doesNotMatch(bare, /class="ck-datebar"|class="ck-clock"|class="ck-tab"/);
+  assert.match(bare, /class="ck-art/, 'the airline stays');
+  // the bar of the date and the counters keeps one size that fits, whatever is on it
+  for (const props of [{}, { showDate: false }, { showTitle: false }, { showTitle: false, showDate: false }]) {
+    const bar = /class="ck-range" data-fit data-fit-group="[^"]*" style="font-size:([\d.]+)em"/.exec(head(props));
+    assert.ok(bar && Number(bar[1]) > 0 && Number(bar[1]) <= 1.95, JSON.stringify(props));
+  }
+  assert.match(CSS, /\.ck-head\.is-airline\.no-tab\{grid-template-columns:minmax\(0,1fr\)\}/);
+  assert.match(CSS, /\.ck-head\.is-airline\.no-bar\{grid-template-rows:minmax\(0,1fr\)\}/);
+  // with no airline, the band of the list: the airport stays in its middle
+  const list = head({ showClock: false, showDate: false, showTitle: false }, '');
+  assert.match(list, /class="ck-head is-airport/);
+  assert.doesNotMatch(list, /class="ck-clock"|class="ck-date"|ck-ico-pass/);
+  assert.match(list, /<div class="ck-title"><\/div>/, 'an empty place keeps the airport in the middle');
+  assert.match(list, /class="ck-apmark/);
+});
+
+test('v24287: the flights as boxes, one for each, in the colours of the rows and their status colours, as large as can be read', () => {
+  const boxes = (n, props, more) => screen(Object.assign({ 'airline-brand': { airline: 'AC' }, 'flight-assignment': Object.assign({ view: 'boxes' }, props) }, desks5to8),
+    Object.assign({ context: { rows: { departures: Array.from({ length: n }, (_, i) => ROWS[i % 4].slice(0, 0).concat(['AC ' + (100 + i)], ROWS[i % 4].slice(1))), arrivals: [] } } }, more)).parts['flight-assignment'].html;
+  const four = boxes(4);
+  assert.match(four, /class="ck-flights is-boxes"/);
+  const each = [...four.matchAll(/<div class="ck-row ck-box([^"]*)"/g)].map((m) => m[1].trim());
+  assert.deepEqual(each, ['is-final', 'is-even', 'is-late', 'is-off is-even'], 'the status colours of the list');
+  assert.deepEqual(fieldsOf(four), ['city', 'flight', 'gate', 'status', 'time']);
+  assert.ok(Number(/--ck-px:(\d+)/.exec(four)[1]) >= 34, 'read from across the hall');
+  const grid = (html) => [/--ck-across:(\d+)/.exec(html)[1], /--ck-down:(\d+)/.exec(html)[1]].map(Number);
+  assert.ok(grid(four)[0] * grid(four)[1] >= 4);
+  assert.ok((boxes(12).match(/class="ck-row ck-box/g) || []).length <= 8, 'eight at most');
+  // the same switches
+  const some = boxes(3, { columns: { time: false, status: false, heads: false } });
+  assert.deepEqual(fieldsOf(some), ['city', 'flight', 'gate']);
+  assert.doesNotMatch(some, /ck-box-word/);
+  assert.match(boxes(3), /<small class="ck-box-word">/, 'the word Gate before its number');
+  // one flight is still the cards of the gate sign
+  assert.match(boxes(1), /is-cards/);
+  // each box is a row of the list: its colours and status colours, with rounded corners of its own
+  assert.match(CSS, /\.ck-flights\.is-boxes\{display:grid;grid-template-columns:repeat\(var\(--ck-across\),minmax\(0,1fr\)\);grid-template-rows:repeat\(var\(--ck-down\),minmax\(0,1fr\)\)/);
+  assert.match(CSS, /\.ck-flights\.is-boxes \.ck-row\{[^}]*border-radius:calc\(16 \* var\(--dp\) \* var\(--ck-round,1\)\)/);
+  // side by side, the narrow part: more lines of fewer boxes
+  const side = boxes(6, {}, { change: laid('side') });
+  assert.ok(grid(side)[0] <= 3 && Number(/--ck-px:(\d+)/.exec(side)[1]) >= 34);
+});
+
+test('v24287: square corners for the whole screen: one variable, every rounded corner of the check-in styles', () => {
+  const html = (canvas) => screen(Object.assign({ 'airline-brand': { airline: 'AC' } }, desks5to8), { change: (doc) => Object.assign(doc.canvas, canvas) }).html;
+  const square = html({ corners: 'square' });
+  const parts = square.match(/class="canvas-module/g).length;
+  assert.equal((square.match(/--ck-round:0;/g) || []).length, parts, 'on every part');
+  assert.doesNotMatch(html({}), /--ck-round/, 'rounded, nothing is written');
+  assert.equal(html({ corners: 'round' }), html({}));
+  // every corner of the check-in styles follows it (a corner that is none, or the one of its box, stays)
+  const styles = CSS.slice(CSS.indexOf('/* ── CHECK-IN (v24277)'));
+  const corners = [...styles.matchAll(/border(?:-start-start)?-radius:([^;}]+)/g)].map((m) => m[1]);
+  assert.ok(corners.length >= 16);
+  // (the mast of the New Year ball and its glow are drawn shapes, not corners)
+  const kept = corners.filter((value) => !/var\(--ck-round,1\)\)$/.test(value));
+  assert.deepEqual(kept.sort(), ['.14em', '.14em', '0', '0', '0', '50%', 'inherit'].sort(), 'what is not a corner of a box');
+  // in the editor too, where the counters are asked for
+  const ask = screen({}, { change: (doc) => Object.assign(doc.canvas, { corners: 'square' }), context: { editing: true, strictWords: false } }).parts['counter-status'].html;
+  assert.match(ask, /class="ck-ask" data-operator style="--ck-round:0;"/);
+});
+
+test('v24287: three layouts; each part where its layout has it; a hidden header gives its room, and keeps its airline', () => {
+  const at = (arrange, props, change) => {
+    const parts = screen(Object.assign({ 'airline-brand': { airline: 'AC' } }, props || desks5to8), { change: (doc) => { if (arrange) { doc.canvas.arrange = arrange; laid(arrange)(doc); } if (change) change(doc); } }).parts;
+    return Object.fromEntries(Object.entries(parts).map(([type, p]) => [type, [p.x, p.y, p.w, p.h].map((n) => Math.round(n * 100) / 100)]));
+  };
+  // flights on top, as a new screen always was
+  assert.deepEqual(at('flights-top'), at(''));
+  const top = at('counters-top');
+  assert.ok(top['counter-status'][1] < top['flight-assignment'][1], 'the counters on top');
+  assert.deepEqual(top['counter-status'], [2, 20, 96, 28]);
+  // side by side: flights on the left, counters on the right, the free foot shared by both
+  const side = at('side');
+  assert.deepEqual([side['flight-assignment'][0], side['counter-status'][0]], [2, 66]);
+  assert.equal(side['flight-assignment'][1], side['counter-status'][1]);
+  assert.equal(side['flight-assignment'][3], side['counter-status'][3], 'one row, as tall');
+  // with no counters chosen the flights have the whole row
+  assert.deepEqual(at('side', {})['flight-assignment'], [2, 20, 96, 68]);
+  // with the foot empty, the row grows down to it
+  const footless = at('side', desks5to8, (doc) => { doc.modules = doc.modules.filter((m) => m.type !== 'passenger-message'); });
+  assert.ok(Math.abs(footless['flight-assignment'][1] + footless['flight-assignment'][3] - 98) < 0.05 && footless['counter-status'][3] === footless['flight-assignment'][3]);
+  // deleted, the counters give their place in each layout
+  for (const arrange of ['flights-top', 'counters-top', 'side']) {
+    const gone = at(arrange, desks5to8, (doc) => { doc.modules = doc.modules.filter((m) => m.type !== 'counter-status'); });
+    assert.ok(gone['flight-assignment'][2] === 96 && gone['flight-assignment'][3] > 60, arrange + ': ' + gone['flight-assignment']);
+  }
+  // a hidden header: its place goes to the parts under it, in each layout
+  for (const arrange of ['flights-top', 'counters-top', 'side']) {
+    const hidden = at(arrange, desks5to8, (doc) => { doc.modules.find((m) => m.type === 'airline-brand').enabled = false; });
+    assert.equal(hidden['airline-brand'], undefined);
+    const tops = Object.values(hidden).map((p) => p[1]);
+    assert.equal(Math.min(...tops), 2, arrange + ': from the top, clear of the edge');
+  }
+  // one that was deleted leaves its place as it did
+  assert.equal(at('', desks5to8, (doc) => { doc.modules = doc.modules.filter((m) => m.type !== 'airline-brand'); })['flight-assignment'][1], 20);
+  // hidden, it still says whose flights they are
+  const flights = screen({ 'airline-brand': { airline: 'PD' } }, { change: (doc) => { doc.modules.find((m) => m.type === 'airline-brand').enabled = false; } }).parts['flight-assignment'].html;
+  assert.deepEqual([...flights.matchAll(/data-field="flight"[^>]*>(?:<bdi[^>]*>)?([^<]*)</g)].map((m) => m[1]), ['PD2254']);
+});
+
+test('v24287: the letters of the boards and colours of its own; words that would not be read are black or white; the status colours stay', () => {
+  const draw = (canvas, airline) => screen(Object.assign({ 'airline-brand': airline === '' ? {} : { airline: airline || 'AC' } }, desks5to8), { change: (doc) => Object.assign(doc.canvas, canvas) });
+  const family = (html) => /font-family:(.*?);--ck-/.exec(html)[1];
+  // the letters: every typeface of the boards, the airport's when none is chosen
+  assert.deepEqual(Object.keys(T.fonts).sort(), [...Schema.CHECKIN_LOOK.font].sort());
+  const cut = draw({ font: 'cabinet-bold' }).parts;
+  for (const type of ['airline-brand', 'flight-assignment', 'counter-status']) assert.equal(family(cut[type].html), Render.escapeHTML(Strings.withScripts(T.fonts['cabinet-bold'])), type);
+  assert.equal(family(draw({ font: 'not-a-face' }).html), family(draw({}).html));
+  // its own colours: the rows, the words on them, the band of the header
+  const own = draw({ paint: { band: '#0b2545', rows: '#1fa65a', words: '#ffffff' } });
+  const value = (html, name) => new RegExp('--ck-' + name + ':([^;]+);').exec(html)[1];
+  const rows = own.parts['flight-assignment'].html;
+  assert.equal(value(rows, 'odd'), '#1fa65a');
+  assert.equal(value(rows, 'band'), '#0b2545');
+  const contrast = (a, b) => { const rel = (h) => { const c = [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255).map((x) => x <= 0.04045 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4)); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; }; const x = rel(a), y = rel(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+  for (const [paint, ink] of [[{ band: '#ffffff', rows: '#0b2545', words: '#f9c20b' }, '#f9c20b'], [{ band: '#ffffff', rows: '#f0f0f0', words: '#ffffff' }, '#000000'], [{ band: '#ffffff', rows: '#0b2545', words: '#2f8df4' }, '#FFFFFF']]) {
+    const html = draw({ paint }).parts['flight-assignment'].html;
+    assert.equal(value(html, 'odd-ink'), ink, JSON.stringify(paint));
+    assert.ok(contrast(value(html, 'odd'), value(html, 'odd-ink')) >= 4.5 && contrast(value(html, 'even'), value(html, 'even-ink')) >= 4.5, 'read on both rows');
+    assert.equal(Render.checkinWordsRead(paint), ink === paint.words);
+  }
+  // the band in its colour: flat, its words in what reads on it, the white cut of a lettering on a dark one
+  const band = own.parts['airline-brand'].html;
+  assert.match(band, /class="ck-band" style="color:#FFFFFF"/);
+  const light = draw({ paint: { band: '#f9c20b', rows: '#0b2545', words: '#ffffff' } }, 'WS').parts['airline-brand'].html;
+  assert.match(light, /class="ck-band" style="color:#000000"/);
+  const dark = draw({ paint: { band: '#0b2545', rows: '#0b2545', words: '#ffffff' } }, 'WS').parts['airline-brand'].html;
+  const ws = SHARED.FIDS_SHARED_WORDMARK.WS;
+  if (Array.isArray(ws) && ws[1]) assert.ok(dark.includes(ws[1]) && !dark.includes(ws[0]), 'the white cut on the dark band');
+  // with no airline, the band of the list in that colour, the light behind the airport kept
+  const list = draw({ paint: { band: '#d64545', rows: '#0b2545', words: '#ffffff' } }, '').parts['airline-brand'].html;
+  // (white on this red would be 4.38 to 1: black reads)
+  assert.match(list, /--ck-b1:#d64545;--ck-b2:#d64545;--ck-b3:#d64545;--ck-b4:#d64545;--ck-white:#ffffff;color:#000000;/);
+  // the status colours of the rows are those of the list, whatever is chosen
+  const status = [...rows.matchAll(/<div class="ck-row([^"]*)"/g)].map((m) => m[1].trim());
+  assert.deepEqual(status, ['is-final', 'is-late is-even', 'is-off'], 'the three of Air Canada');
+  // the Studio starts My own from the colours on the screen now
+  const doc = Schema.newDocument({ family: 'checkin', airport: YQM });
+  doc.modules.find((m) => m.type === 'airline-brand').props.airline = 'AC';
+  const start = Render.checkinColours(doc, { airport: YQM, scene: 'default', rows: { departures: ROWS, arrivals: [] }, language: 'en' });
+  for (const key of ['band', 'rows', 'words']) assert.match(start[key], /^#[0-9a-f]{6}$/, key);
+  assert.equal(Schema.checkinLookProblem({ paint: start }), '', 'and the server keeps them');
+});
+
+test('v24287: own colours on any ground: the words and the band words read at 4.5 to 1 or more, one colour on both rows where one reads on both', () => {
+  const contrast = (a, b) => { const rel = (h) => { const c = [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255).map((x) => x <= 0.04045 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4)); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; }; const x = rel(a), y = rel(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+  const value = (html, name) => new RegExp('--ck-' + name + ':([^;]+);').exec(html)[1];
+  // the swatches of the editor's red and grey, the mid tones where a soft black and white both fall under 4.5
+  const grounds = ['#d64545', '#6c6c6c', '#757575', '#7a7a7a', '#808080', '#e0484c', '#c2185b', '#1fa65a', '#2f8df4', '#f9c20b', '#0b2545', '#ffffff', '#000000', '#8a6d3b', '#5b8def', '#ff6f00'];
+  for (const ground of grounds) for (const words of ['#ffffff', '#000000', '#808080']) {
+    const parts = screen(Object.assign({ 'airline-brand': { airline: 'AC' } }, desks5to8), { change: (doc) => { doc.canvas.paint = { band: ground, rows: ground, words }; } }).parts;
+    const rows = parts['flight-assignment'].html;
+    const odd = value(rows, 'odd'), even = value(rows, 'even'), oddInk = value(rows, 'odd-ink'), evenInk = value(rows, 'even-ink');
+    const at = ground + ' ' + words;
+    assert.ok(contrast(odd, oddInk) >= 4.5 && contrast(even, evenInk) >= 4.5, at + ': ' + oddInk + ' ' + evenInk);
+    const one = ['#000000', '#FFFFFF', words].some((ink) => contrast(odd, ink) >= 4.5 && contrast(even, ink) >= 4.5);
+    if (one) assert.equal(oddInk, evenInk, at + ': one colour on both rows');
+    const band = /class="ck-band" style="color:(#[0-9A-Fa-f]{6})"/.exec(parts['airline-brand'].html)[1];
+    assert.ok(contrast(ground, band) >= 4.5, at + ': the band words ' + band);
+  }
+});
+
+test('v24287: upright, the counters staff typed stay with the word Check-in off: on the bar under the band; no bar stands empty', () => {
+  const typed = { en: 'Counters 5 to 8', fr: 'Comptoirs 5 à 8' };
+  const head = (props) => screen(Object.assign({ 'airline-brand': Object.assign({ airline: 'AC', counters: typed }, props) }, desks5to8), { change: (doc) => Object.assign(doc.canvas, { width: 1080, height: 1920 }) }).parts['airline-brand'].html;
+  const all = head({});
+  assert.match(all, /class="ck-head is-airline is-tall/);
+  // as before: the words under the title in the tab, the date on the bar
+  assert.match(all, /<div class="ck-datebar"><i class="ck-gap"><\/i><span class="ck-date"/);
+  assert.match(all, /<div class="ck-tab">[\s\S]*Counters 5 to 8[\s\S]*<\/div>/);
+  for (const props of [{ showTitle: false }, { showTitle: false, showDate: false }]) {
+    const html = head(props);
+    assert.match(words(html), /Counters 5 to 8/, JSON.stringify(props));
+    assert.match(html, /<div class="ck-datebar"><span class="ck-range" data-fit data-fit-group="[^"]*" style="font-size:([\d.]+)em">/, JSON.stringify(props));
+    assert.ok(Number(/class="ck-range"[^>]*font-size:([\d.]+)em/.exec(html)[1]) <= 2.15);
+    assert.doesNotMatch(html, /no-bar/, 'the bar has the counters on it');
+    assert.match(html, /class="ck-head is-airline is-tall[^"]* no-tab"/);
+  }
+  assert.match(head({ showTitle: false }), /<span class="ck-range"[^>]*>[\s\S]*<\/span><span class="ck-date"/, 'the counters, then the date');
+  // the date off and the title on: the counters in the tab, and no empty bar under the band
+  const dateless = head({ showDate: false });
+  assert.match(dateless, /no-bar"/);
+  assert.doesNotMatch(dateless, /class="ck-datebar"/);
+  assert.match(dateless, /<div class="ck-tab">[\s\S]*Counters 5 to 8/);
+});
+
+test('v24287: My own starts from the colours on the screen; with no airline, the band of the list, not white', () => {
+  const OCT5 = Date.parse('2026-10-05T15:00:00Z');   // no snow, no New Year, no Acadian day
+  const context = { nowMs: OCT5, clock: { time: '11:00am', time24: '11:00', date: 'Monday, October 5', minutes: 660 } };
+  const before = screen(desks5to8, { context });
+  const b1 = /--ck-b1:(#[0-9a-fA-F]{6});/.exec(before.parts['airline-brand'].html)[1].toLowerCase();
+  const start = Render.checkinColours(before.doc, { airport: YQM, scene: 'default', rows: { departures: ROWS, arrivals: [] }, language: 'en', nowMs: OCT5 });
+  assert.equal(start.band, b1);
+  assert.notEqual(start.band, '#ffffff');
+  const rows = before.parts['flight-assignment'].html, value = (html, name) => new RegExp('--ck-' + name + ':([^;]+);').exec(html)[1].toLowerCase();
+  assert.deepEqual([start.rows, start.words], [value(rows, 'odd'), value(rows, 'odd-ink')]);
+  // picked, nothing else changed: the band in that colour, words that read on it
+  const own = screen(desks5to8, { context, change: (doc) => { doc.canvas.paint = start; } }).parts['airline-brand'].html;
+  assert.match(own, new RegExp('--ck-b1:' + start.band + ';--ck-b2:' + start.band + ';--ck-b3:' + start.band + ';--ck-b4:' + start.band + ';--ck-white:#ffffff;color:#FFFFFF;'));
+  // with an airline, the band of its gate sign, as before
+  const ac = screen(Object.assign({ 'airline-brand': { airline: 'AC' } }, desks5to8), { context });
+  assert.equal(Render.checkinColours(ac.doc, { airport: YQM, scene: 'default', rows: { departures: ROWS, arrivals: [] }, language: 'en', nowMs: OCT5 }).band, value(ac.parts['airline-brand'].html, 'band'));
+});
+
+test('v24287: a header hidden in another look only leaves that look as it was before (no airline there); hidden in the usual look it still names the airline', () => {
+  const night = (where) => (doc) => {
+    doc.scenes.push(Schema.normalizeScene({ id: 'night', label: 'Night', priority: 11, rule: { kind: 'time', from: '22:00', to: '05:00' } }, 1));
+    const head = doc.modules.find((m) => m.type === 'airline-brand');
+    if (where === 'look') doc.scenes[1].overrides[head.id] = { enabled: false };
+    if (where === 'usual') head.enabled = false;
+    if (where === 'gone') doc.modules = doc.modules.filter((m) => m !== head);
+  };
+  const flights = (props, where) => screen(Object.assign({ 'airline-brand': props }, desks5to8), { change: night(where), context: { scene: 'night' } }).parts['flight-assignment'].html;
+  const numbers = (html) => [...html.matchAll(/data-field="flight"[^>]*>(?:<bdi[^>]*>)?([^<]*)</g)].map((m) => m[1]);
+  // the typeface and the colours (not the sizes, which follow the room)
+  const vars = (html) => /style="([^"]*--ck-odd[^"]*)"/.exec(html)[1].split(';--ck-px:')[0];
+  const look = flights({ airline: 'AC' }, 'look');
+  // as a v24286 TV drew it: the look without a header, so without an airline
+  assert.equal(vars(look), vars(flights({ airline: 'AC' }, 'gone')));
+  assert.deepEqual(numbers(look), ['8657', '2254', '8661', '651'], 'the flights of every airline, as before');
+  // hidden in the usual look (new with v24287): still the screen of its airline
+  const usual = flights({ airline: 'AC' }, 'usual');
+  assert.equal(vars(usual), vars(flights({ airline: 'AC' }, '')));
+  assert.deepEqual(numbers(usual), ['AC8657', 'AC8661', 'AC651'], 'the flights of its airline');
+});
+
+test('v24287: a check-in design that chose none of it is drawn exactly as before', () => {
+  // canvasHTML of 240 check-in screens at v24286 (two airports, all airlines
+  // and three of them, parts made, hidden and deleted, one flight, upright,
+  // the snow, New Year's Eve and August, English and Arabic, on a TV and in
+  // the editor), by airport and airline
+  const BEFORE = { 'YQM all': 'e35065b20ff32ef5', 'YQM AC': '16f7f530fe28dd21', 'YQM WS': '1f989ca4702440f3', 'YQM LH': 'a89362d69e2c6014', 'YHZ all': 'ea5dcd65882c3ab9', 'YHZ AC': '1b4cd6f7e38081be', 'YHZ WS': 'e965871683cc1737', 'YHZ LH': '0d1a99d9e94211a8' };
+  const YHZ = { id: 'yhz', iata: 'YHZ', name: 'Halifax Stanfield International Airport', timezone: 'America/Halifax' };
+  const rows = [['AC 8657', 'Montréal (YUL)', '4', '1:45 PM', 'Final call'], ['PD 2254', 'Ottawa (YOW)', '3', '2:15 PM', 'On time'], ['AC 8661', 'Montréal (YUL)', '2', '5:30 PM', 'Delayed'], ['AC 651', 'Toronto (YYZ)', '—', '6:05 PM', 'Cancelled'], ['WS 300', 'Calgary (YYC)', '1', '7:10 PM', 'Boarding']];
+  const days = { dec20: Date.parse('2026-12-20T17:20:05Z'), dec31: Date.parse('2026-12-31T23:20:05Z'), aug5: Date.parse('2026-08-05T15:00:00Z') };
+  const groups = {};
+  for (const airport of [YQM, YHZ]) for (const airline of ['', 'AC', 'WS', 'LH']) for (const shape of ['made', 'hidden', 'deleted', 'one', 'upright']) for (const day of Object.keys(days)) for (const language of ['en', 'ar']) for (const editing of [false, true]) {
+    if ((language === 'ar' || editing) && day !== 'dec20') continue;
+    const doc = Schema.newDocument({ family: 'checkin', id: 'desk', airport });
+    doc.modules.forEach((m, i) => {
+      m.id = 'm' + i;
+      if (m.type === 'airline-brand' && airline) m.props.airline = airline;
+      if (m.type === 'counter-status' && shape !== 'one') Object.assign(m.props, { counterFrom: 5, counterTo: 8, closedCounters: [6] });
+      if (m.type === 'queue-guidance' && shape === 'made') m.props.body = { en: 'Bags close 45 minutes before' };
+      if (shape === 'hidden' && (m.type === 'counter-status' || m.type === 'passenger-message')) m.enabled = false;
+    });
+    if (shape === 'deleted') doc.modules = doc.modules.filter((m) => m.type !== 'flight-assignment' && m.type !== 'queue-guidance');
+    if (shape === 'upright') Object.assign(doc.canvas, { width: 1080, height: 1920 });
+    const html = Render.canvasHTML(doc, { airport, family: 'checkin', canvas: doc.canvas, language, languages: [language, 'fr'], direction: language === 'ar' ? 'rtl' : 'ltr', scene: 'default',
+      clock: { time: '1:20pm', time24: '13:20', date: Strings.date(new Date(days[day]), language, { weekday: 'long', month: 'long', day: 'numeric' }, airport.timezone), minutes: 800 },
+      rows: { departures: shape === 'one' ? rows.slice(0, 1) : rows, arrivals: [] }, nowMs: days[day], strictWords: !editing, editing, selectedId: editing ? 'm1' : null });
+    const key = [airport.iata, airline || 'all', shape, day, language, editing ? 'editor' : 'tv'].join(' ');
+    (groups[airport.iata + ' ' + (airline || 'all')] = groups[airport.iata + ' ' + (airline || 'all')] || []).push(key + '=' + crypto.createHash('sha256').update(html).digest('hex').slice(0, 16));
+  }
+  const now = Object.fromEntries(Object.entries(groups).map(([group, list]) => [group, crypto.createHash('sha256').update(list.join('\n')).digest('hex').slice(0, 16)]));
+  assert.deepEqual(now, BEFORE);
+  // and the first of each choice, written out, is the same screen
+  const plain = screen(desks5to8).html;
+  assert.equal(screen(desks5to8, { change: (doc) => Object.assign(doc.canvas, { corners: 'round', arrange: 'flights-top' }) }).html, plain);
 });

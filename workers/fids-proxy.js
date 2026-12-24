@@ -3196,7 +3196,13 @@ const STUDIO_PROP_RULES = {
   surface: { one: ["", "glass", "solid"] }, panel: { one: ["", "dark", "light"] },
   direction: { one: ["departures", "arrivals"] }, sort: { one: ["", "manual"] },
   uppercase: { yes: true }, lockAspect: { yes: true }, keepSafe: { yes: true }, showDate: { yes: true },
-  columns: { columns: ["logo", "airline", "destination", "flight", "gate", "time", "status"] },
+  // v24287 — the pieces of a check-in header that can be left out
+  // (studio-schema.js CHECKIN_HEAD_PIECES), and of its Next flights: "heads"
+  // is their row of column titles (studio-schema.js CHECKIN_COLUMNS); the
+  // flights as rows of the list or as boxes (CHECKIN_VIEWS)
+  showClock: { yes: true }, showCounters: { yes: true }, showTitle: { yes: true },
+  columns: { columns: ["logo", "airline", "destination", "flight", "gate", "time", "status", "heads"] },
+  view: { one: ["", "rows", "boxes"] },
   src: { picture: true },
   gate: { gate: true },
   airline: { name: 48 },
@@ -3343,6 +3349,45 @@ function studioProps(raw, type, where) {
   return out;
 }
 __name(studioProps, "studioProps");
+
+// v24287 — A CHECK-IN SCREEN SHAPED BY STAFF: its corners, where its parts
+// stand, its letters and its own colours, kept on its canvas. The same lists
+// as the editor's (studio-schema.js CHECKIN_LOOK; the letters are the
+// typefaces of the boards, BULK_FONT_KEYS, as the Letters page offers them);
+// tests/studio-on-tvs.test.js keeps them equal. Each is kept only when set.
+const STUDIO_CHECKIN_LOOK = {
+  corners: ["round", "square"],
+  arrange: ["flights-top", "counters-top", "side"],
+  paint: ["band", "rows", "words"]
+};
+const STUDIO_CHECKIN_LOOK_SAID = { corners: "The corners can only be round or square", arrange: "The layout can only be flights-top, counters-top or side" };
+// in the order of STUDIO_CHECKIN_LOOK.paint
+const STUDIO_CHECKIN_PAINT_SAID = ["The header band colour", "The rows colour", "The words colour"];
+function studioCheckinLook(c) {
+  const out = {};
+  for (const key of ["corners", "arrange"]) {
+    const v = c[key];
+    if (v === undefined || v === null || v === "") continue;
+    if (STUDIO_CHECKIN_LOOK[key].indexOf(v) === -1) studioRefuse(STUDIO_CHECKIN_LOOK_SAID[key]);
+    out[key] = v;
+  }
+  if (c.font !== undefined && c.font !== null && c.font !== "") {
+    if (typeof c.font !== "string" || !BULK_FONT_KEYS.has(c.font)) studioRefuse("The letters can only be a typeface of the boards");
+    out.font = c.font;
+  }
+  if (c.paint !== undefined && c.paint !== null) {
+    if (typeof c.paint !== "object" || Array.isArray(c.paint)) studioRefuse("The own colours must be a header band, rows and words colour");
+    const paint = {};
+    STUDIO_CHECKIN_LOOK.paint.forEach((key, i) => {
+      const v = c.paint[key];
+      if (typeof v !== "string" || !/^#[0-9a-fA-F]{6}$/.test(v)) studioRefuse(STUDIO_CHECKIN_PAINT_SAID[i] + " must be a colour like #1A2B3C");
+      paint[key] = v.toLowerCase();
+    });
+    out.paint = paint;
+  }
+  return out;
+}
+__name(studioCheckinLook, "studioCheckinLook");
 
 function studioLayout(raw) {
   const s = raw && typeof raw === "object" ? raw : {};
@@ -3604,6 +3649,8 @@ function studioCleanDocument(raw, ap, id) {
     canvas.backgroundImage = canvasPicture;
     canvas.backgroundFit = ["cover", "contain", "center", "tile"].indexOf(c.backgroundFit) !== -1 ? c.backgroundFit : "cover";
   }
+  // v24287 — what staff chose for the whole of a check-in screen
+  if (family === "checkin") Object.assign(canvas, studioCheckinLook(c));
   const b = raw.brand && typeof raw.brand === "object" ? raw.brand : {};
   const bc = b.colors && typeof b.colors === "object" ? b.colors : {};
   const brand = {

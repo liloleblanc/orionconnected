@@ -82,6 +82,88 @@
     ]
   });
 
+  // ── A CHECK-IN SCREEN SHAPED BY STAFF (v24287) ───────────────────────────
+  // What staff may choose for the whole of a check-in screen, kept on its
+  // canvas (it is the screen's, not a part's: deleting a part loses none of
+  // it), and what each may be. The first of each list is the screen as it was
+  // before: a design that names none of them is drawn exactly as then. The
+  // server holds the same lists (workers/fids-proxy.js STUDIO_CHECKIN_LOOK;
+  // tests/studio-on-tvs.test.js keeps them equal).
+  //   corners  every corner of the screen rounded, or square
+  //   arrange  where its parts stand (CHECKIN_ARRANGE below)
+  //   font     a typeface of the boards (the Letters page of a board design);
+  //            none is the airport's
+  //   paint    its own colours { band, rows, words }; none is the airline's
+  //            (with no airline, the airport's)
+  const CHECKIN_LOOK = Object.freeze({
+    corners: Object.freeze(['round', 'square']),
+    arrange: Object.freeze(['flights-top', 'counters-top', 'side']),
+    paint: Object.freeze(['band', 'rows', 'words']),
+    // the typefaces of the boards (studio-render.js CK_FONTS, the Letters page
+    // of a board design, the server's BULK_FONT_KEYS)
+    font: Object.freeze(['possibility', 'ac-nord-display', 'ac-nord-text',
+      'ac-nord-display-regular', 'ac-nord-display-medium', 'ac-nord-display-bold', 'ac-nord-display-heavy',
+      'ac-nord-text-light', 'ac-nord-text-regular', 'ac-nord-text-italic', 'ac-nord-text-medium', 'ac-nord-text-bold', 'ac-nord-text-heavy',
+      'bricolage', 'bricolage-semicond', 'bricolage-cond',
+      'cabinet', 'cabinet-light', 'cabinet-medium', 'cabinet-bold', 'cabinet-extrabold', 'cabinet-black'])
+  });
+  // The pieces of the Next flights that can be left out (props.columns, as the
+  // older flight table has it: false is left out). The flight, its logo and its
+  // number, always stays. heads: the row of column titles (in boxes, the
+  // titles over the time, the gate and the status).
+  const CHECKIN_COLUMNS = Object.freeze(['time', 'destination', 'gate', 'status', 'heads']);
+  // The flights as rows of the list, or one box for each flight (props.view).
+  const CHECKIN_VIEWS = Object.freeze(['rows', 'boxes']);
+  // The pieces of the header that can be left out (false is left out); the
+  // airline, its logo or its name, always stays.
+  const CHECKIN_HEAD_PIECES = Object.freeze(['showClock', 'showDate', 'showCounters', 'showTitle']);
+  // Where each part stands in each arrangement: the header across the top and
+  // the messages along the foot in all three.
+  const CHECKIN_FOOT = { 'queue-guidance': { x: 2, y: 90, w: 47.5, h: 8 }, 'passenger-message': { x: 50.5, y: 90, w: 47.5, h: 8 } };
+  const CHECKIN_ARRANGE = Object.freeze({
+    'flights-top': Object.assign({ 'airline-brand': { x: 0, y: 0, w: 100, h: 18 }, 'flight-assignment': { x: 2, y: 20, w: 96, h: 38 }, 'counter-status': { x: 2, y: 60, w: 96, h: 28 } }, CHECKIN_FOOT),
+    'counters-top': Object.assign({ 'airline-brand': { x: 0, y: 0, w: 100, h: 18 }, 'counter-status': { x: 2, y: 20, w: 96, h: 28 }, 'flight-assignment': { x: 2, y: 50, w: 96, h: 38 } }, CHECKIN_FOOT),
+    side: Object.assign({ 'airline-brand': { x: 0, y: 0, w: 100, h: 18 }, 'flight-assignment': { x: 2, y: 20, w: 62, h: 68 }, 'counter-status': { x: 66, y: 20, w: 32, h: 68 } }, CHECKIN_FOOT)
+  });
+  function hexColour(value) { return typeof value === 'string' && /^#[0-9a-fA-F]{6}$/.test(value) ? value.toLowerCase() : ''; }
+  // Why the server would refuse what a check-in canvas holds ('' when it keeps
+  // it): the same words as workers/fids-proxy.js studioCheckinLook.
+  const CHECKIN_PAINT_SAID = { band: 'The header band colour', rows: 'The rows colour', words: 'The words colour' };
+  function checkinLookProblem(canvas) {
+    const c = canvas && typeof canvas === 'object' ? canvas : {};
+    const set = function (v) { return v !== undefined && v !== null && v !== ''; };
+    if (set(c.corners) && CHECKIN_LOOK.corners.indexOf(c.corners) === -1) return 'The corners can only be round or square';
+    if (set(c.arrange) && CHECKIN_LOOK.arrange.indexOf(c.arrange) === -1) return 'The layout can only be flights-top, counters-top or side';
+    if (set(c.font) && CHECKIN_LOOK.font.indexOf(c.font) === -1) return 'The letters can only be a typeface of the boards';
+    if (c.paint !== undefined && c.paint !== null) {
+      if (typeof c.paint !== 'object' || Array.isArray(c.paint)) return 'The own colours must be a header band, rows and words colour';
+      const bad = CHECKIN_LOOK.paint.find(function (key) { return !hexColour(c.paint[key]); });
+      if (bad) return CHECKIN_PAINT_SAID[bad] + ' must be a colour like #1A2B3C';
+    }
+    return '';
+  }
+  // What a check-in screen has chosen, as it is drawn: a value that is not one
+  // of the lists is not drawn (the server refuses it before it is kept).
+  function checkinLook(canvas) {
+    const source = canvas && typeof canvas === 'object' ? canvas : {};
+    const one = function (key) { return CHECKIN_LOOK[key].indexOf(source[key]) !== -1 ? source[key] : CHECKIN_LOOK[key][0]; };
+    const own = source.paint && typeof source.paint === 'object' && !Array.isArray(source.paint) ? source.paint : null;
+    const paint = own && CHECKIN_LOOK.paint.every(function (key) { return hexColour(own[key]); }) ? { band: hexColour(own.band), rows: hexColour(own.rows), words: hexColour(own.words) } : null;
+    return { corners: one('corners'), arrange: one('arrange'), font: CHECKIN_LOOK.font.indexOf(source.font) !== -1 ? source.font : '', paint: paint };
+  }
+  // where a part of a check-in screen stands in an arrangement (a copy)
+  function checkinSpot(arrange, type) {
+    const spots = CHECKIN_ARRANGE[CHECKIN_LOOK.arrange.indexOf(arrange) !== -1 ? arrange : 'flights-top'];
+    return spots[type] ? Object.assign({}, spots[type]) : null;
+  }
+  // which pieces of the Next flights are shown: { time, destination, gate, status, heads }
+  function checkinColumns(props) {
+    const off = props && props.columns && typeof props.columns === 'object' && !Array.isArray(props.columns) ? props.columns : {};
+    const shown = {};
+    CHECKIN_COLUMNS.forEach(function (key) { shown[key] = off[key] !== false; });
+    return shown;
+  }
+
   const FALLBACK_LAYOUT = Object.freeze({ x: 30, y: 30, w: 40, h: 30 });
 
   const BUILDING_BLOCKS = Object.freeze([
@@ -403,6 +485,15 @@
     familyLabel,
     LANGUAGES,
     MODULE_REGISTRY,
+    CHECKIN_LOOK,
+    CHECKIN_COLUMNS,
+    CHECKIN_VIEWS,
+    CHECKIN_HEAD_PIECES,
+    CHECKIN_ARRANGE,
+    checkinLook,
+    checkinLookProblem,
+    checkinSpot,
+    checkinColumns,
     BUILDING_BLOCKS,
     normalizeFlightRow,
     blockDefinition,
