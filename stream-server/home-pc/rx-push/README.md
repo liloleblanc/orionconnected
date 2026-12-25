@@ -30,7 +30,24 @@ going: `["YYZ", "YQM", "b"]`, two airport codes (IATA, or ICAO for an airport
 with none) and where the route came from (`b` the Moncton airport board, `u`
 the usual route of the flight number; see "Routes" below).
 
-With the list go three numbers, `airports` (for each airport code the routes
+Under 18,000 ft (Canada flies flight levels from there up) a plane also
+carries `alt_qnh`: its barometric altitude (`alt_baro`, read against the
+standard 1013.25 hPa) read instead against the local altimeter setting, as
+the altimeter in the cockpit reads it, to the nearest 25 ft. The local
+setting is the median of the settings (`nav_qnh`) the planes under 18,000 ft
+send, leaving out any outside 940 to 1060 hPa or within 0.5 of 1013.25 (the
+flight levels' own). When no plane gives one (the only plane that sent it
+landed or went out of range), the last one is held for 15 minutes, so the
+heights do not jump by the whole correction from one list to the next; after
+that, no `alt_qnh`. On a deep low (993 hPa) `alt_baro` reads about 550 ft too
+high: a plane on final 1 nm out showed 1,100 ft. The map, and the height the
+Worker gives the phone, show `alt_qnh` when there is one and `alt_baro`
+otherwise; flight levels always come from `alt_baro`, which is sent as it
+is, and every test the Worker makes on a height stays on it. The boards' air
+traffic screen gets `alt_baro`: it tests a plane's height against the
+heights of its landing fixes, which are pressure heights too.
+
+With the list go four numbers, `airports` (for each airport code the routes
 use, and no other: its city and its place to 2 decimals, as
 `{"YYZ": ["Toronto", 43.68, -79.63]}`), and nothing else:
 
@@ -39,6 +56,7 @@ use, and no other: its city and its place to 2 decimals, as
 | `heard` | the different planes heard directly in the last 24 hours | "Heard, 24 h" |
 | `rate` | the messages the receiver decoded a minute over the last whole 10 minutes of its clock (a block from :00, :10, :20 and so on), rounded to the nearest 100; sent only for a block in which 3 or more planes were heard directly | "Signals/min" |
 | `nopos` | how many other planes it heard directly in the last minute with no position the map may show (no position, or one over 30 s old) | "+ 3 heard without a position" under the list |
+| `qnh` | the local altimeter setting the `alt_qnh` heights were read against (hPa, one decimal); sent only when there is one | the heights under 18,000 ft |
 
 `nopos` is a number only: which planes they are is never sent. Planes heard
 only through MLAT, TIS-B or ADS-R are not counted in it, as in `heard`. With
@@ -325,8 +343,8 @@ How it stays private:
   Traffic screen read only that) and keeps it apart in `rx/near.json`, only
   while the private view is open. `/now.json` adds it (`me`, `unplaced`) only
   for the cookie of the current link.
-- **What is in it:** for each plane its ICAO address, flight number, altitude,
-  squawk, emergency state, category, seconds since it was last heard, the
+- **What is in it:** for each plane its ICAO address, flight number, altitude
+  (with `alt_qnh` as on the list), squawk, emergency state, category, seconds since it was last heard, the
   lookup, and `within` (the radius in km). Never the signal itself, a range or
   a bearing from the receiver. A route only from the Moncton board, and only
   when a single row names the flight and no other plane flies it: with no

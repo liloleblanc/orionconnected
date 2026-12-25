@@ -358,11 +358,21 @@ footer details p { margin: 4px 0 0; }
     className: 'plane', iconSize: [size, size], iconAnchor: [size / 2, size / 2],
     html: '<svg viewBox="0 0 24 24" aria-hidden="true" style="transform: rotate(' + (num(track) ? track : 0) + 'deg)"><path d="' + PLANE_PATH + '"/></svg>',
   });
-  // Canada flies flight levels from 18,000 ft up.
-  function altText(alt) {
+  // The height shown for a plane: under 18,000 ft the one the receiver
+  // computer read against the local altimeter setting (alt_qnh), as the
+  // altimeter in the cockpit reads it, when it sent one; else the pressure
+  // height (alt_baro), which on a deep low (993 hPa) reads some 550 ft too
+  // high. The list, the label, the colour and the order all go by it.
+  function heightOf(a) {
+    const b = a.alt_baro;
+    return num(b) && b < 18000 && num(a.alt_qnh) ? a.alt_qnh : b;
+  }
+  // Canada flies flight levels from 18,000 ft up: those by alt_baro.
+  function altText(a) {
+    const alt = heightOf(a);
     if (alt === 'ground') return 'On the ground';
     if (!num(alt)) return '—';
-    if (alt >= 18000) return 'FL' + String(Math.round(alt / 100)).padStart(3, '0');
+    if (a.alt_baro >= 18000) return 'FL' + String(Math.round(alt / 100)).padStart(3, '0');
     return alt.toLocaleString('en-CA') + ' ft';
   }
   function trend(rate) {
@@ -562,7 +572,7 @@ footer details p { margin: 4px 0 0; }
     const name = nameOf(a);
     li.querySelector('.sw').style.background = p.color;
     li.querySelector('.name').textContent = name;
-    li.querySelector('.alt').textContent = altText(a.alt_baro) + trend(num(a.baro_rate) ? a.baro_rate : a.geom_rate);
+    li.querySelector('.alt').textContent = altText(a) + trend(num(a.baro_rate) ? a.baro_rate : a.geom_rate);
     fillRoute(li.querySelector('.route'), a);
     const what = li.querySelector('.what');
     const reg = regOf(a);
@@ -593,12 +603,13 @@ footer details p { margin: 4px 0 0; }
       p = { hex: a.hex, row: makeRow(a.hex), marker: null, trail: L.polyline([], { weight: 2, opacity: 0.55, interactive: false }), last: null, alert: 0 };
       planes.set(a.hex, p);
     }
-    const color = colorFor(a.alt_baro);
+    const height = heightOf(a);
+    const color = colorFor(height);
     const sq = squawkOf(a);
     const alert = EMERGENCY[sq] ? 1 : 0;
     p.a = a;
     p.color = color;
-    p.sortAlt = a.alt_baro === 'ground' ? 0 : num(a.alt_baro) ? a.alt_baro : -1;
+    p.sortAlt = height === 'ground' ? 0 : num(height) ? height : -1;
     p.name = nameOf(a);
     const ll = [a.lat, a.lon];
     const size = sizeOf(a);
@@ -656,11 +667,11 @@ footer details p { margin: 4px 0 0; }
     if (full) {
       const r = routeOf(a);
       const sq = squawkOf(a);
-      p.marker.setTooltipContent('<b>' + esc(p.name) + '</b><span>' + esc(altText(a.alt_baro) + trend(num(a.baro_rate) ? a.baro_rate : a.geom_rate)) + (num(a.gs) ? ' · ' + Math.round(a.gs) + ' kt' : '') + '</span>'
+      p.marker.setTooltipContent('<b>' + esc(p.name) + '</b><span>' + esc(altText(a) + trend(num(a.baro_rate) ? a.baro_rate : a.geom_rate)) + (num(a.gs) ? ' · ' + Math.round(a.gs) + ' kt' : '') + '</span>'
         + (r ? '<span>' + esc(routeText(r)) + (r.kind === 'u' ? ' · usual route' : '') + '</span>' : '')
         + (EMERGENCY[sq] ? '<em>' + esc(EMERGENCY[sq]) + '</em>' : ''));
     } else {
-      p.marker.setTooltipContent('<b>' + esc(p.name) + '</b> ' + esc(altText(a.alt_baro)));
+      p.marker.setTooltipContent('<b>' + esc(p.name) + '</b> ' + esc(altText(a)));
     }
     const tip = p.marker.getTooltip();
     const el = tip && tip.getElement ? tip.getElement() : null;
@@ -840,7 +851,7 @@ footer details p { margin: 4px 0 0; }
     const name = nameOf(a);
     const reg = regOf(a);
     li.querySelector('.name').textContent = name;
-    li.querySelector('.alt').textContent = altText(a.alt_baro);
+    li.querySelector('.alt').textContent = altText(a);
     fillRoute(li.querySelector('.route'), a);
     const what = li.querySelector('.what');
     if (a.info) {
@@ -978,8 +989,8 @@ footer details p { margin: 4px 0 0; }
     $('sNow').textContent = planes.size;
     $('sHeard').textContent = num(state.heard) ? state.heard.toLocaleString('en-CA') : '–';
     let high = null;
-    for (const p of planes.values()) if (p.sortAlt > 0 && (high == null || p.sortAlt > high)) high = p.sortAlt;
-    $('sHigh').textContent = high == null ? '–' : altText(high);
+    for (const p of planes.values()) if (p.sortAlt > 0 && (high == null || p.sortAlt > high.sortAlt)) high = p;
+    $('sHigh').textContent = high == null ? '–' : altText(high.a);
     // Signals a minute, as the receiver's computer works it out: over a whole
     // 10 minutes, rounded to the nearest 100, and only with 3 planes or more.
     $('sRate').textContent = state.rate == null ? '–' : state.rate.toLocaleString('en-CA');
