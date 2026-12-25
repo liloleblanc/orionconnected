@@ -48,6 +48,31 @@
     { "name": "LOGIN_LIMIT", "namespace_id": "24219", "simple": { "limit": 10, "period": 60 } }
   ],
 
+  // v24290 — ONE BRAIN PER AIRPORT, THE CLASS ALONE (step 3a of the screens
+  // plan). A Durable Object for each airport the boards serve, keyed by its
+  // IATA code (AirportBrain, exported by fids-proxy.js). This change only
+  // creates the class: no route reaches it, it sets no alarm and it answers
+  // every request 503, until the next change gives it its work
+  // (workers/airport-brain.js) and the route the screens ask.
+  // THE MIGRATION IS ONE WAY. Its tag is applied once, and only by wrangler
+  // deploy: wrangler versions upload refuses a version that carries a new
+  // one. The build of the merge to main runs wrangler deploy with this file
+  // and applies it. The pull request branch builds upload the root
+  // wrangler.jsonc (no migrations) under this name, and worker-entry.js
+  // re-exports the class so those versions keep it. Once it is applied, no
+  // version from before it can be deployed again (rollbacks stop there), and
+  // this worker has no preview URLs. A later class change needs a new tag,
+  // never an edit of this one, and goes out on its own.
+  // docs/OPERATIONS-BRIEF.md, section 2.
+  "durable_objects": {
+    "bindings": [
+      { "name": "AIRPORT_BRAIN", "class_name": "AirportBrain" }
+    ]
+  },
+  "migrations": [
+    { "tag": "v1-airport-brain", "new_sqlite_classes": ["AirportBrain"] }
+  ],
+
   // 2026-09-04 — ADB QUOTA KILL SWITCH. v23255 put AeroDataBox first in line
   // for every live-position lookup; on gate screens that poll every 60 s,
   // 24/7, against a 40 s cache, that burned through the RapidAPI plan (the

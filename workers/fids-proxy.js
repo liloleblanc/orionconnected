@@ -15905,6 +15905,27 @@ async function serveGuardedList(env, ctx, origin, code, direction, source) {
 __name(serveGuardedList, "serveGuardedList");
 
 // ═══════════════════════════════════════════════════════════════════════════
+// ONE BRAIN PER AIRPORT (v24290, step 3a of the screens plan): THE CLASS ALONE
+// The Durable Object class the AIRPORT_BRAIN binding names
+// (workers/wrangler.fids-proxy.jsonc). It ships on its own because its
+// migration is one way: no version from before it can be deployed again, so
+// nothing else rides with it, and everything after it can still be rolled
+// back to it. It does nothing yet: no route reaches it, it sets no alarm and
+// it answers every request 503. The next change gives it its work
+// (workers/airport-brain.js).
+// ═══════════════════════════════════════════════════════════════════════════
+class AirportBrain {
+  constructor(ctx, env) { this.ctx = ctx; this.env = env; }
+  async fetch() {
+    return new Response(JSON.stringify({ error: "Brain not in use yet" }), {
+      status: 503,
+      headers: { "Content-Type": "application/json", "Cache-Control": "no-store" }
+    });
+  }
+}
+__name(AirportBrain, "AirportBrain");
+
+// ═══════════════════════════════════════════════════════════════════════════
 // /oskypos — THE BOARDS' OPENSKY READ (v24078). Kept outside the relay's
 // /osky/ section below on purpose: that section answers no page and carries
 // no CORS header; this route answers our own pages only (oskyOriginOk), with
@@ -19580,6 +19601,7 @@ var fids_proxy_default = {
 };
 export {
   fids_proxy_default as default,
+  AirportBrain,
   oskyWant,
   oskyBoxKey,
   oskyAirportBox,
