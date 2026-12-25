@@ -33,6 +33,7 @@ FIDS_USERS         KV  1ed38d7f081a4b58bd2811b12e217050   users, airport cfg, ov
 FIDS_LIVE_FLIGHTS  KV  23d2a25c9a614f07b7dc860ec4c89e3f   webhook flight cache (36h TTL)
 CITY_BG_CACHE      KV  9aa58d273cc64dc08992a35b3c508c8f   stream probes, gate maps (no AI pictures since v24258)
 FIDS_ASSETS        R2  fids-assets                        logos, uploaded media
+AIRPORT_BRAIN      DO  AirportBrain (v1-airport-brain)    one brain per airport (v24290)
 ```
 
 Secrets (persist across deploys, never in config):
@@ -64,7 +65,8 @@ A board change is not live until you bump **both**:
 
 Miss the token and kiosks keep the cached old file forever.
 
-**Backend** — never `wrangler deploy` straight to production. Two steps:
+**Backend** — never `wrangler deploy` straight to production (the one
+exception: a Durable Object class change, below). Two steps:
 
 ```bash
 cd workers
@@ -79,6 +81,40 @@ domains. Rollback is the same `versions deploy` with an older version ID.
 Known-good rollback targets:
 - `c7002ee7-5e45-458d-817c-b935f1b5485e` — four destructive routes guarded (live 2026-08-15)
 - `f8b16d46-9474-4215-9857-7c48dd287c9c` — pre-security-fix baseline
+
+Both are from before the Durable Object below: once its migration is
+applied they **can no longer be deployed**.
+
+**Durable Objects (v24290).** `fids-proxy` carries a Durable Object class,
+`AirportBrain` (one per airport, keyed by its code), created by the
+`migrations` entry `v1-airport-brain` in `workers/wrangler.fids-proxy.jsonc`.
+A class lifecycle change (a new `migrations` tag: a class added, renamed,
+moved or deleted) changes the rules above:
+
+- **Only `wrangler deploy` applies it.** `wrangler versions upload` refuses a
+  version that carries a new tag, so the two-step deploy above cannot ship
+  it. The Workers Builds build of the merge to `main` applies it: its deploy
+  command is `npx wrangler deploy -c workers/wrangler.fids-proxy.jsonc`. If
+  that build ever fails on the migration, deploy it once by hand with
+  `npx wrangler deploy --config wrangler.fids-proxy.jsonc` from `workers/`.
+- **The branch builds upload the root entry.** The pull request check
+  `Workers Builds: fids-proxy` runs `npx wrangler versions upload` from the
+  repository root, so it uploads the root `wrangler.jsonc` (the board
+  Worker, `worker-entry.js`) under the `fids-proxy` name. That config has no
+  `migrations`, so the check is not refused. Once the class exists, a
+  version of `fids-proxy` that no longer exports it is refused, so
+  `worker-entry.js` re-exports `AirportBrain` from `workers/fids-proxy.js`.
+  A new class needs the same line.
+- **Rollback stops at it.** No version from before the change can be
+  deployed again (`versions deploy` and the dashboard both refuse). Ship a
+  lifecycle change on its own, with no other change in the same deploy, so
+  that what comes after it can still be rolled back to it.
+- **No preview URLs.** A Worker with a Durable Object gets no version
+  (preview) URL, so "verify against the preview URL it prints" no longer
+  works for `fids-proxy`: check a new version with `wrangler dev`, then on
+  the live worker once deployed.
+
+Versions that change code only (no new tag) still go out either way.
 
 ---
 

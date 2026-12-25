@@ -2,6 +2,12 @@ import proxy from "./workers/fids-proxy.js";
 import { homePlanes } from "./workers/home-planes.js";
 import { trafficLandings } from "./workers/traffic-landings.js";
 import { phoneFollow } from "./workers/phone-follow.js";
+// The Durable Object class of fids-proxy (v24290, one brain per airport).
+// The fids-proxy branch builds upload THIS entry (the root wrangler.jsonc)
+// under the fids-proxy name, and once the class exists every version of
+// fids-proxy must still export it, so it is exported here too. This Worker
+// has no binding to it and never runs it. docs/OPERATIONS-BRIEF.md, section 2.
+export { AirportBrain } from "./workers/fids-proxy.js";
 
 /**
  * FIDS static-site Worker entry.
