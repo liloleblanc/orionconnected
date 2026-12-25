@@ -36,12 +36,16 @@ standard 1013.25 hPa) read instead against the local altimeter setting, as
 the altimeter in the cockpit reads it, to the nearest 25 ft. The local
 setting is the median of the settings (`nav_qnh`) the planes under 18,000 ft
 send, leaving out any outside 940 to 1060 hPa or within 0.5 of 1013.25 (the
-flight levels' own); with none, a plane's own setting; with none either, no
-`alt_qnh`. On a deep low (993 hPa) `alt_baro` reads about 550 ft too high:
-a plane on final 1 nm out showed 1,100 ft. The map, and the height the
-Worker gives the boards' air traffic screen, show `alt_qnh` when there is one
-and `alt_baro` otherwise; flight levels always come from `alt_baro`, which is
-sent as it is, and every test the Worker makes on a height stays on it.
+flight levels' own). When no plane gives one (the only plane that sent it
+landed or went out of range), the last one is held for 15 minutes, so the
+heights do not jump by the whole correction from one list to the next; after
+that, no `alt_qnh`. On a deep low (993 hPa) `alt_baro` reads about 550 ft too
+high: a plane on final 1 nm out showed 1,100 ft. The map, and the height the
+Worker gives the phone, show `alt_qnh` when there is one and `alt_baro`
+otherwise; flight levels always come from `alt_baro`, which is sent as it
+is, and every test the Worker makes on a height stays on it. The boards' air
+traffic screen gets `alt_baro`: it tests a plane's height against the
+heights of its landing fixes, which are pressure heights too.
 
 With the list go four numbers, `airports` (for each airport code the routes
 use, and no other: its city and its place to 2 decimals, as

@@ -120,6 +120,7 @@ QNH_LOW, QNH_HIGH = 940, 1060  # a setting outside this is no real one
 QNH_OFF_STD = 0.5              # a setting this close to 1013.25 is the standard one, not the local one
 QNH_TOP = 18000                # no correction at or above (flight levels)
 QNH_ROUND = 25                 # alt_qnh to the nearest 25 ft
+QNH_HOLD = 900                 # with no plane giving one, the last local setting is held this long (s)
 
 
 # ---- small helpers ---------------------------------------------------------
@@ -451,6 +452,29 @@ def local_qnh(data):
     return statistics.median(got) if got else None
 
 
+class QnhHold:
+    """The local altimeter setting (local_qnh), held. It comes from the few
+    planes under 18,000 ft that send one, so it can come and go from one list
+    to the next (the only such plane lands or goes out of range, or arrives),
+    and every alt_qnh would jump by the whole correction with it: some 550 ft
+    on a 993 hPa day, on the map and in its colours and order. So with none,
+    the last one is used for up to 15 minutes (QNH_HOLD); after that, none."""
+
+    def __init__(self):
+        self.last = None    # (time, setting): the last one the planes gave
+
+    def update(self, data, now):
+        """The setting for this aircraft.json, read fresh at now (s), or None."""
+        q = local_qnh(data)
+        if q is not None:
+            self.last = (now, q)
+            return q
+        if self.last and 0 <= now - self.last[0] <= QNH_HOLD:
+            return self.last[1]
+        self.last = None
+        return None
+
+
 def alt_qnh(alt, qnh):
     """A pressure height (alt_baro, ft) as an altimeter set to qnh (hPa) reads
     it, by the altimeter formula, to the nearest 25 ft. None on the ground, at
@@ -464,9 +488,9 @@ def alt_qnh(alt, qnh):
 
 def add_alt_qnh(p, a, qnh):
     """alt_qnh on the plane p (from a), read against qnh, the local setting
-    (local_qnh), or with none against the plane's own (qnh_of). alt_baro is
-    left as it is."""
-    h = alt_qnh(a.get("alt_baro"), qnh if qnh is not None else qnh_of(a))
+    (local_qnh, held by QnhHold); with none, no alt_qnh. alt_baro is left as
+    it is."""
+    h = alt_qnh(a.get("alt_baro"), qnh)
     if h is not None:
         p["alt_qnh"] = h
 
@@ -506,7 +530,7 @@ def plane(a, hx, qnh=None):
     return p
 
 
-def snapshot(data, now, looked_up=None):
+def snapshot(data, now, looked_up=None, qnh=None):
     """{now, receiver, aircraft, nopos, qnh}. With no fresh aircraft.json (the
     stick unplugged, the receiver stopped) the receiver is "off", the list
     empty and nopos not sent.
@@ -516,11 +540,13 @@ def snapshot(data, now, looked_up=None):
     Heard count: not MLAT, TIS-B or ADS-R) in the last minute with no position
     the map may show. The number only: never which planes.
     qnh: the local altimeter setting the planes under 18,000 ft carry their
-    alt_qnh from (local_qnh, hPa, one decimal), only when there is one.
+    alt_qnh from (hPa, one decimal), only when there is one. The argument
+    qnh is that setting as QnhHold holds it; with None, local_qnh of data.
     The receiver's message counter is never in it (see Rate)."""
     if not fresh(data, now):
         return {"now": round(now, 1), "receiver": "off", "aircraft": []}
-    qnh = local_qnh(data)
+    if qnh is None:
+        qnh = local_qnh(data)
     out, unplaced = [], set()
     for a in planes_in(data):
         hx = hex_of(a)
@@ -685,7 +711,7 @@ class Reach:
             write_json(self.path, {"bins": {str(b): d for b, d in sorted(self.bins.items())}})
 
 
-def unplaced(data, now, placed, looked_up=None, reach=None):
+def unplaced(data, now, placed, looked_up=None, reach=None, qnh=None):
     """The planes nopos counts (heard from themselves in the last minute, with
     no position the map may show; placed: the hexes of the list), for the
     private view only: who they are, how high, the squawk, when last heard
@@ -693,10 +719,12 @@ def unplaced(data, now, placed, looked_up=None, reach=None):
     airport where it most likely is (Reach; none until enough placed planes
     were heard). Never the signal itself, never a range or bearing from the
     receiver. The nearest circles first. Under 18,000 ft, alt_qnh as on the
-    list (the same local setting as snapshot, from the same file)."""
+    list: qnh, the same setting snapshot was given (QnhHold), or with None,
+    local_qnh of data."""
     if not fresh(data, now):
         return []
-    qnh = local_qnh(data)
+    if qnh is None:
+        qnh = local_qnh(data)
     out, done = [], set(placed)
     for a in planes_in(data):
         hx = hex_of(a)
@@ -1916,6 +1944,7 @@ def run(base, key, board=None):
     heard = Heard(state_path("heard.json"))
     reach = Reach(state_path("reach.json"))
     rate = Rate()
+    qnh_hold = QnhHold()
     page = Page(PAGE)
     log = Log()
     routes = Routes(state_path("vrs"), board, log)
@@ -1929,18 +1958,20 @@ def run(base, key, board=None):
             page.check(base, key, log)
             now = time.time()
             data = read_json(AIRCRAFT)
+            qnh = None
             if fresh(data, now):
                 heard.update(data, now)
                 rate.update(data)
                 reach.update(data, now)
+                qnh = qnh_hold.update(data, now)
             else:
                 rate = Rate()
-            snap = snapshot(data, now, lookups.fields)
+            snap = snapshot(data, now, lookups.fields, qnh)
             snap["heard"] = heard.count(now)
             if snap["receiver"] == "on" and rate.value is not None:
                 snap["rate"] = rate.value
             if me and snap["receiver"] == "on":
-                snap["unplaced"] = unplaced(data, now, [p["hex"] for p in snap["aircraft"]], lookups.fields, reach)
+                snap["unplaced"] = unplaced(data, now, [p["hex"] for p in snap["aircraft"]], lookups.fields, reach, qnh)
             for p in snap["aircraft"] + snap.get("unplaced", []):
                 lookups.ask(p["hex"], now)
             try:

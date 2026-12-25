@@ -605,12 +605,12 @@ async function rxBody(request, max) {
 //      screen already draws it (?keep=). That is the go-around of a plane
 //      the screen is landing.
 // Every other plane under the line stays off. What goes out per plane: a
-// short id, position, height (rxShownAlt: under 18,000 ft read against the
-// local altimeter setting when the list has it; the lowest height and every
-// other test above stay on alt_baro), speed, track, climb rate, how old the position
-// is, the phase, and for an airline flight only its callsign and type. Never
-// the aircraft address, registration, owner, squawk, emergency, signal or
-// anything else the list holds.
+// short id, position, height (alt_baro, never alt_qnh: the screen tests it
+// against the heights of its landing fixes, which are pressure heights too),
+// speed, track, climb rate, how old the position is, the phase, and for an
+// airline flight only its callsign and type. Never the aircraft address,
+// registration, owner, squawk, emergency, signal or anything else the list
+// holds.
 //
 // The id is the first 8 hex of an HMAC of the address under a private key
 // (rx/traffic-key, made here the first time), and of the day: ids change
@@ -777,12 +777,16 @@ function rxTrafficSort(p, pushAge, ref) {
   return { p, d, vs, ago, ph };
 }
 
-// The height a plane goes out with: alt_qnh when the list has it (under
-// 18,000 ft, its pressure height read on the PC against the local altimeter
-// setting, as the altimeter in the cockpit reads it; on a deep low, 993 hPa,
-// alt_baro reads some 550 ft too high), else alt_baro. For what goes out
-// only: every decision in this file (the filters, the lowest height, on a
-// final, the phase, takeoffs and landings) stays on alt_baro, as before.
+// The height a plane goes out with to the phone (rxFollowPlanes): alt_qnh
+// when the list has it (under 18,000 ft, its pressure height read on the PC
+// against the local altimeter setting, as the altimeter in the cockpit reads
+// it; on a deep low, 993 hPa, alt_baro reads some 550 ft too high), else
+// alt_baro. For what goes out only: every decision in this file (the
+// filters, the lowest height, on a final, the phase, takeoffs and landings)
+// stays on alt_baro, as before. The boards (rxTrafficOut) get alt_baro: their
+// air traffic screen decides on that height (a landing against the heights
+// of its landing fixes, a go-around against the handoff height), and both
+// must be pressure heights read against the same 1013.25 hPa.
 function rxShownAlt(p) {
   return rxNum(p.alt_baro) && p.alt_baro < 18000 && rxNum(p.alt_qnh) ? p.alt_qnh : p.alt_baro;
 }
@@ -793,7 +797,7 @@ function rxTrafficOut(f, id, ph) {
     id,
     lat: Math.round(p.lat * 1e5) / 1e5,
     lon: Math.round(p.lon * 1e5) / 1e5,
-    alt: Math.round(rxShownAlt(p)),
+    alt: Math.round(p.alt_baro),
     gs: Math.round(p.gs),
     trk: Math.round(p.track * 10) / 10,
     vs: Math.round(f.vs),

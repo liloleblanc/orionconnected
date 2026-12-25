@@ -684,7 +684,7 @@ test('the private list is kept apart, given to the current link only, and sent a
   }));
 });
 
-test('alt_qnh and qnh are kept with the list; the air traffic answers show alt_qnh and decide on alt_baro', async () => {
+test('alt_qnh and qnh are kept with the list; the phone gets alt_qnh, the boards alt_baro, and every decision is on alt_baro', async () => {
   const w = await site();
   const hp = await import(pathToFileURL(path.join(ROOT, 'workers', 'home-planes.js')).href);
   await withStandIn(() => onClock(async () => {
@@ -709,7 +709,9 @@ test('alt_qnh and qnh are kept with the list; the air traffic answers show alt_q
     const t = await r.json();
     const near = t.planes.find((x) => x.cs === 'ACA648');
     assert.ok(near, 'kept: the lowest height is tested on alt_baro');
-    assert.equal(near.alt, 550, 'shown at its height above the sea');
+    // the boards' screen tests it against FR24 fixes (pressure heights) and
+    // its own handoff height: alt_baro, never alt_qnh
+    assert.equal(near.alt, 1100, 'the boards get the pressure height');
     assert.equal(near.ph, 'arr');
     const obj = { text: async () => bucket.text('rx/now.json'), uploaded: new Date(Date.now()) };
     const f = await hp.rxFollowPlanes(obj, hp.RX_TRAFFIC.YQM);
@@ -723,7 +725,9 @@ test('alt_qnh and qnh are kept with the list; the air traffic answers show alt_q
   assert.match(MODULE, /function rxShownAlt\(p\) \{\n\s+return rxNum\(p\.alt_baro\) && p\.alt_baro < 18000 && rxNum\(p\.alt_qnh\) \? p\.alt_qnh : p\.alt_baro;\n\}/);
   const code = MODULE.replace(/\/\/[^\n]*/g, '');
   assert.equal((code.match(/alt_qnh/g) || []).length, 2, 'read in rxShownAlt only');
-  assert.equal((code.match(/rxShownAlt\(p\)/g) || []).length, 3, 'and used for what goes out only');
+  assert.equal((code.match(/rxShownAlt\(p\)/g) || []).length, 2, 'and used for what goes out to the phone only');
+  const out = code.slice(code.indexOf('function rxTrafficOut('), code.indexOf('\n}\n', code.indexOf('function rxTrafficOut(')));
+  assert.match(out, /\balt: Math\.round\(p\.alt_baro\),/, 'the boards get alt_baro');
 });
 
 // ── the code itself ───────────────────────────────────────────────────────
@@ -1514,7 +1518,7 @@ test('unplaced: the planes the count is of, with the listed fields and a radius 
 // path showed 1,100 ft (alt_baro, read against 1013.25 hPa) while it was
 // about 550 ft above the sea (its GPS height agreed). Under 18,000 ft the PC
 // now adds alt_qnh, read against the local altimeter setting the planes send.
-test('heights under 18,000 ft: alt_qnh read against the local setting (the median the planes give, else a plane its own); alt_baro as it is', NEED_PY, () => {
+test('heights under 18,000 ft: alt_qnh read against the local setting (the median the planes give); alt_baro as it is', NEED_PY, () => {
   const now = Date.now() / 1000;
   const at = (hex, alt, qnh, extra) => Object.assign({ hex, type: 'adsb_icao', lat: 46.2, lon: -64.5, seen_pos: 1, seen: 1, alt_baro: alt },
     qnh === undefined ? {} : { nav_qnh: qnh }, extra || {});
@@ -1545,7 +1549,6 @@ test('heights under 18,000 ft: alt_qnh read against the local setting (the media
     '              "raw": json.dumps(snap)}',
     'base = {"lat": 46.2, "lon": -64.5, "seen_pos": 1, "alt_baro": 1100}',
     'out["own"] = m.plane(dict(base, nav_qnh=993.2), "c00009")',
-    'out["own_std"] = m.plane(dict(base, nav_qnh=1013.2), "c00009")',
     'out["local_first"] = m.plane(dict(base, nav_qnh=1003.0), "c00009", 993.2)',
     'out["formula"] = [m.alt_qnh(a, q) for a, q in [(1100, 993.2), (1100, 993.0), (1100, 1013.25), (1100, 1013.0), (5000, 980.0),',
     '                  (0, 1030.0), (17999, 993.2), (18000, 993.2), (25000, 993.2), ("ground", 993.2), (None, 993.2), (True, 993.2), (1100, None)]]',
@@ -1572,10 +1575,10 @@ test('heights under 18,000 ft: alt_qnh read against the local setting (the media
   assert.equal(got.even.qnh, 993);
   assert.deepEqual(got.even.planes, { c00001: [1100, 550], c00002: [2000, 1450] });
   assert.deepEqual(got.high.planes, { c00001: [0, 450], c00002: [17975, 18425], c00003: [-150, 300] });
-  // no local setting: a plane its own, under the same test; a local one comes first
-  assert.equal(got.own.alt_qnh, 550);
+  // a plane is read against the local setting it is given, never its own
+  // (the local one is the median of those, so there is no other to fall back on)
+  assert.ok(!('alt_qnh' in got.own), 'no setting given: no alt_qnh');
   assert.equal(got.own.alt_baro, 1100);
-  assert.ok(!('alt_qnh' in got.own_std));
   assert.equal(got.local_first.alt_qnh, 550);
 });
 
@@ -1595,6 +1598,55 @@ test('the planes without a position carry alt_qnh too, from the same local setti
     'print(json.dumps({p["hex"]: [p.get("alt_baro"), p.get("alt_qnh")] for p in u}))',
   ].join('\n'), [String(now), JSON.stringify(data)]);
   assert.deepEqual(got, { c039a0: [5600, 5050], c0007f: [31000, null], c0007e: ['ground', null] });
+});
+
+// The local setting comes from the few planes under 18,000 ft that send one.
+// When the only such plane leaves (lands, goes out of range), every other
+// height would jump by the whole correction (550 ft at 993 hPa) between two
+// lists, and the boards would read a jump like that as a go-around. So the
+// PC holds the last setting for 15 minutes.
+test('the local setting is held for 15 minutes when no plane gives one, for the list and the planes without a position alike', NEED_PY, () => {
+  const now = Date.now() / 1000;
+  const at = (hex, alt, qnh) => Object.assign({ hex, type: 'adsb_icao', lat: 46.2, lon: -64.5, seen_pos: 1, seen: 1, alt_baro: alt },
+    qnh === undefined ? {} : { nav_qnh: qnh });
+  const nopos = { hex: 'c039a0', type: 'mode_s', alt_baro: 5600, seen: 0.8 };
+  const lists = {
+    // c00001 is the only plane that sends a setting
+    with: [at('c00001', 1100, 993.2), at('c00002', 3000), nopos],
+    gone: [at('c00002', 3000), nopos],
+    other: [at('c00002', 3000, 1003.0), nopos],
+  };
+  const got = python([
+    'now = float(sys.argv[2])',
+    'lists = json.loads(sys.argv[3])',
+    'h = m.QnhHold()',
+    'def push(k, dt):',
+    '    t = now + dt',
+    '    data = {"now": t, "aircraft": lists[k]}',
+    '    q = h.update(data, t)',
+    '    snap = m.snapshot(data, t, None, q)',
+    '    u = m.unplaced(data, t, [p["hex"] for p in snap["aircraft"]], None, None, q)',
+    '    return [snap.get("qnh"), {p["hex"]: p.get("alt_qnh") for p in snap["aircraft"] + u}]',
+    'out = [push("with", 0), push("gone", 3), push("gone", 900), push("gone", 901), push("gone", 904),',
+    '       push("with", 1000), push("other", 1003), push("gone", 1006)]',
+    'print(json.dumps(out))',
+  ].join('\n'), [String(now), JSON.stringify(lists)]);
+  assert.deepEqual(got, [
+    [993.2, { c00001: 550, c00002: 2450, c039a0: 5050 }],
+    [993.2, { c00002: 2450, c039a0: 5050 }],     // the plane gone: the same heights
+    [993.2, { c00002: 2450, c039a0: 5050 }],     // still held 15 minutes on
+    [null, { c00002: null, c039a0: null }],      // then none
+    [null, { c00002: null, c039a0: null }],
+    [993.2, { c00001: 550, c00002: 2450, c039a0: 5050 }],
+    [1003, { c00002: 2725, c039a0: 5325 }],     // a new setting replaces the held one at once
+    [1003, { c00002: 2725, c039a0: 5325 }],     // and is the one held
+  ]);
+  // the sender holds it, and gives the list and the planes without a position the same one
+  const src = fs.readFileSync(PUSHER, 'utf8');
+  assert.match(src, /^QNH_HOLD = 900 /m);
+  assert.match(src, /\n {16}qnh = qnh_hold\.update\(data, now\)\n/);
+  assert.match(src, /snap = snapshot\(data, now, lookups\.fields, qnh\)/);
+  assert.match(src, /unplaced\(data, now, \[p\["hex"\] for p in snap\["aircraft"\]\], lookups\.fields, reach, qnh\)/);
 });
 
 test('the sender adds the planes without a position only after the Worker says the private view is open', NEED_PY, () => {
