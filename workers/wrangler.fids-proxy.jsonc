@@ -48,12 +48,12 @@
     { "name": "LOGIN_LIMIT", "namespace_id": "24219", "simple": { "limit": 10, "period": 60 } }
   ],
 
-  // v24290 — ONE BRAIN PER AIRPORT, THE CLASS ALONE (step 3a of the screens
-  // plan). A Durable Object for each airport the boards serve, keyed by its
-  // IATA code (AirportBrain, exported by fids-proxy.js). This change only
-  // creates the class: no route reaches it, it sets no alarm and it answers
-  // every request 503, until the next change gives it its work
-  // (workers/airport-brain.js) and the route the screens ask.
+  // v24290 — ONE BRAIN PER AIRPORT (workers/airport-brain.js; AirportBrain is
+  // exported by fids-proxy.js). A Durable Object for each airport the boards
+  // serve, keyed by its IATA code, that keeps the versions the screens ask
+  // for at GET /brain/<IATA>. It reads only the stores the screens are
+  // served from, and its alarm runs only while screens ask (ten minutes
+  // after the last ask it stops).
   // THE MIGRATION IS ONE WAY. Its tag is applied once, and only by wrangler
   // deploy: wrangler versions upload refuses a version that carries a new
   // one. The build of the merge to main runs wrangler deploy with this file

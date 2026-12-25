@@ -68,6 +68,9 @@ const PASSENGER_SCRIPTS = [
   'fids-current/js/fids-earth.js',
   'fids-current/js/gate-visual-integrity.js',
   'fids-current/js/feed-router.js',
+  // v24290 - the ask of a screen to the brain of its airport: versions and
+  // timers, no words
+  'fids-current/js/brain-ask.js',
   'fids-current/js/gids-layout.js',
   'fids-current/js/board-design.js',
   'fids-current/js/gids-mobile-nav.js',

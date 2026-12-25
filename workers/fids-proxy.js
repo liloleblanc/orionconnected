@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { AirportBrainCore, BRAIN_UNWATCHED, brainHash } from "./airport-brain.js";
 var __defProp = Object.defineProperty;
 var __name = (target, value) => __defProp(target, "name", { value, configurable: true });
 
@@ -1443,6 +1444,7 @@ async function handlePutAirport(request, env, payload, origin, code) {
   cfg.updatedAt = Date.now();
   cfg.updatedBy = payload.sub;
   await env.FIDS_USERS.put(`airport:${norm}`, JSON.stringify(cfg));
+  await brainPoke(env, [norm], "config");   // v24290 — its screens read it within seconds
   // a Manager is not told who else changed it (withoutNames)
   return jsonResponse({ success: true, config: admin ? cfg : withoutNames(cfg) }, 200, origin);
 }
@@ -1600,6 +1602,7 @@ async function opsChange(env, code, change) {
   // write it refuses is said, never lost without a word
   try { await env.FIDS_USERS.put(`airport:${code}`, JSON.stringify(cfg)); }
   catch (e) { return { refused: { error: "Not saved: the store is busy, try again in a moment" }, status: 503 }; }
+  await brainPoke(env, [code], "config");   // v24290
   return { ops, out };
 }
 __name(opsChange, "opsChange");
@@ -1949,6 +1952,7 @@ async function handlePostBulkFont(request, env, payload, origin) {
     }
   });
   const failed = results.filter((x) => !x.ok).length;
+  await brainPoke(env, results.filter((x) => x.ok).map((x) => x.code), "config");   // v24290
   return jsonResponse({
     success: failed === 0,
     font,
@@ -2013,6 +2017,7 @@ async function handleUndoBulkFont(request, env, payload, origin) {
     doc.undoneBy = by;
     try { await env.FIDS_USERS.put(BULK_FONT_UNDO_DOC, JSON.stringify(doc)); } catch (e) {}
   }
+  await brainPoke(env, results.filter((x) => x.status === "restored").map((x) => x.code), "config");   // v24290
   return jsonResponse({
     success: failed === 0,
     restored: results.filter((x) => x.status === "restored").length,
@@ -2479,6 +2484,7 @@ async function handleDeleteLibraryItem(env, payload, origin, itemId) {
       if (changed) {
         doc.updatedAt = Date.now();
         await studioPut(env, "screens", JSON.stringify(screensEach(doc, screenKept)));
+        await brainPoke(env, Object.values(doc.screens).map((x) => x && x.airport), "screens");   // v24290
       }
     }
   } catch (e) {}
@@ -3020,6 +3026,8 @@ async function handlePutScreen(request, env, payload, origin, id) {
   // the Studio's Displays list and the settings page may send two lines
   // inside a second: a write refused as too soon is tried once more
   await studioPut(env, "screens", JSON.stringify(screensEach(doc, screenKept)));
+  // v24290 — the airport it has now, and the one it had (a line moved)
+  await brainPoke(env, [airport, was && was.airport], "screens");
   return jsonResponse({ success: true, id, screen: doc.screens[id] }, 200, origin);
 }
 __name(handlePutScreen, "handlePutScreen");
@@ -3032,9 +3040,11 @@ async function handleDeleteScreen(env, payload, origin, id) {
   if (!doc.screens[id]) return jsonResponse({ success: true, id, removed: false }, 200, origin);
   // v24227 — an Admin, or a Manager of the airport the screen has
   if (!canChangeAirport(payload, doc.screens[id].airport)) return airportRefused(origin);
+  const gone = doc.screens[id].airport;
   delete doc.screens[id];
   doc.updatedAt = Date.now();
   await env.FIDS_USERS.put("screens", JSON.stringify(screensEach(doc, screenKept)));
+  await brainPoke(env, [gone], "screens");   // v24290
   // The TV goes back to showing its code. Nothing is pushed to it; it finds out
   // on its next poll, which is the only way a screen ever learns anything.
   return jsonResponse({ success: true, id, removed: true }, 200, origin);
@@ -4132,6 +4142,7 @@ async function boardDesignsChange(env, ap, by, change, always) {
       await studioPause();
       continue;
     }
+    await brainPoke(env, [ap], "config");   // v24290
     return { boardDesigns: kept || {}, updatedAt: cfg.updatedAt };
   }
 }
@@ -4210,7 +4221,11 @@ async function handleStudioDelete(env, payload, origin, code, id, as) {
       const s = screens.screens[sid];
       if (s && s.airport === ap && s.design === id) { screens.screens[sid] = screenWithoutDesign(s); changed = true; }
     }
-    if (changed) { screens.updatedAt = Date.now(); await studioPut(env, "screens", JSON.stringify(screensEach(screens, screenKept))); }
+    if (changed) {
+      screens.updatedAt = Date.now();
+      await studioPut(env, "screens", JSON.stringify(screensEach(screens, screenKept)));
+      await brainPoke(env, [ap], "screens");   // v24290
+    }
   }
   delete index.docs[id];
   await studioPut(env, "studio:index:" + ap, JSON.stringify(index));
@@ -4247,6 +4262,9 @@ async function handlePutDryDock(request, env, payload, origin) {
     updatedBy: payload.sub || "admin"
   };
   await env.FIDS_USERS.put("dry-dock", JSON.stringify(cfg));
+  // v24290 — the dock is the same for every airport: every brain is told,
+  // and one that nobody asks drops it without a write
+  await brainPoke(env, brainServedAirports(), "dock");
   return jsonResponse({ success: true, config: cfg }, 200, origin);
 }
 __name(handlePutDryDock, "handlePutDryDock");
@@ -4637,6 +4655,7 @@ async function handleUploadAirportLogo(request, env, payload, origin, code, ctx)
     cfg.updatedAt = at;
     cfg.updatedBy = payload.sub;
     await env.FIDS_USERS.put(`airport:${norm}`, JSON.stringify(cfg));
+    await brainPoke(env, [norm], "config");   // v24290
     // the logo is saved: the old files are cleared after the answer, and one
     // that cannot be removed now is only left behind, as before
     const clean = dropAirportLogoFiles(env, norm, libRaw).catch(() => {});
@@ -15905,25 +15924,207 @@ async function serveGuardedList(env, ctx, origin, code, direction, source) {
 __name(serveGuardedList, "serveGuardedList");
 
 // ═══════════════════════════════════════════════════════════════════════════
-// ONE BRAIN PER AIRPORT (v24290, step 3a of the screens plan): THE CLASS ALONE
-// The Durable Object class the AIRPORT_BRAIN binding names
-// (workers/wrangler.fids-proxy.jsonc). It ships on its own because its
-// migration is one way: no version from before it can be deployed again, so
-// nothing else rides with it, and everything after it can still be rolled
-// back to it. It does nothing yet: no route reaches it, it sets no alarm and
-// it answers every request 503. The next change gives it its work
-// (workers/airport-brain.js).
+// ONE BRAIN PER AIRPORT (v24290, step 3a of the screens plan)
+// workers/airport-brain.js says what a brain is. Here is the part that needs
+// this worker: which airports have one, what it reads, the route a screen
+// asks (GET /brain/<IATA>), and the pokes of the write handlers.
 // ═══════════════════════════════════════════════════════════════════════════
-class AirportBrain {
-  constructor(ctx, env) { this.ctx = ctx; this.env = env; }
-  async fetch() {
-    return new Response(JSON.stringify({ error: "Brain not in use yet" }), {
-      status: 503,
-      headers: { "Content-Type": "application/json", "Cache-Control": "no-store" }
-    });
+
+// The airports the boards serve, and only those: the same set as the
+// pickers (FIDS_LIVE_AIRPORTS in fids-core.js, tests/airport-brain.test.js).
+// YVR and MAN have no working feed and are offered nowhere.
+const BRAIN_NOT_SERVED = { YVR: true, MAN: true };
+function brainAirportOk(code) {
+  const c = String(code || "").toUpperCase();
+  if (!/^[A-Z]{3}$/.test(c) || BRAIN_NOT_SERVED[c]) return false;
+  return c === "TPA" || _authorityRosterHas(c) || Object.prototype.hasOwnProperty.call(FEED_OWN_ROUTES, c);
+}
+__name(brainAirportOk, "brainAirportOk");
+function brainServedAirports() {
+  const all = new Set(["YQM", "YHZ", "TPA", ...Object.keys(FEED_OWN_ROUTES), ...Object.keys(AUTHORITY_HANDLERS).map((k) => k.toUpperCase())]);
+  return [...all].filter(brainAirportOk).sort();
+}
+__name(brainServedAirports, "brainServedAirports");
+
+// The shared copies the lists of an airport are served from, as the boards
+// ask them (feed-router.js): Moncton through /yqm/flights (slot cyqm), the
+// airports with their own route through serveGuardedList (list), Halifax and
+// the registry through the window route (win). Miami's boards read /miafids
+// first, and Tampa is read by the browser itself: no copy there to watch.
+function brainFlightKeys(code) {
+  const c = String(code || "").toUpperCase();
+  if (c === "MIA" || c === "TPA") return [];
+  if (c === "YQM") return ["fg:v1:YQM:cyqm:departures", "fg:v1:YQM:cyqm:arrivals"];
+  if (Object.prototype.hasOwnProperty.call(FEED_OWN_ROUTES, c)) return [`fg:v1:${c}:list:dep`, `fg:v1:${c}:list:arr`];
+  if (c === "YHZ" || Object.prototype.hasOwnProperty.call(AUTHORITY_HANDLERS, c.toLowerCase())) return [`fg:v1:${c}:win:dep`, `fg:v1:${c}:win:arr`];
+  return [];
+}
+__name(brainFlightKeys, "brainFlightKeys");
+
+// The lines of the screen registry that name this airport, in a fixed order.
+// A registry that does not read throws, and the brain keeps what it knew.
+function brainScreensOf(raw, ap) {
+  if (!raw) return [];
+  const d = JSON.parse(raw);
+  const lines = d && typeof d === "object" && d.screens && typeof d.screens === "object" ? d.screens : {};
+  return Object.keys(lines).sort()
+    .filter((id) => lines[id] && typeof lines[id] === "object" && String(lines[id].airport || "").toUpperCase() === ap)
+    .map((id) => [id, lines[id]]);
+}
+__name(brainScreensOf, "brainScreensOf");
+
+// What a brain reads every 30 seconds while it is asked: a fingerprint of
+// each part, from the stores the screens are served from. Reads only, and
+// never a feed: no feedGuard, no producer, no dock probe (feedDockAuto starts
+// probes; feedAutoDocked is the same answer without them). A part that could
+// not be read is left out, and the brain keeps what it knew of it.
+const BRAIN_KV_TTL = 30;
+async function brainRead(env, ap, now) {
+  const out = {};
+  const users = env && env.FIDS_USERS;
+  const live = env && env.FIDS_LIVE_FLIGHTS;
+  const opt = { cacheTtl: BRAIN_KV_TTL };
+  const jobs = [];
+  if (users) {
+    jobs.push((async () => {
+      const raw = await users.get(`airport:${ap}`, opt);
+      out.config = brainHash(raw == null ? "" : raw);
+    })().catch(() => {}));
+    jobs.push((async () => {
+      const raw = await users.get("dry-dock", opt);
+      const auto = feedAutoDocked(await feedHealthRead(env, false), now).auto;
+      out.dock = brainHash(JSON.stringify([raw == null ? DRY_DOCK_DEFAULT : raw, auto]));
+    })().catch(() => {}));
+    jobs.push((async () => {
+      out.screens = brainHash(JSON.stringify(brainScreensOf(await users.get("screens", opt), ap)));
+    })().catch(() => {}));
   }
+  const keys = brainFlightKeys(ap);
+  if (!keys.length) out.flights = BRAIN_UNWATCHED;
+  else if (live) {
+    jobs.push((async () => {
+      const seen = await Promise.all(keys.map(async (k) => {
+        const d = await live.get(k, { type: "json", cacheTtl: BRAIN_KV_TTL });
+        return d && typeof d === "object" && "p" in d ? [d.h || "at" + d.at, d.n || 0, d.pt ? 1 : 0] : null;
+      }));
+      // Moncton arrivals carry the notes of the live moves (yqmWithLive)
+      if (LIVE_MOVE_AIRPORTS[ap]) seen.push(brainHash((await live.get(`${LIVE_KEY}${ap}:arr`, opt)) || ""));
+      out.flights = brainHash(JSON.stringify(seen));
+    })().catch(() => {}));
+  }
+  await Promise.all(jobs);
+  return out;
+}
+__name(brainRead, "brainRead");
+
+class AirportBrain extends AirportBrainCore {
+  constructor(ctx, env) { super(ctx, env, brainRead); }
 }
 __name(AirportBrain, "AirportBrain");
+
+// A promise, or null once `ms` have passed without it.
+function brainWithin(p, ms) {
+  let t = null;
+  const late = new Promise((res) => { t = setTimeout(() => res(null), ms); });
+  return Promise.race([Promise.resolve(p), late]).finally(() => clearTimeout(t));
+}
+__name(brainWithin, "brainWithin");
+
+// A write handler tells the brains of the airports it changed. A brain that
+// nobody asks drops it without a write; a brain that cannot be reached is
+// left alone, and its alarm sees the change within 30 seconds anyway.
+const BRAIN_POKE_MS = 1500;
+async function brainPoke(env, codes, part) {
+  try {
+    const ns = env && env.AIRPORT_BRAIN;
+    if (!ns || typeof ns.idFromName !== "function") return;
+    const seen = new Set();
+    const jobs = [];
+    for (const raw of codes || []) {
+      const c = String(raw || "").toUpperCase();
+      if (seen.has(c) || !brainAirportOk(c)) continue;
+      seen.add(c);
+      jobs.push(brainWithin(ns.get(ns.idFromName(c)).fetch(`https://brain/poke?ap=${c}&part=${part}`, { method: "POST" }), BRAIN_POKE_MS).catch(() => null));
+    }
+    await Promise.all(jobs);
+  } catch (e) {}
+}
+__name(brainPoke, "brainPoke");
+
+// GET /brain/<IATA>: the versions, and the time of the server. Held for at
+// most 5 seconds, in this isolate and in the Cache API of this location, so
+// a brain is asked at most every 5 seconds by each, however many screens
+// ask. Never throws: a brain that cannot answer is a 503, and the screens
+// go back to their own polls (js/brain-ask.js).
+const BRAIN_EDGE_S = 5;
+const BRAIN_ASK_MS = 4000;
+const _brainMemo = new Map();
+function brainEdge() {
+  try { return typeof caches !== "undefined" && caches && caches.default ? caches.default : null; } catch (e) { return null; }
+}
+__name(brainEdge, "brainEdge");
+function brainAskData(j, code) {
+  if (!j || typeof j !== "object" || j.ap !== code || !j.v || typeof j.v !== "object") return null;
+  const v = {};
+  for (const p of ["config", "dock", "screens", "flights"]) {
+    const x = j.v[p];
+    if (x !== null && !Number.isFinite(x)) return null;
+    v[p] = x;
+  }
+  return { ap: code, v, at: Number.isFinite(j.at) ? j.at : Number.isFinite(j.t) ? j.t : Date.now() };
+}
+__name(brainAskData, "brainAskData");
+function brainAskSay(origin, status, data, via) {
+  const ok = status === 200;
+  return new Response(JSON.stringify(data), { status, headers: {
+    "Content-Type": "application/json",
+    "Cache-Control": ok ? `public, max-age=${BRAIN_EDGE_S}` : "no-store",
+    "X-Brain-Cache": via,
+    ...corsHeaders(origin)
+  } });
+}
+__name(brainAskSay, "brainAskSay");
+async function handleBrainAsk(request, env, ctx, origin, path) {
+  try {
+    if (request.method !== "GET") return brainAskSay(origin, 405, { error: "GET only" }, "none");
+    const m = /^\/brain\/([A-Za-z]{3})$/.exec(path);
+    const code = m ? m[1].toUpperCase() : "";
+    if (!code || !brainAirportOk(code)) return brainAskSay(origin, 404, { error: "No brain for this airport" }, "none");
+    const now = Date.now();
+    // `got`: when this location had it from the brain (the clock of this
+    // worker, not of the brain, which may differ by a little)
+    const fresh = (got) => Number.isFinite(got) && now - got < BRAIN_EDGE_S * 1000;
+    const kept = _brainMemo.get(code);
+    if (kept && fresh(kept.got)) return brainAskSay(origin, 200, { ...kept.d, t: now }, "isolate");
+    const edge = brainEdge();
+    const key = `https://fids-proxy.brain.invalid/v1/${code}`;
+    if (edge) {
+      try {
+        const hit = await edge.match(key);
+        const got = hit ? Number(hit.headers.get("X-Brain-Got")) : NaN;
+        const d = hit && fresh(got) ? brainAskData(await hit.json(), code) : null;
+        if (d) { _brainMemo.set(code, { d, got }); return brainAskSay(origin, 200, { ...d, t: now }, "hit"); }
+      } catch (e) {}
+    }
+    const ns = env && env.AIRPORT_BRAIN;
+    if (!ns || typeof ns.idFromName !== "function") return brainAskSay(origin, 503, { error: "Brain unavailable" }, "none");
+    const res = await brainWithin(ns.get(ns.idFromName(code)).fetch(`https://brain/ask?ap=${code}`), BRAIN_ASK_MS);
+    if (!res || !res.ok) return brainAskSay(origin, 503, { error: "Brain unavailable" }, "none");
+    const d = brainAskData(await res.json(), code);
+    if (!d) return brainAskSay(origin, 503, { error: "Brain unavailable" }, "none");
+    _brainMemo.set(code, { d, got: now });
+    if (edge) {
+      const put = edge.put(key, new Response(JSON.stringify(d), { headers: {
+        "Content-Type": "application/json", "Cache-Control": `public, max-age=${BRAIN_EDGE_S}`, "X-Brain-Got": String(now)
+      } })).catch(() => {});
+      if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(put);
+    }
+    return brainAskSay(origin, 200, { ...d, t: now }, "miss");
+  } catch (e) {
+    return brainAskSay(origin, 503, { error: "Brain unavailable" }, "none");
+  }
+}
+__name(handleBrainAsk, "handleBrainAsk");
 
 // ═══════════════════════════════════════════════════════════════════════════
 // /oskypos — THE BOARDS' OPENSKY READ (v24078). Kept outside the relay's
@@ -18028,6 +18229,9 @@ var fids_proxy_default = {
         message: "FIDS Proxy API is running. Please use specific endpoints."
       }, 200, origin);
     }
+    // v24290 — the brain of an airport: its versions, asked by every screen
+    // every 15 seconds (handleBrainAsk, workers/airport-brain.js)
+    if (path.startsWith("/brain/")) return handleBrainAsk(request, env, ctx, origin, path);
 
     // ── PUBLIC airport-config reads (no auth — FIDS screens hit these on boot) ──
     {
@@ -19602,6 +19806,11 @@ var fids_proxy_default = {
 export {
   fids_proxy_default as default,
   AirportBrain,
+  brainAirportOk,
+  brainServedAirports,
+  brainFlightKeys,
+  brainRead,
+  brainPoke,
   oskyWant,
   oskyBoxKey,
   oskyAirportBox,

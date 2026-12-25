@@ -151,7 +151,9 @@ const WORKER_SRC = () => [line(/function isAdmin\(payload\) \{[^\n]+/, PROXY), l
   line(/const AIRPORT_CODE_RE = [^\n]+/, PROXY), line(/const R2_PUBLIC_BASE = [^\n]+/, PROXY),
   fn('canChangeAirport', PROXY), fn('airportRefused', PROXY),
   line(/const ROW_COLOURS_WAYS = [^\n]+/, PROXY), fn('rowColoursOf', PROXY),
-  afn('handlePutAirport', PROXY)].join('\n');
+  afn('handlePutAirport', PROXY),
+  // v24290: the save tells the brain of the airport (tests/airport-brain.test.js)
+  'async function brainPoke() {}'].join('\n');
 // The worker as it keeps an airport save: role is the role of the sign-in.
 function worker(cloud = null) {
   const kv = new Map(cloud ? [['airport:YQM', JSON.stringify(cloud)]] : []);

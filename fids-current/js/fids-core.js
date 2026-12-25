@@ -374,10 +374,17 @@ function bootstrapAirportConfig(code) {
 // config through the same newer-wins gate the boot path uses. The config
 // JSON is under a kilobyte, so the streaming kiosk pays ~6 tiny requests a
 // minute for a theme that follows the admin within one tick.
-async function refreshAirportConfig(code) {
+// v24290 - THE BRAIN SAYS WHEN. While the asks of js/brain-ask.js answer
+// (_fidsBrainOk), the 10-second poll below, which calls this with the code
+// alone, reads nothing: the record is read when its version moves (ask is
+// brain, _fidsBrainStart), or at once when a page wants it (ask is now,
+// js/menu.js). The corrections on the rows are still kept up every 10
+// seconds (the finally). An ask that fails puts the poll back as it was.
+async function refreshAirportConfig(code, ask) {
   const norm = _normAirportCode(code);
   if (!norm) return;
   try {
+    if (!ask && typeof _fidsBrainOk === 'function' && _fidsBrainOk()) return;
     const res = await fetch(FIDS_API_BASE + '/api/airport-config/' + norm, { cache: 'no-cache' });
     if (!res.ok) return;                        // keep what we have on any failure
     const cfg = await res.json();
@@ -1162,9 +1169,13 @@ try {
   }
 } catch (e) {}
 
-function _fidsScreenFollow() {
+// v24290 - the 30-second timer calls this with nothing, and reads nothing
+// while the brain answers (_fidsBrainOk): the line is read when the screens
+// of the airport change (ask is brain, _fidsBrainStart).
+function _fidsScreenFollow(ask) {
   var id = _fidsScreenId();
   if (!id) return;
+  if (!ask && typeof _fidsBrainOk === 'function' && _fidsBrainOk()) return;
   fetch(FIDS_API_BASE + '/api/screens/' + id + '?_oc=' + Date.now(), { cache: 'no-store' })
     .then(function (r) { return r.ok ? r.json() : null; })
     .then(function (doc) {
@@ -1244,9 +1255,120 @@ try { loadMediaAssignments(); } catch (e) {}
 try { loadDryDock(); } catch (e) {}
 // Polled, not just read once: an airport docked while a board is up has to
 // leave that board's picker without anyone touching the screen.
+// v24290 - and not while the brain answers: it says when the dock changed.
 try {
-  setInterval(function () { try { loadDryDock(true); } catch (e) {} }, FIDS_DRY_DOCK_POLL_MS);
+  setInterval(function () { try { if (!_fidsBrainOk()) loadDryDock(true); } catch (e) {} }, FIDS_DRY_DOCK_POLL_MS);
 } catch (e) {}
+
+// -- THE BRAIN OF THE AIRPORT (v24290) --------------------------------------
+// One ask every 15 seconds, GET /brain/<IATA> on the proxy (js/brain-ask.js,
+// workers/airport-brain.js), in place of three polls: the airport record
+// every 10 seconds, the dry dock every minute and the screen line every 30
+// seconds. Each part is read with the code above, and only when its version
+// moved. A new version of the flight lists runs the flight load (fetchLive),
+// at most once a minute and, on a list board, when its first page is on
+// screen (_fidsBrainFlights); its 5-minute refresh stays as it was.
+// The record, the dock and the screen line are read once more 65 seconds
+// after a change: the stores behind the proxy take up to a minute to show a
+// write in every location. The flights are not: their next change, or the
+// 5-minute refresh, reads them again.
+// When the asks answer again after failing (or first answer), the record,
+// the dock and the screen line are read once to catch up. The screen line
+// waits until the board is 30 seconds old, as it always has: the screen
+// page has just read it, and a board that checks the instant it arrives
+// can bounce on a slow write.
+// No ask answers (no network, an error, an airport with no brain): the
+// three polls run exactly as before, until one answers again.
+var _fidsBrain = null;
+var FIDS_BRAIN_PAGE_AT = Date.now();
+var _fidsBrainLineWait = null;
+var _fidsBrainLoading = false;
+
+function _fidsBrainOk() {
+  try { return !!(_fidsBrain && _fidsBrain.healthy()); } catch (e) { return false; }
+}
+
+function _fidsBrainCode() {
+  try { return String((document.getElementById('apSel') || {}).value || '').toUpperCase(); } catch (e) { return ''; }
+}
+
+function _fidsBrainConfig() {
+  var c = _fidsBrainCode();
+  if (c) refreshAirportConfig(c, 'brain');
+}
+
+function _fidsBrainLine(e) {
+  if (!_fidsScreenId()) return;
+  var wait = FIDS_SCREEN_FOLLOW_MS - (Date.now() - FIDS_BRAIN_PAGE_AT);
+  if (e && e.why === 'gain' && wait > 0) {
+    if (!_fidsBrainLineWait) _fidsBrainLineWait = setTimeout(function () { _fidsBrainLineWait = null; _fidsScreenFollow('brain'); }, wait);
+    return;
+  }
+  _fidsScreenFollow('brain');
+}
+
+// A new flight list puts the list back on the first page of the departures
+// (fetchLive). Every 5 minutes that was the end of a turn of the pages; once
+// a minute it would cut short a board whose pages take longer than that to
+// go round. So a list board in the middle of its pages waits, a second at a
+// time, until the first page of the departures is on screen, where loading
+// changes no page. A gate, a belt and a phone load at once. The wait ends
+// when the 5-minute refresh loads the list first (autoRefreshTimer is set
+// again by every load) or after 5 minutes.
+var FIDS_BRAIN_FLIGHTS_WAIT_MS = 5 * 60 * 1000;
+var _fidsBrainFlightsAt = 0;
+var _fidsBrainFlightsRef = null;
+var _fidsBrainFlightsTimer = null;
+
+function _fidsBrainAtFirstPage() {
+  try {
+    if (screenType !== 'main' || _fidsPhoneList()) return true;
+    var first = viewMode !== 'rotate' || mode === 'dep' || !(data.dep || []).length;
+    var n = Math.max(1, (langs || []).length);
+    return first && currentPage === 0 && (n <= 1 || _slideIdx >= 1);
+  } catch (e) { return true; }
+}
+
+function _fidsBrainFlights() {
+  try {
+    if (!LIVE_MODE || window._initialFetchDone !== true || typeof fetchLive !== 'function') return;
+    if (!_fidsBrainFlightsAt) { _fidsBrainFlightsAt = Date.now(); _fidsBrainFlightsRef = autoRefreshTimer; }
+    if (!_fidsBrainFlightsTimer) _fidsBrainFlightsTry();
+  } catch (e) {}
+}
+
+function _fidsBrainFlightsTry() {
+  _fidsBrainFlightsTimer = null;
+  try {
+    if (!_fidsBrainFlightsAt) return;
+    if (autoRefreshTimer !== _fidsBrainFlightsRef || Date.now() - _fidsBrainFlightsAt > FIDS_BRAIN_FLIGHTS_WAIT_MS) { _fidsBrainFlightsAt = 0; return; }
+    if (_fidsBrainLoading || !_fidsBrainAtFirstPage()) { _fidsBrainFlightsTimer = setTimeout(_fidsBrainFlightsTry, 1000); return; }
+    _fidsBrainFlightsAt = 0;
+    _fidsBrainLoading = true;
+    Promise.resolve(fetchLive()).catch(function () {}).then(function () { _fidsBrainLoading = false; });
+  } catch (e) { _fidsBrainLoading = false; _fidsBrainFlightsAt = 0; }
+}
+
+function _fidsBrainStart() {
+  if (_fidsBrain || typeof window === 'undefined' || !window.ocBrain || typeof window.ocBrain.createBrainAsker !== 'function') return;
+  // a preview in the Studio shows example flights and reads no airport
+  if (window.boardDesign && window.boardDesign.studio) return;
+  _fidsBrain = window.ocBrain.createBrainAsker({
+    base: FIDS_API_BASE,
+    airport: _fidsBrainCode,
+    gapMs: { flights: 60000 },
+    followUp: { config: true, dock: true, screens: true },
+    catchUp: ['config', 'dock', 'screens'],
+    onChange: {
+      config: _fidsBrainConfig,
+      dock: function () { loadDryDock(true); },
+      screens: _fidsBrainLine,
+      flights: _fidsBrainFlights
+    }
+  }).start();
+  try { window._fidsBrain = _fidsBrain; } catch (e) {}
+}
+try { _fidsBrainStart(); } catch (e) {}
 
 // ── GATE CORRECTIONS AND TEST FLIGHTS, FOR THE WHOLE AIRPORT (v24230) ─────
 // What staff correct on a departure in the Override panel (its gate, aircraft
@@ -42733,7 +42855,7 @@ try { if (typeof window !== 'undefined') { window._gateLbl = _gateLbl; window._G
 
 // On-screen BUILD TAG (bottom-left, faint) — ends the 'which build am I
 // looking at' guessing during preview reviews. Bump with the cache token.
-var FIDS_BUILD_TAG = 'v24289';
+var FIDS_BUILD_TAG = 'v24290';
 // v23333 — THE SECOND STREAM MOVES TO THE AIRPORT TOUR. The stream box loads
 // rotate.html?ap=MIA&stream=2 once and keeps that page for weeks; only the
 // boards inside it reload on a build-tag change (this line). Miami has had
