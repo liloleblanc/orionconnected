@@ -96,6 +96,9 @@
       status: flight.status || flight.state || ''
     };
     if (Number.isFinite(flight.at)) out.at = flight.at;
+    // v24291 - what holds the row on a TV (normalizeOperationalFlight, tvRows)
+    if (typeof flight.held === 'boolean') out.held = flight.held;
+    if (flight.newTime === true) out.newTime = true;
     return out;
   }
 
@@ -127,6 +130,17 @@
   function ruledStatus(flight, ctx) {
     try { return ctx.S.code(flight, ctx.mode, ctx.now, ctx.margin) || flight.status; } catch (error) { return flight.status; }
   }
+  // v24291 - WHAT HOLDS A ROW ON A TV past its time is the word of the
+  // airport, as on the boards (fids-core.js _gateFlightLive and
+  // _fidsBoardRowPlace): Boarding, Final call, Gate closed or Delayed in its
+  // own word (held). A Delayed the rules worked out from a new time beside a
+  // neutral word is not held: it leaves with that new time, as any other row.
+  // The rules never change one of these words (judge gives each back as it
+  // is, and withholds only a word that says the flight has gone), so the
+  // word alone decides. newTime: the row has a time more than a minute past
+  // its schedule (_gateDelayHasTime), so a gate keeps its Delayed only the
+  // grace past that time.
+  const HELD_WORDS = /^(boarding|final|finalcall|gateclosed|delayed)$/;
 
   function normalizeOperationalFlight(value, direction, ctx) {
     const flight = value || {};
@@ -136,6 +150,7 @@
     const movementAirline = movement.airline || other.airline || {};
     const otherAirport = other.airport || {};
     const revised = movement.revisedTime || movement.predictedTime || movement.scheduledTime || {};
+    const at = stampOf(revised), scheduled = stampOf(movement.scheduledTime);
     return normalizeFlight({
       flight: flight.number || flight.flight || '',
       airline: movementAirline.iata || movementAirline.icao || '',
@@ -144,8 +159,10 @@
       gate: movement.gate || movement.terminal || '',
       belt: movement.baggageBelt || movement.baggageBeltName || movement.baggageClaim || '',
       time: readableTime(revised.local || revised.utc || revised),
-      at: stampOf(revised),
-      status: readableStatus(ctx ? ruledStatus(flight, ctx) : flight.status)
+      at: at,
+      status: readableStatus(ctx ? ruledStatus(flight, ctx) : flight.status),
+      held: HELD_WORDS.test(String(flight.status || '').replace(/[\s_-]+/g, '').toLowerCase()),
+      newTime: at != null && scheduled != null && at > scheduled + 60000
     });
   }
 
@@ -161,6 +178,11 @@
   // its next flight. A belt lists the arrivals from an hour ahead to 45
   // minutes past (BIDS_WINDOW_AHEAD_MS, BIDS_WINDOW_TRAIL_MS). A row with no
   // time is kept, at the end, as the boards keep it.
+  // v24291 - held by the word of the airport only (heldRow): a Delayed the
+  // status rules worked out from a new time leaves 30 minutes past that time
+  // on a list and 10 on a gate, as on the boards. And a gate keeps a Delayed
+  // that has a new time only the 10 minutes past it (the boards: the new
+  // time plus GATE_GRACE_MIN); the hour is for a Delayed with no new time.
   const TV_WINDOWS = Object.freeze({
     board: Object.freeze({ trail: 30, hold: 60, ahead: 0 }),
     gate: Object.freeze({ trail: 10, hold: 60, ahead: 0 }),
@@ -168,6 +190,13 @@
   });
   // the statuses a flight is held by, as readableStatus writes them
   const HOLDING = Object.freeze(['boarding', 'final', 'gateclosed', 'delayed'].map(readableStatus));
+  // whether its status holds a row past its time: a holding word on screen,
+  // and the word of the airport (held, from normalizeOperationalFlight; a row
+  // from elsewhere carries none and is read by its word, as before)
+  function heldRow(f, kind) {
+    if (HOLDING.indexOf(f.status) === -1 || f.held === false) return false;
+    return !(kind === 'gate' && f.status === 'Delayed' && f.newTime === true);
+  }
   function tvRows(flights, kind, nowMs) {
     const w = TV_WINDOWS[kind] || TV_WINDOWS.board;
     const now = Number.isFinite(nowMs) ? nowMs : Date.now();
@@ -181,7 +210,7 @@
         if (w.ahead && at > now + w.ahead * 60000) return false;
         const past = (now - at) / 60000;
         if (past <= w.trail) return true;
-        return HOLDING.indexOf(f.status) !== -1 && past <= w.hold;
+        return heldRow(f, kind) && past <= w.hold;
       })
       .sort(function (a, b) {
         const left = Number.isFinite(a.flight.at) ? a.flight.at : null;
