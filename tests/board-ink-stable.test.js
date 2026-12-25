@@ -543,17 +543,25 @@ const LOOK = `(function () {
 async function pickedPass(cdp, ready) {
   const show = async (rec, js) => {
     pickedRecord = rec;
-    return cdp.eval('(function(){ _airportConfigCache.YOW = ' + JSON.stringify(rec) + '; applyAirportConfigToBoard("YOW"); ' + (js || '') + ' var a = ' + SNAP + '; applyCodeAccents(); _fidsRowInk(); boardAutofit(false); var b = ' + SNAP + '; return { a: a, b: b, look: ' + LOOK + ' }; })()');
+    const shot = await cdp.eval('(function(){ _airportConfigCache.YOW = ' + JSON.stringify(rec) + '; applyAirportConfigToBoard("YOW"); ' + (js || '') + ' var a = ' + SNAP + '; applyCodeAccents(); _fidsRowInk(); boardAutofit(false); var b = ' + SNAP + '; return { a: a, b: b, look: ' + LOOK + ', at: [mode, currentPage, lang === langs[0]] }; })()');
+    // every shot is of the page the test put the board on (boardPass)
+    assert.deepEqual(shot.at, ['dep', 0, true], 'the board is still on its first departures page, in its first language');
+    return shot;
   };
   const states = (shot) => Object.fromEntries(Object.entries(shot.a).filter(([, c]) => !/^(row-early)?$/.test(c.row.split(' ')[0])).map(([k, c]) => [k, [c.ink, c.ground, c.op, c.rowOp]]));
   const of = (h) => 'rgb(' + hex(h).join(', ') + ')';
   // the board booted with a set: it is there on the first rows drawn
   assert.equal(ready, true);
   // every place has its weather before anything is measured: a cell still
-  // waiting for it says a dash, and is another cell once it is in
+  // waiting for it says a dash, and is another cell once it is in. The rows
+  // are drawn again only when a reading has come in since the last look. The
+  // board asks for the weather four places at a time, a second apart, and a
+  // whole rebuild of the board every 250 ms held that work up: at 4x CPU the
+  // gaps between its batches grew from 1 s to 3 to 5 s, and on a busy runner
+  // the last readings came in long after the rest.
   let weather = false;
   for (let i = 0; i < 120 && !weather; i++) {
-    weather = await cdp.eval("(function () { if (![].some.call(document.querySelectorAll('#fidsTable td.td-wx'), function (n) { return n.textContent.trim() === '\\u2014'; })) return true; _lastTbodyHtml = ''; render(); return false; })()");
+    weather = await cdp.eval("(function () { if (![].some.call(document.querySelectorAll('#fidsTable td.td-wx'), function (n) { return n.textContent.trim() === '\\u2014'; })) return true; var n = Object.keys(TOMORROW_WX).filter(function (k) { var w = TOMORROW_WX[k]; return w && w.current && w.current.temp !== undefined; }).length; if (n !== window.__inkWxSeen) { window.__inkWxSeen = n; _lastTbodyHtml = ''; render(); } return false; })()");
     if (!weather) await new Promise((r) => setTimeout(r, 250));
   }
   assert.ok(weather, 'the weather of every place came in');
@@ -691,6 +699,18 @@ async function boardPass(t, chrome, palette) {
     // The board turns to its arrivals page after two slides; once the data and
     // the weather are in, the test stops the slide clock and puts it back on
     // the first departures page itself.
+    //
+    // It stops it for good. fids.html starts the clock (startPaging) only once
+    // its own first load is in, and the board loads twice as it boots (see
+    // feed()): the other load can bring the rows and the first weather in
+    // before that one ends. The clock stopped here was then started again
+    // behind the test, and 24 s later it put the board in French and turned
+    // it to its arrivals, in the middle of a pass that ran long on a busy
+    // runner. That was the picked colours pass failing in CI (Dec 2026) with
+    // "every status row is measured": its rows were the 20 cells of the
+    // arrivals. So from here startPaging starts nothing, and the clock stops
+    // even when the wait below runs out (the ready check then says what is
+    // missing).
     let loaded = false;
     for (let i = 0; i < 120 && !loaded; i++) {
       await sleep(250);
@@ -700,7 +720,9 @@ async function boardPass(t, chrome, palette) {
           && document.body.getAttribute('data-fids-theme') === 'custom'`);
       } catch (e) { loaded = false; }
     }
-    if (loaded) await cdp.eval("clearInterval(pageTimer); mode = 'dep'; currentPage = 0; _slideIdx = 0; lang = langs[0]; tempUnit = 'C'; render(); 1");
+    try {
+      await cdp.eval("startPaging = function () {}; clearInterval(pageTimer); mode = 'dep'; currentPage = 0; _slideIdx = 0; lang = langs[0]; tempUnit = 'C'; render(); 1");
+    } catch (e) { /* a page that never loaded fails the ready check below, with what it shows */ }
     const lightWanted = palette === 'light';
     let ready = false;
     for (let i = 0; i < 40 && !ready; i++) {
