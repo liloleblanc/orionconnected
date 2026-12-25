@@ -18,6 +18,14 @@
 // the stores behind the proxy take up to a minute to show a write in every
 // location, so the first read may still find the old copy.
 //
+// A part the brain does not watch at an airport is answered as null (the
+// flights of an airport whose lists pass no shared copy). When every part an
+// asker follows is null, nothing it follows can move: it asks again only
+// after five minutes (quietMs), and the first answer with a number for one
+// of them brings back the 15 seconds. In between the asker is not healthy
+// (the last answer grows old): a page that leans on health to skip its own
+// polls follows a part the brain always watches (the board follows them all).
+//
 // No words: nothing here is shown to anybody. Loaded by fids.html,
 // gids.html, bids.html, traffic.html (for js/fids-core.js), studio/player.html
 // and app.html; tested in node (tests/brain-ask.test.js).
@@ -36,7 +44,8 @@
     healthyMs: 45000,    // the last good answer is trusted this long
     followUpMs: 65000,   // a part changed: read once more this much later
     maxBackoffMs: 120000,
-    missingMs: 600000    // an airport with no brain: asked again after this
+    missingMs: 600000,   // an airport with no brain: asked again after this
+    quietMs: 300000      // every part followed is unwatched (null): asked again after this
   };
   var IATA_RE = /^[A-Z]{3}$/;
 
@@ -69,12 +78,13 @@
     var followUpMs = num(opts.followUpMs, DEFAULTS.followUpMs);
     var maxBackoffMs = num(opts.maxBackoffMs, DEFAULTS.maxBackoffMs);
     var missingMs = num(opts.missingMs, DEFAULTS.missingMs);
+    var quietMs = num(opts.quietMs, DEFAULTS.quietMs);
     var parts = Array.isArray(opts.parts) ? opts.parts.filter(function (p) { return PARTS.indexOf(p) !== -1; }) : PARTS.slice();
     var gaps = opts.gapMs || {};          // a part: the least time between two runs
     var followUp = opts.followUp || {};   // a part: true to read once more after a change
     var catchUp = Array.isArray(opts.catchUp) ? opts.catchUp : [];   // parts run when the asks start to answer
 
-    var st = { ap: '', known: null, ok: false, okAt: 0, okAp: '', fails: 0, said: false, ever: false, missing: {}, asks: 0 };
+    var st = { ap: '', known: null, ok: false, okAt: 0, okAp: '', fails: 0, said: false, ever: false, missing: {}, asks: 0, quietUntil: 0 };
     var timer = null;
     var running = false;
     var slots = {};     // a part: its one waiting run, { t, kind }
@@ -82,6 +92,13 @@
 
     function healthy() {
       return !!(running && st.ok && st.okAp && st.okAp === st.ap && now() - st.okAt <= healthyMs);
+    }
+
+    // in the long wait of an asker whose parts are all unwatched; a wait
+    // longer than quietMs is a clock set back, and is over
+    function quiet() {
+      var left = st.quietUntil - now();
+      return !!st.quietUntil && left > 0 && left <= quietMs;
     }
 
     function schedule(ms) {
@@ -177,6 +194,10 @@
             if (prev[p] !== st.known[p]) fire(p, 'change', false);
           }
         }
+        // nothing followed is watched here: the next ask after a long wait
+        var none = parts.length > 0;
+        for (var q = 0; q < parts.length; q++) if (st.known[parts[q]] !== null) none = false;
+        st.quietUntil = none ? now() + quietMs : 0;
         schedule(everyMs);
         return;
       }
@@ -195,7 +216,8 @@
       var hold = false;
       try { hold = !!paused(); } catch (e) { hold = false; }
       if (!IATA_RE.test(ap) || hold) { schedule(everyMs); return; }
-      if (ap !== st.ap) { st.ap = ap; st.known = null; st.ok = false; st.fails = 0; }
+      if (ap !== st.ap) { st.ap = ap; st.known = null; st.ok = false; st.fails = 0; st.quietUntil = 0; }
+      if (quiet()) { schedule(everyMs); return; }
       if (st.missing[ap] && now() < st.missing[ap]) {
         if (st.said) say(false, false);
         schedule(everyMs);
@@ -214,9 +236,9 @@
         return this;
       },
       healthy: healthy,
-      askNow: function () { schedule(0); },
+      askNow: function () { st.quietUntil = 0; schedule(0); },
       state: function () {
-        return { ap: st.ap, known: st.known, ok: st.ok, okAt: st.okAt, fails: st.fails, asks: st.asks, healthy: healthy() };
+        return { ap: st.ap, known: st.known, ok: st.ok, okAt: st.okAt, fails: st.fails, asks: st.asks, healthy: healthy(), quiet: quiet() };
       }
     };
   }

@@ -1175,11 +1175,16 @@ try {
 function _fidsScreenFollow(ask) {
   var id = _fidsScreenId();
   if (!id) return;
+  // v24290 - the ten minutes of a design the player could not play are over
+  // and no read of the line has answered since (_fidsScreenDesignOffDue):
+  // the timer reads it, brain or not
+  if (!ask && typeof _fidsScreenDesignOffDue === 'function' && _fidsScreenDesignOffDue()) ask = 'off';
   if (!ask && typeof _fidsBrainOk === 'function' && _fidsBrainOk()) return;
   fetch(FIDS_API_BASE + '/api/screens/' + id + '?_oc=' + Date.now(), { cache: 'no-store' })
     .then(function (r) { return r.ok ? r.json() : null; })
     .then(function (doc) {
       if (!doc || typeof doc !== 'object') return;          // unreadable: stay put
+      try { _fidsScreenLineAt = Date.now(); } catch (eA) {}  // v24290 - a read that answered
       if (!doc.claimed) {
         // Forgotten from the console. Back to the pairing screen, which is the
         // honest thing to show — this display is no longer assigned anything.
@@ -1201,9 +1206,31 @@ function _fidsScreenFollow(ask) {
 // v24290 - the ten minutes a TV stays here after the Studio player could not
 // play its design (oc_screen_design_off, _fidsScreenDrift) end on a clock,
 // not on a write, so the brain of the airport says nothing when they are
-// over, and the 30-second check reads nothing while it answers. A board that
-// starts with such a note for its screen reads its line once when the ten
-// minutes are over, and goes back to the player if the line still names it.
+// over, and the 30-second check reads nothing while it answers. So once
+// they are over, the 30-second check reads the line again, brain or not,
+// until a read of it answers after their end (_fidsScreenLineAt, kept by
+// _fidsScreenFollow), and the board goes back to the player if the line
+// still names the design. A read that failed is tried again at the next
+// check, and the end is worked out from the clock and the note at each
+// check: a clock set back after the start (the TV setting its time) only
+// moves the end, as it does for _fidsScreenDrift.
+var _fidsScreenLineAt = 0;
+
+function _fidsScreenDesignOffDue() {
+  try {
+    var id = _fidsScreenId();
+    if (!id) return false;
+    var off = JSON.parse(localStorage.getItem('oc_screen_design_off') || 'null');
+    if (!off || typeof off !== 'object' || off.id !== id) return false;
+    var end = Number(off.at || 0) + FIDS_SCREEN_DESIGN_OFF_MS;
+    return Date.now() >= end && !(_fidsScreenLineAt >= end);
+  } catch (e) { return false; }
+}
+
+// And a board that starts with such a note for its screen reads its line a
+// second after the ten minutes are over, rather than at the next check. As
+// every read the brain asks for, it waits until the board is 30 seconds old
+// (_fidsBrainLine): the page that sent the TV here has just read the line.
 function _fidsScreenDesignOffEnd() {
   var id = _fidsScreenId();
   if (!id) return;
@@ -1212,7 +1239,7 @@ function _fidsScreenDesignOffEnd() {
   if (!off || typeof off !== 'object' || off.id !== id) return;
   var left = Number(off.at || 0) + FIDS_SCREEN_DESIGN_OFF_MS - Date.now();
   if (!(left > 0) || left > FIDS_SCREEN_DESIGN_OFF_MS) return;
-  setTimeout(function () { _fidsScreenFollow('brain'); }, left + 1000);
+  setTimeout(function () { _fidsBrainLine(); }, left + 1000);
 }
 
 try {
@@ -1333,18 +1360,18 @@ function _fidsBrainLine() {
   _fidsScreenFollow('brain');
 }
 
-// A new flight list puts the list back on the first page of the departures
-// (fetchLive). Every 5 minutes that was the end of a turn of the pages; once
-// a minute it would cut short a board whose pages take longer than that to
-// go round. So a list board in the middle of its pages waits, a second at a
-// time, until the first page of the departures is the page on screen
-// (window._fidsShownPage and window._fidsShownDir, kept by render): the
+// A new list the brain asked for comes in on the page on screen
+// (_fidsBrainKeepPage), but a list changes which rows each page holds. So a
+// list board in the middle of its pages waits, a second at a time, until the
+// first page of the departures is the page on screen (window._fidsShownPage
+// and window._fidsShownDir, kept by render), and the new rows start a turn
+// of the pages: no row is shown twice in one turn, none is left out. The
 // paging clock (tick_carousel) turns the page as soon as it has drawn one,
-// so the page it will draw next is not the one on screen. A gate, a belt and
-// a phone do not wait for a page. Every screen first waits a time drawn at
-// random, up to FIDS_BRAIN_FLIGHTS_SPREAD_MS. The wait ends when the
-// 5-minute refresh loads the list first (it sets autoRefreshTimer again) or
-// after 5 minutes.
+// so the page it will draw next is not the one on screen. A gate, a belt, a
+// phone and a board with no paging clock do not wait for a page. Every
+// screen first waits a time drawn at random, up to
+// FIDS_BRAIN_FLIGHTS_SPREAD_MS. The wait ends when the 5-minute refresh
+// loads the list first (it sets autoRefreshTimer again) or after 5 minutes.
 var FIDS_BRAIN_FLIGHTS_WAIT_MS = 5 * 60 * 1000;
 var FIDS_BRAIN_FLIGHTS_SPREAD_MS = 30000;
 var _fidsBrainFlightsAt = 0;
@@ -1359,6 +1386,9 @@ function _fidsBrainListBoard() {
 function _fidsBrainAtFirstPage() {
   try {
     if (!_fidsBrainListBoard()) return true;
+    // no paging clock (Departures or Arrivals picked from the menu): the page
+    // on screen stays where it is, so there is no page to wait for
+    if (!pageTimer) return true;
     if ((Number(window._fidsShownPage) || 0) !== 0) return false;
     if (viewMode === 'rotate') {
       // with no departures, every load turns the board from its arrivals to
@@ -1373,17 +1403,48 @@ function _fidsBrainAtFirstPage() {
   } catch (e) { return true; }
 }
 
-// One language: the load drew the first page and left it as the next page
-// to draw as well, so the clock would show it twice over. The turn goes on
-// from it, as after any page the clock draws (advancePage). A page the clock
-// drew while the list was loading is past: the first page is on screen now.
-function _fidsBrainAfterLoad(one, ap) {
+// A LOAD THE BRAIN ASKED FOR KEEPS THE PAGE ON SCREEN. Any other load
+// (fetchLive) puts the board back on the first page of the departures. This
+// one is drawn on the page the board shows (window._fidsShownPage and
+// window._fidsShownDir), with the new rows, and the paging clock goes on
+// from that page. A load that lands after the clock has turned the page (it
+// started late in the first page, or took long) never sends the board back,
+// and a page never comes twice in a row. The clock moves its cursor (mode,
+// currentPage) to the next page as soon as it has drawn one: when the
+// cursor is past the page on screen, it is put back on it, and the next
+// turn of the clock steps on from it before it draws (_fidsBrainStep,
+// tick_carousel). Until then every render, the weather of the load and the
+// 30-second redraw alike, draws the page on screen, not the next one, so
+// none cuts the page short. A board with no paging clock (Departures or
+// Arrivals picked from the menu) just gets the new rows on its page. When
+// the new list has fewer pages than the page on screen, its last page is
+// kept, and the clock turns on from it. Only the board list keeps its page
+// (a gate and a belt draw no pages). Returns false when there is no page on
+// screen to keep: the load then goes back to the first page, as any other.
+var _fidsBrainStep = '';
+
+function _fidsBrainKeepPage() {
   try {
-    if (!one || ap !== _fidsBrainCode()) return;
-    if ((Number(window._fidsShownPage) || 0) !== currentPage) return;
-    if (viewMode === 'rotate' && window._fidsShownDir !== mode) return;
-    advancePage();
-  } catch (e) {}
+    if (screenType !== 'main') return false;
+    var dir = window._fidsShownDir, page = Number(window._fidsShownPage);
+    if ((dir !== 'dep' && dir !== 'arr') || !(page >= 0)) return false;
+    var pages = Number(getPageCount(dir)) || 1;
+    if (page >= pages) page = pages - 1;
+    if (pageTimer && (dir !== mode || page !== currentPage)) _fidsBrainStep = dir + page;
+    mode = dir;
+    currentPage = page;
+    return true;
+  } catch (e) { return false; }
+}
+
+// Read once by the paging clock (tick_carousel), before it draws: the page
+// a load kept is on screen already, so the clock turns past it first. Only
+// while the cursor is still on that page: a load that went back to the
+// first page, or a pick in the menu, moved it, and then nothing is skipped.
+function _fidsBrainStepOn() {
+  var s = _fidsBrainStep;
+  _fidsBrainStep = '';
+  try { if (s && s === mode + currentPage) advancePage(); } catch (e) {}
 }
 
 function _fidsBrainFlights() {
@@ -1408,13 +1469,11 @@ function _fidsBrainFlightsTry() {
     if (_fidsBrainLoading || !_fidsBrainAtFirstPage()) { _fidsBrainFlightsTimer = setTimeout(_fidsBrainFlightsTry, 1000); return; }
     _fidsBrainFlightsAt = 0;
     _fidsBrainLoading = true;
-    var one = _fidsBrainListBoard() && Math.max(1, (langs || []).length) <= 1;
-    var ap = _fidsBrainCode();
-    // read by fetchLive as it starts: this load leaves the 5-minute refresh at its own time
+    // read by fetchLive as it starts: this load keeps the page on screen
+    // (_fidsBrainKeepPage) and leaves the 5-minute refresh at its own time
     try { window._fidsBrainLoad = true; } catch (eL) {}
     Promise.resolve(fetchLive()).catch(function () {}).then(function () {
       _fidsBrainLoading = false;
-      _fidsBrainAfterLoad(one, ap);
     });
   } catch (e) { _fidsBrainLoading = false; _fidsBrainFlightsAt = 0; }
 }
@@ -51378,8 +51437,13 @@ async function fetchLive() {
     // _fidsBusyCount reads the RAW feed against a fixed 12-hour horizon: the
     // same question, an answer that cannot be moved by what it sets. Applied
     // above, before mapADB does the cutting.
-    currentPage = 0;
-    mode = 'dep';
+    // v24290 - a load the brain asked for keeps the page on screen, and the
+    // paging clock goes on from it (_fidsBrainKeepPage); any other load goes
+    // back to the first page of the departures
+    if (!_brainLoad || !_fidsBrainKeepPage()) {
+      currentPage = 0;
+      mode = 'dep';
+    }
     setState('loading', false);
     window._initialFetchDone = true;
     // v24074 — this airport's first list is in: the board stops waiting for
@@ -52675,6 +52739,8 @@ function tick_carousel() {
   lang = (langs && langs[_slideIdx]) || 'en';
   langPhase = (_slideIdx === 0) ? 'primary' : 'second';
   tempUnit = boardTempUnitFor(_ap);
+  // v24290 - a page a load of the brain kept on screen is drawn already: turn past it first
+  _fidsBrainStepOn();
   render();
   _slideIdx++;
   if (_slideIdx >= _n) { _slideIdx = 0; advancePage(); }

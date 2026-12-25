@@ -48,7 +48,10 @@ function clock(start) {
       t = end;
       await flush();
     },
-    jump(ms) { t += ms; }   // the clock moves, no timer runs (a sleeping tab)
+    jump(ms) { t += ms; },  // the clock moves, no timer runs (a sleeping tab)
+    // the clock is set (the time of the device corrected): the timers keep
+    // the wait they had left
+    set(ms) { t += ms; for (const x of timers.values()) x.at += ms; }
   };
   return api;
 }
@@ -300,6 +303,88 @@ test('a handler that throws stops nothing', async () => {
   assert.equal(w.a.healthy(), true);
 });
 
+test('an asker that follows only parts the brain does not watch here (null) asks every 5 minutes, and every 15 seconds again once one is watched', async () => {
+  // as the phone app and the TV player ask at Moncton, Miami or Tampa: the
+  // flights alone, which the brain does not watch there
+  let f = null;
+  const s = server(() => ok('YQM', v4(1, 1, 1, f)));
+  const w = asker({ fetch: s.fetch, parts: ['flights'], gapMs: { flights: 30000 } });
+  w.a.start();
+  await w.c.advance(3000);
+  assert.equal(s.asked.length, 1);
+  assert.equal(w.a.state().quiet, true);
+  await w.c.advance(300000 - 1);
+  assert.equal(s.asked.length, 1, 'nothing more for 5 minutes');
+  await w.c.advance(1);
+  assert.equal(s.asked.length, 2, 'then once');
+  await w.c.advance(600000);
+  assert.equal(s.asked.length, 4, 'once every 5 minutes: 12 asks an hour, not 240');
+  assert.equal(DEFAULTS.quietMs, 300000);
+  // the brain watches the flights now: the next answer brings back the 15
+  // seconds, and a change of the list runs as before
+  f = 7;
+  await w.c.advance(300000);
+  assert.equal(s.asked.length, 5);
+  assert.equal(w.a.state().quiet, false);
+  await w.c.advance(15000);
+  assert.equal(s.asked.length, 6);
+  f = 8;
+  await w.c.advance(15000);
+  assert.equal(s.asked.length, 7);
+  assert.deepEqual(w.runs, ['flights:change']);
+  // and back to the long wait when it is unwatched again
+  f = null;
+  await w.c.advance(15000);
+  assert.equal(w.a.state().quiet, true);
+  const n = s.asked.length;
+  await w.c.advance(299000);
+  assert.equal(s.asked.length, n);
+  // in the wait the asker is not healthy (its last answer grows old): a page
+  // that leans on health to skip its own polls follows a part the brain
+  // always watches, as the board does; the phone app and the TV player
+  // read no health at all, and keep their own refresh whatever it says
+  assert.equal(w.a.healthy(), false);
+  for (const f2 of [path.join(FC, 'app.html'), path.join(FC, 'js', 'studio-player.js')]) {
+    assert.doesNotMatch(fs.readFileSync(f2, 'utf8'), /onHealth|\.healthy\(/, f2);
+  }
+  // the board follows every part, and the brain always watches its record,
+  // dock and screen lines: with flights unwatched it still asks every 15 seconds
+  const b = server(() => ok('YQM', v4(1, 1, 1, null)));
+  const wb = asker({ fetch: b.fetch });
+  wb.a.start();
+  await wb.c.advance(63000);
+  assert.equal(b.asked.length, 5);
+  assert.equal(wb.a.state().quiet, false);
+  assert.equal(wb.a.healthy(), true);
+  // a page that turns to another airport in the wait asks that airport at
+  // the next turn, and every 15 seconds when it is watched there
+  let ap = 'YQM';
+  const m = server((url) => ok(url.slice(-3), v4(1, 1, 1, url.endsWith('YQM') ? null : 4)));
+  const wm = asker({ fetch: m.fetch, airport: () => ap, parts: ['flights'] });
+  wm.a.start();
+  await wm.c.advance(3000);
+  ap = 'YHZ';
+  await wm.c.advance(15000);
+  assert.equal(m.asked.length, 2);
+  assert.equal(m.asked[1].url, 'https://proxy.test/brain/YHZ');
+  await wm.c.advance(15000);
+  assert.equal(m.asked.length, 3);
+  // and an ask asked for (askNow) does not wait
+  const q = server(() => ok('YQM', v4(1, 1, 1, null)));
+  const wq = asker({ fetch: q.fetch, parts: ['flights'] });
+  wq.a.start();
+  await wq.c.advance(3000);
+  wq.a.askNow();
+  await wq.c.advance(1);
+  assert.equal(q.asked.length, 2);
+  // a clock set back an hour in the wait does not make it an hour longer
+  await wq.c.advance(15000);
+  assert.equal(q.asked.length, 2, 'in the wait');
+  wq.c.set(-3600000);
+  await wq.c.advance(15000);
+  assert.equal(q.asked.length, 3, 'asked at the next turn');
+});
+
 test('the file has no words for anybody and draws nothing', () => {
   assert.doesNotMatch(ASK_SRC, /textContent|innerHTML|innerText|document\.(createElement|write)|alert\(/);
   assert.doesNotMatch(ASK_SRC, /fids-proxy\.n-leblanc1984/, 'the address of the proxy is passed in by the page');
@@ -377,8 +462,8 @@ test('while the brain answers, the 30-second check of the screen line and the do
   assert.match(CORE, /\}, 10000\);/);
 });
 
-const BRAIN_VARS = 'var _fidsBrain = null, _fidsBrainLineWait = null, _fidsBrainLoading = false, FIDS_BRAIN_FLIGHTS_WAIT_MS = 300000, FIDS_BRAIN_FLIGHTS_SPREAD_MS = 30000, _fidsBrainFlightsAt = 0, _fidsBrainFlightsFrom = 0, _fidsBrainFlightsRef = null, _fidsBrainFlightsTimer = null;\n';
-const BRAIN_FNS = ['_fidsBrainOk', '_fidsBrainCode', '_fidsBrainConfig', '_fidsBrainLine', '_fidsBrainListBoard', '_fidsBrainAtFirstPage', '_fidsBrainAfterLoad', '_fidsBrainFlights', '_fidsBrainFlightsTry', '_fidsBrainStart'];
+const BRAIN_VARS = 'var _fidsBrain = null, _fidsBrainLineWait = null, _fidsBrainLoading = false, FIDS_BRAIN_FLIGHTS_WAIT_MS = 300000, FIDS_BRAIN_FLIGHTS_SPREAD_MS = 30000, _fidsBrainFlightsAt = 0, _fidsBrainFlightsFrom = 0, _fidsBrainFlightsRef = null, _fidsBrainFlightsTimer = null, _fidsBrainStep = \'\';\n';
+const BRAIN_FNS = ['_fidsBrainOk', '_fidsBrainCode', '_fidsBrainConfig', '_fidsBrainLine', '_fidsBrainListBoard', '_fidsBrainAtFirstPage', '_fidsBrainKeepPage', '_fidsBrainStepOn', '_fidsBrainFlights', '_fidsBrainFlightsTry', '_fidsBrainStart'];
 
 test('the values the board tests use are those of the board', () => {
   assert.match(CORE, /var FIDS_BRAIN_FLIGHTS_WAIT_MS = 5 \* 60 \* 1000;/);
@@ -391,12 +476,13 @@ test('the values the board tests use are those of the board', () => {
 test('the board hooks each part to its existing reader', async () => {
   let opts = null;
   const calls = [];
+  const T0 = 5000000;   // a clock that does not move: the waits are exact
   const box = {
     window: { ocBrain: { createBrainAsker: (o) => { opts = o; return { start() { return this; }, healthy: () => true }; } } },
     document: { getElementById: () => ({ value: 'yqm' }) },
     FIDS_API_BASE: 'https://proxy.test',
     FIDS_SCREEN_FOLLOW_MS: 30000,
-    FIDS_BRAIN_PAGE_AT: Date.now() - 60000,
+    FIDS_BRAIN_PAGE_AT: T0 - 60000,
     LIVE_MODE: true,
     refreshAirportConfig: (c, ask) => calls.push(['config', c, ask]),
     loadDryDock: (force) => calls.push(['dock', force]),
@@ -405,7 +491,7 @@ test('the board hooks each part to its existing reader', async () => {
     fetchLive: () => { calls.push(['flights', box.window._fidsBrainLoad]); box.window._fidsBrainLoad = false; return Promise.resolve(); },
     setTimeout: (fn, ms) => { calls.push(['wait', ms]); return 1; },
     screenType: 'gate', autoRefreshTimer: 7,
-    Date, Promise
+    Date: { now: () => T0 }, Promise
   };
   vm.createContext(box);
   vm.runInContext(BRAIN_VARS + BRAIN_FNS.map((n) => lift(CORE, n)).join('\n') + '\nthis.start = _fidsBrainStart; this.ok = _fidsBrainOk;\nMath.random = function () { return 0; };', box);
@@ -443,7 +529,7 @@ test('the board hooks each part to its existing reader', async () => {
   // whatever moved the version: the catch-up and a change alike, one wait
   vm.runInContext('_fidsBrainFlightsAt = 0; _fidsBrainFlightsTimer = null;', box);
   calls.length = 0;
-  box.FIDS_BRAIN_PAGE_AT = Date.now() - 10000;
+  box.FIDS_BRAIN_PAGE_AT = T0 - 10000;
   opts.onChange.screens({ why: 'gain' });
   opts.onChange.screens({ why: 'change' });
   assert.equal(calls.length, 1);
@@ -456,20 +542,34 @@ test('the board hooks each part to its existing reader', async () => {
   assert.equal(calls[0][0], 'wait', 'a change at 10 seconds waits too (the second move of one write)');
 });
 
+// Every promise a list board starts settles within a few turns of the
+// microtask queue (it has no real timer and no network).
+async function settle() { for (let i = 0; i < 20; i++) await null; }
+
 // A list board as the page runs it: its paging clock every 12 seconds
-// (tick_carousel and advancePage, lifted as they are), a render that keeps
-// what it drew as the board does (window._fidsShownPage, _fidsShownDir), and
-// a flight load that takes 3 seconds and puts the board back on the first
-// page of its departures, as fetchLive does.
+// (tick_carousel and advancePage, lifted as they are, with the step of the
+// brain, _fidsBrainStepOn), a render that keeps what it drew as the board
+// does (window._fidsShownPage, _fidsShownDir), and a flight load that takes
+// 3 seconds (loadMs) and ends as fetchLive does: a load the brain asked for
+// keeps the page on screen (_fidsBrainKeepPage, lifted), any other goes
+// back to the first page of the departures; then it draws, and draws again
+// for the weather of the airport (at once) and of the cities (weatherMs
+// later, when given). The clock (off with clock: false, as after a pick of
+// Departures or Arrivals in the menu), the 30-second redraw of the board
+// (with redraw, its first time in ms) and the timers run in time order, in
+// that order when they fall together.
+let LIST_SRC = '';   // the functions the list board runs, lifted once
 function listBoard(o) {
   const drawn = [];
   const loads = [];
   let timers = [];
+  let seq = 0;
   const box = {
     window: { _initialFetchDone: true }, LIVE_MODE: true,
     screenType: 'main', viewMode: o.viewMode || 'rotate', mode: 'dep', mobileMode: 'dep', currentPage: 0,
-    langs: o.langs || ['en'], lang: 'en', langPhase: 'primary', tempUnit: 'C',
+    langs: o.langs || ['en'], lang: (o.langs || ['en'])[0], langPhase: 'primary', tempUnit: 'C',
     data: o.data || { dep: [1, 2], arr: [3, 4] }, pages: o.pages, t: 1000000, autoRefreshTimer: 1,
+    pageTimer: o.clock === false ? null : 1,
     document: { getElementById: () => ({ value: 'YHZ' }) },
     getPageCount: (k) => box.pages[k],
     _fidsPhoneList: () => !!o.phone,
@@ -484,39 +584,51 @@ function listBoard(o) {
       drawn.push([box.t, box.mode + box.currentPage + (box.langs.length > 1 ? ':' + box.lang : '')]);
     },
     fetchLive() {
-      loads.push({ t: box.t - start, brain: box.window._fidsBrainLoad === true });
+      const brain = box.window._fidsBrainLoad === true;
+      loads.push({ t: box.t - start, brain });
       box.window._fidsBrainLoad = false;
       return new Promise((res) => box.setTimeout(() => {
-        if (!o.fails) { box.currentPage = 0; box.mode = 'dep'; box.render(); }
+        if (!o.fails) {
+          if (o.pagesAfter) box.pages = o.pagesAfter;   // the new list, in before the page is set
+          if (!brain || !box._fidsBrainKeepPage()) { box.currentPage = 0; box.mode = 'dep'; }
+          box.render();
+          Promise.resolve().then(() => box.render());
+          if (o.weatherMs) box.setTimeout(() => box.render(), o.weatherMs);
+        }
         res();
-      }, 3000));
+      }, o.loadMs || 3000));
     },
-    setTimeout: (fn, ms) => { timers.push({ at: box.t + ms, fn }); return timers.length; },
+    setTimeout: (fn, ms) => { timers.push({ at: box.t + ms, fn, id: ++seq }); return seq; },
     Date: { now: () => box.t }, Promise
   };
   const start = box.t;
+  let nextTick = start + 12000;
+  let nextRedraw = o.redraw === undefined ? Infinity : start + o.redraw;
   vm.createContext(box);
-  vm.runInContext(BRAIN_VARS + 'var _slideIdx = 0;\n' + ['tick_carousel', 'advancePage', '_fidsBrainCode', '_fidsBrainListBoard', '_fidsBrainAtFirstPage', '_fidsBrainAfterLoad', '_fidsBrainFlights', '_fidsBrainFlightsTry'].map((n) => lift(CORE, n)).join('\n')
-    + '\nthis.flights = _fidsBrainFlights; this.tick = tick_carousel;\nMath.random = function () { return ' + (o.random || 0) + '; };', box);
+  if (!LIST_SRC) LIST_SRC = BRAIN_VARS + 'var _slideIdx = 0;\n' + ['tick_carousel', 'advancePage', '_fidsBrainCode', '_fidsBrainListBoard', '_fidsBrainAtFirstPage', '_fidsBrainKeepPage', '_fidsBrainStepOn', '_fidsBrainFlights', '_fidsBrainFlightsTry'].map((n) => lift(CORE, n)).join('\n')
+    + '\nthis.flights = _fidsBrainFlights; this.tick = tick_carousel;\n';
+  vm.runInContext(LIST_SRC + 'Math.random = function () { return ' + (o.random || 0) + '; };', box);
   return {
     box, drawn, loads, start,
     waiting: () => timers.length,
     flights: () => box.flights(),
-    // to `s` seconds after the start: the clock moves a second at a time,
-    // the paging clock turns every 12, and the timers that fall due run
+    // to `s` seconds after the start: the paging clock turns every 12, and
+    // every timer runs at its time
     async to(s) {
-      while (box.t - start < s * 1000) {
-        box.t += 1000;
-        if ((box.t - start) % 12000 === 0) box.tick();
-        for (;;) {
-          const due = timers.filter((x) => x.at <= box.t).sort((a, b) => a.at - b.at)[0];
-          if (!due) break;
-          timers = timers.filter((x) => x !== due);
-          due.fn();
-          await flush();
-        }
-        await flush();
+      const end = start + s * 1000;
+      for (;;) {
+        const due = timers.filter((x) => x.at <= end).sort((a, b) => a.at - b.at || a.id - b.id)[0];
+        const next = [[nextTick, 0], [nextRedraw, 1], [due ? due.at : Infinity, 2]]
+          .filter((x) => x[0] <= end).sort((a, b) => a[0] - b[0] || a[1] - b[1])[0];
+        if (!next) break;
+        box.t = Math.max(box.t, next[0]);
+        if (next[1] === 0) { nextTick += 12000; if (box.pageTimer) box.tick(); }
+        else if (next[1] === 1) { nextRedraw += 30000; box.render(); }
+        else { timers = timers.filter((x) => x !== due); due.fn(); }
+        await settle();
       }
+      box.t = end;
+      await settle();
     },
     // what was on screen and for how long, in seconds (a page drawn again is still on screen)
     turns() {
@@ -529,7 +641,8 @@ function listBoard(o) {
       }
       out.pop();
       return out.map((x) => x.what + ' ' + x.s);
-    }
+    },
+    secs() { return this.turns().map((x) => Number(x.split(' ')[1])); }
   };
 }
 
@@ -601,6 +714,202 @@ test('a phone list loads with no wait for a page, after the wait drawn at random
   assert.deepEqual(b.loads, [{ t: 40000, brain: true }], '15 seconds after the change');
 });
 
+test('a list that lands after the paging clock turned the page keeps that page: no page comes back (the two cases seen)', async () => {
+  // departures then arrivals, a page each: the wait drawn at random ends 10
+  // seconds into the first page of the departures (drawn at 36), and the
+  // load lands at 49, after the clock drew the arrivals at 48. Before, the
+  // load put the departures back: dep0 12, arr0 1, dep0 11.
+  const a = listBoard({ pages: { dep: 1, arr: 1 }, random: 20 / 30 });
+  await a.to(26);
+  a.flights();
+  await a.to(110);
+  assert.deepEqual(a.loads, [{ t: 46000, brain: true }]);
+  assert.deepEqual(a.turns(), ['dep0 12', 'arr0 12', 'dep0 12', 'arr0 12', 'dep0 12', 'arr0 12', 'dep0 12', 'arr0 12']);
+  // departures alone, three pages: the load starts 9 seconds into the first
+  // page (drawn at 48) and lands at 60, as the clock draws the second. Before,
+  // the second page came for no time at all and the first came back for 12.
+  const b = listBoard({ viewMode: 'dep', pages: { dep: 3, arr: 1 }, random: 17 / 30 });
+  await b.to(40);
+  b.flights();
+  await b.to(130);
+  assert.deepEqual(b.loads, [{ t: 57000, brain: true }]);
+  assert.deepEqual(b.turns(), ['dep0 12', 'dep1 12', 'dep2 12', 'dep0 12', 'dep1 12', 'dep2 12', 'dep0 12', 'dep1 12', 'dep2 12']);
+});
+
+test('wherever in the first page a load starts, however long it takes, and when it fails, the pages turn as with no load at all', async () => {
+  const boards = [
+    { name: 'departures then arrivals, a page each', pages: { dep: 1, arr: 1 } },
+    { name: 'departures then arrivals, two pages each', pages: { dep: 2, arr: 2 } },
+    { name: 'departures alone, three pages', viewMode: 'dep', pages: { dep: 3, arr: 1 } },
+    // its first page is on screen for two slides, 24 seconds
+    { name: 'departures alone, three pages, two languages', viewMode: 'dep', langs: ['en', 'fr'], pages: { dep: 3, arr: 1 }, dwell: 24 },
+    { name: 'a phone list', phone: true, pages: { dep: 3, arr: 3 } }
+  ];
+  const runs = [{ loadMs: 1500 }, { loadMs: 4000 }, { loadMs: 8000 }, { loadMs: 3000, fails: true }];
+  for (const k of boards) {
+    const base = listBoard(k);
+    await base.to(130);
+    const want = base.turns();
+    assert.ok(want.every((x) => / 12$/.test(x)), k.name + ': ' + want.join(', '));
+    for (let off = 0; off < (k.dwell || 12); off += 0.5) {
+      for (const run of runs) {
+        const b = listBoard(Object.assign({}, k, run));
+        await b.to(12 + off);          // the first page of the departures went up at 12
+        b.flights();
+        await b.to(130);
+        const what = k.name + ', ' + off + ' s into the first page, ' + (run.fails ? 'a load that fails' : run.loadMs + ' ms');
+        assert.equal(b.loads.length, 1, what);
+        assert.equal(b.loads[0].brain, true, what);
+        assert.deepEqual(b.turns(), want, what + ': ' + b.turns().join(', '));
+        if (k.phone) assert.ok(b.drawn.every((x) => x[1] === 'dep0'), what + ': a phone list stays on its list');
+      }
+    }
+  }
+});
+
+test('with the 30-second redraw of the board, which cuts pages with no brain at all, a load cuts none and makes none longer', async () => {
+  // the redraw draws the page the clock will draw next (the cursor): with
+  // one language that cuts the page on screen short and shows the next for
+  // longer, brain or not. A load must not add to it.
+  const boards = [
+    { name: 'departures then arrivals, a page each', pages: { dep: 1, arr: 1 } },
+    { name: 'departures alone, three pages', viewMode: 'dep', pages: { dep: 3, arr: 1 } }
+  ];
+  for (const k of boards) {
+    for (const redraw of [5000, 17000]) {
+      const base = listBoard(Object.assign({ redraw }, k));
+      await base.to(130);
+      const cuts = base.secs().filter((x) => x < 8).length;
+      const longest = Math.max(...base.secs());
+      assert.ok(cuts > 0, 'the redraw cuts pages with no brain: ' + base.turns().join(', '));
+      for (let off = 0; off < 12; off += 1) {
+        for (const run of [{ loadMs: 1500 }, { loadMs: 4000 }, { loadMs: 8000 }, { loadMs: 3000, fails: true }]) {
+          const b = listBoard(Object.assign({ redraw }, k, run));
+          await b.to(12 + off);
+          b.flights();
+          await b.to(130);
+          const what = k.name + ', redraw at ' + redraw + ', ' + off + ' s, ' + (run.fails ? 'fails' : run.loadMs) + ': ' + b.turns().join(', ') + ' / with no load: ' + base.turns().join(', ');
+          assert.equal(b.loads.length, 1, what);
+          assert.ok(b.secs().filter((x) => x < 8).length <= cuts, what);
+          assert.ok(Math.max(...b.secs()) <= longest, what);
+        }
+      }
+    }
+  }
+});
+
+test('a render before the next turn of the clock draws the page on screen, not the next one', async () => {
+  // departures alone, three pages: the load lands at 14.5, the weather of
+  // the cities is read again 4 seconds later, and the 30-second redraw of
+  // the board comes at 20. Before, the load turned the clock at once, and
+  // these drew the second page early.
+  const b = listBoard({ viewMode: 'dep', pages: { dep: 3, arr: 1 }, loadMs: 1500, weatherMs: 4000 });
+  await b.to(13);
+  b.flights();
+  await b.to(20);
+  b.box.render();
+  await b.to(100);
+  assert.deepEqual(b.loads, [{ t: 13000, brain: true }]);
+  assert.deepEqual(b.turns(), ['dep0 12', 'dep1 12', 'dep2 12', 'dep0 12', 'dep1 12', 'dep2 12', 'dep0 12']);
+  // departures then arrivals: the load waits for the first page of the
+  // departures (36), lands at 39, and the weather comes 2 seconds later
+  const c = listBoard({ pages: { dep: 1, arr: 1 }, weatherMs: 2000 });
+  await c.to(25);
+  c.flights();
+  await c.to(100);
+  assert.deepEqual(c.loads, [{ t: 36000, brain: true }]);
+  assert.deepEqual(c.turns(), ['dep0 12', 'arr0 12', 'dep0 12', 'arr0 12', 'dep0 12', 'arr0 12', 'dep0 12']);
+});
+
+test('a board with no paging clock (Departures or Arrivals picked from the menu) gets the new rows on its page, at once, and stays there', async () => {
+  for (const langs of [['en'], ['en', 'fr']]) {
+    const b = listBoard({ viewMode: 'dep', clock: false, langs, pages: { dep: 3, arr: 1 } });
+    b.box.render();                  // the pick in the menu drew the first page
+    await b.to(5);
+    b.flights();
+    await b.to(9);
+    assert.deepEqual(b.loads, [{ t: 5000, brain: true }], langs + ': no wait for a page');
+    assert.equal(b.drawn.length, 3, 'drawn again with the new rows (and the weather)');
+    await b.to(200);
+    b.flights();
+    await b.to(300);
+    assert.equal(b.loads.length, 2);
+    assert.ok(b.drawn.every((x) => x[1] === 'dep0' + (langs.length > 1 ? ':en' : '')), langs + ': ' + JSON.stringify(b.drawn));
+    assert.equal(b.box.currentPage, 0, 'the cursor never moved: nothing turns the page');
+    assert.equal(b.box._fidsBrainStep, '', 'and no turn is waiting for a clock');
+  }
+});
+
+test('the turn past a kept page is taken once, and only while the cursor is still on that page', () => {
+  const b = listBoard({ viewMode: 'dep', pages: { dep: 3, arr: 1 } });
+  const x = b.box;
+  // the clock drew the first page and moved its cursor to the second
+  x.render(); x.currentPage = 1;
+  x.window._fidsBrainLoad = true;
+  assert.equal(x._fidsBrainKeepPage(), true);
+  assert.deepEqual([x.mode, x.currentPage, x._fidsBrainStep], ['dep', 0, 'dep0']);
+  x._fidsBrainStepOn();
+  assert.deepEqual([x.currentPage, x._fidsBrainStep], [1, ''], 'turned past it');
+  x._fidsBrainStepOn();
+  assert.equal(x.currentPage, 1, 'once');
+  // a load that went back to the first page of the departures after it (the
+  // 5-minute refresh), with the arrivals on screen: nothing is skipped
+  const r = listBoard({ pages: { dep: 1, arr: 1 } }).box;
+  r.mode = 'arr'; r.render(); r.mode = 'dep';
+  assert.equal(r._fidsBrainKeepPage(), true);
+  assert.equal(r._fidsBrainStep, 'arr0');
+  r.currentPage = 0; r.mode = 'dep';
+  r._fidsBrainStepOn();
+  assert.deepEqual([r.mode, r.currentPage], ['dep', 0]);
+  // a load that finds the clock on the page on screen (the second language of
+  // a page still to come) arms nothing, and keeps a turn already armed
+  const t = listBoard({ langs: ['en', 'fr'], viewMode: 'dep', pages: { dep: 3, arr: 1 } }).box;
+  t.render();
+  assert.equal(t._fidsBrainKeepPage(), true);
+  assert.equal(t._fidsBrainStep, '');
+  t._fidsBrainStep = 'dep0';
+  t._fidsBrainKeepPage();
+  assert.equal(t._fidsBrainStep, 'dep0');
+  // nothing on screen yet, a gate, a belt: no page to keep, the load goes
+  // back to the first page as before
+  const n = listBoard({ pages: { dep: 1, arr: 1 } }).box;
+  assert.equal(n._fidsBrainKeepPage(), false);
+  n.render(); n.screenType = 'gate';
+  assert.equal(n._fidsBrainKeepPage(), false);
+});
+
+test('a new list with fewer pages than the page on screen keeps its last page, and the clock turns on from it', async () => {
+  // departures then arrivals, two pages each: the load starts at 23 on the
+  // first page and lands at 27 on the second (drawn at 24), and the new list
+  // has one page of departures: that one, for the rest of the turn, then the
+  // arrivals, every 12 seconds
+  const b = listBoard({ pages: { dep: 2, arr: 2 }, loadMs: 4000, pagesAfter: { dep: 1, arr: 2 } });
+  await b.to(23);
+  b.flights();
+  await b.to(100);
+  assert.deepEqual(b.turns(), ['dep0 12', 'dep1 3', 'dep0 9', 'arr0 12', 'arr1 12', 'dep0 12', 'arr0 12', 'arr1 12']);
+  // departures alone, three pages down to two: a slow load lands at 37 on
+  // the third (drawn at 36); the second, the last the list still has, for
+  // the rest of the turn, then the first
+  const c = listBoard({ viewMode: 'dep', pages: { dep: 3, arr: 1 }, loadMs: 14000, pagesAfter: { dep: 2, arr: 1 } });
+  await c.to(23);
+  c.flights();
+  await c.to(100);
+  assert.deepEqual(c.turns(), ['dep0 12', 'dep1 12', 'dep2 1', 'dep1 11', 'dep0 12', 'dep1 12', 'dep0 12', 'dep1 12']);
+});
+
+test('the board ends a load the brain asked for on the page on screen, and its clock turns past that page first', () => {
+  const live = lift(CORE, 'fetchLive');
+  assert.match(live, /if \(!_brainLoad \|\| !_fidsBrainKeepPage\(\)\) \{\s*currentPage = 0;\s*mode = 'dep';\s*\}\s*setState\('loading', false\);/);
+  assert.equal((live.match(/currentPage = 0;/g) || []).length, 1, 'the one place a load sets the page');
+  const tick = lift(CORE, 'tick_carousel');
+  assert.match(tick, /tempUnit = boardTempUnitFor\(_ap\);\n[^\n]*\n\s*_fidsBrainStepOn\(\);\n\s*render\(\);/);
+  // the load turns nothing itself any more
+  assert.doesNotMatch(CORE, /_fidsBrainAfterLoad/);
+  assert.doesNotMatch(lift(CORE, '_fidsBrainFlightsTry'), /advancePage|currentPage/);
+  assert.match(lift(CORE, '_fidsBrainAtFirstPage'), /if \(!_fidsBrainListBoard\(\)\) return true;\n[^\n]*\n[^\n]*\n\s*if \(!pageTimer\) return true;/);
+});
+
 test('the board keeps what it draws, and a load the brain asked for leaves the 5-minute refresh at its own time', () => {
   const render = lift(CORE, 'render');
   assert.match(render, /if \(currentPage >= totalPages\) currentPage = 0;\n\s*window\._fidsShownPage = currentPage;/);
@@ -614,35 +923,171 @@ test('the board keeps what it draws, and a load the brain asked for leaves the 5
   assert.ok(tryFn.indexOf('window._fidsBrainLoad = true') < tryFn.indexOf('fetchLive()'), 'set just before the call');
 });
 
-test('a TV the Studio player sent back reads its line once its ten minutes are over', () => {
-  const now = 5000000;
-  const run = (note, id) => {
-    const timers = [];
-    const follows = [];
-    const box = {
-      FIDS_SCREEN_DESIGN_OFF_MS: 600000,
-      _fidsScreenId: () => (id === undefined ? 'GATE44' : id),
-      _fidsScreenFollow: (ask) => follows.push(ask),
-      localStorage: { getItem: (k) => (k === 'oc_screen_design_off' && note ? JSON.stringify(note) : null) },
-      setTimeout: (fn, ms) => { timers.push({ fn, ms }); return 1; },
-      Date: { now: () => now }, JSON, Number
-    };
-    vm.createContext(box);
-    vm.runInContext(lift(CORE, '_fidsScreenDesignOffEnd') + '\n_fidsScreenDesignOffEnd();', box);
-    return { timers, follows };
+// A TV the Studio player sent back: the board with its note
+// (oc_screen_design_off), the 30-second check (_fidsScreenFollow), the
+// one-shot read at the end of the ten minutes (_fidsScreenDesignOffEnd) and
+// the wait for a board 30 seconds old (_fidsBrainLine), lifted as they are,
+// on a clock and timers the test moves. `answers` are the reads of the line
+// in turn: a document, or null for one that failed.
+function sentBack(o) {
+  const reads = [];
+  const moves = [];
+  let timers = [];
+  const box = {
+    t: o.now, brainOk: o.brainOk !== false, answers: (o.answers || []).slice(),
+    FIDS_API_BASE: 'https://proxy.test', FIDS_SCREEN_DESIGN_OFF_MS: 600000, FIDS_SCREEN_FOLLOW_MS: 30000,
+    FIDS_BRAIN_PAGE_AT: o.pageAt === undefined ? o.now - 60000 : o.pageAt,
+    _fidsScreenId: () => (o.id === undefined ? 'GATE44' : o.id),
+    localStorage: { getItem: (k) => (k === 'oc_screen_design_off' && o.note ? JSON.stringify(o.note) : null) },
+    fetch: (u) => {
+      reads.push(box.t);
+      const doc = box.answers.length ? box.answers.shift() : null;
+      return Promise.resolve(doc ? { ok: true, json: async () => doc } : { ok: false });
+    },
+    // the line still names the design: once the ten minutes are over (by
+    // the clock of the TV), the board sends it back to the player
+    _fidsScreenDrift: (doc) => (doc.design && box.t >= o.note.at + 600000 ? '/studio/player.html?design=' + doc.design : ''),
+    _fidsScreenChoicesKeep: () => true, _fidsScreenChoicesTake: () => false,
+    window: { location: { replace: (u) => moves.push([box.t, u]) } },
+    setTimeout: (fn, ms) => { timers.push({ at: box.t + ms, fn }); return timers.length; },
+    Date: { now: () => box.t }, JSON, Number, Promise
   };
-  const one = run({ id: 'GATE44', design: 'gate-look', at: now - 60000 });
-  assert.equal(one.timers.length, 1);
-  assert.equal(one.timers[0].ms, 9 * 60000 + 1000, 'a second past the ten minutes');
-  one.timers[0].fn();
-  assert.deepEqual(one.follows, ['brain'], 'read even while the brain answers');
-  assert.equal(run({ id: 'OTHER2', design: 'x', at: now - 60000 }).timers.length, 0, 'another screen');
-  assert.equal(run({ id: 'GATE44', design: 'x', at: now - 11 * 60000 }).timers.length, 0, 'over already: the catch-up reads it');
-  assert.equal(run({ id: 'GATE44', design: 'x', at: now + 60000 }).timers.length, 0, 'a time to come is no note');
-  assert.equal(run(null).timers.length, 0);
-  assert.equal(run({ id: 'GATE44', design: 'x', at: now }, '').timers.length, 0, 'no screen');
+  vm.createContext(box);
+  vm.runInContext('var _fidsBrainLineWait = null, _fidsScreenLineAt = 0;\n'
+    + ['_fidsScreenFollow', '_fidsScreenDesignOffDue', '_fidsScreenDesignOffEnd', '_fidsBrainLine'].map((n) => lift(CORE, n)).join('\n')
+    + '\nfunction _fidsBrainOk() { return brainOk; }\nthis.follow = _fidsScreenFollow; this.due = _fidsScreenDesignOffDue; this.end = _fidsScreenDesignOffEnd;', box);
+  return {
+    box, reads, moves,
+    timers: () => timers.map((x) => x.at - box.t),
+    // the clock of the TV is set: the timers keep the wait they had left
+    jump(ms) { box.t += ms; for (const x of timers) x.at += ms; },
+    // the clock moves to `t`; the timers that fall due run in turn, and with
+    // `every` the 30-second check runs at each multiple of it
+    async to(t, every) {
+      for (;;) {
+        const due = timers.filter((x) => x.at <= t).sort((a, b) => a.at - b.at)[0];
+        const check = every ? (Math.floor((box.t - box.FIDS_BRAIN_PAGE_AT) / every) + 1) * every + box.FIDS_BRAIN_PAGE_AT : Infinity;
+        if (check <= t && (!due || check <= due.at)) { box.t = check; box.follow(); }
+        else if (due) { timers = timers.filter((x) => x !== due); box.t = Math.max(box.t, due.at); due.fn(); }
+        else break;
+        await flush();
+      }
+      box.t = t;
+      await flush();
+    }
+  };
+}
+
+test('a TV the Studio player sent back reads its line a second after its ten minutes, once it is 30 seconds old', async () => {
+  const now = 5000000;
+  const line = { claimed: true, design: 'gate-look' };
+  // the board has been up a minute: one read a second past the ten minutes,
+  // even while the brain answers, and the TV goes back to the player
+  const one = sentBack({ now, note: { id: 'GATE44', design: 'gate-look', at: now - 60000 }, answers: [line] });
+  one.box.end();
+  assert.deepEqual(one.timers(), [9 * 60000 + 1000], 'a second past the ten minutes');
+  await one.to(now + 9 * 60000 + 1000);
+  assert.deepEqual(one.reads, [now + 9 * 60000 + 1000]);
+  assert.deepEqual(one.moves, [[now + 9 * 60000 + 1000, '/studio/player.html?design=gate-look']]);
+  // a board that started again 20 seconds before the end (for its choices):
+  // as every read the brain asks for, it waits until the board is 30 seconds
+  // old, and does not read at 21 seconds
+  const young = sentBack({ now, pageAt: now, note: { id: 'GATE44', design: 'gate-look', at: now - 580000 }, answers: [line] });
+  young.box.end();
+  await young.to(now + 29999);
+  assert.deepEqual(young.reads, [], 'not before the board is 30 seconds old');
+  await young.to(now + 30000);
+  assert.deepEqual(young.reads, [now + 30000]);
+  // no one-shot read for a note of another screen, one over already (the
+  // 30-second check takes it), one from a time to come, or no screen
+  for (const [note, id, why] of [
+    [{ id: 'OTHER2', design: 'x', at: now - 60000 }, undefined, 'another screen'],
+    [{ id: 'GATE44', design: 'x', at: now - 11 * 60000 }, undefined, 'over already'],
+    [{ id: 'GATE44', design: 'x', at: now + 60000 }, undefined, 'a time to come is no note'],
+    [null, undefined, 'no note'],
+    [{ id: 'GATE44', design: 'x', at: now }, '', 'no screen']
+  ]) {
+    const b = sentBack({ now, note, id });
+    b.box.end();
+    assert.deepEqual(b.timers(), [], why);
+  }
   // it runs as the board starts, beside the 30-second check
   assert.match(CORE, /if \(typeof window !== 'undefined' && _fidsScreenId\(\)\) \{\n\s*_fidsScreenDesignOffEnd\(\);\n\s*setInterval\(_fidsScreenFollow, FIDS_SCREEN_FOLLOW_MS\);/);
+  assert.match(lift(CORE, '_fidsScreenDesignOffEnd'), /setTimeout\(function \(\) \{ _fidsBrainLine\(\); \}, left \+ 1000\);/);
+});
+
+test('once the ten minutes are over, the 30-second check reads the line while the brain answers, until a read answers', async () => {
+  const at = 5000000;
+  const end = at + 600000;
+  const line = { claimed: true, design: 'gate-look' };
+  const note = { id: 'GATE44', design: 'gate-look', at };
+  // the board started 7 seconds after the note: its checks run at 7, 37, ...
+  // seconds past a half minute of the note, the last before the end at
+  // end - 23 s and the first after it at end + 7 s
+  const b = sentBack({ now: at + 7000, pageAt: at + 7000, note, answers: [null, line] });
+  b.box.end();
+  await b.to(end - 1000, 30000);
+  assert.deepEqual(b.reads, [], 'in the ten minutes the check reads nothing while the brain answers');
+  assert.equal(b.box.due(), false);
+  // the one-shot read fails (a blip at the proxy): the next check reads it
+  // again, though the brain answers, and the TV goes back to the player
+  await b.to(end + 1000, 30000);
+  assert.deepEqual(b.reads, [end + 1000]);
+  assert.equal(b.box.due(), true, 'no read has answered since the end');
+  await b.to(end + 8000, 30000);
+  assert.deepEqual(b.reads, [end + 1000, end + 7000]);
+  assert.deepEqual(b.moves, [[end + 7000, '/studio/player.html?design=gate-look']]);
+  // a line that no longer names a design: the first check after the end
+  // reads it, and the check goes back to reading nothing while the brain answers
+  const c = sentBack({ now: at + 7000, pageAt: at + 7000, note, answers: [{ claimed: true }, { claimed: true }] });
+  await c.to(end + 95000, 30000);
+  assert.deepEqual(c.reads, [end + 7000], 'one read, then none');
+  assert.equal(c.box.due(), false);
+  assert.deepEqual(c.moves, []);
+  // a read that answered in the ten minutes (a change of the line) does not count
+  const d = sentBack({ now: at + 120000, pageAt: at + 120000, note, answers: [{ claimed: true }, line] });
+  d.box.follow('brain');
+  await d.to(at + 120000);
+  assert.equal(d.reads.length, 1);
+  assert.equal(d.box.due(), false, 'in the ten minutes');
+  await d.to(end + 1000, 30000);
+  assert.deepEqual(d.reads, [at + 120000, end], 'read again at the first check after the end');
+  assert.equal(d.moves.length, 1);
+  // the end is worked out from the clock at each check: the clock of the
+  // TV set back two minutes after the one-shot read was armed (timers keep
+  // their wait) reads the line two minutes early by the clock, which still
+  // says the ten minutes are not over: it stays, and the first check once
+  // the clock is past the end reads it again
+  const e = sentBack({ now: at + 60000, pageAt: at + 60000, note, answers: [line, line] });
+  e.box.end();
+  e.jump(-120000);
+  await e.to(end - 119000, 30000);
+  assert.deepEqual(e.reads, [end - 119000], 'the one-shot read, by its timer');
+  assert.deepEqual(e.moves, [], 'the clock says the ten minutes are not over');
+  assert.equal(e.box.due(), false);
+  await e.to(end + 1000, 30000);
+  assert.deepEqual(e.reads, [end - 119000, end], 'read again once the clock is past the end, though the brain answers');
+  assert.equal(e.moves.length, 1);
+  // a note written by a clock that was ahead (from a time to come): no
+  // one-shot read, and the first check once the clock is past its end reads
+  const g = sentBack({ now: at - 300000, pageAt: at - 300000, note, answers: [line] });
+  g.box.end();
+  assert.deepEqual(g.timers(), []);
+  await g.to(end - 1000, 30000);
+  assert.deepEqual(g.reads, []);
+  await g.to(end + 1000, 30000);
+  assert.deepEqual(g.reads, [end]);
+  // the note of another screen, and no brain: as before
+  const f = sentBack({ now: end + 60000, note: { id: 'OTHER2', design: 'x', at }, answers: [] });
+  assert.equal(f.box.due(), false);
+  f.box.follow();
+  assert.equal(f.reads.length, 0, 'the check reads nothing while the brain answers');
+  f.box.brainOk = false;
+  f.box.follow();
+  assert.equal(f.reads.length, 1, 'no brain: the check reads as before');
+  // the read that answered is kept by the check of the line itself, right
+  // after it is found readable, before it moves the TV or takes its choices
+  assert.match(lift(CORE, '_fidsScreenFollow'), /if \(!doc \|\| typeof doc !== 'object'\) return;[^\n]*\n\s*try \{ _fidsScreenLineAt = Date\.now\(\); \} catch \(eA\) \{\}/);
 });
 
 test('the board starts no brain in a Studio preview, nor without the asker', () => {
@@ -655,7 +1100,7 @@ test('the board starts no brain in a Studio preview, nor without the asker', () 
 });
 
 test('every new comment of the board is free of apostrophes (the quote counters of other tests)', () => {
-  for (const n of ['refreshAirportConfig', '_fidsScreenFollow', '_fidsScreenDesignOffEnd'].concat(BRAIN_FNS)) {
+  for (const n of ['refreshAirportConfig', '_fidsScreenFollow', '_fidsScreenDesignOffDue', '_fidsScreenDesignOffEnd'].concat(BRAIN_FNS)) {
     const comments = lift(CORE, n).split('\n').filter((l) => /^\s*\/\//.test(l)).join('\n');
     assert.doesNotMatch(comments, /'/, n);
   }
@@ -663,6 +1108,18 @@ test('every new comment of the board is free of apostrophes (the quote counters 
   assert.ok(at > 0);
   const block = CORE.slice(CORE.indexOf('// v24290 - and not while the brain answers'), CORE.indexOf('try { _fidsBrainStart(); } catch (e) {}'));
   assert.doesNotMatch(block.split('\n').filter((l) => /^\s*\/\//.test(l)).join('\n'), /'/);
+  // the ten minutes of a design the player could not play, and the page a
+  // load keeps (fetchLive, tick_carousel)
+  const off = CORE.slice(CORE.indexOf('// v24290 - the ten minutes a TV stays here'), CORE.indexOf('function _fidsScreenDesignOffEnd() {'));
+  assert.ok(off.length > 500);
+  const live = lift(CORE, 'fetchLive');
+  const keep = live.slice(live.indexOf('// v24290 - a load the brain asked for keeps the page on screen'), live.indexOf('_fidsBrainKeepPage()'));
+  const tick = lift(CORE, 'tick_carousel');
+  const step = tick.slice(tick.indexOf('// v24290'), tick.indexOf('_fidsBrainStepOn();'));
+  for (const [what, text] of [['design off', off], ['fetchLive', keep], ['tick_carousel', step]]) {
+    assert.ok(text.length > 20, what);
+    assert.doesNotMatch(text.split('\n').filter((l) => /^\s*\/\//.test(l)).join('\n'), /'/, what);
+  }
 });
 
 // ── the pages ────────────────────────────────────────────────────────────
