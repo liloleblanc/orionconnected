@@ -188,6 +188,8 @@ test('the worker keeps only a size the boards know', async () => {
   const store = {};
   const ctx = {
     __name() {}, Date,
+    // v24290: the save tells the brain of the airport (tests/airport-brain.test.js)
+    brainPoke: async () => {},
     jsonResponse: (data, status) => ({ data, status }),
     env: { FIDS_USERS: { get: async (k) => (k in store ? store[k] : null), put: async (k, v) => { store[k] = v; } } }
   };

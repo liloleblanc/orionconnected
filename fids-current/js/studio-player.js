@@ -321,7 +321,7 @@
     const namesReady = new Promise(function (done) {
       if (window.FIDS_SHARED_OFF_BOARD) { done(); return; }
       const names = document.createElement('script');
-      names.src = '../js/shared-names.js?v=24289';
+      names.src = '../js/shared-names.js?v=24290';
       names.async = true;
       names.addEventListener('load', function () { done(); });
       names.addEventListener('error', function () { done(); });
@@ -329,7 +329,7 @@
     });
     pilotRouterPromise = new Promise(function (resolve, reject) {
       const script = document.createElement('script');
-      script.src = '../js/feed-router.js?v=24289';
+      script.src = '../js/feed-router.js?v=24290';
       script.async = true;
       script.addEventListener('load', function () {
         if (typeof window.adbFetch === 'function') namesReady.then(function () { resolve(window.adbFetch); });
@@ -546,6 +546,23 @@
     }
   }
 
+  // v24290 - THE BRAIN OF THE AIRPORT (js/brain-ask.js): asked every 15
+  // seconds, and a new version of the flight lists of the airport reads them
+  // again at once (at most every 30 seconds). The read every 60 seconds below
+  // stays as it was; an ask that fails changes nothing.
+  let brainAsker = null;
+  function startBrain() {
+    const brain = window.ocBrain;
+    if (brainAsker || !brain || typeof brain.createBrainAsker !== 'function' || !airport || !airport.iata) return;
+    brainAsker = brain.createBrainAsker({
+      base: API,
+      airport: function () { return airport.iata; },
+      parts: ['flights'],
+      gapMs: { flights: 30000 },
+      onChange: { flights: function () { if (!leaving && documentModel) refreshLiveData(); } }
+    }).start();
+  }
+
   async function startLive() {
     $('#playerSetup').hidden = true;
     if (tvMode) {
@@ -562,6 +579,7 @@
     }
     drawFrame();
     await refreshLiveData();
+    startBrain();
     if (tvMode) {
       setInterval(function () { if (!leaving) followLine(); }, FOLLOW_MS);
       setInterval(function () { if (!leaving) loadLiveDesign().then(function (fresh) { if (fresh) drawFrame(); }); }, DESIGN_MS);

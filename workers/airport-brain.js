@@ -1,0 +1,238 @@
+// workers/airport-brain.js
+//
+// ONE BRAIN PER AIRPORT (v24290, step 3a of the screens plan)
+//
+// A Durable Object for each airport the boards serve. AirportBrain in
+// fids-proxy.js is this core with the readers of that worker, and the route
+// GET /brain/<IATA> reaches it by idFromName(<IATA>). It keeps a version for
+// four parts of what a screen shows:
+//
+//   config   the airport settings (airport:<IATA>, gate corrections included)
+//   dock     the dry dock (dry-dock, and the airports docked by feed health)
+//   screens  the lines of the screen registry that name this airport
+//   flights  the shared copies its departures and arrivals are served from
+//            (fg:v1, written by feedGuard)
+//
+// A screen asks every 15 seconds and fetches a part with its existing code
+// only when the version of that part moved. A version moves when what the
+// brain reads changed (a fingerprint of it, never the whole thing) or when a
+// write handler of the worker pokes it.
+//
+// WHAT IT NEVER DOES. It reads only the stores the screens are served from.
+// It never asks an airport, a provider or a paid lookup for anything, and it
+// never runs feedGuard: a flight list it sees is one a screen already caused
+// to be fetched. So it adds no upstream load and spends no credits. The
+// loads it starts at the screens are served from the same shared copy; an
+// airport whose lists are asked on every request (FEED_FAST) is not watched
+// (brainFlightKeys in fids-proxy.js).
+//
+// IT IS AWAKE ONLY WHILE IT IS ASKED. Every ask notes the time. An alarm
+// reads the stores again every 30 seconds, and stops setting itself once
+// nothing has asked for three minutes (a screen asks every 15 seconds; one
+// that comes back finds the reads old and has them done again at once). A
+// poke to a brain nobody asks is dropped without a write. The cron
+// (scheduled) has no part in any of it.
+//
+// A plain class, not one extending DurableObject from "cloudflare:workers":
+// the worker module is also loaded by node for the tests and by the board
+// Worker (worker-entry.js), neither of which has that module. It answers
+// through fetch() only (no RPC), which a plain class supports.
+
+export const BRAIN_PARTS = Object.freeze(["config", "dock", "screens", "flights"]);
+export const BRAIN_TICK_MS = 30000;          // the alarm, while asked
+export const BRAIN_IDLE_MS = 3 * 60000;      // no ask for this long: the alarm stops
+export const BRAIN_ASK_NOTE_MS = 60000;      // the time of the last ask is written at most this often
+export const BRAIN_STALE_MS = 2 * BRAIN_TICK_MS;  // an ask finds older reads: read again first
+// The fingerprint of a part the brain does not watch at this airport (the
+// flights of an airport whose lists never pass a shared copy). Its version
+// is answered as null.
+export const BRAIN_UNWATCHED = "-";
+const STATE_KEY = "brain";
+const IATA_RE = /^[A-Z]{3}$/;
+
+/** A short fingerprint of a string (FNV-1a and the length). */
+export function brainHash(s) {
+  let h = 0x811c9dc5;
+  const t = String(s);
+  for (let i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 0x01000193); }
+  return (h >>> 0).toString(36) + ":" + t.length;
+}
+
+export function brainFreshState(ap) {
+  const parts = {};
+  for (const p of BRAIN_PARTS) parts[p] = { v: 0, fp: null };
+  return { ap: typeof ap === "string" && IATA_RE.test(ap) ? ap : "", askAt: 0, parts };
+}
+
+/** What storage held, made safe: anything unreadable starts again. */
+export function brainStateOf(raw) {
+  const st = brainFreshState(raw && raw.ap);
+  if (!raw || typeof raw !== "object") return st;
+  if (Number.isFinite(raw.askAt)) st.askAt = raw.askAt;
+  for (const p of BRAIN_PARTS) {
+    const q = raw.parts && raw.parts[p];
+    if (!q || typeof q !== "object") continue;
+    st.parts[p] = { v: Number.isFinite(q.v) ? q.v : 0, fp: typeof q.fp === "string" ? q.fp : null };
+  }
+  return st;
+}
+
+// The next version of a part: above the last one, and a time, so a brain
+// that ever started again from nothing never hands out a number a screen
+// may still hold from before.
+export function brainNextVersion(v, now) {
+  return Math.max((Number(v) || 0) + 1, Math.floor(Number(now) || 0));
+}
+
+/**
+ * Fold fresh fingerprints into the state. `fps` maps a part to its
+ * fingerprint; a part left out, or undefined (it could not be read), keeps
+ * what is known. Returns the parts whose version moved.
+ */
+export function brainFold(st, fps, now) {
+  const moved = [];
+  for (const p of BRAIN_PARTS) {
+    const fp = fps ? fps[p] : undefined;
+    if (typeof fp !== "string") continue;
+    const cur = st.parts[p];
+    if (cur.fp === fp) continue;
+    cur.fp = fp;
+    cur.v = brainNextVersion(cur.v, now);
+    moved.push(p);
+  }
+  return moved;
+}
+
+/** The answer of an ask: the versions, null for a part not watched here. */
+export function brainAnswerOf(st, now) {
+  const v = {};
+  for (const p of BRAIN_PARTS) {
+    const cur = st.parts[p];
+    v[p] = cur.fp === BRAIN_UNWATCHED ? null : cur.v;
+  }
+  return { ap: st.ap, v, t: now };
+}
+
+function brainJson(data, status) {
+  return new Response(JSON.stringify(data), {
+    status: status || 200,
+    headers: { "Content-Type": "application/json", "Cache-Control": "no-store" }
+  });
+}
+
+/**
+ * The brain. `read(env, ap, now)` returns { part: fingerprint } for the
+ * parts it could read (fids-proxy.js brainRead); it must never throw, and
+ * a throw is taken as nothing read.
+ */
+export class AirportBrainCore {
+  constructor(ctx, env, read) {
+    this.ctx = ctx;
+    this.env = env;
+    this.read = typeof read === "function" ? read : async () => ({});
+    this.st = null;          // the state, once loaded
+    this.askedAt = 0;        // the last ask, exactly (st.askAt is written less often)
+    this.readAt = 0;         // the last read of the stores (memory only)
+    this.alarmOn = false;    // an alarm is known to be set
+    this.clock = () => Date.now();
+  }
+
+  async state() {
+    if (this.st) return this.st;
+    let raw = null;
+    try { raw = await this.ctx.storage.get(STATE_KEY); } catch (e) { raw = null; }
+    this.st = brainStateOf(raw);
+    return this.st;
+  }
+
+  async save() {
+    try { await this.ctx.storage.put(STATE_KEY, this.st); } catch (e) {}
+  }
+
+  lastAsk() {
+    return Math.max(this.askedAt || 0, (this.st && this.st.askAt) || 0);
+  }
+
+  /** Read the stores once and fold what changed in. Never throws. */
+  async refresh(now) {
+    const st = await this.state();
+    let fps = null;
+    try { fps = st.ap ? await this.read(this.env, st.ap, now) : null; } catch (e) { fps = null; }
+    this.readAt = now;
+    return brainFold(st, fps || {}, now);
+  }
+
+  async ensureAlarm(now) {
+    if (this.alarmOn) return;
+    let at = null;
+    try { at = await this.ctx.storage.getAlarm(); } catch (e) { at = null; }
+    if (at == null) {
+      try { await this.ctx.storage.setAlarm(now + BRAIN_TICK_MS); } catch (e) { return; }
+    }
+    this.alarmOn = true;
+  }
+
+  /** A screen asks: note the time, keep the alarm going, answer the versions. */
+  async ask(ap, now) {
+    const st = await this.state();
+    let dirty = false;
+    if (st.ap !== ap) {
+      // a brain is keyed by its airport, so this is its first ask ever
+      this.st = brainFreshState(ap);
+      this.readAt = 0;
+      dirty = true;
+    }
+    const s = this.st;
+    this.askedAt = now;
+    if (now - s.askAt >= BRAIN_ASK_NOTE_MS) { s.askAt = now; dirty = true; }
+    if (!this.readAt || now - this.readAt > BRAIN_STALE_MS) {
+      if ((await this.refresh(now)).length) dirty = true;
+    }
+    await this.ensureAlarm(now);
+    if (dirty) await this.save();
+    return brainAnswerOf(s, now);
+  }
+
+  /** A write handler says a part changed: its version moves now, if anyone asks. */
+  async poke(ap, part, now) {
+    if (BRAIN_PARTS.indexOf(part) === -1) return false;
+    const st = await this.state();
+    if (!st.ap || st.ap !== ap || now - this.lastAsk() > BRAIN_IDLE_MS) return false;
+    const cur = st.parts[part];
+    if (cur.fp === BRAIN_UNWATCHED) return false;
+    cur.v = brainNextVersion(cur.v, now);
+    await this.save();
+    return true;
+  }
+
+  async alarm() {
+    const now = this.clock();
+    const st = await this.state();
+    if (!st.ap || now - this.lastAsk() > BRAIN_IDLE_MS) {
+      // nobody asks: the alarm is not set again, and the brain sleeps
+      this.alarmOn = false;
+      return;
+    }
+    try { await this.ctx.storage.setAlarm(now + BRAIN_TICK_MS); this.alarmOn = true; }
+    catch (e) { this.alarmOn = false; }
+    const moved = await this.refresh(now);
+    if (moved.length) await this.save();
+  }
+
+  async fetch(request) {
+    try {
+      const url = new URL(request.url);
+      const ap = String(url.searchParams.get("ap") || "").toUpperCase();
+      if (!IATA_RE.test(ap)) return brainJson({ error: "Bad airport" }, 400);
+      const now = this.clock();
+      if (url.pathname === "/ask") return brainJson(await this.ask(ap, now), 200);
+      if (url.pathname === "/poke") {
+        const poked = await this.poke(ap, String(url.searchParams.get("part") || ""), now);
+        return brainJson({ poked }, 200);
+      }
+      return brainJson({ error: "Not found" }, 404);
+    } catch (e) {
+      return brainJson({ error: "Brain error" }, 500);
+    }
+  }
+}

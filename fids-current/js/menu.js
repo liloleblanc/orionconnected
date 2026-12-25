@@ -186,6 +186,7 @@ function menuSetScreenFilter(kind, val) {
   } catch (e) { return; }
   _menuSyncUrl();
   try { if (typeof currentPage !== 'undefined') currentPage = 0; } catch (e) {}
+  try { if (typeof _fidsBrainStep !== 'undefined') _fidsBrainStep = ''; } catch (e) {}
   try { if (typeof updateFilterCount === 'function') updateFilterCount(); } catch (e) {}
   try { if (typeof render === 'function') render(); } catch (e) {}
   _syncMenu();
@@ -903,7 +904,8 @@ function cuSaveKeptSets() {
       });
       if (!kept) throw new Error('not kept');
       // this screen reads the airport again, so the sets leave this line
-      return (typeof refreshAirportConfig === 'function') ? refreshAirportConfig(code) : null;
+      // (at once: v24290, not when the brain of the airport next says so)
+      return (typeof refreshAirportConfig === 'function') ? refreshAirportConfig(code, 'now') : null;
     })
     .then(function () { end('Saved: the colour sets of ' + code + ' on the settings page (Look, Colours) have them now. The boards did not change.'); })
     .catch(function () { end('Not saved. Check the connection or sign in again, then press it once more.', true); });

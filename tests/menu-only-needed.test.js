@@ -277,10 +277,13 @@ test('?login, the typed word, Esc, Sign out and Find a Flight work as before', (
   const was = new Set(lift(liveCore, '_fidsEscape').split('\n'));
   const now = lift(CORE, '_fidsEscape').split('\n');
   assert.deepEqual(now.filter((l) => !was.has(l)), ["  ['apDropdown','apDropdownCtrl'].forEach(id => {"], 'nothing new, the second airport list aside');
-  // the menu: as before, less the line that shut the console (gone)
+  // the menu: as before, less the line that shut the console (gone), plus
+  // the one line of v24290 that clears the page a brain load kept when a
+  // filter puts the board back on its first page (tests/brain-ask.test.js)
   const noConsole = (src) => src.split('\n').filter((l) => !/closeOverlayMenu/.test(l)).join('\n');
+  const noStep = (src) => src.split('\n').filter((l) => l !== "  try { if (typeof _fidsBrainStep !== 'undefined') _fidsBrainStep = ''; } catch (e) {}").join('\n');
   for (const n of ['menuSearchFlight', '_searchFlightNow', 'menuSearchPickFirst', 'menuSearchPick', '_navigateToFlight', '_menuBoardUrl', 'menuSetScreenFilter', 'menuClearScreenFilters', 'menuCopyScreenUrl', 'menuToggleLang', 'menuSetViewMode', 'menuLogout', '_menuReloadSignedOut', '_acGetToken']) {
-    assert.equal(lift(MENU, n), noConsole(lift(liveMenu, n)), n + ' is as it was');
+    assert.equal(noStep(lift(MENU, n)), noConsole(lift(liveMenu, n)), n + ' is as it was');
   }
 });
 
