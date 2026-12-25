@@ -684,6 +684,48 @@ test('the private list is kept apart, given to the current link only, and sent a
   }));
 });
 
+test('alt_qnh and qnh are kept with the list; the air traffic answers show alt_qnh and decide on alt_baro', async () => {
+  const w = await site();
+  const hp = await import(pathToFileURL(path.join(ROOT, 'workers', 'home-planes.js')).href);
+  await withStandIn(() => onClock(async () => {
+    const { env, bucket, ctx } = setup();
+    const auth = 'Bearer ' + STAND_IN;
+    // 5 km north of YQM, heading for it, on neither runway final: kept only
+    // while over the lowest height there (1,000 ft). By alt_baro (1,100 ft)
+    // it is; by alt_qnh (550 ft) it would not be.
+    const P = { hex: 'c0507a', type: 'adsb_icao', flight: 'ACA648', lat: 46.1572, lon: -64.6786, alt_baro: 1100, alt_qnh: 550,
+      gs: 140, track: 180, baro_rate: -700, seen_pos: 0.5 };
+    // at 18,000 ft: alt_baro, whatever else comes with it
+    const Q = { hex: 'c0507b', type: 'adsb_icao', flight: 'JZA8888', lat: 46.4, lon: -64.6786, alt_baro: 18000, alt_qnh: 17450,
+      gs: 300, track: 180, baro_rate: -1500, seen_pos: 0.5 };
+    const snap = { now: Date.now() / 1000, receiver: 'on', heard: 2, nopos: 0, qnh: 993.2, aircraft: [P, Q] };
+    let r = await w.fetch(push(snap, auth), env, ctx);
+    assert.equal(r.status, 200);
+    await r.text();
+    assert.deepEqual(JSON.parse(bucket.text('rx/now.json')), snap, 'stored as sent: alt_baro, alt_qnh and qnh');
+    r = await w.fetch(get(ADSB + '/now.json'), env, ctx);
+    assert.deepEqual(await r.json(), snap);
+    r = await w.fetch(get('https://fids.orionconnected.com/traffic/YQM'), env, ctx);
+    const t = await r.json();
+    const near = t.planes.find((x) => x.cs === 'ACA648');
+    assert.ok(near, 'kept: the lowest height is tested on alt_baro');
+    assert.equal(near.alt, 550, 'shown at its height above the sea');
+    assert.equal(near.ph, 'arr');
+    const obj = { text: async () => bucket.text('rx/now.json'), uploaded: new Date(Date.now()) };
+    const f = await hp.rxFollowPlanes(obj, hp.RX_TRAFFIC.YQM);
+    assert.deepEqual(f.planes.map((x) => [x.cs, x.alt]), [['ACA648', 550], ['JZA8888', 18000]]);
+    // without alt_qnh: alt_baro, as before
+    const plain = JSON.stringify(Object.assign({}, snap, { aircraft: [Object.assign({}, P, { alt_qnh: undefined })] }));
+    const g = await hp.rxFollowPlanes({ text: async () => plain, uploaded: new Date(Date.now()) }, hp.RX_TRAFFIC.YQM);
+    assert.deepEqual(g.planes.map((x) => [x.cs, x.alt]), [['ACA648', 1100]]);
+  }));
+  // every decision stays on alt_baro
+  assert.match(MODULE, /function rxShownAlt\(p\) \{\n\s+return rxNum\(p\.alt_baro\) && p\.alt_baro < 18000 && rxNum\(p\.alt_qnh\) \? p\.alt_qnh : p\.alt_baro;\n\}/);
+  const code = MODULE.replace(/\/\/[^\n]*/g, '');
+  assert.equal((code.match(/alt_qnh/g) || []).length, 2, 'read in rxShownAlt only');
+  assert.equal((code.match(/rxShownAlt\(p\)/g) || []).length, 3, 'and used for what goes out only');
+});
+
 // ── the code itself ───────────────────────────────────────────────────────
 test('the key is kept as its SHA-256 only, and the module asks nobody upstream', () => {
   assert.match(MODULE, new RegExp("^export const RX_PUSH_SHA256 = '" + SHA + "';$", 'm'));
@@ -717,9 +759,11 @@ const RX = path.join(ROOT, 'stream-server', 'home-pc', 'rx-push');
 const PUSHER = path.join(RX, 'bin', 'fids-rx-push');
 const PY = spawnSync('python3', ['--version'], { encoding: 'utf8' }).status === 0;
 const NEED_PY = PY ? { timeout: 60000 } : { skip: 'python3 is not installed' };
-// The fields a plane may carry (rt: its route, for an airline flight), and
-// the only keys of the list itself (airports goes with routes only).
-const KEEP = new Set(['hex', 'flight', 'lat', 'lon', 'alt_baro', 'gs', 'track', 'baro_rate', 'geom_rate', 'squawk',
+// The fields a plane may carry (rt: its route, for an airline flight;
+// alt_qnh: its height under 18,000 ft read against the local altimeter
+// setting), and the only keys of the list itself (airports goes with routes
+// only, qnh with a local setting only).
+const KEEP = new Set(['hex', 'flight', 'lat', 'lon', 'alt_baro', 'alt_qnh', 'gs', 'track', 'baro_rate', 'geom_rate', 'squawk',
   'emergency', 'category', 'seen_pos', 'info', 'lookup', 'rt']);
 // (rate, signals a minute, goes too once a whole 10-minute block is counted:
 // never from one file, so never from --trim)
@@ -1459,11 +1503,98 @@ test('unplaced: the planes the count is of, with the listed fields and a radius 
   assert.deepEqual(got.u.map((p) => p.hex), ['c039a0', 'c0007b', 'c0007c', 'c0007f'], 'the smallest circle first, then the latest heard');
   assert.deepEqual(got.u[0], { hex: 'c039a0', alt_baro: 5600, squawk: '5153', seen: 1, within: 20, info: { reg: 'C-FVVJ', type: 'Diamond DA 20-C1', owner: '' } });
   assert.deepEqual(got.u[3], { hex: 'c0007f', flight: 'ACA123', alt_baro: 31000, emergency: 'none', category: 'A3', seen: 4 });
-  const ALLOWED = new Set(['hex', 'flight', 'alt_baro', 'squawk', 'emergency', 'category', 'seen', 'within', 'info', 'lookup']);
+  const ALLOWED = new Set(['hex', 'flight', 'alt_baro', 'alt_qnh', 'squawk', 'emergency', 'category', 'seen', 'within', 'info', 'lookup']);
   for (const p of got.u) for (const k of Object.keys(p)) assert.ok(ALLOWED.has(k), p.hex + ': ' + k);
   assert.ok(!got.u.some((p) => p.hex === 'c0507a' || p.hex === 'c0007d' || p.hex === 'a1b2c3' || p.hex === 'c0007e'),
     'not a plane on the map, MLAT, or one not heard in the last minute');
   assert.deepEqual(got.old, [], 'none from an old file');
+});
+
+// On a deep low (993 hPa) an arrival 1 nm out on a normal glide
+// path showed 1,100 ft (alt_baro, read against 1013.25 hPa) while it was
+// about 550 ft above the sea (its GPS height agreed). Under 18,000 ft the PC
+// now adds alt_qnh, read against the local altimeter setting the planes send.
+test('heights under 18,000 ft: alt_qnh read against the local setting (the median the planes give, else a plane its own); alt_baro as it is', NEED_PY, () => {
+  const now = Date.now() / 1000;
+  const at = (hex, alt, qnh, extra) => Object.assign({ hex, type: 'adsb_icao', lat: 46.2, lon: -64.5, seen_pos: 1, seen: 1, alt_baro: alt },
+    qnh === undefined ? {} : { nav_qnh: qnh }, extra || {});
+  const lists = {
+    // three planes under 18,000 ft set 993.0 to 993.6; one in the flight
+    // levels sets 1013.2; one on the ground and one with no setting
+    low: [at('c00001', 1100, 993.2), at('c00002', 9000, 993.6), at('c00003', 5000, 993.0), at('c00004', 37000, 1013.2),
+      at('c00005', 'ground', 993.2), at('c00006', 3000)],
+    // only the standard setting (within 0.5 of 1013.25), or none that is real: no local setting
+    std: [at('c00001', 1100, 1013.2), at('c00002', 9000, 1013.6), at('c00003', 5000, 1013.0), at('c00004', 4000, 939.9),
+      at('c00005', 4000, 1060.1), at('c00006', 4000, '993.2'), at('c00007', 4000, true)],
+    // a setting from 18,000 ft up is never the local one, nor one heard by MLAT
+    top: [at('c00001', 18000, 993.2), at('c00002', 3000), at('c00003', 1100, 993.2, { type: 'mlat' })],
+    // an even count: half way between the two in the middle
+    even: [at('c00001', 1100, 990.0), at('c00002', 2000, 996.0)],
+    // a strong high: alt_baro reads too low, alt_qnh is higher
+    high: [at('c00001', 0, 1030.0), at('c00002', 17975, 1030.0), at('c00003', -150, 1030.0)],
+  };
+  const got = python([
+    'now = float(sys.argv[2])',
+    'lists = json.loads(sys.argv[3])',
+    'out = {}',
+    'for k, ac in lists.items():',
+    '    data = {"now": now, "aircraft": ac}',
+    '    snap = m.snapshot(data, now)',
+    '    out[k] = {"keys": sorted(snap), "qnh": snap.get("qnh"), "local": m.local_qnh(data),',
+    '              "planes": {p["hex"]: [p.get("alt_baro"), p.get("alt_qnh")] for p in snap["aircraft"]},',
+    '              "raw": json.dumps(snap)}',
+    'base = {"lat": 46.2, "lon": -64.5, "seen_pos": 1, "alt_baro": 1100}',
+    'out["own"] = m.plane(dict(base, nav_qnh=993.2), "c00009")',
+    'out["own_std"] = m.plane(dict(base, nav_qnh=1013.2), "c00009")',
+    'out["local_first"] = m.plane(dict(base, nav_qnh=1003.0), "c00009", 993.2)',
+    'out["formula"] = [m.alt_qnh(a, q) for a, q in [(1100, 993.2), (1100, 993.0), (1100, 1013.25), (1100, 1013.0), (5000, 980.0),',
+    '                  (0, 1030.0), (17999, 993.2), (18000, 993.2), (25000, 993.2), ("ground", 993.2), (None, 993.2), (True, 993.2), (1100, None)]]',
+    'print(json.dumps(out))',
+  ].join('\n'), [String(now), JSON.stringify(lists)]);
+  // the altimeter formula, to the nearest 25 ft: 1,100 ft at 993.2 hPa is 550 ft
+  assert.deepEqual(got.formula, [550, 550, 1100, 1100, 4075, 450, 17450, null, null, null, null, null, null]);
+  // tonight: the median of 993.0, 993.2 and 993.6, never the flight levels' 1013.2 or a plane on the ground
+  assert.equal(got.low.local, 993.2);
+  assert.equal(got.low.qnh, 993.2);
+  assert.deepEqual(got.low.keys, ['aircraft', 'nopos', 'now', 'qnh', 'receiver']);
+  assert.deepEqual(got.low.planes, {
+    c00001: [1100, 550], c00002: [9000, 8450], c00003: [5000, 4450], c00004: [37000, null], c00005: ['ground', null],
+    c00006: [3000, 2450],
+  }, 'every plane under 18,000 ft (one with no setting of its own too); never one in the flight levels or on the ground');
+  assert.ok(!got.low.raw.includes('nav_qnh'), 'the settings themselves are not sent');
+  // the standard setting only: no local setting, no qnh, no alt_qnh, alt_baro as it is
+  assert.equal(got.std.local, null);
+  assert.deepEqual(got.std.keys, ['aircraft', 'nopos', 'now', 'receiver']);
+  assert.deepEqual(got.std.planes, { c00001: [1100, null], c00002: [9000, null], c00003: [5000, null], c00004: [4000, null],
+    c00005: [4000, null], c00006: [4000, null], c00007: [4000, null] });
+  assert.equal(got.top.local, null);
+  assert.deepEqual(got.top.planes, { c00001: [18000, null], c00002: [3000, null] });
+  assert.equal(got.even.qnh, 993);
+  assert.deepEqual(got.even.planes, { c00001: [1100, 550], c00002: [2000, 1450] });
+  assert.deepEqual(got.high.planes, { c00001: [0, 450], c00002: [17975, 18425], c00003: [-150, 300] });
+  // no local setting: a plane its own, under the same test; a local one comes first
+  assert.equal(got.own.alt_qnh, 550);
+  assert.equal(got.own.alt_baro, 1100);
+  assert.ok(!('alt_qnh' in got.own_std));
+  assert.equal(got.local_first.alt_qnh, 550);
+});
+
+test('the planes without a position carry alt_qnh too, from the same local setting', NEED_PY, () => {
+  const now = Date.now() / 1000;
+  const data = { now, aircraft: [
+    { hex: 'c00001', type: 'adsb_icao', lat: 46.2, lon: -64.5, seen_pos: 1, seen: 1, alt_baro: 1100, nav_qnh: 993.2 },
+    { hex: 'c039a0', type: 'mode_s', alt_baro: 5600, seen: 0.8 },
+    { hex: 'c0007f', type: 'adsb_icao', alt_baro: 31000, seen: 3.6 },
+    { hex: 'c0007e', type: 'adsb_icao', alt_baro: 'ground', seen: 2 },
+  ] };
+  const got = python([
+    'now = float(sys.argv[2])',
+    'data = json.loads(sys.argv[3])',
+    'snap = m.snapshot(data, now)',
+    'u = m.unplaced(data, now, [p["hex"] for p in snap["aircraft"]])',
+    'print(json.dumps({p["hex"]: [p.get("alt_baro"), p.get("alt_qnh")] for p in u}))',
+  ].join('\n'), [String(now), JSON.stringify(data)]);
+  assert.deepEqual(got, { c039a0: [5600, 5050], c0007f: [31000, null], c0007e: ['ground', null] });
 });
 
 test('the sender adds the planes without a position only after the Worker says the private view is open', NEED_PY, () => {
@@ -4012,6 +4143,47 @@ test('labels: every plane has one short line, its flight and its height; the who
   assert.ok(!mini('POE2293'));
   assert.match(mk('POE2293').tip, /^<b>POE2293<\/b><span>On the ground<\/span>/);
   assert.match(PAGE, /\.leaflet-tooltip\.tag\.mini \{ background: none; border: none;/, 'the short line has no box');
+});
+
+test('heights: under 18,000 ft the page shows alt_qnh when it is sent (the list, the label, the colour and the order); flight levels from alt_baro', async () => {
+  const page = runPage();
+  let server = page.now();
+  const send = (aircraft) => page.answers.push(answer({ now: server / 1000, receiver: 'on', qnh: 993.2, aircraft }, server));
+  const at = (hex, flight, alt, qnh, extra) => Object.assign({ hex, flight, lat: 46.2, lon: -64.2, alt_baro: alt, seen_pos: 0.5 },
+    qnh === undefined ? {} : { alt_qnh: qnh }, extra || {});
+  const A = at('c00001', 'ACA648', 1100, 550, { baro_rate: -700, gs: 140 });
+  const B = at('c00002', 'POE2293', 900);
+  const C = at('c00003', 'JZA8888', 17975, 18425);
+  const D = at('c00004', 'BAW5CA', 37000, 36450);
+  const E = at('c00005', 'WJA123', 'ground', 0);
+  const F = at('c00006', 'TSC456', 10200, 9650);
+  send([A, B, C, D, E, F]);
+  await page.start();
+  assert.deepEqual(page.rows().map((r) => [r.name, r.alt]), [
+    ['BAW5CA', 'FL370'], ['JZA8888', '18,425 ft'], ['TSC456', '9,650 ft'], ['POE2293', '900 ft'], ['ACA648', '550 ft ↓'], ['WJA123', 'On the ground'],
+  ], 'highest first by the height shown: ACA648 (1,100 ft by alt_baro) under POE2293; feet under 18,000 ft by alt_baro, never a flight level');
+  const mk = (name) => page.lf.markers.find((m) => m.tip.startsWith('<b>' + name + '</b>'));
+  assert.equal(mk('ACA648').tip, '<b>ACA648</b> 550 ft');
+  assert.equal(mk('BAW5CA').tip, '<b>BAW5CA</b> FL370');
+  assert.equal(mk('JZA8888').tip, '<b>JZA8888</b> 18,425 ft');
+  assert.equal(mk('WJA123').tip, '<b>WJA123</b> On the ground');
+  mk('ACA648').handlers.click();
+  assert.equal(mk('ACA648').tip, '<b>ACA648</b><span>550 ft ↓ · 140 kt</span>');
+  const fill = (name) => mk(name).elem.querySelector('path').getAttribute('fill');
+  assert.equal(fill('TSC456'), fill('ACA648'), 'coloured by 9,650 ft (under 10,000), not by 10,200');
+  assert.notEqual(fill('TSC456'), fill('JZA8888'));
+  assert.equal(page.byId.sHigh.textContent, 'FL370');
+  // without the flight level: the highest by the height shown, in feet
+  server += 3000;
+  send([A, B, C, E, F]);
+  await page.next();
+  assert.equal(page.byId.sHigh.textContent, '18,425 ft');
+  // and with no alt_qnh, alt_baro as before
+  server += 3000;
+  send([at('c00001', 'ACA648', 1100, undefined, { baro_rate: -700, gs: 140 })]);
+  await page.next();
+  assert.deepEqual(page.rows().map((r) => [r.name, r.alt]), [['ACA648', '1,100 ft ↓']]);
+  assert.equal(page.byId.sHigh.textContent, '1,100 ft');
 });
 
 test('routes in the private view: a plane with no position shows the route the board gave it, with the cities it was sent', async () => {

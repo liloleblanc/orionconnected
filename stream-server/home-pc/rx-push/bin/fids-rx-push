@@ -60,6 +60,7 @@ import os
 import queue
 import re
 import secrets
+import statistics
 import sys
 import threading
 import time
@@ -109,6 +110,16 @@ REACH_SHARE = 0.9              # the circle held 9 in 10 of the placed planes as
 REACH_FAR = 500                # a position farther from the airport is not used (km)
 REACH_STEPS = (5, 10, 15, 20, 25, 30, 40, 50, 60, 80, 100, 125, 150, 200, 250, 300, 400, 500)
 REACH_SAVE_EVERY = 600
+# Heights: alt_baro is the pressure height, read against the standard 1013.25
+# hPa. Under 18,000 ft (Canada flies flight levels from there up) the map
+# shows alt_qnh instead: that height read against the local altimeter setting
+# (QNH), as the altimeter in the cockpit reads it. On a deep low (993 hPa)
+# alt_baro reads about 550 ft too high, on a strong high as much too low.
+QNH_STD = 1013.25              # the standard setting, hPa
+QNH_LOW, QNH_HIGH = 940, 1060  # a setting outside this is no real one
+QNH_OFF_STD = 0.5              # a setting this close to 1013.25 is the standard one, not the local one
+QNH_TOP = 18000                # no correction at or above (flight levels)
+QNH_ROUND = 25                 # alt_qnh to the nearest 25 ft
 
 
 # ---- small helpers ---------------------------------------------------------
@@ -420,9 +431,50 @@ def fresh(data, now):
     return t is not None and now - t <= STALE
 
 
-def plane(a, hx):
+def qnh_of(a):
+    """The altimeter setting the crew of this plane selected (readsb nav_qnh,
+    hPa) when it can be the local one: the plane under 18,000 ft, the setting
+    from 940 to 1060 and at least 0.5 away from the standard 1013.25. Else
+    None (a plane in the flight levels sets 1013.2 or 1013.6)."""
+    alt, q = num(a.get("alt_baro")), num(a.get("nav_qnh"))
+    if alt is None or alt >= QNH_TOP or q is None:
+        return None
+    if not QNH_LOW <= q <= QNH_HIGH or abs(q - QNH_STD) < QNH_OFF_STD:
+        return None
+    return q
+
+
+def local_qnh(data):
+    """The local altimeter setting: the median of the settings (qnh_of) of the
+    planes this receiver heard from themselves, or None when none gives one."""
+    got = [q for q in (qnh_of(a) for a in planes_in(data) if hex_of(a) and direct(a)) if q is not None]
+    return statistics.median(got) if got else None
+
+
+def alt_qnh(alt, qnh):
+    """A pressure height (alt_baro, ft) as an altimeter set to qnh (hPa) reads
+    it, by the altimeter formula, to the nearest 25 ft. None on the ground, at
+    or above 18,000 ft, or with no setting."""
+    alt, qnh = num(alt), num(qnh)
+    if alt is None or alt >= QNH_TOP or qnh is None or qnh <= 0:
+        return None
+    h = alt - 145442.2 * (1 - (qnh / QNH_STD) ** 0.190263)
+    return int(math.floor(h / QNH_ROUND + 0.5)) * QNH_ROUND
+
+
+def add_alt_qnh(p, a, qnh):
+    """alt_qnh on the plane p (from a), read against qnh, the local setting
+    (local_qnh), or with none against the plane's own (qnh_of). alt_baro is
+    left as it is."""
+    h = alt_qnh(a.get("alt_baro"), qnh if qnh is not None else qnh_of(a))
+    if h is not None:
+        p["alt_qnh"] = h
+
+
+def plane(a, hx, qnh=None):
     """One plane as the map gets it: these fields and no others. Never the
-    range or bearing from the receiver (r_dst, r_dir) or the signal (rssi)."""
+    range or bearing from the receiver (r_dst, r_dir) or the signal (rssi).
+    qnh: the local altimeter setting (local_qnh), for alt_qnh (add_alt_qnh)."""
     lat, lon, seen_pos = num(a.get("lat")), num(a.get("lon")), num(a.get("seen_pos"))
     if lat is None or lon is None or seen_pos is None:
         return None
@@ -437,6 +489,7 @@ def plane(a, hx):
     alt = a.get("alt_baro")
     if alt == "ground" or num(alt) is not None:
         p["alt_baro"] = alt
+        add_alt_qnh(p, a, qnh)
     for k in ("gs", "track"):
         if num(a.get(k)) is not None:
             p[k] = a[k]
@@ -454,7 +507,7 @@ def plane(a, hx):
 
 
 def snapshot(data, now, looked_up=None):
-    """{now, receiver, aircraft, nopos}. With no fresh aircraft.json (the
+    """{now, receiver, aircraft, nopos, qnh}. With no fresh aircraft.json (the
     stick unplugged, the receiver stopped) the receiver is "off", the list
     empty and nopos not sent.
     looked_up(hex) is what a plane carries from its lookup (Lookups.fields):
@@ -462,15 +515,18 @@ def snapshot(data, now, looked_up=None):
     nopos: how many planes this receiver heard from themselves (as for the
     Heard count: not MLAT, TIS-B or ADS-R) in the last minute with no position
     the map may show. The number only: never which planes.
+    qnh: the local altimeter setting the planes under 18,000 ft carry their
+    alt_qnh from (local_qnh, hPa, one decimal), only when there is one.
     The receiver's message counter is never in it (see Rate)."""
     if not fresh(data, now):
         return {"now": round(now, 1), "receiver": "off", "aircraft": []}
+    qnh = local_qnh(data)
     out, unplaced = [], set()
     for a in planes_in(data):
         hx = hex_of(a)
         if not hx or not direct(a):
             continue
-        p = plane(a, hx)
+        p = plane(a, hx, qnh)
         if p:
             if looked_up:
                 p.update(looked_up(hx))
@@ -479,7 +535,10 @@ def snapshot(data, now, looked_up=None):
             unplaced.add(hx)
     unplaced.difference_update(q["hex"] for q in out)
     out.sort(key=lambda p: (p["seen_pos"], p["hex"]))
-    return {"now": data["now"], "receiver": "on", "aircraft": out[:MAX_PLANES], "nopos": len(unplaced)}
+    snap = {"now": data["now"], "receiver": "on", "aircraft": out[:MAX_PLANES], "nopos": len(unplaced)}
+    if qnh is not None:
+        snap["qnh"] = round(qnh, 1)
+    return snap
 
 
 class Rate:
@@ -633,9 +692,11 @@ def unplaced(data, now, placed, looked_up=None, reach=None):
     (seen, s) and within, the radius in km of the circle around Moncton
     airport where it most likely is (Reach; none until enough placed planes
     were heard). Never the signal itself, never a range or bearing from the
-    receiver. The nearest circles first."""
+    receiver. The nearest circles first. Under 18,000 ft, alt_qnh as on the
+    list (the same local setting as snapshot, from the same file)."""
     if not fresh(data, now):
         return []
+    qnh = local_qnh(data)
     out, done = [], set(placed)
     for a in planes_in(data):
         hx = hex_of(a)
@@ -649,6 +710,7 @@ def unplaced(data, now, placed, looked_up=None, reach=None):
         alt = a.get("alt_baro")
         if alt == "ground" or num(alt) is not None:
             p["alt_baro"] = alt
+            add_alt_qnh(p, a, qnh)
         for k, pattern in (("squawk", SQUAWK_RE), ("emergency", WORD_RE), ("category", CATEGORY_RE)):
             v = a.get(k)
             if isinstance(v, str) and pattern.fullmatch(v):

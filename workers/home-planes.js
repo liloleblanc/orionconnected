@@ -605,7 +605,9 @@ async function rxBody(request, max) {
 //      screen already draws it (?keep=). That is the go-around of a plane
 //      the screen is landing.
 // Every other plane under the line stays off. What goes out per plane: a
-// short id, position, height, speed, track, climb rate, how old the position
+// short id, position, height (rxShownAlt: under 18,000 ft read against the
+// local altimeter setting when the list has it; the lowest height and every
+// other test above stay on alt_baro), speed, track, climb rate, how old the position
 // is, the phase, and for an airline flight only its callsign and type. Never
 // the aircraft address, registration, owner, squawk, emergency, signal or
 // anything else the list holds.
@@ -748,6 +750,7 @@ function rxTrafficSort(p, pushAge, ref) {
   const d = rxKm(ref.lat, ref.lon, p.lat, p.lon);
   const brg = rxBearing(ref.lat, ref.lon, p.lat, p.lon);
   const vs = rxNum(p.baro_rate) ? p.baro_rate : rxNum(p.geom_rate) ? p.geom_rate : 0;
+  // every decision on alt_baro, never alt_qnh (that is shown only: rxShownAlt)
   const alt = p.alt_baro;
   if (d > 60 || alt > 18000) return null;
   // low traffic is left off: the lowest height shown rises with distance,
@@ -774,13 +777,23 @@ function rxTrafficSort(p, pushAge, ref) {
   return { p, d, vs, ago, ph };
 }
 
+// The height a plane goes out with: alt_qnh when the list has it (under
+// 18,000 ft, its pressure height read on the PC against the local altimeter
+// setting, as the altimeter in the cockpit reads it; on a deep low, 993 hPa,
+// alt_baro reads some 550 ft too high), else alt_baro. For what goes out
+// only: every decision in this file (the filters, the lowest height, on a
+// final, the phase, takeoffs and landings) stays on alt_baro, as before.
+function rxShownAlt(p) {
+  return rxNum(p.alt_baro) && p.alt_baro < 18000 && rxNum(p.alt_qnh) ? p.alt_qnh : p.alt_baro;
+}
+
 function rxTrafficOut(f, id, ph) {
   const p = f.p;
   const o = {
     id,
     lat: Math.round(p.lat * 1e5) / 1e5,
     lon: Math.round(p.lon * 1e5) / 1e5,
-    alt: Math.round(p.alt_baro),
+    alt: Math.round(rxShownAlt(p)),
     gs: Math.round(p.gs),
     trk: Math.round(p.track * 10) / 10,
     vs: Math.round(f.vs),
@@ -842,7 +855,7 @@ export async function rxFollowPlanes(obj, ref) {
       cs,
       lat: Math.round(p.lat * 1e5) / 1e5,
       lon: Math.round(p.lon * 1e5) / 1e5,
-      alt: Math.round(p.alt_baro),
+      alt: Math.round(rxShownAlt(p)),
       gs: Math.round(p.gs),
       hdg: Math.round(p.track),
       ago: Math.round(f.ago),
@@ -1068,6 +1081,7 @@ function rxTakeoffFix(p, nowS, iata, ref) {
   if (!rxNum(p.seen_pos) || p.seen_pos < 0 || p.seen_pos > RX_TO_FRESH_S) return null;
   const tf = nowS - p.seen_pos;
   const d = rxKm(ref.lat, ref.lon, p.lat, p.lon);
+  // on alt_baro, never alt_qnh (that is shown only: rxShownAlt)
   const alt = p.alt_baro;
   const vs = rxNum(p.baro_rate) ? p.baro_rate : rxNum(p.geom_rate) ? p.geom_rate : 0;
   const low = d <= RX_TO_LOW_KM && alt > 0 && alt <= RX_TO_LOW_FT && vs >= RX_TO_CLIMB_FPM;
