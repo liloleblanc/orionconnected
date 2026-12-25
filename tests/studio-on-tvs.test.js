@@ -1806,6 +1806,140 @@ test('a gate TV shows its next flight, not the one gone this morning; a belt TV 
   assert.ok(Data.samePlace('Gate 04', '4') && Data.samePlace('a4', 'A04') && !Data.samePlace('', '') && !Data.samePlace('4', '14'));
 });
 
+// v24291 — ONE SET OF STATUS RULES (js/flight-status.js, tests/flight-status.test.js).
+// A TV printed the word of the airport as it came. With the rules of the
+// boards on its page, it reads what the board beside it reads; without the
+// file, as before (every other test here runs without it).
+test('with the status rules of the boards on the page, a TV reads what the board beside it reads: Delayed from a new time, an early Departed held; without them, the word of the airport', async () => {
+  const Data = require(path.join(ROOT, 'fids-current', 'js', 'studio-data.js'));
+  const FidsStatus = require(path.join(ROOT, 'fids-current', 'js', 'flight-status.js'));
+  const moved = (row, leg, kind, minutes) => { row[leg][kind] = { utc: inMinutes(minutes) }; return row; };
+  const rows = {
+    departures: [
+      moved(depRow('AC 100', 'Expected', '4', 40), 'departure', 'revisedTime', 80),     // its new time 40 minutes late
+      depRow('AC 101', 'Departed', '4', 150),                                          // Departed, its time two and a half hours ahead
+      depRow('AC 102', 'Arrived', '5', -30),                                           // Arrived on a departure row, 30 minutes past
+      depRow('AC 103', 'Arrived', '6', 5),                                             // the same, its time still to come
+      depRow('AC 104', 'CanceledUncertain', '7', 60),
+      moved(depRow('AC 105', 'Scheduled', '8', 30), 'departure', 'revisedTime', 15)    // its new time 15 minutes early
+    ],
+    arrivals: [
+      arrRow('AC 200', 'Arrived', '1', 150),                                           // Arrived, its time two and a half hours ahead
+      arrRow('AC 201', 'Departed', '1', 60),                                           // a departure word on an arrival: in the air
+      arrRow('AC 202', 'Landed', '2', -5),
+      moved(arrRow('AC 203', 'Expected', '2', 10), 'arrival', 'runwayTime', -2)        // down on the runway
+    ]
+  };
+  const router = async () => JSON.parse(JSON.stringify(rows));
+  const wordsOf = async (scope) => {
+    const tv = Data.operationalReadOnlyAdapter(router, { iata: 'YHZ' }, scope);
+    const words = {};
+    for (const dir of ['departures', 'arrivals']) for (const f of await tv.flights(dir)) words[f.flight] = f.status;
+    return words;
+  };
+  const board = {
+    'AC 100': 'Delayed', 'AC 101': 'Scheduled', 'AC 102': 'Departed', 'AC 103': 'Scheduled', 'AC 104': 'Cancelled', 'AC 105': 'Early',
+    'AC 200': 'Scheduled', 'AC 201': 'En route', 'AC 202': 'Landed', 'AC 203': 'Arrived'
+  };
+  assert.deepEqual(await wordsOf({ FidsStatus }), board);
+  // each the word of the boards' own rules for the row at this moment
+  const now = Date.now();
+  for (const [dir, mode] of [['departures', 'dep'], ['arrivals', 'arr']]) {
+    const margin = FidsStatus.claimAheadMs(rows[dir], mode);
+    for (const f of rows[dir]) assert.equal(board[f.number], Data.readableStatus(FidsStatus.judge(f, mode, FidsStatus.schedTsOf(f, mode), now, margin)), f.number);
+  }
+  // without the file on the page, the word of the airport, exactly as before
+  assert.deepEqual(await wordsOf({}), {
+    'AC 100': 'Expected', 'AC 101': 'Departed', 'AC 102': 'Arrived', 'AC 103': 'Arrived', 'AC 104': 'CanceledUncertain', 'AC 105': 'Scheduled',
+    'AC 200': 'Arrived', 'AC 201': 'Departed', 'AC 202': 'Landed', 'AC 203': 'Expected'
+  });
+  assert.deepEqual(await wordsOf({ FidsStatus: { code: 'not a function' } }), await wordsOf({}), 'a broken file: as before');
+  assert.equal(Data.normalizeOperationalFlight(rows.departures[0], 'departures').status, 'Expected', 'called as before, as before');
+  // a row the rules cannot read keeps the word of the airport
+  const ctxRows = { departures: [{ number: 'AC 300', status: 'Boarding', departure: { gate: '4', scheduledTime: { utc: 'soon' } }, arrival: { airport: { iata: 'YYZ' } } }], arrivals: [] };
+  assert.deepEqual((await Data.operationalReadOnlyAdapter(async () => ctxRows, { iata: 'YHZ' }, { FidsStatus }).flights('departures')).map((f) => f.status), ['Boarding']);
+  // a stamp from the server is read before the rules (PR 2 sends them)
+  const stamped = FidsStatus.stampList(rows.departures, 'dep', now).rows;
+  stamped[1]._st = Object.assign({}, stamped[1]._st, { c: 'boarding', s: undefined });
+  assert.deepEqual((await Data.operationalReadOnlyAdapter(async () => ({ departures: stamped, arrivals: [] }), { iata: 'YHZ' }, { FidsStatus }).flights('departures')).map((f) => f.status),
+    ['Delayed', 'Boarding', 'Departed', 'Scheduled', 'Cancelled', 'Early']);
+  // every code the rules can give has its word on a TV, in each of the nine languages
+  for (const code of FidsStatus.CODES) {
+    const label = Data.readableStatus(code);
+    for (const l of NINE) assert.ok(Render.statusText(label, { language: l, strictWords: true }), code + ' (' + label + ') in ' + l);
+  }
+
+  // and on a real TV: the page loads the file before the player
+  // (studio/player.html), and its gate prints the word of the boards
+  const w = await publishedWorld();
+  const lines = { GATE44: { claimed: true, id: 'GATE44', name: 'Gate 4', airport: 'YQM', board: 'gids', gate: '4', belt: '', choices: { langs: ['fr'] }, design: 'gate-look' } };
+  const answer = answerFrom(server(w, lines));
+  await answer.prime([API + '/api/screens/GATE44', API + '/api/studio/live/YQM/gate-look', API + '/api/dry-dock']);
+  const withRules = { beforePlayer: (win) => vm.runInContext(read('fids-current', 'js', 'flight-status.js'), win, { filename: 'flight-status.js' }) };
+  const late = { departures: [rows.departures[0]], arrivals: [] };
+  let tv = await playerTv('?ap=YQM&screen=GATE44&design=gate-look', answer, Object.assign({ rows: late }, withRules));
+  assert.equal(typeof tv.win.FidsStatus.code, 'function');
+  assert.match(tv.nodes.playerFrame.innerHTML, /<h1 class="mod-huge">AC 100<\/h1>/);
+  assert.match(tv.nodes.playerFrame.innerHTML, /En retard/, 'Delayed, in the language on screen');
+  assert.doesNotMatch(tv.nodes.playerFrame.innerHTML, /Attendu/);
+  tv = await playerTv('?ap=YQM&screen=GATE44&design=gate-look', answer, { rows: late });
+  assert.match(tv.nodes.playerFrame.innerHTML, /Attendu/, 'without the file: the word of the airport');
+  // a flight the airport calls Departed hours early stays on its gate
+  const early = { departures: [rows.departures[1]], arrivals: [] };
+  tv = await playerTv('?ap=YQM&screen=GATE44&design=gate-look', answer, Object.assign({ rows: early }, withRules));
+  assert.match(tv.nodes.playerFrame.innerHTML, /<h1 class="mod-huge">AC 101<\/h1>/, 'still at its gate');
+  assert.match(tv.nodes.playerFrame.innerHTML, /Prévu/);
+  tv = await playerTv('?ap=YQM&screen=GATE44&design=gate-look', answer, { rows: early });
+  assert.doesNotMatch(tv.nodes.playerFrame.innerHTML, /AC 101/, 'without the file: gone from its gate, as before');
+  // the page itself loads the file after the asker of the brain and before the player
+  const page = read('fids-current', 'studio', 'player.html');
+  assert.ok(page.indexOf('../js/flight-status.js?v=') > page.indexOf('../js/brain-ask.js?v=') && page.indexOf('../js/flight-status.js?v=') < page.indexOf('../js/studio-player.js?v='));
+});
+
+// v24291 — WHAT HOLDS A ROW ON A TV is the word of the airport, as on the
+// boards (fids-core.js _gateFlightLive, _fidsBoardRowPlace): a Delayed the
+// rules worked out from a new time leaves with that time, as any row.
+test('a Delayed worked out from a new time leaves a gate TV 10 minutes and a list TV 30 minutes past that time; the airport\'s own words hold a row as on the boards', async () => {
+  const Data = require(path.join(ROOT, 'fids-current', 'js', 'studio-data.js'));
+  const FidsStatus = require(path.join(ROOT, 'fids-current', 'js', 'flight-status.js'));
+  const moved = (row, minutes) => { row.departure.revisedTime = { utc: inMinutes(minutes) }; return row; };
+  const rows = {
+    departures: [
+      moved(depRow('AC 110', 'Expected', '4', -40), -20),   // its new time 20 minutes late, and 20 minutes ago
+      moved(depRow('AC 111', 'Delayed', '4', -40), -20),    // the airport says Delayed, with a new time
+      depRow('AC 112', 'Delayed', '4', -40),                // the airport says Delayed, with no new time
+      depRow('AC 113', 'Boarding', '4', -40)
+    ],
+    arrivals: []
+  };
+  const read = async (scope) => {
+    const out = {};
+    for (const f of await Data.operationalReadOnlyAdapter(async () => JSON.parse(JSON.stringify(rows)), { iata: 'YHZ' }, scope).flights('departures')) out[f.flight] = f;
+    return out;
+  };
+  const listed = (f, kind, minutes) => Data.tvRows([f], kind, f.at + minutes * 60000).length === 1;
+  const ruled = await read({ FidsStatus }), plain = await read({});
+  assert.equal(ruled['AC 110'].status, 'Delayed', 'with the rules: Delayed, from its new time');
+  assert.equal(plain['AC 110'].status, 'Expected', 'without them: the word of the airport');
+  for (const [name, r] of [['with the rules', ruled], ['without them', plain]]) {
+    assert.equal(r['AC 110'].held, false, name);
+    assert.ok(listed(r['AC 110'], 'gate', 10) && !listed(r['AC 110'], 'gate', 11), name + ': a gate TV, 10 minutes past its new time');
+    assert.ok(listed(r['AC 110'], 'board', 30) && !listed(r['AC 110'], 'board', 31), name + ': a list TV, 30 minutes past it');
+    // the airport says Delayed with a new time: an hour on a list; on a gate the new time plus the grace, as the board gate
+    assert.ok(r['AC 111'].held && r['AC 111'].newTime, name);
+    assert.ok(listed(r['AC 111'], 'board', 60) && !listed(r['AC 111'], 'board', 61), name + ': own Delayed, a list TV');
+    assert.ok(listed(r['AC 111'], 'gate', 10) && !listed(r['AC 111'], 'gate', 11), name + ': own Delayed with a new time, a gate TV');
+    // Delayed with no new time, and Boarding: the hour, on a gate and on a list
+    for (const n of ['AC 112', 'AC 113']) {
+      assert.ok(r[n].held && !r[n].newTime, name + ' ' + n);
+      for (const kind of ['gate', 'board']) assert.ok(listed(r[n], kind, 60) && !listed(r[n], kind, 61), name + ' ' + n + ' ' + kind);
+    }
+  }
+  // a row from elsewhere carries no word of the airport: read by its word, as before
+  assert.equal(Data.tvRows([{ status: 'Delayed', at: 0 }], 'gate', 60 * 60000).length, 1);
+  assert.equal(Data.tvRows([{ status: 'Delayed', at: 0, held: false }], 'gate', 11 * 60000).length, 0);
+});
+
 test('weather on a TV: the airport\'s own and where its next flight goes, from MET Norway as the boards ask it, at most every half hour', async () => {
   const w = await publishedWorld();
   const asked = [];

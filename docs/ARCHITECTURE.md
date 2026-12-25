@@ -48,6 +48,21 @@ Display browser
 - `rotate.html` keeps unattended streaming displays rotating without cutting
   media mid-playback.
 
+## Flight status rules
+
+The status of a flight row (Scheduled, Delayed, Boarding, Departed, Landed and
+the rest) comes from one set of rules: `adbStatus` and its helpers in
+`fids-core.js`. `fids-current/js/flight-status.js` (v24291) is a token-for-token
+copy of them that every screen loads (`window.FidsStatus`) and that the
+flight-data Worker can import (CommonJS, no ESM). It also defines a stamp,
+`row._st`: a small timeline of status codes with no clock inside it, so a row
+judged once reads correctly at any later moment, and a screen uses it only when
+it still matches the row it holds. It deals in the 14 status codes only; each
+screen turns them into words in all nine languages. Today only the Studio TV
+player uses it (`studio-data.js`); the boards and the phone app keep their own
+copies until the Worker stamps the rows. `tests/flight-status.test.js` keeps
+the copy equal to `fids-core.js`.
+
 ## Known structural debt
 
 The live renderer is still a large shared file and the display styling still
