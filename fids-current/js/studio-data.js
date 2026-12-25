@@ -108,7 +108,27 @@
     return Number.isFinite(ms) ? ms : null;
   }
 
-  function normalizeOperationalFlight(value, direction) {
+  // v24291 - ONE SET OF STATUS RULES (js/flight-status.js). A TV printed the
+  // word of the airport as it came: no word held back while the own time of
+  // the row says it has not happened yet, no Delayed or Early from a new
+  // time, Arrived on a departures TV, nothing for CanceledUncertain. With the
+  // rules of the boards on the page (page.FidsStatus), a row reads what the
+  // board beside the TV reads: its stamp from the server when it carries a
+  // good one, else the rules here, at the margin of the whole list, read once
+  // per list (statusRules). Without the file, or for a row the rules cannot
+  // read, the word of the airport, as before.
+  function statusRules(page, values, mode) {
+    const S = page && page.FidsStatus;
+    if (!S || typeof S.code !== 'function' || typeof S.claimAheadMs !== 'function') return null;
+    try {
+      return { S: S, mode: mode, margin: S.claimAheadMs(values, mode), now: typeof S.now === 'function' ? S.now() : Date.now() };
+    } catch (error) { return null; }
+  }
+  function ruledStatus(flight, ctx) {
+    try { return ctx.S.code(flight, ctx.mode, ctx.now, ctx.margin) || flight.status; } catch (error) { return flight.status; }
+  }
+
+  function normalizeOperationalFlight(value, direction, ctx) {
     const flight = value || {};
     const arrival = direction === 'arrivals';
     const movement = arrival ? (flight.arrival || {}) : (flight.departure || {});
@@ -125,7 +145,7 @@
       belt: movement.baggageBelt || movement.baggageBeltName || movement.baggageClaim || '',
       time: readableTime(revised.local || revised.utc || revised),
       at: stampOf(revised),
-      status: readableStatus(flight.status)
+      status: readableStatus(ctx ? ruledStatus(flight, ctx) : flight.status)
     });
   }
 
@@ -326,8 +346,10 @@
           if (!Array.isArray(values)) throw new Error('The airport flight router returned an invalid response.');
           lastHealth = { ok: true, source: 'operational-read-only', fallback: false, count: values.length, checkedAt: new Date().toISOString() };
           const mode = requestedDirection === 'arrivals' ? 'arr' : 'dep';
+          // v24291 - the status rules of the boards, when the page has them
+          const ctx = statusRules(page, values, mode);
           return values.filter(function (flight) { return !rowOffEveryScreen(flight, mode, context.iata || '', values, page); })
-            .map(function (flight) { return normalizeOperationalFlight(flight, requestedDirection); });
+            .map(function (flight) { return normalizeOperationalFlight(flight, requestedDirection, ctx); });
         } catch (error) {
           lastHealth = { ok: false, source: 'operational-read-only', fallback: false, reason: error && error.message || 'Airport data unavailable.', checkedAt: new Date().toISOString() }; // i18n-ok: debug
           throw error;
