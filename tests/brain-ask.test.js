@@ -590,7 +590,7 @@ function listBoard(o) {
       return new Promise((res) => box.setTimeout(() => {
         if (!o.fails) {
           if (o.pagesAfter) box.pages = o.pagesAfter;   // the new list, in before the page is set
-          if (!brain || !box._fidsBrainKeepPage()) { box.currentPage = 0; box.mode = 'dep'; }
+          if (!brain || !box._fidsBrainKeepPage()) { box.currentPage = 0; box.mode = 'dep'; box._fidsBrainStep = ''; }
           box.render();
           Promise.resolve().then(() => box.render());
           if (o.weatherMs) box.setTimeout(() => box.render(), o.weatherMs);
@@ -900,7 +900,7 @@ test('a new list with fewer pages than the page on screen keeps its last page, a
 
 test('the board ends a load the brain asked for on the page on screen, and its clock turns past that page first', () => {
   const live = lift(CORE, 'fetchLive');
-  assert.match(live, /if \(!_brainLoad \|\| !_fidsBrainKeepPage\(\)\) \{\s*currentPage = 0;\s*mode = 'dep';\s*\}\s*setState\('loading', false\);/);
+  assert.match(live, /if \(!_brainLoad \|\| !_fidsBrainKeepPage\(\)\) \{\s*currentPage = 0;\s*mode = 'dep';\s*_fidsBrainStep = '';\s*\}\s*setState\('loading', false\);/);
   assert.equal((live.match(/currentPage = 0;/g) || []).length, 1, 'the one place a load sets the page');
   const tick = lift(CORE, 'tick_carousel');
   assert.match(tick, /tempUnit = boardTempUnitFor\(_ap\);\n[^\n]*\n\s*_fidsBrainStepOn\(\);\n\s*render\(\);/);
@@ -1088,6 +1088,25 @@ test('once the ten minutes are over, the 30-second check reads the line while th
   // the read that answered is kept by the check of the line itself, right
   // after it is found readable, before it moves the TV or takes its choices
   assert.match(lift(CORE, '_fidsScreenFollow'), /if \(!doc \|\| typeof doc !== 'object'\) return;[^\n]*\n\s*try \{ _fidsScreenLineAt = Date\.now\(\); \} catch \(eA\) \{\}/);
+});
+
+test('every reset for new content clears the page a brain load kept, so a first page drawn again is never cut short', () => {
+  // a search, a filter, an airport or a view pick right after a load lands
+  // puts the cursor back on page 0, often the very page the load armed
+  for (const n of ['onApChange', 'onSearch', 'clearSearch', 'setViewMode']) {
+    const body = lift(CORE, n);
+    const reset = body.indexOf('currentPage = 0; mobileCurrentPage = 0;');
+    assert.ok(reset > 0, n + ' resets the page');
+    assert.ok(body.indexOf("try { _fidsBrainStep = ''; } catch (e) {}", reset) > reset, n + ' clears the step after its reset');
+  }
+  const live = lift(CORE, 'fetchLive');
+  assert.match(live, /if \(!_brainLoad \|\| !_fidsBrainKeepPage\(\)\) \{\n {6}currentPage = 0;\n {6}mode = 'dep';\n {6}_fidsBrainStep = '';\n {4}\}/);
+  const menu = lift(fs.readFileSync(path.join(FC, 'js', 'menu.js'), 'utf8'), 'menuSetScreenFilter');
+  assert.match(menu, /currentPage = 0; \} catch \(e\) \{\}\n {2}try \{ if \(typeof _fidsBrainStep !== 'undefined'\) _fidsBrainStep = ''; \} catch \(e\) \{\}/);
+  // and the clock takes a cleared step as nothing to skip
+  const box = { mode: 'dep', currentPage: 0, advanced: 0 };
+  const stepOn = new Function('box', 'var _fidsBrainStep = \'\';' + lift(CORE, '_fidsBrainStepOn').replace(/\bmode\b/g, 'box.mode').replace(/\bcurrentPage\b/g, 'box.currentPage').replace('advancePage()', 'box.advanced++') + '; _fidsBrainStep = \'dep0\'; _fidsBrainStep = \'\'; _fidsBrainStepOn(); return box;');
+  assert.equal(stepOn(box).advanced, 0);
 });
 
 test('the board starts no brain in a Studio preview, nor without the asker', () => {

@@ -1439,8 +1439,9 @@ function _fidsBrainKeepPage() {
 
 // Read once by the paging clock (tick_carousel), before it draws: the page
 // a load kept is on screen already, so the clock turns past it first. Only
-// while the cursor is still on that page: a load that went back to the
-// first page, or a pick in the menu, moved it, and then nothing is skipped.
+// while the cursor is still on that page. Every reset for new content (any
+// other load, an airport change, a search, a filter, a view pick in the
+// menu) clears it, so a first page drawn again is never cut short.
 function _fidsBrainStepOn() {
   var s = _fidsBrainStep;
   _fidsBrainStep = '';
@@ -51443,6 +51444,7 @@ async function fetchLive() {
     if (!_brainLoad || !_fidsBrainKeepPage()) {
       currentPage = 0;
       mode = 'dep';
+      _fidsBrainStep = '';
     }
     setState('loading', false);
     window._initialFetchDone = true;
@@ -52301,6 +52303,7 @@ function onApChange() {
   // Re-render now to clear the table immediately
   try { render(); } catch(e) {}
   currentPage = 0; mobileCurrentPage = 0;
+  try { _fidsBrainStep = ''; } catch (e) {}
   // Re-sync view tab highlight
   $el('vTabDep').classList.toggle('active',    viewMode === 'dep');
   $el('vTabArr').classList.toggle('active',    viewMode === 'arr');
@@ -53253,6 +53256,7 @@ function onSearch(q) {
   searchQuery = q.trim().toLowerCase();
   document.getElementById('searchClear').classList.toggle('visible', searchQuery.length > 0);
   currentPage = 0; mobileCurrentPage = 0;
+  try { _fidsBrainStep = ''; } catch (e) {}
   updateFilterCount(); render();
 }
 function clearSearch() {
@@ -53260,6 +53264,7 @@ function clearSearch() {
   document.getElementById('searchInput').value = '';
   document.getElementById('searchClear').classList.remove('visible');
   currentPage = 0; mobileCurrentPage = 0;
+  try { _fidsBrainStep = ''; } catch (e) {}
   updateFilterCount(); render();
 }
 
@@ -53516,6 +53521,7 @@ function setViewMode(vm) {
   $el('vTabArr').classList.toggle('active',    vm === 'arr');
   $el('vTabRotate').classList.toggle('active', vm === 'rotate');
   currentPage = 0; mobileCurrentPage = 0;
+  try { _fidsBrainStep = ''; } catch (e) {}
   if (vm === 'dep')    { mode = 'dep'; mobileMode = 'dep'; if (pageTimer) { clearInterval(pageTimer); pageTimer = null; } }
   if (vm === 'arr')    { mode = 'arr'; mobileMode = 'arr'; if (pageTimer) { clearInterval(pageTimer); pageTimer = null; } }
   if (vm === 'rotate') { mode = 'dep'; mobileMode = 'dep'; startPaging(); }

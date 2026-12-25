@@ -186,6 +186,7 @@ function menuSetScreenFilter(kind, val) {
   } catch (e) { return; }
   _menuSyncUrl();
   try { if (typeof currentPage !== 'undefined') currentPage = 0; } catch (e) {}
+  try { if (typeof _fidsBrainStep !== 'undefined') _fidsBrainStep = ''; } catch (e) {}
   try { if (typeof updateFilterCount === 'function') updateFilterCount(); } catch (e) {}
   try { if (typeof render === 'function') render(); } catch (e) {}
   _syncMenu();
