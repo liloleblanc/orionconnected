@@ -377,10 +377,18 @@ test('while the brain answers, the 30-second check of the screen line and the do
   assert.match(CORE, /\}, 10000\);/);
 });
 
-const BRAIN_VARS = 'var _fidsBrain = null, _fidsBrainLineWait = null, _fidsBrainLoading = false, FIDS_BRAIN_FLIGHTS_WAIT_MS = 300000, _fidsBrainFlightsAt = 0, _fidsBrainFlightsRef = null, _fidsBrainFlightsTimer = null;\n';
-const BRAIN_FNS = ['_fidsBrainOk', '_fidsBrainCode', '_fidsBrainConfig', '_fidsBrainLine', '_fidsBrainAtFirstPage', '_fidsBrainFlights', '_fidsBrainFlightsTry', '_fidsBrainStart'];
+const BRAIN_VARS = 'var _fidsBrain = null, _fidsBrainLineWait = null, _fidsBrainLoading = false, FIDS_BRAIN_FLIGHTS_WAIT_MS = 300000, FIDS_BRAIN_FLIGHTS_SPREAD_MS = 30000, _fidsBrainFlightsAt = 0, _fidsBrainFlightsFrom = 0, _fidsBrainFlightsRef = null, _fidsBrainFlightsTimer = null;\n';
+const BRAIN_FNS = ['_fidsBrainOk', '_fidsBrainCode', '_fidsBrainConfig', '_fidsBrainLine', '_fidsBrainListBoard', '_fidsBrainAtFirstPage', '_fidsBrainAfterLoad', '_fidsBrainFlights', '_fidsBrainFlightsTry', '_fidsBrainStart'];
 
-test('the board hooks each part to its existing reader', () => {
+test('the values the board tests use are those of the board', () => {
+  assert.match(CORE, /var FIDS_BRAIN_FLIGHTS_WAIT_MS = 5 \* 60 \* 1000;/);
+  assert.match(CORE, /var FIDS_BRAIN_FLIGHTS_SPREAD_MS = 30000;/);
+  assert.match(CORE, /var FIDS_SCREEN_FOLLOW_MS = 30000;/);
+  assert.match(CORE, /var FIDS_SCREEN_DESIGN_OFF_MS = 600000;/);
+  assert.match(CORE, /const LANG_DWELL_MS = 12000;/);
+});
+
+test('the board hooks each part to its existing reader', async () => {
   let opts = null;
   const calls = [];
   const box = {
@@ -394,13 +402,13 @@ test('the board hooks each part to its existing reader', () => {
     loadDryDock: (force) => calls.push(['dock', force]),
     _fidsScreenId: () => 'ABCD23',
     _fidsScreenFollow: (ask) => calls.push(['screens', ask]),
-    fetchLive: () => { calls.push(['flights']); return Promise.resolve(); },
+    fetchLive: () => { calls.push(['flights', box.window._fidsBrainLoad]); box.window._fidsBrainLoad = false; return Promise.resolve(); },
     setTimeout: (fn, ms) => { calls.push(['wait', ms]); return 1; },
     screenType: 'gate', autoRefreshTimer: 7,
     Date, Promise
   };
   vm.createContext(box);
-  vm.runInContext(BRAIN_VARS + BRAIN_FNS.map((n) => lift(CORE, n)).join('\n') + '\nthis.start = _fidsBrainStart; this.ok = _fidsBrainOk;', box);
+  vm.runInContext(BRAIN_VARS + BRAIN_FNS.map((n) => lift(CORE, n)).join('\n') + '\nthis.start = _fidsBrainStart; this.ok = _fidsBrainOk;\nMath.random = function () { return 0; };', box);
   box.start();
   assert.ok(opts, 'started');
   assert.equal(opts.base, 'https://proxy.test');
@@ -415,83 +423,226 @@ test('the board hooks each part to its existing reader', () => {
   opts.onChange.screens({ why: 'change' });
   assert.deepEqual(calls, [['config', 'YQM', 'brain'], ['dock', true], ['screens', 'brain']]);
   calls.length = 0;
-  // flights, on a gate: only once the first list is in, then at once
+  // flights, on a gate: only once the first list is in, then with no wait
+  // for a page, as a load the brain asked for (the 5-minute refresh keeps
+  // its own time)
   box.window._initialFetchDone = false;
   opts.onChange.flights({ why: 'change' });
   assert.deepEqual(calls, []);
   box.window._initialFetchDone = true;
   opts.onChange.flights({ why: 'change' });
-  assert.deepEqual(calls, [['flights']]);
-  // a board younger than 30 seconds waits for its first look at its line
+  assert.deepEqual(calls, [['flights', true]]);
+  await flush();
+  // the screens of one airport do not load in the same second: a wait drawn
+  // at random, up to 30 seconds, comes first
+  calls.length = 0;
+  vm.runInContext('Math.random = function () { return 0.5; };', box);
+  opts.onChange.flights({ why: 'change' });
+  assert.deepEqual(calls, [['wait', 15000]]);
+  // a board younger than 30 seconds waits for its first look at its line,
+  // whatever moved the version: the catch-up and a change alike, one wait
+  vm.runInContext('_fidsBrainFlightsAt = 0; _fidsBrainFlightsTimer = null;', box);
   calls.length = 0;
   box.FIDS_BRAIN_PAGE_AT = Date.now() - 10000;
   opts.onChange.screens({ why: 'gain' });
+  opts.onChange.screens({ why: 'change' });
   assert.equal(calls.length, 1);
   assert.equal(calls[0][0], 'wait');
   assert.ok(calls[0][1] > 19000 && calls[0][1] <= 20000);
+  vm.runInContext('_fidsBrainLineWait = null;', box);
+  calls.length = 0;
+  opts.onChange.screens({ why: 'change' });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0][0], 'wait', 'a change at 10 seconds waits too (the second move of one write)');
 });
 
-test('a list board loads a new list when the first page of its departures is on screen, so its pages are never cut short', async () => {
+// A list board as the page runs it: its paging clock every 12 seconds
+// (tick_carousel and advancePage, lifted as they are), a render that keeps
+// what it drew as the board does (window._fidsShownPage, _fidsShownDir), and
+// a flight load that takes 3 seconds and puts the board back on the first
+// page of its departures, as fetchLive does.
+function listBoard(o) {
+  const drawn = [];
   const loads = [];
-  const timers = [];
+  let timers = [];
   const box = {
     window: { _initialFetchDone: true }, LIVE_MODE: true,
-    fetchLive: () => { loads.push(box.Date.now()); box.autoRefreshTimer += 1; return Promise.resolve(); },
-    setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length; },
-    screenType: 'main', viewMode: 'rotate', mode: 'arr', currentPage: 1, _slideIdx: 0, langs: ['en', 'fr'],
-    data: { dep: [1, 2], arr: [3] }, _fidsPhoneList: () => false, autoRefreshTimer: 1,
-    Date: { now: () => box.t }, t: 1000000, Promise
+    screenType: 'main', viewMode: o.viewMode || 'rotate', mode: 'dep', mobileMode: 'dep', currentPage: 0,
+    langs: o.langs || ['en'], lang: 'en', langPhase: 'primary', tempUnit: 'C',
+    data: o.data || { dep: [1, 2], arr: [3, 4] }, pages: o.pages, t: 1000000, autoRefreshTimer: 1,
+    document: { getElementById: () => ({ value: 'YHZ' }) },
+    getPageCount: (k) => box.pages[k],
+    _fidsPhoneList: () => !!o.phone,
+    boardTempUnitFor: () => 'C',
+    _shownLangChanged: () => {},
+    render() {
+      if (box.viewMode === 'dep') box.mode = 'dep';
+      if (box.viewMode === 'arr') box.mode = 'arr';
+      box.window._fidsShownDir = box.mode;
+      if (box.currentPage >= box.pages[box.mode]) box.currentPage = 0;
+      box.window._fidsShownPage = box.currentPage;
+      drawn.push([box.t, box.mode + box.currentPage + (box.langs.length > 1 ? ':' + box.lang : '')]);
+    },
+    fetchLive() {
+      loads.push({ t: box.t - start, brain: box.window._fidsBrainLoad === true });
+      box.window._fidsBrainLoad = false;
+      return new Promise((res) => box.setTimeout(() => {
+        if (!o.fails) { box.currentPage = 0; box.mode = 'dep'; box.render(); }
+        res();
+      }, 3000));
+    },
+    setTimeout: (fn, ms) => { timers.push({ at: box.t + ms, fn }); return timers.length; },
+    Date: { now: () => box.t }, Promise
   };
+  const start = box.t;
   vm.createContext(box);
-  vm.runInContext(BRAIN_VARS + ['_fidsBrainAtFirstPage', '_fidsBrainFlights', '_fidsBrainFlightsTry'].map((n) => lift(CORE, n)).join('\n') + '\nthis.flights = _fidsBrainFlights;', box);
-  const second = async () => { box.t += 1000; const x = timers.shift(); assert.ok(x, 'a timer waits'); assert.equal(x.ms, 1000); x.fn(); await flush(); };
-  box.flights();
-  assert.deepEqual(loads, [], 'the arrivals are on screen: it waits');
-  box.flights();
-  assert.equal(timers.length, 1, 'one wait, however many changes');
-  await second();
-  box.mode = 'dep'; box.currentPage = 0; box._slideIdx = 0;
-  await second();
-  assert.deepEqual(loads, [], 'the turn is over but its last page is still on screen');
-  box._slideIdx = 1;
-  await second();
-  assert.equal(loads.length, 1, 'the first page of the departures, in its first language: loaded');
-  assert.equal(timers.length, 0);
-  // the 5-minute refresh loads it first: the wait ends with no load of its own
-  box.mode = 'arr';
-  box.flights();
-  box.autoRefreshTimer += 1;
-  await second();
-  assert.equal(loads.length, 1);
-  assert.equal(timers.length, 0);
-  // and a board whose pages never come round stops waiting after 5 minutes
-  box.flights();
-  for (let i = 0; i < 300; i++) await second();
-  assert.equal(timers.length, 1);
-  await second();
-  assert.equal(timers.length, 0);
-  assert.equal(loads.length, 1);
-  // one page, one language: at once
-  Object.assign(box, { mode: 'dep', currentPage: 0, _slideIdx: 0, langs: ['en'] });
-  box.flights();
-  assert.equal(loads.length, 2);
-  await flush();
-  // a board fixed on its arrivals pages within them: its first page
-  Object.assign(box, { viewMode: 'arr', mode: 'dep', currentPage: 2, langs: ['en', 'fr'], _slideIdx: 1 });
-  box.flights();
-  assert.equal(loads.length, 2);
-  box.currentPage = 0;
-  await second();
-  assert.equal(loads.length, 3);
-  await flush();
-  // a phone list and a gate: at once
-  Object.assign(box, { viewMode: 'rotate', mode: 'arr', currentPage: 1, _fidsPhoneList: () => true });
-  box.flights();
-  assert.equal(loads.length, 4);
-  await flush();
-  Object.assign(box, { screenType: 'gate', _fidsPhoneList: () => false });
-  box.flights();
-  assert.equal(loads.length, 5);
+  vm.runInContext(BRAIN_VARS + 'var _slideIdx = 0;\n' + ['tick_carousel', 'advancePage', '_fidsBrainCode', '_fidsBrainListBoard', '_fidsBrainAtFirstPage', '_fidsBrainAfterLoad', '_fidsBrainFlights', '_fidsBrainFlightsTry'].map((n) => lift(CORE, n)).join('\n')
+    + '\nthis.flights = _fidsBrainFlights; this.tick = tick_carousel;\nMath.random = function () { return ' + (o.random || 0) + '; };', box);
+  return {
+    box, drawn, loads, start,
+    waiting: () => timers.length,
+    flights: () => box.flights(),
+    // to `s` seconds after the start: the clock moves a second at a time,
+    // the paging clock turns every 12, and the timers that fall due run
+    async to(s) {
+      while (box.t - start < s * 1000) {
+        box.t += 1000;
+        if ((box.t - start) % 12000 === 0) box.tick();
+        for (;;) {
+          const due = timers.filter((x) => x.at <= box.t).sort((a, b) => a.at - b.at)[0];
+          if (!due) break;
+          timers = timers.filter((x) => x !== due);
+          due.fn();
+          await flush();
+        }
+        await flush();
+      }
+    },
+    // what was on screen and for how long, in seconds (a page drawn again is still on screen)
+    turns() {
+      const out = [];
+      for (const [t, what] of drawn) {
+        const last = out[out.length - 1];
+        if (last && last.what === what) continue;
+        if (last) last.s = (t - last.t) / 1000;
+        out.push({ what, t });
+      }
+      out.pop();
+      return out.map((x) => x.what + ' ' + x.s);
+    }
+  };
+}
+
+test('one language, departures then arrivals: a new list waits for the first page of the departures, and no page is cut short or shown twice', async () => {
+  const b = listBoard({ pages: { dep: 1, arr: 1 } });
+  await b.to(25);                 // dep0 drawn at 12, arr0 at 24: the clock already says dep0 is next
+  assert.equal(b.box.window._fidsShownDir, 'arr');
+  assert.equal(b.box.mode, 'dep', 'the page the clock draws next is not the page on screen');
+  b.flights();
+  await b.to(35);
+  assert.deepEqual(b.loads, [], 'the last page of the turn is on screen: it waits');
+  await b.to(90);
+  assert.deepEqual(b.loads, [{ t: 36000, brain: true }], 'loaded once the first page of the departures was drawn, at 36');
+  assert.equal(b.waiting(), 0);
+  assert.deepEqual(b.turns(), ['dep0 12', 'arr0 12', 'dep0 12', 'arr0 12', 'dep0 12', 'arr0 12']);
+});
+
+test('one language, a board fixed on its departures: the load comes on its first page and the turn goes on from there', async () => {
+  const b = listBoard({ viewMode: 'dep', pages: { dep: 3, arr: 1 } });
+  await b.to(25);                 // p0 at 12, p1 at 24
+  b.flights();
+  await b.to(100);
+  assert.deepEqual(b.loads.map((x) => x.t), [48000], 'p2 at 36, p0 at 48: then');
+  assert.deepEqual(b.turns(), ['dep0 12', 'dep1 12', 'dep2 12', 'dep0 12', 'dep1 12', 'dep2 12', 'dep0 12']);
+  // a load that fails changes no page: the next page stays the next one
+  const f = listBoard({ viewMode: 'dep', pages: { dep: 2, arr: 1 }, fails: true });
+  await f.to(25);
+  f.flights();
+  await f.to(90);
+  assert.equal(f.loads.length, 1);
+  assert.deepEqual(f.turns(), ['dep0 12', 'dep1 12', 'dep0 12', 'dep1 12', 'dep0 12', 'dep1 12']);
+});
+
+test('two languages: the load comes while the first page of the departures has a slide still to show', async () => {
+  const b = listBoard({ langs: ['en', 'fr'], pages: { dep: 1, arr: 1 } });
+  await b.to(25);                 // dep0 en at 12, dep0 fr at 24
+  b.flights();
+  await b.to(110);
+  assert.deepEqual(b.loads.map((x) => x.t), [60000], 'arrivals at 36 and 48, dep0 en at 60: then');
+  assert.deepEqual(b.turns(), ['dep0:en 12', 'dep0:fr 12', 'arr0:en 12', 'arr0:fr 12', 'dep0:en 12', 'dep0:fr 12', 'arr0:en 12', 'arr0:fr 12']);
+});
+
+test('a board with no departures is not flipped to an empty page by the brain: the 5-minute refresh does it as before', async () => {
+  const b = listBoard({ data: { dep: [], arr: [1, 2] }, pages: { dep: 1, arr: 2 } });
+  await b.to(25);
+  b.flights();
+  await b.to(200);
+  assert.deepEqual(b.loads, []);
+  b.box.autoRefreshTimer += 1;    // the 5-minute refresh loaded it
+  await b.to(202);
+  assert.equal(b.waiting(), 0, 'the wait is over, with no load of its own');
+  // and with no refresh, it stops waiting after 5 minutes
+  const c = listBoard({ data: { dep: [], arr: [1, 2] }, pages: { dep: 1, arr: 2 } });
+  c.flights();
+  await c.to(299);
+  assert.equal(c.waiting(), 1);
+  await c.to(302);
+  assert.equal(c.waiting(), 0);
+  assert.deepEqual(c.loads, []);
+});
+
+test('a phone list loads with no wait for a page, after the wait drawn at random', async () => {
+  const b = listBoard({ phone: true, pages: { dep: 3, arr: 3 }, random: 0.5 });
+  await b.to(25);
+  b.flights();
+  await b.to(39);
+  assert.deepEqual(b.loads, []);
+  await b.to(41);
+  assert.deepEqual(b.loads, [{ t: 40000, brain: true }], '15 seconds after the change');
+});
+
+test('the board keeps what it draws, and a load the brain asked for leaves the 5-minute refresh at its own time', () => {
+  const render = lift(CORE, 'render');
+  assert.match(render, /if \(currentPage >= totalPages\) currentPage = 0;\n\s*window\._fidsShownPage = currentPage;/);
+  assert.match(render, /window\._fidsShownPage = 0;\n\s*if \(!allFiltered\.length\) return;/);
+  assert.match(render, /window\._fidsShownDir = mode;/);
+  const live = lift(CORE, 'fetchLive');
+  const flag = live.indexOf('_brainLoad = window._fidsBrainLoad === true; window._fidsBrainLoad = false;');
+  assert.ok(flag > 0 && flag < live.indexOf('await '), 'taken as the load starts, before anything waits');
+  assert.match(live, /if \(!_brainLoad \|\| !autoRefreshTimer\) \{\s*if \(autoRefreshTimer\) clearInterval\(autoRefreshTimer\);\s*autoRefreshTimer = setInterval\(fetchLive, 5 \* 60 \* 1000\);\s*\}/);
+  const tryFn = lift(CORE, '_fidsBrainFlightsTry');
+  assert.ok(tryFn.indexOf('window._fidsBrainLoad = true') < tryFn.indexOf('fetchLive()'), 'set just before the call');
+});
+
+test('a TV the Studio player sent back reads its line once its ten minutes are over', () => {
+  const now = 5000000;
+  const run = (note, id) => {
+    const timers = [];
+    const follows = [];
+    const box = {
+      FIDS_SCREEN_DESIGN_OFF_MS: 600000,
+      _fidsScreenId: () => (id === undefined ? 'GATE44' : id),
+      _fidsScreenFollow: (ask) => follows.push(ask),
+      localStorage: { getItem: (k) => (k === 'oc_screen_design_off' && note ? JSON.stringify(note) : null) },
+      setTimeout: (fn, ms) => { timers.push({ fn, ms }); return 1; },
+      Date: { now: () => now }, JSON, Number
+    };
+    vm.createContext(box);
+    vm.runInContext(lift(CORE, '_fidsScreenDesignOffEnd') + '\n_fidsScreenDesignOffEnd();', box);
+    return { timers, follows };
+  };
+  const one = run({ id: 'GATE44', design: 'gate-look', at: now - 60000 });
+  assert.equal(one.timers.length, 1);
+  assert.equal(one.timers[0].ms, 9 * 60000 + 1000, 'a second past the ten minutes');
+  one.timers[0].fn();
+  assert.deepEqual(one.follows, ['brain'], 'read even while the brain answers');
+  assert.equal(run({ id: 'OTHER2', design: 'x', at: now - 60000 }).timers.length, 0, 'another screen');
+  assert.equal(run({ id: 'GATE44', design: 'x', at: now - 11 * 60000 }).timers.length, 0, 'over already: the catch-up reads it');
+  assert.equal(run({ id: 'GATE44', design: 'x', at: now + 60000 }).timers.length, 0, 'a time to come is no note');
+  assert.equal(run(null).timers.length, 0);
+  assert.equal(run({ id: 'GATE44', design: 'x', at: now }, '').timers.length, 0, 'no screen');
+  // it runs as the board starts, beside the 30-second check
+  assert.match(CORE, /if \(typeof window !== 'undefined' && _fidsScreenId\(\)\) \{\n\s*_fidsScreenDesignOffEnd\(\);\n\s*setInterval\(_fidsScreenFollow, FIDS_SCREEN_FOLLOW_MS\);/);
 });
 
 test('the board starts no brain in a Studio preview, nor without the asker', () => {
@@ -504,7 +655,7 @@ test('the board starts no brain in a Studio preview, nor without the asker', () 
 });
 
 test('every new comment of the board is free of apostrophes (the quote counters of other tests)', () => {
-  for (const n of ['refreshAirportConfig', '_fidsScreenFollow'].concat(BRAIN_FNS)) {
+  for (const n of ['refreshAirportConfig', '_fidsScreenFollow', '_fidsScreenDesignOffEnd'].concat(BRAIN_FNS)) {
     const comments = lift(CORE, n).split('\n').filter((l) => /^\s*\/\//.test(l)).join('\n');
     assert.doesNotMatch(comments, /'/, n);
   }

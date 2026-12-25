@@ -52,7 +52,7 @@
   // exported by fids-proxy.js). A Durable Object for each airport the boards
   // serve, keyed by its IATA code, that keeps the versions the screens ask
   // for at GET /brain/<IATA>. It reads only the stores the screens are
-  // served from, and its alarm runs only while screens ask (ten minutes
+  // served from, and its alarm runs only while screens ask (three minutes
   // after the last ask it stops).
   // THE MIGRATION IS ONE WAY. Its tag is applied once, and only by wrangler
   // deploy: wrangler versions upload refuses a version that carries a new

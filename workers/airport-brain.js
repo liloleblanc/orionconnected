@@ -21,12 +21,17 @@
 // WHAT IT NEVER DOES. It reads only the stores the screens are served from.
 // It never asks an airport, a provider or a paid lookup for anything, and it
 // never runs feedGuard: a flight list it sees is one a screen already caused
-// to be fetched. So it adds no upstream load and spends no credits.
+// to be fetched. So it adds no upstream load and spends no credits. The
+// loads it starts at the screens are served from the same shared copy; an
+// airport whose lists are asked on every request (FEED_FAST) is not watched
+// (brainFlightKeys in fids-proxy.js).
 //
 // IT IS AWAKE ONLY WHILE IT IS ASKED. Every ask notes the time. An alarm
 // reads the stores again every 30 seconds, and stops setting itself once
-// nothing has asked for ten minutes. A poke to a brain nobody asks is
-// dropped without a write. The cron (scheduled) has no part in any of it.
+// nothing has asked for three minutes (a screen asks every 15 seconds; one
+// that comes back finds the reads old and has them done again at once). A
+// poke to a brain nobody asks is dropped without a write. The cron
+// (scheduled) has no part in any of it.
 //
 // A plain class, not one extending DurableObject from "cloudflare:workers":
 // the worker module is also loaded by node for the tests and by the board
@@ -35,7 +40,7 @@
 
 export const BRAIN_PARTS = Object.freeze(["config", "dock", "screens", "flights"]);
 export const BRAIN_TICK_MS = 30000;          // the alarm, while asked
-export const BRAIN_IDLE_MS = 10 * 60000;     // no ask for this long: the alarm stops
+export const BRAIN_IDLE_MS = 3 * 60000;      // no ask for this long: the alarm stops
 export const BRAIN_ASK_NOTE_MS = 60000;      // the time of the last ask is written at most this often
 export const BRAIN_STALE_MS = 2 * BRAIN_TICK_MS;  // an ask finds older reads: read again first
 // The fingerprint of a part the brain does not watch at this airport (the

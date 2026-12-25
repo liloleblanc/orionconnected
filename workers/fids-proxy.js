@@ -15947,14 +15947,19 @@ function brainServedAirports() {
 __name(brainServedAirports, "brainServedAirports");
 
 // The shared copies the lists of an airport are served from, as the boards
-// ask them (feed-router.js): Moncton through /yqm/flights (slot cyqm), the
-// airports with their own route through serveGuardedList (list), Halifax and
-// the registry through the window route (win). Miami's boards read /miafids
-// first, and Tampa is read by the browser itself: no copy there to watch.
+// ask them (feed-router.js): the airports with their own route through
+// serveGuardedList (list), Halifax and the registry through the window route
+// (win). A load a screen makes when the copy moves is served from that copy
+// while it is fresh (feedGuard), as any other load is. Not watched: Miami
+// (its boards read /miafids first), Tampa (read by the browser itself), and
+// a fast path (FEED_FAST, Moncton), which asks the airport on every request:
+// there every screen of the airport would ask cyqm.ca within the same
+// seconds, a site that blocks by address and refuses about a third of the
+// asks at random. Its boards keep their own refresh, exactly as before,
+// until a load the brain starts can be served from the copy.
 function brainFlightKeys(code) {
   const c = String(code || "").toUpperCase();
-  if (c === "MIA" || c === "TPA") return [];
-  if (c === "YQM") return ["fg:v1:YQM:cyqm:departures", "fg:v1:YQM:cyqm:arrivals"];
+  if (c === "MIA" || c === "TPA" || FEED_FAST[c]) return [];
   if (Object.prototype.hasOwnProperty.call(FEED_OWN_ROUTES, c)) return [`fg:v1:${c}:list:dep`, `fg:v1:${c}:list:arr`];
   if (c === "YHZ" || Object.prototype.hasOwnProperty.call(AUTHORITY_HANDLERS, c.toLowerCase())) return [`fg:v1:${c}:win:dep`, `fg:v1:${c}:win:arr`];
   return [];
@@ -16007,8 +16012,6 @@ async function brainRead(env, ap, now) {
         const d = await live.get(k, { type: "json", cacheTtl: BRAIN_KV_TTL });
         return d && typeof d === "object" && "p" in d ? [d.h || "at" + d.at, d.n || 0, d.pt ? 1 : 0] : null;
       }));
-      // Moncton arrivals carry the notes of the live moves (yqmWithLive)
-      if (LIVE_MOVE_AIRPORTS[ap]) seen.push(brainHash((await live.get(`${LIVE_KEY}${ap}:arr`, opt)) || ""));
       out.flights = brainHash(JSON.stringify(seen));
     })().catch(() => {}));
   }

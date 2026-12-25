@@ -8,8 +8,8 @@
 // readers, the route GET /brain/<IATA> and the pokes of the write handlers.
 //
 //   - versions move only on a real change, or a poke while someone asks
-//   - the alarm runs every 30 s while asked and stops ten minutes after the
-//     last ask; a poke to a brain nobody asks writes nothing
+//   - the alarm runs every 30 s while asked and stops three minutes after
+//     the last ask; a poke to a brain nobody asks writes nothing
 //   - the readers read the stores only: no feed, no paid lookup, no fetch
 //   - the route: validation, the 5-second hold, the failure answer
 //   - the binding and the migration are in the proxy config
@@ -104,7 +104,7 @@ test('an ask inside 60 s of the last read answers from memory, and the time of t
   assert.equal(w.c.puts, puts + 1, 'the minute passed: the time of the ask is kept once');
 });
 
-test('the alarm reads again every 30 s while asked, and stops ten minutes after the last ask', async () => {
+test('the alarm reads again every 30 s while asked, and stops three minutes after the last ask', async () => {
   const w = await brain({ config: 'c1', dock: 'd1', screens: 's1', flights: 'f1' });
   await ask(w);
   let ticks = 0;
@@ -114,8 +114,10 @@ test('the alarm reads again every 30 s while asked, and stops ten minutes after 
     ticks++;
   }
   assert.equal(w.c.alarm, null, 'the alarm is not set again');
-  // 10 minutes of 30-second ticks, then the one that finds it idle
-  assert.ok(ticks >= 20 && ticks <= 22, 'ticks: ' + ticks);
+  // 3 minutes of 30-second ticks, then the one that finds it idle
+  assert.ok(ticks >= 6 && ticks <= 8, 'ticks: ' + ticks);
+  const { BRAIN_IDLE_MS } = await import(brainPath);
+  assert.equal(BRAIN_IDLE_MS, 3 * MIN, 'a screen asks every 15 s: three minutes of silence is nobody there');
   assert.equal(w.reads.n, 1 + ticks - 1, 'every tick but the last read the stores');
   // a new ask wakes it again
   w.move(5 * MIN);
@@ -134,8 +136,8 @@ test('a brain woken from storage keeps its versions and the time of the last ask
   assert.equal(w2.c.alarm, w2.at() + 30000, 'still asked: the alarm goes on');
   const b = await ask(w2);
   assert.deepEqual(b.v, a.v);
-  // and ten minutes on from that ask, asleep
-  w2.move(10 * MIN + 1000);
+  // and three minutes on from that ask, asleep
+  w2.move(3 * MIN + 1000);
   await w2.fireAlarm();
   assert.equal(w2.c.alarm, null);
 });
@@ -230,54 +232,61 @@ test('the readers fingerprint the four parts from the stores only, and never fet
   const mod = await import(workerPath);
   const now = Date.now();
   const users = kv({
-    'airport:YQM': JSON.stringify({ font: 'a', updatedAt: 1 }),
+    'airport:YHZ': JSON.stringify({ font: 'a', updatedAt: 1 }),
     'dry-dock': JSON.stringify({ v: 1, docked: ['SYD'] }),
     'screens': JSON.stringify({ v: 1, screens: {
-      AAAA22: { airport: 'YQM', board: 'gids', gate: '1' },
-      BBBB22: { airport: 'YHZ', board: 'fids' } } }),
+      AAAA22: { airport: 'YHZ', board: 'gids', gate: '1' },
+      BBBB22: { airport: 'YQM', board: 'fids' } } }),
     'feed-health': JSON.stringify({ v: 1, feeds: {} })
   });
   const doc = (h) => JSON.stringify({ v: 1, at: now, h, n: 3, p: '[]' });
-  const live = kv({ 'fg:v1:YQM:cyqm:departures': doc('a'), 'fg:v1:YQM:cyqm:arrivals': doc('b') });
+  const live = kv({ 'fg:v1:YHZ:win:dep': doc('a'), 'fg:v1:YHZ:win:arr': doc('b') });
   const f = noFetch();
   try {
     const env = { FIDS_USERS: users, FIDS_LIVE_FLIGHTS: live };
-    const one = await mod.brainRead(env, 'YQM', now);
+    const one = await mod.brainRead(env, 'YHZ', now);
     for (const p of ['config', 'dock', 'screens', 'flights']) assert.equal(typeof one[p], 'string', p);
-    assert.deepEqual(await mod.brainRead(env, 'YQM', now), one, 'the same stores, the same fingerprints');
+    assert.deepEqual(await mod.brainRead(env, 'YHZ', now), one, 'the same stores, the same fingerprints');
     // another airport's screen line changes nothing here
     const s = JSON.parse(users.m.get('screens'));
     s.screens.BBBB22.gate = '9';
     users.m.set('screens', JSON.stringify(s));
-    assert.equal((await mod.brainRead(env, 'YQM', now)).screens, one.screens);
+    assert.equal((await mod.brainRead(env, 'YHZ', now)).screens, one.screens);
     s.screens.AAAA22.gate = '2';
     users.m.set('screens', JSON.stringify(s));
-    assert.notEqual((await mod.brainRead(env, 'YQM', now)).screens, one.screens, 'its own line does');
+    assert.notEqual((await mod.brainRead(env, 'YHZ', now)).screens, one.screens, 'its own line does');
     // a new shared copy of the arrivals moves the flights; its time alone does not
-    live.m.set('fg:v1:YQM:cyqm:arrivals', JSON.stringify({ v: 1, at: now + 5000, h: 'b', n: 3, p: '[]' }));
-    assert.equal((await mod.brainRead(env, 'YQM', now)).flights, one.flights, 'rewritten, same list');
-    live.m.set('fg:v1:YQM:cyqm:arrivals', doc('c'));
-    assert.notEqual((await mod.brainRead(env, 'YQM', now)).flights, one.flights);
-    // and the notes of the live moves of Moncton
-    const before = (await mod.brainRead(env, 'YQM', now)).flights;
-    live.m.set('live:v1:YQM:arr', JSON.stringify({ v: 1, rows: { x: { fl: 'PD2293' } } }));
-    assert.notEqual((await mod.brainRead(env, 'YQM', now)).flights, before);
+    live.m.set('fg:v1:YHZ:win:arr', JSON.stringify({ v: 1, at: now + 5000, h: 'b', n: 3, p: '[]' }));
+    assert.equal((await mod.brainRead(env, 'YHZ', now)).flights, one.flights, 'rewritten, same list');
+    live.m.set('fg:v1:YHZ:win:arr', doc('c'));
+    assert.notEqual((await mod.brainRead(env, 'YHZ', now)).flights, one.flights);
     // an airport docked by its feed health moves the dock
     users.m.set('feed-health', JSON.stringify({ v: 1, feeds: { YHZ: { state: 'blocked', since: now - 2 * 3600000 } } }));
-    assert.notEqual((await mod.brainRead(env, 'YQM', now)).dock, one.dock);
+    assert.notEqual((await mod.brainRead(env, 'YHZ', now)).dock, one.dock);
     // a record that does not read is left out, never a guess
     users.m.set('screens', '{not json');
-    assert.equal('screens' in (await mod.brainRead(env, 'YQM', now)), false);
+    assert.equal('screens' in (await mod.brainRead(env, 'YHZ', now)), false);
     // only these keys were ever read
     const read = new Set([...users.asked, ...live.asked]);
-    assert.deepEqual([...read].sort(), ['airport:YQM', 'dry-dock', 'feed-health', 'fg:v1:YQM:cyqm:arrivals', 'fg:v1:YQM:cyqm:departures', 'live:v1:YQM:arr', 'screens']);
+    assert.deepEqual([...read].sort(), ['airport:YHZ', 'dry-dock', 'feed-health', 'fg:v1:YHZ:win:arr', 'fg:v1:YHZ:win:dep', 'screens']);
+    // Moncton: its config, dock and screens, and no flight copy or live note
+    users.asked.length = 0; live.asked.length = 0;
+    const { BRAIN_UNWATCHED } = await import(brainPath);
+    const yqm = await mod.brainRead(env, 'YQM', now);
+    assert.equal(yqm.flights, BRAIN_UNWATCHED);
+    assert.deepEqual(live.asked, [], 'nothing of the flights store is read for a fast path');
     assert.deepEqual(f.calls, [], 'no request left the worker');
   } finally { f.restore(); }
 });
 
 test('flights are watched through the shared copy the boards read, and not where there is none', async () => {
   const mod = await import(workerPath);
-  assert.deepEqual(mod.brainFlightKeys('YQM'), ['fg:v1:YQM:cyqm:departures', 'fg:v1:YQM:cyqm:arrivals']);
+  // Moncton asks cyqm.ca on every request (FEED_FAST): a load every screen made
+  // when the copy moved would ask it from every screen within the same seconds
+  assert.deepEqual(mod.brainFlightKeys('YQM'), [], 'a fast path is not watched');
+  assert.deepEqual(mod.brainFlightKeys('yqm'), []);
+  assert.match(WORKER, /const FEED_FAST = \{ YQM: true \};/);
+  assert.match(WORKER, /if \(c === "MIA" \|\| c === "TPA" \|\| FEED_FAST\[c\]\) return \[\];/);
   assert.deepEqual(mod.brainFlightKeys('YHZ'), ['fg:v1:YHZ:win:dep', 'fg:v1:YHZ:win:arr']);
   for (const own of ['YYZ', 'YUL', 'YHU', 'YTZ', 'LGA', 'JFK', 'EWR', 'MCO']) {
     assert.deepEqual(mod.brainFlightKeys(own), [`fg:v1:${own}:list:dep`, `fg:v1:${own}:list:arr`], own);
