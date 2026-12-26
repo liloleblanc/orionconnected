@@ -288,7 +288,7 @@ test('(1) the airline\'s sentence for each kind: its minutes and the clock, in a
 test('(1) the gate works it out only in the idle layout: never under a sign or "Updated boarding time to follow"', () => {
   const uxg = fn('uxgGateHtml');
   // The printed boarding time goes in too: the close is never at or before it.
-  assert.match(uxg, /if \(!showBoarding && !showCountdown && !isFinalCallStatus && !isGateClosedStatus && !inbDelayed && !_door\.word\) \{\s*try \{ _gateClose = _gateCloseInfo\(currentFlight, airlineCode, _bt\.effDepForBoard, Date\.now\(\), iata, _bt\.boardTs\); \}/);
+  assert.match(uxg, /if \(!showBoarding && !showCountdown && !isFinalCallStatus && !isGateClosedStatus && !inbDelayed && !_door\.word\) \{\s*try \{ _gateClose = _gateCloseInfo\(currentFlight, airlineCode, _bt\.effDepForBoard, _doorNow, iata, _bt\.boardTs\); \}/);
   // ...and it is the very boarding time the card prints.
   assert.match(uxg, /var boardTs = _bt\.boardTs;\s*var bd = new Date\(boardTs\);/);
   // v24012 — and it goes to the centre cards, not to the rail.
