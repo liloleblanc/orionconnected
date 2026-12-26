@@ -63,9 +63,9 @@ keeps the copy equal to `fids-core.js`.
 
 Since v24292 the flight-data Worker stamps each row of the lists it shares
 (`statusStampPayload` in `workers/fids-proxy.js`, inside `feedGuard`): the
-registry's authority airports, Halifax and Orlando's own route. Moncton, Tampa,
-Miami's own route and the other airports' own `{list}` routes are not stamped
-yet. The boards (`fidsServedStatus` in `mapADB`), the phone app (`adbToCard`)
+registry's authority airports, Halifax and Orlando's own route (Moncton since
+v24294, the airports' own `{list}` routes and Miami since v24295, below). The
+boards (`fidsServedStatus` in `mapADB`), the phone app (`adbToCard`)
 and the Studio TV player print the stamp, read at the proxy's clock
 (`ocBrain.serverNow()` in `brain-ask.js`), and read it again on their own
 redraw (board 30 s, phone 15 s, Studio 20 s), so a status turns with no new
@@ -84,9 +84,25 @@ touchdown or takeoff the answer lacks maps the row differently, refuses the
 stamp and uses its own rules. The Moncton brain watches the folds of our own
 data on its two copies (a touchdown, a stand, a takeoff), not the copies
 themselves, and to see the takeoffs it reads the board site's takeoff notes:
-the one request a brain makes (`yqmBrainFoldMark`). Tampa, Miami's own route
-and the other airports' own `{list}` routes are still not stamped.
+the one request a brain makes (`yqmBrainFoldMark`).
 `tests/yqm-one-status.test.js` covers it.
+
+Since v24295 the airports' own `{list}` routes are stamped too, inside
+`feedGuard`: Montreal-Trudeau, Saint-Hubert, Billy Bishop, LaGuardia, JFK and
+Newark, and Toronto Pearson's code path (its feed refuses our reader today, so
+that path is tested from captures only). Each route hands its airport code to
+`feedGuard`, and `statusStampPayload` passes it to `ownRouteStampRows`. That
+builds each list as the page's `_adbFetchRaw` builds it (`OWN_ROUTE_VIEWS`:
+the same direction filter, the same operator pick on the Port Authority lists),
+reads each row with token-for-token copies of the page adapters, takes the
+margin over that list and puts the stamp on the raw row. The adapters pass
+`_st` on, and a row the page drops carries none. Miami is stamped where the
+board site answers `/miafids` (`worker-entry.js`, `miaStampList`), with one
+memo per direction keyed by Miami's text. The Worker reads the Eastern offset
+from its existing time-zone helper (`fidsEasternOffset` on `tzOffsetAt`), with
+no new Intl line. A page older than v24295 drops the stamp in its adapters and
+uses its own rules. Tampa is still not stamped. `tests/own-route-status.test.js`
+covers it.
 
 ## Known structural debt
 

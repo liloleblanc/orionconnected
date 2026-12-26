@@ -834,19 +834,28 @@ function yqmFoldTakeoffs(rows, notes) {
 // One endpoint returns BOTH directions (adi: "D"/"A"), with airside
 // (A/C/E/F concourses) and real baggage-claim numbers. Times are ISO local
 // (Eastern) strings with no offset.
+// v24295 - the Eastern offset (America/New_York) at the instant ref, as the
+// time zone data of the browser gives it ("-04:00" or "-05:00"); null when
+// it cannot be read. tpaTimeObj asks it at the wall clock read as UTC. The
+// worker answers the same question without a new Intl line (its own
+// fidsEasternOffset, from tzOffsetAt in workers/fids-proxy.js) when it
+// stamps the rows of the own lists (tests/own-route-status.test.js).
+function fidsEasternOffset(ref) {
+  try {
+    const p = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', timeZoneName: 'shortOffset' }).formatToParts(ref); // i18n-ok: code
+    const tz = (p.find((x) => x.type === 'timeZoneName') || {}).value || '';
+    const mm = tz.match(/GMT([+-])(\d{1,2})(?::?(\d{2}))?/);
+    if (mm) return `${mm[1]}${mm[2].padStart(2, '0')}:${(mm[3] || '00')}`;
+  } catch (e) {}
+  return null;
+}
 function tpaTimeObj(isoLocal) {
   const m = String(isoLocal || '').match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?/);
   if (!m) return null;
   const Y = m[1], Mo = m[2], Da = m[3], H = m[4], Mi = m[5], S = m[6] || '00';
   // The string is the Tampa wall clock; stamp the Eastern offset for that date.
   const ref = new Date(`${Y}-${Mo}-${Da}T${H}:${Mi}:${S}Z`);
-  let off = '-05:00';
-  try {
-    const p = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', timeZoneName: 'shortOffset' }).formatToParts(ref); // i18n-ok: code
-    const tz = (p.find((x) => x.type === 'timeZoneName') || {}).value || '';
-    const mm = tz.match(/GMT([+-])(\d{1,2})(?::?(\d{2}))?/);
-    if (mm) off = `${mm[1]}${mm[2].padStart(2, '0')}:${(mm[3] || '00')}`;
-  } catch (e) {}
+  const off = fidsEasternOffset(ref) || '-05:00';
   const local = `${Y}-${Mo}-${Da} ${H}:${Mi}:${S}${off}`;
   let utc = local;
   try { utc = new Date(`${Y}-${Mo}-${Da}T${H}:${Mi}:${S}${off}`).toISOString().slice(0, 19).replace('T', ' ') + '+00:00'; } catch (e) {}
@@ -1043,7 +1052,8 @@ function yyzToAdbFlight(f) {
     // lands or leaves (183 of 185 arrived rows on 2026-11-02, the other two
     // its slips), so an arrived or departed word far ahead of the row's own
     // time is not believed (adbStatus, _ADB_CLAIM_AHEAD_TIMED_MS).
-    _claimTimed: true
+    _claimTimed: true,
+    ...(f._st && typeof f._st === 'object' && !Array.isArray(f._st) ? { _st: f._st } : {})
   };
   // Via routing (intermediate stop) — reuse the generic "via <city>" label.
   if (viaR.length) {
@@ -1169,7 +1179,8 @@ function yulToAdbFlight(f, ev) {
     codeshareStatus: 'IsOperator', isCargo: false,
     ...(opEv ? { _opEv: opEv } : {}),
     departure: isDep ? homeSide : otherSide,
-    arrival: isDep ? otherSide : homeSide
+    arrival: isDep ? otherSide : homeSide,
+    ...(f._st && typeof f._st === 'object' && !Array.isArray(f._st) ? { _st: f._st } : {})
   };
 }
 
@@ -1237,7 +1248,8 @@ function yhuToAdbFlight(f) {
     status: yhuStatus(props.status || props.remarkDescription),
     codeshareStatus: 'IsOperator', isCargo: false,
     departure: isDep ? homeSide : otherSide,
-    arrival: isDep ? otherSide : homeSide
+    arrival: isDep ? otherSide : homeSide,
+    ...(f._st && typeof f._st === 'object' && !Array.isArray(f._st) ? { _st: f._st } : {})
   };
   if (stops.length > 1) {
     out._stops = stops.map(r => ({ iata: String((r && r.iata) || '').toUpperCase(), city: '' })).filter(x => x.iata);
@@ -1308,7 +1320,8 @@ function ytzToAdbFlight(f) {
     status: ytzStatus(f.status),
     codeshareStatus: 'IsOperator', isCargo: false,
     departure: isDep ? homeSide : otherSide,
-    arrival: isDep ? otherSide : homeSide
+    arrival: isDep ? otherSide : homeSide,
+    ...(f._st && typeof f._st === 'object' && !Array.isArray(f._st) ? { _st: f._st } : {})
   };
 }
 // v24071 — WHO FLIES A FLIGHT THAT A FEED LISTS UNDER SEVERAL NUMBERS. The
@@ -1424,7 +1437,8 @@ function panynjToAdbFlight(f, direction, ap) {
     status: panynjStatus(f.status, isDep),
     codeshareStatus: 'IsOperator', isCargo: false,
     departure: isDep ? homeSide : otherSide,
-    arrival: isDep ? otherSide : homeSide
+    arrival: isDep ? otherSide : homeSide,
+    ...(f._st && typeof f._st === 'object' && !Array.isArray(f._st) ? { _st: f._st } : {})
   };
 }
 
@@ -1552,6 +1566,7 @@ function miaToAdbFlight(f, direction) {
     codeshareStatus: 'IsOperator', isCargo: false,
     departure: isDep ? homeSide : otherSide,
     arrival: isDep ? otherSide : homeSide,
+    ...(f._st && typeof f._st === 'object' && !Array.isArray(f._st) ? { _st: f._st } : {})
   };
   // Miami's terminals are its concourse letters (D to J). NO is its word for
   // a flight in no public terminal: it is never a terminal to print (the
@@ -1786,6 +1801,15 @@ async function adbFetch(iata, direction) {
   return _feedSettle(iata, direction, out, err);
 }
 async function _adbFetchRaw(iata, direction) {
+  // v24295 - ONE STATUS AT THE OWN LISTS. The worker stamps the rows of the
+  // own routes below (Toronto, Montreal-Trudeau, Saint-Hubert, Billy Bishop,
+  // LaGuardia, JFK, Newark and Miami) with token-for-token copies of their
+  // adapters, and reads each list exactly as these branches build it, the
+  // filter, the operator pick and the direction word included
+  // (workers/fids-proxy.js OWN_ROUTE_VIEWS). A change to how a branch builds
+  // its list is a change there, in the same commit: the test of that is
+  // tests/own-route-status.test.js. Each adapter passes the stamp on (_st);
+  // the screens print it when it fits the row, else use their own rules.
   // ── MIA: Miami's own WebFIDS board via our worker ───────────────────
   // Same-origin (/miafids), so no CORS and no third-party dependency at
   // display time. The worker caches, so screens polling together cost MIA

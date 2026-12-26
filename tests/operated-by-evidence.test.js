@@ -102,7 +102,7 @@ function L(win, names) {
 
 // Montréal's adapter, as the board runs it.
 // fidsNeutralWord: the adapters' shared neutral word (v23968, gate-close-time.test.js).
-const ROUTER_FNS = ['fidsNeutralWord', 'yulStatus', 'yulAirlineIata', 'tpaTimeObj', 'yulGroupKey', 'yulOperatorEvidence', 'yulToAdbFlight',
+const ROUTER_FNS = ['fidsNeutralWord', 'yulStatus', 'yulAirlineIata', 'fidsEasternOffset', 'tpaTimeObj', 'yulGroupKey', 'yulOperatorEvidence', 'yulToAdbFlight',
   'yqmMonctonOffsetMin', 'yqmTimeObj', 'yqmClockToMin', 'yqmStatus', 'yqmToAdbFlight'];
 function router() {
   const src = [lineIn(ROUTER, 'YUL_OPERATOR_CODES'), ...ROUTER_FNS.map((n) => fnIn(ROUTER, n)),
