@@ -85,10 +85,14 @@ const WHAT_IF_CARDS = ['air-canada-dc9-2017', 'air-canada-747-305-2017', KEY];
 // 1980 DC-9 and before the Dream livery 747, the nearest place ahead of the Canadian 737 where no
 // two 737s meet: the pools are twenty-two and nineteen, still no widebody pair in either, and fin
 // 305 comes 8, 7 and 7 apart and 7, 6 and 6.
+// 2026-12-26 — an Airbus A320 in the 1987 livery, from the archive (tests/heritage-a320-87-card.test.js),
+// joined it between the 1993 DC-9 and the A350-1000, with no card moved: the pools are twenty-three
+// and twenty, still no widebody pair in either, fin 305 comes 8, 8 and 7 apart and 7, 7 and 6, the
+// two 727s are still six apart and the Canadian 737 still five and four cards from the DC-10.
 const AIR_CANADA_SET = [
   'air-atlantic', 'air-canada-747-305-80', 'air-nova-timetable-1987', 'air-canada', 'air-canada-767', 'air-canada-dc8', 'canadian-airlines',
   'air-canada-caps', 'canadian-pacific-737', 'air-canada-747-305-2017', 'air-nova', 'canadian-airlines-737', 'air-canada-l1011-87',
-  'air-canada-dc9-93', 'air-canada-a350-1000', 'air-canada-727-80', 'air-canada-747-305-93', 'air-canada-dc8-80', 'air-canada-767-87',
+  'air-canada-dc9-93', 'air-canada-a320-87', 'air-canada-a350-1000', 'air-canada-727-80', 'air-canada-747-305-93', 'air-canada-dc8-80', 'air-canada-767-87',
   'air-canada-dc9-2017', 'air-canada-l1011-93', 'air-canada-727-87'
 ];
 

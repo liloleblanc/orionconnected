@@ -25,6 +25,10 @@
 // card and Air Nova, after the 1980 DC-9: the Atlantic pool is twenty-two
 // cards, this card eight from Air Nova, fin 305 8, 7 and 7 apart. Where this
 // card could go is asked of the deck as it was before that card (LATER).
+// 2026-12-26 — then the 1987 A320 (tests/heritage-a320-87-card.test.js) came
+// in between the 1993 DC-9 and the A350-1000: the Atlantic pool is
+// twenty-three cards, this card still eight from Air Nova, fin 305 8, 8 and 7
+// apart. It is in LATER too.
 //
 // tests/heritage-dream-card.test.js holds the set card for card (this card is
 // in its frozen list); this file holds this card.
@@ -227,13 +231,14 @@ test('every other card is drawn as it was: the sky, its clip and its aeroplane, 
   const b = board();
   b.at('YHZ', AC_ROWS[0]);
   let sky = 0, poster = 0;
-  for (let i = 0; i < 22; i++) {
+  for (let i = 0; i < 23; i++) {
     const html = b.draw();
     if (html.includes('class="hcard-poster"')) { poster++; assert.doesNotMatch(html, /hcard-sky/); }
     else { sky++; assert.match(html, /^<div class="hcard-wrap(?: hcard-credited)?"><div class="hcard-sky" aria-hidden="true" style="--g8-pace:1"><video class="hcard-skyclip" /, 'the sky first, as it always was'); assert.match(html, /<img class="hcard-plane" src="[^"]+" alt=""/, 'and its aeroplane'); }
   }
   // 2026-11-29 — two poster cards since the Canadian Pacific 737 came in: this one and that one
-  assert.deepEqual([poster, sky], [2, 20], 'one turn of the Atlantic pool: the two poster cards once each, twenty cards with the sky');
+  // 2026-12-26 — and twenty-one with the sky since the 1987 A320
+  assert.deepEqual([poster, sky], [2, 21], 'one turn of the Atlantic pool: the two poster cards once each, twenty-one cards with the sky');
 });
 
 test('the cover has its own place in the stylesheet: the frame of the sky window, the paper round it, gone with the picture', () => {
@@ -316,7 +321,7 @@ test('it runs on Air Canada pages at the twelve airports of Air Nova, once a tur
     for (const row of AC_ROWS) {
       b.at(ia, row);
       assert.ok(b.deck().includes('heritage'), `${row.flight} at ${ia}: the archive slot is there`);
-      assert.equal(b.count(22), 1, `${row.flight} at ${ia}: once in a turn of the twenty-two cards`);
+      assert.equal(b.count(23), 1, `${row.flight} at ${ia}: once in a turn of the twenty-three cards`);
     }
   }
   assert.ok(b.at('YHZ', { flight: '500', airline: 'ANV' }, { heritage: 'ANV' }).find(TURNS), 'the Air Nova demonstration gate is an Air Canada page too');
@@ -348,15 +353,16 @@ test('its place: straight after the 1980 747, the farthest it can sit from the A
   const pool = MARKS.filter((m) => !m.gates && (m.airports === '*CA' || (Array.isArray(m.airports) && m.airports.includes('YHZ')))).map((m) => m.key);
   const dist = (a, c) => { const g = Math.abs(pool.indexOf(a) - pool.indexOf(c)); return Math.min(g, pool.length - g); };
   // since the Canadian Pacific 737 came in between this card and Air Nova (2026-11-29, LATER): twenty-one
-  // cards before it, seven from Air Nova, fin 305 7, 7 and 7
-  assert.equal(pool.length, 22, 'the Atlantic pool: twenty-two cards');
+  // cards before it, seven from Air Nova, fin 305 7, 7 and 7; since the 1987 A320 (2026-12-26, LATER)
+  // twenty-three, still eight from Air Nova, fin 305 8, 8 and 7 (twenty-two and 8, 7 and 7 before it)
+  assert.equal(pool.length, 23, 'the Atlantic pool: twenty-three cards');
   assert.equal(dist(KEY, 'air-nova'), 8, 'eight cards from the Air Nova card, the wrap included');
   const at = FIN305.map((k) => pool.indexOf(k)).sort((x, y) => x - y);
-  assert.deepEqual([at[1] - at[0], at[2] - at[1], pool.length - at[2] + at[0]], [8, 7, 7], 'fin 305: as even as twenty-two cards allow');
+  assert.deepEqual([at[1] - at[0], at[2] - at[1], pool.length - at[2] + at[0]], [8, 8, 7], 'fin 305: as even as twenty-three cards allow');
   assert.deepEqual(pool.map((k, i) => [k, pool[(i + 1) % pool.length]]).filter(([a, c]) => WIDE.has(a) && WIDE.has(c)), [], 'no widebody pair');
   // between the 1980 747 and the Dream livery 747 every place keeps the fin 305 spacing; this one is the farthest from Air Nova
   // (the deck as it was when this card came, without the card that came after it)
-  const LATER = ['canadian-pacific-737'];
+  const LATER = ['canadian-pacific-737', 'air-canada-a320-87'];
   const without = keys.filter((k) => k !== KEY && !LATER.includes(k));
   const far = [];
   for (let i = without.indexOf('air-canada-747-305-80') + 1; i <= without.indexOf('air-canada-747-305-2017'); i++) {

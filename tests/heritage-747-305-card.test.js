@@ -208,9 +208,10 @@ test('the card: a Boeing 747-133 in the Air Canada set, under Dream livery', () 
 
 test('their place in the rotation: the three fin 305 cards spread evenly, the DC-9, DC-8, 767 and TriStar spacing kept', () => {
   // The board rotates each airport pool in set order and wraps. The three
-  // cards of fin 305 come 8, 7 and 7 apart in the Atlantic pool of twenty-two
-  // and 7, 6 and 6 apart in the pool of nineteen elsewhere: as even as each
-  // allows (7, 7 and 7 and 6, 6 and 6 in the pools of twenty-one and eighteen
+  // cards of fin 305 come 8, 8 and 7 apart in the Atlantic pool of
+  // twenty-three and 7, 7 and 6 apart in the pool of twenty elsewhere since
+  // the 1987 A320 (2026-12-26): as even as each allows (8, 7 and 7 and 7, 6
+  // and 6 in the pools of twenty-two and nineteen until then; 7, 7 and 7 and 6, 6 and 6 in the pools of twenty-one and eighteen
   // until the Canadian Pacific 737; 6, 6 and 7 and 6, 5 and 6 in the pools of
   // nineteen and seventeen, until the 2026-11-29 cards). The
   // 2017 DC-9 stays three
@@ -238,7 +239,7 @@ test('their place in the rotation: the three fin 305 cards spread evenly, the DC
   const dist = (pool, a, b) => { const gap = Math.abs(pool.indexOf(a) - pool.indexOf(b)); return Math.min(gap, pool.length - gap); };
   const gaps = (pool) => { const at = FIN305.map((k) => pool.indexOf(k)).sort((x, y) => x - y); return [at[1] - at[0], at[2] - at[1], pool.length - at[2] + at[0]]; };
   // the Atlantic pool (with Air Atlantic and Air Nova) and the pool of every other Canadian airport
-  for (const [ia, n, spread] of [['YHZ', 22, [8, 7, 7]], ['YVR', 19, [7, 6, 6]]]) {
+  for (const [ia, n, spread] of [['YHZ', 23, [8, 8, 7]], ['YVR', 20, [7, 7, 6]]]) {
     const pool = MARKS.filter((mk) => !mk.gates && (mk.airports === '*CA' || (Array.isArray(mk.airports) && mk.airports.includes(ia)))).map((mk) => mk.key);
     assert.equal(pool.length, n, ia + ': ' + n + ' cards');
     for (const k of FIN305) assert.ok(pool.includes(k), k + ' runs at ' + ia);
@@ -262,24 +263,25 @@ test('the Canadian Airlines DC-10 counted as a widebody: the fewest back-to-back
   const poolAt = (ia) => MARKS.filter((mk) => !mk.gates && (mk.airports === '*CA' || (Array.isArray(mk.airports) && mk.airports.includes(ia)))).map((mk) => mk.key);
   const pairs = (pool) => pool.map((k, i) => [k, pool[(i + 1) % pool.length]]).filter(([a, b]) => WIDE.has(a) && WIDE.has(b)).map(([a, b]) => a + ' then ' + b);
   const near747 = (pool) => { const i = pool.indexOf('canadian-airlines'), n = pool.length; return [pool[(i + n - 1) % n], pool[(i + 1) % n]].filter((k) => FIN305.includes(k)); };
-  // the airports of Air Atlantic and Air Nova: twenty-two cards since the Canadian Pacific 737 (twenty-one with the other
-  // 2026-11-29 cards, nineteen before them), nine of them widebodies, so they can come every other card, and they do
+  // the airports of Air Atlantic and Air Nova: twenty-three cards since the 1987 A320 (2026-12-26; twenty-two with the
+  // Canadian Pacific 737, twenty-one with the other 2026-11-29 cards, nineteen before them), nine of them widebodies, so
+  // they can come every other card, and they do
   for (const ia of ['YHZ', 'YYZ', 'YUL', 'YQM', 'YYT', 'YOW', 'YSJ', 'YFC', 'YQX', 'YDF', 'YQY', 'YYG']) {
     const pool = poolAt(ia);
     const wide = pool.filter((k) => WIDE.has(k)).length;
-    assert.equal(pool.length, 22, ia + ': the Atlantic pool');
+    assert.equal(pool.length, 23, ia + ': the Atlantic pool');
     assert.equal(wide, 9, ia + ': nine widebodies');
     assert.deepEqual(pairs(pool), [], ia + ': no pair, the fewest there can be');
     assert.equal(pairs(pool).length, Math.max(0, wide - (pool.length - wide)), ia + ': no more pairs than the count forces');
     assert.deepEqual(near747(pool), [], ia + ': the DC-10 beside no 747');
   }
-  // every other Canadian airport: nineteen cards since the Canadian Pacific 737, nine widebodies and ten narrowbodies, so none
-  // need meet, and none does (eighteen with the other 2026-11-29 cards, where the Canadian 737 parts the Dream livery 747 and
-  // the 1987 TriStar, the one pair seventeen cards forced until then)
+  // every other Canadian airport: twenty cards since the 1987 A320 (2026-12-26), nine widebodies and eleven narrowbodies,
+  // so none need meet, and none does (nineteen with the Canadian Pacific 737, eighteen with the other 2026-11-29 cards, where
+  // the Canadian 737 parts the Dream livery 747 and the 1987 TriStar, the one pair seventeen cards forced until then)
   for (const ia of ['YVR', 'YYC', 'YEG', 'YWG', 'YXE', 'YQR', 'YXU', 'YQB', 'YLW', 'YYJ']) {
     const pool = poolAt(ia);
     const wide = pool.filter((k) => WIDE.has(k)).length;
-    assert.equal(pool.length, 19, ia + ': no Air Atlantic, no Air Nova and no Air Nova timetable');
+    assert.equal(pool.length, 20, ia + ': no Air Atlantic, no Air Nova and no Air Nova timetable');
     assert.equal(wide, 9, ia + ': nine widebodies');
     assert.deepEqual(pairs(pool), [],
       ia + ': no pair, the fewest there can be (' + wide + ' - ' + (pool.length - wide) + ')');

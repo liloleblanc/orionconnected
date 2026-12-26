@@ -436,7 +436,7 @@ test('the frame carries the proportions the record gives, made numbers, and noth
 // Every card of the Air Canada set by its Air Canada livery and its type, as tests/heritage-727-87-card.test.js has them.
 const LIVERY = {
   'air-canada-747-305-80': 1980, 'air-canada-767': 1980, 'air-canada-caps': 1980, 'air-canada-dc8-80': 1980, 'air-canada-727-80': 1980,
-  'air-canada': 1987, 'air-canada-l1011-87': 1987, 'air-canada-767-87': 1987, 'air-canada-727-87': 1987,
+  'air-canada': 1987, 'air-canada-l1011-87': 1987, 'air-canada-767-87': 1987, 'air-canada-727-87': 1987, 'air-canada-a320-87': 1987,
   'air-canada-dc9-93': 1993, 'air-canada-747-305-93': 1993, 'air-canada-l1011-93': 1993,
   'air-canada-747-305-2017': 2017, 'air-canada-dc9-2017': 2017, 'air-canada-a350-1000': 2017,
   'air-canada-dc8': 1965
@@ -446,8 +446,11 @@ const TYPE = {
   'air-canada-747-305-80': '747', 'air-canada-747-305-2017': '747', 'air-canada-747-305-93': '747',
   'air-canada-dc8': 'DC-8', 'air-canada-dc8-80': 'DC-8', 'air-canada-767': '767', 'air-canada-767-87': '767',
   'air-canada-l1011-87': 'L-1011', 'air-canada-l1011-93': 'L-1011', 'air-canada-a350-1000': 'A350', 'canadian-airlines': 'DC-10',
-  'air-canada-727-80': '727', 'air-canada-727-87': '727', 'canadian-airlines-737': '737', [KEY]: '737'
+  'air-canada-727-80': '727', 'air-canada-727-87': '727', 'canadian-airlines-737': '737', [KEY]: '737', 'air-canada-a320-87': 'A320'
 };
+// the card that came after this one, on 2026-12-26: the questions about where this card could go are
+// asked of the deck as it was without it
+const LATER = ['air-canada-a320-87'];
 const FIN305 = ['air-canada-747-305-80', 'air-canada-747-305-2017', 'air-canada-747-305-93'];
 const WIDE = new Set(['canadian-airlines', 'air-canada-767', 'air-canada-767-87', 'air-canada-l1011-87', 'air-canada-l1011-93', 'air-canada-a350-1000', ...FIN305]);
 const DC9 = ['air-canada', 'air-canada-caps', 'air-canada-dc9-93'];
@@ -472,9 +475,10 @@ test('its place: after the 1980 DC-9 and before the Dream livery 747, ahead of t
   const keys = MARKS.map((k) => k.key);
   assert.equal(keys.indexOf(KEY), keys.indexOf('air-canada-caps') + 1, 'straight after the 1980 DC-9');
   assert.equal(keys.indexOf(KEY) + 1, keys.indexOf('air-canada-747-305-2017'), 'before the Dream livery 747');
+  // since the 1987 A320 (2026-12-26, LATER); twenty-two and nineteen before it, 8, 7 and 7 and 7, 6 and 6
   for (const [ia, n, spread, beside, toCdn] of [
-    ['YHZ', 22, [8, 7, 7], ['air-canada-caps', 'air-canada-747-305-2017'], 3],
-    ['YVR', 19, [7, 6, 6], ['air-canada-caps', 'air-canada-747-305-2017'], 2]
+    ['YHZ', 23, [8, 8, 7], ['air-canada-caps', 'air-canada-747-305-2017'], 3],
+    ['YVR', 20, [7, 7, 6], ['air-canada-caps', 'air-canada-747-305-2017'], 2]
   ]) {
     const pool = poolOf(keys, ia);
     assert.equal(pool.length, n, ia + ': ' + n + ' cards');
@@ -490,8 +494,9 @@ test('its place: after the 1980 DC-9 and before the Dream livery 747, ahead of t
 });
 
 test('why there: straight before the Canadian 737, the place first asked for, two 737s meet; the nearest places that keep the rules are two away', () => {
-  // The deck as it was before this card, with this card tried in every place, both pools checked.
-  const without = MARKS.map((k) => k.key).filter((k) => k !== KEY);
+  // The deck as it was before this card (the card that came after it, LATER, not in it), with this card
+  // tried in every place, both pools checked.
+  const without = MARKS.map((k) => k.key).filter((k) => k !== KEY && !LATER.includes(k));
   const order = (i) => without.slice(0, i).concat(KEY, without.slice(i));
   const asked = without.indexOf('canadian-airlines-737');
   // straight before the Canadian 737: two 737-200s back to back in both pools
@@ -516,7 +521,7 @@ test('why there: straight before the Canadian 737, the place first asked for, tw
     assert.ok(ahead(here, KEY, 'canadian-airlines-737') < here.length / 2, 'here the 1986 card comes before the 1987 one at ' + ia);
     assert.equal(ahead(there, 'canadian-airlines-737', KEY), 2, 'after the 1987 TriStar it would come two cards after it at ' + ia);
   }
-  assert.deepEqual(MARKS.map((k) => k.key), order(asked - 2), 'and that is where it is');
+  assert.deepEqual(MARKS.map((k) => k.key).filter((k) => !LATER.includes(k)), order(asked - 2), 'and that is where it is');
   assert.match(flat(NOTE), /The nearest places that keep every rule are two places away on either side: here, and straight after the 1987 TriStar\. Here keeps the 1986 card ahead of the 1987 one/, 'the note says so');
 });
 

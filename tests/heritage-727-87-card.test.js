@@ -315,7 +315,7 @@ test('the card as drawn, in every language: From the archive, the caption, the 1
 // Every card of the Air Canada set by its livery and its type. The A350-1000 wears the scheme of 2017.
 const LIVERY = {
   'air-canada-747-305-80': 1980, 'air-canada-767': 1980, 'air-canada-caps': 1980, 'air-canada-dc8-80': 1980, [SIBLING]: 1980,
-  'air-canada': 1987, 'air-canada-l1011-87': 1987, 'air-canada-767-87': 1987, [KEY]: 1987,
+  'air-canada': 1987, 'air-canada-l1011-87': 1987, 'air-canada-767-87': 1987, [KEY]: 1987, 'air-canada-a320-87': 1987,
   'air-canada-dc9-93': 1993, 'air-canada-747-305-93': 1993, 'air-canada-l1011-93': 1993,
   'air-canada-747-305-2017': 2017, 'air-canada-dc9-2017': 2017, 'air-canada-a350-1000': 2017,
   'air-canada-dc8': 1965
@@ -325,7 +325,7 @@ const TYPE = {
   'air-canada-747-305-80': '747', 'air-canada-747-305-2017': '747', 'air-canada-747-305-93': '747',
   'air-canada-dc8': 'DC-8', 'air-canada-dc8-80': 'DC-8', 'air-canada-767': '767', 'air-canada-767-87': '767',
   'air-canada-l1011-87': 'L-1011', 'air-canada-l1011-93': 'L-1011', 'air-canada-a350-1000': 'A350', 'canadian-airlines': 'DC-10',
-  [SIBLING]: '727', [KEY]: '727', 'canadian-airlines-737': '737', 'canadian-pacific-737': '737'
+  [SIBLING]: '727', [KEY]: '727', 'canadian-airlines-737': '737', 'canadian-pacific-737': '737', 'air-canada-a320-87': 'A320'
 };
 const FIN305 = ['air-canada-747-305-80', 'air-canada-747-305-2017', 'air-canada-747-305-93'];
 const WIDE = new Set(['canadian-airlines', 'air-canada-767', 'air-canada-767-87', 'air-canada-l1011-87', 'air-canada-l1011-93', 'air-canada-a350-1000', ...FIN305]);
@@ -347,12 +347,13 @@ const keepsRules = (pool) => {
 };
 
 // The Air Canada set without this card, in order (tests/heritage-dream-card.test.js froze it so): as
-// the 1980 727 left it, with the three cards that came after this one on 2026-11-29 (LATER) in their places.
-const LATER = ['air-nova-timetable-1987', 'canadian-airlines-737', 'canadian-pacific-737'];
+// the 1980 727 left it, with the cards that came after this one (LATER: three on 2026-11-29, the 1987
+// A320 on 2026-12-26) in their places.
+const LATER = ['air-nova-timetable-1987', 'canadian-airlines-737', 'canadian-pacific-737', 'air-canada-a320-87'];
 const BEFORE = [
   'air-atlantic', 'air-canada-747-305-80', 'air-nova-timetable-1987', 'air-canada', 'air-canada-767', 'air-canada-dc8', 'canadian-airlines',
   'air-canada-caps', 'canadian-pacific-737', 'air-canada-747-305-2017', 'air-nova', 'canadian-airlines-737', 'air-canada-l1011-87',
-  'air-canada-dc9-93', 'air-canada-a350-1000', SIBLING, 'air-canada-747-305-93', 'air-canada-dc8-80', 'air-canada-767-87',
+  'air-canada-dc9-93', 'air-canada-a320-87', 'air-canada-a350-1000', SIBLING, 'air-canada-747-305-93', 'air-canada-dc8-80', 'air-canada-767-87',
   'air-canada-dc9-2017', 'air-canada-l1011-93'
 ];
 
@@ -373,13 +374,14 @@ test('its place: last in the set, after the 1993 TriStar, with no card moved', (
 test('the deck rules hold in both pools, the wrap included, and the two 727s are six cards apart', () => {
   const keys = MARKS.map((k) => k.key);
   for (const k of keys) if (!byKey[k].gates && /^air-canada/.test(k)) assert.ok(LIVERY[k] && TYPE[k], k + ' has a livery and a type here: a new card is placed by these rules too');
-  // since the Canadian Pacific 737 (2026-11-29); twenty-one and eighteen before it, 7, 7 and 7 and 6, 6
+  // since the 1987 A320 (2026-12-26); twenty-two and nineteen before it, 8, 7 and 7 and 7, 6 and 6, with
+  // the Canadian Pacific 737 (2026-11-29); twenty-one and eighteen before that, 7, 7 and 7 and 6, 6
   // and 6, with the Air Nova timetable and the Canadian 737 (2026-11-29); nineteen and seventeen before
   // them, 6, 6 and 7 and 6, 5 and 6, and at YVR the one pair air-canada-747-305-2017 then
   // air-canada-l1011-87, which the Canadian 737 parts
   for (const [ia, n, spread, pairs, near87] of [
-    ['YHZ', 22, [8, 7, 7], [], 3],
-    ['YVR', 19, [7, 6, 6], [], 2]
+    ['YHZ', 23, [8, 8, 7], [], 3],
+    ['YVR', 20, [7, 7, 6], [], 2]
   ]) {
     const pool = poolOf(keys, ia);
     assert.equal(pool.length, n, ia + ': ' + n + ' cards');

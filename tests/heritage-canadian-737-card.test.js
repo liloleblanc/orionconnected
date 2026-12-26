@@ -248,7 +248,7 @@ test('the card as drawn, in every language: From the archive, the caption, the w
 // Every card of the Air Canada set by its Air Canada livery and its type, as tests/heritage-727-87-card.test.js has them.
 const LIVERY = {
   'air-canada-747-305-80': 1980, 'air-canada-767': 1980, 'air-canada-caps': 1980, 'air-canada-dc8-80': 1980, 'air-canada-727-80': 1980,
-  'air-canada': 1987, 'air-canada-l1011-87': 1987, 'air-canada-767-87': 1987, 'air-canada-727-87': 1987,
+  'air-canada': 1987, 'air-canada-l1011-87': 1987, 'air-canada-767-87': 1987, 'air-canada-727-87': 1987, 'air-canada-a320-87': 1987,
   'air-canada-dc9-93': 1993, 'air-canada-747-305-93': 1993, 'air-canada-l1011-93': 1993,
   'air-canada-747-305-2017': 2017, 'air-canada-dc9-2017': 2017, 'air-canada-a350-1000': 2017,
   'air-canada-dc8': 1965
@@ -258,11 +258,11 @@ const TYPE = {
   'air-canada-747-305-80': '747', 'air-canada-747-305-2017': '747', 'air-canada-747-305-93': '747',
   'air-canada-dc8': 'DC-8', 'air-canada-dc8-80': 'DC-8', 'air-canada-767': '767', 'air-canada-767-87': '767',
   'air-canada-l1011-87': 'L-1011', 'air-canada-l1011-93': 'L-1011', 'air-canada-a350-1000': 'A350', 'canadian-airlines': 'DC-10',
-  'air-canada-727-80': '727', 'air-canada-727-87': '727', [KEY]: '737', 'canadian-pacific-737': '737'
+  'air-canada-727-80': '727', 'air-canada-727-87': '727', [KEY]: '737', 'canadian-pacific-737': '737', 'air-canada-a320-87': 'A320'
 };
-// the card that came after this one, on 2026-11-29: the questions about where this card could go are
-// asked of the deck as it was without it
-const LATER = ['canadian-pacific-737'];
+// the cards that came after this one, on 2026-11-29 and (the 1987 A320) on 2026-12-26: the questions
+// about where this card could go are asked of the deck as it was without them
+const LATER = ['canadian-pacific-737', 'air-canada-a320-87'];
 const FIN305 = ['air-canada-747-305-80', 'air-canada-747-305-2017', 'air-canada-747-305-93'];
 const WIDE = new Set(['canadian-airlines', 'air-canada-767', 'air-canada-767-87', 'air-canada-l1011-87', 'air-canada-l1011-93', 'air-canada-a350-1000', ...FIN305]);
 const DC9 = ['air-canada', 'air-canada-caps', 'air-canada-dc9-93'];
@@ -284,11 +284,12 @@ test('its place: straight after Air Nova, before the 1987 TriStar, where it part
   const keys = MARKS.map((k) => k.key);
   assert.equal(keys.indexOf(KEY), keys.indexOf('air-nova') + 1, 'straight after Air Nova');
   assert.equal(keys.indexOf(KEY) + 1, keys.indexOf('air-canada-l1011-87'), 'before the 1987 TriStar');
-  // since the Canadian Pacific 737 (2026-11-29, LATER); twenty-one and eighteen before it, 7, 7 and 7 and
-  // 6, 6 and 6, four and three cards from the DC-10
+  // since the 1987 A320 (2026-12-26, LATER); twenty-two and nineteen before it, 8, 7 and 7 and 7, 6 and
+  // 6, with the Canadian Pacific 737 (2026-11-29, LATER); twenty-one and eighteen before that, 7, 7 and 7
+  // and 6, 6 and 6, four and three cards from the DC-10
   for (const [ia, n, spread, beside, dc10] of [
-    ['YHZ', 22, [8, 7, 7], ['air-nova', 'air-canada-l1011-87'], 5],
-    ['YVR', 19, [7, 6, 6], ['air-canada-747-305-2017', 'air-canada-l1011-87'], 4]
+    ['YHZ', 23, [8, 8, 7], ['air-nova', 'air-canada-l1011-87'], 5],
+    ['YVR', 20, [7, 7, 6], ['air-canada-747-305-2017', 'air-canada-l1011-87'], 4]
   ]) {
     const pool = poolOf(keys, ia);
     assert.equal(pool.length, n, ia + ': ' + n + ' cards');

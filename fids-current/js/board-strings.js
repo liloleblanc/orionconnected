@@ -930,6 +930,14 @@
     // Measured after document.fonts.ready following the draw, every language is one row at
     // 1680 x 1050; the longest line is the German, at 74.4% of it.
     'heritage:air-canada-727-87': { en: 'Boeing 727-233 · 1974–1992 · 1987 livery', fr: 'Boeing 727-233 · 1974–1992 · livrée de 1987', es: 'Boeing 727-233 · 1974–1992 · librea de 1987', de: 'Boeing 727-233 · 1974–1992 · Lackierung von 1987', it: 'Boeing 727-233 · 1974–1992 · livrea del 1987', pt: 'Boeing 727-233 · 1974–1992 · pintura de 1987', ja: 'ボーイング727-233 · 1974–1992 · 1987年塗装', zh: '波音727-233 · 1974–1992 · 1987年涂装', ar: 'بوينغ 727-233 · 1974–1992 · طلاء 1987' },
+    // An Airbus A320 of Air Canada in the 1987 livery: the shape of the Canadian 737 line, the type
+    // as the boards name it (IATA_AIRCRAFT, 320), the maker in each language as the 727 and 767
+    // lines spell Boeing, the years of the type with Air Canada, open since 1990 because the
+    // airline still flies it (not the 1990 to 2019 of the aeroplane drawn), and the 1987 livery in
+    // the words of the other 1987 lines.
+    // Measured after document.fonts.ready following the draw, every language is one row at
+    // 1680 x 1050; the longest line is the German, at 67.6% of it.
+    'heritage:air-canada-a320-87': { en: 'Airbus A320 · since 1990 · 1987 livery', fr: 'Airbus A320 · depuis 1990 · livrée de 1987', es: 'Airbus A320 · desde 1990 · librea de 1987', de: 'Airbus A320 · seit 1990 · Lackierung von 1987', it: 'Airbus A320 · dal 1990 · livrea del 1987', pt: 'Airbus A320 · desde 1990 · pintura de 1987', ja: 'エアバスA320 · 1990年から · 1987年塗装', zh: '空客A320 · 1990年起 · 1987年涂装', ar: 'إيرباص A320 · منذ 1990 · طلاء 1987' },
     // The 747-133 in the 1980 livery, the archive card of the aeroplane of the Dream livery
     // 747: the DC-8-63 line, the type from the card (HERITAGE_MARKS), the years that
     // aeroplane flew for Air Canada, 1974–1998, as on its Dream livery card, and the 1980
