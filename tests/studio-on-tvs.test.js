@@ -1896,6 +1896,37 @@ test('with the status rules of the boards on the page, a TV reads what the board
   assert.ok(page.indexOf('../js/flight-status.js?v=') > page.indexOf('../js/brain-ask.js?v=') && page.indexOf('../js/flight-status.js?v=') < page.indexOf('../js/studio-player.js?v='));
 });
 
+// v24292 — ONE STATUS PER ROW (tests/one-status-per-row.test.js). The row
+// carries the status the server worked out (row._st), and the 20 s draw of
+// the player reads it again at the clock of the proxy (studio-data.js
+// restatus): a TV turns a status at its time with no new read of the list.
+test('a flight the airport calls Departed hours early stays on its gate TV until its time comes, and leaves it on the next 20 s draw, with no new read of the list', async () => {
+  const FidsStatus = require(path.join(ROOT, 'fids-current', 'js', 'flight-status.js'));
+  const w = await publishedWorld();
+  const lines = { GATE44: { claimed: true, id: 'GATE44', name: 'Gate 4', airport: 'YQM', board: 'gids', gate: '4', belt: '', choices: { langs: ['fr'] }, design: 'gate-look' } };
+  const answer = answerFrom(server(w, lines));
+  await answer.prime([API + '/api/screens/GATE44', API + '/api/studio/live/YQM/gate-look', API + '/api/dry-dock']);
+  const now = Date.now();
+  const clock = { t: now };
+  // its time two and a half hours ahead: held back until 90 minutes before it
+  const rows = { departures: FidsStatus.stampList([depRow('AC 101', 'Departed', '4', 150)], 'dep', now).rows, arrivals: [] };
+  const withRules = { beforePlayer: (win) => {
+    vm.runInContext(read('fids-current', 'js', 'flight-status.js'), win, { filename: 'flight-status.js' });
+    win.ocBrain = { serverNow: () => clock.t };   // the clock of the proxy (brain-ask.js)
+  } };
+  const tv = await playerTv('?ap=YQM&screen=GATE44&design=gate-look', answer, Object.assign({ rows }, withRules));
+  assert.match(tv.nodes.playerFrame.innerHTML, /<h1 class="mod-huge">AC 101<\/h1>/, 'at its gate');
+  assert.match(tv.nodes.playerFrame.innerHTML, /Prévu/);
+  const asked = tv.asked.length;
+  clock.t = now + 59 * 60000;
+  await tv.run(20000);
+  assert.match(tv.nodes.playerFrame.innerHTML, /<h1 class="mod-huge">AC 101<\/h1>/, 'a minute before its step: still at its gate');
+  clock.t = now + 61 * 60000;
+  await tv.run(20000);
+  assert.doesNotMatch(tv.nodes.playerFrame.innerHTML, /AC 101/, 'Departed: gone from its gate');
+  assert.equal(tv.asked.length, asked, 'no new read of anything');
+});
+
 // v24291 — WHAT HOLDS A ROW ON A TV is the word of the airport, as on the
 // boards (fids-core.js _gateFlightLive, _fidsBoardRowPlace): a Delayed the
 // rules worked out from a new time leaves with that time, as any row.

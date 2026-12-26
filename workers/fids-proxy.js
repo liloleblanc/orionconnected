@@ -1,5 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { AirportBrainCore, BRAIN_UNWATCHED, brainHash } from "./airport-brain.js";
+// v24292 — the status rules of every screen, one copy (statusStampPayload).
+import FidsStatus from "../fids-current/js/flight-status.js";
 var __defProp = Object.defineProperty;
 var __name = (target, value) => __defProp(target, "name", { value, configurable: true });
 
@@ -8028,6 +8030,37 @@ function _feedResetMemory() { _feedMemo.clear(); _feedFailSeen.clear(); _feedPar
 __name(_feedResetMemory, "_feedResetMemory");
 
 /**
+ * v24292 — ONE STATUS PER ROW. Before a good list becomes the shared copy,
+ * each of its rows gets `_st`: its status as a small timeline of the 14
+ * codes the screens already say in all nine languages, worked out once by
+ * the boards' own rules (fids-current/js/flight-status.js, stampList), at
+ * the margin of the whole list for that direction. A board, the phone and a
+ * Studio TV read the code off it for their moment (FidsStatus.servedCode),
+ * so every screen at an airport prints the same status; a row with no good
+ * stamp is judged by each screen as before.
+ *   - "win": the registry's ADB rows (an array) — the authority airports,
+ *     Halifax, the far-end lists and the dock probe;
+ *   - "list": only an ADB-shaped body ({departures} or {arrivals}: Orlando's
+ *     own route). An airport's own raw {list} is left as it is (step 3b,
+ *     part 3), and so is Moncton ("cyqm") and anything else.
+ * The stamp carries no clock, so the same list asked at two moments is the
+ * same text and the same hash. It never throws: on any failure the payload
+ * is handed back exactly as it came.
+ */
+function statusStampPayload(slot, dir, payload, now) {
+  try {
+    if (slot === "cyqm" || payload == null || (dir !== "dep" && dir !== "arr")) return payload;
+    if (slot === "win" && Array.isArray(payload)) return FidsStatus.stampList(payload, dir, now).rows;
+    if (slot === "list" && typeof payload === "object" && !Array.isArray(payload) && !("list" in payload)) {
+      const key = dir === "arr" ? "arrivals" : "departures";
+      if (Array.isArray(payload[key])) return { ...payload, [key]: FidsStatus.stampList(payload[key], dir, now).rows };
+    }
+  } catch (e) {}
+  return payload;
+}
+__name(statusStampPayload, "statusStampPayload");
+
+/**
  * Run one airport's feed through the protection.
  *   code     airport (upper-case); slot names the payload shape ("win" for the
  *            registry's normalised rows, "list" for a bespoke route's body)
@@ -8172,6 +8205,10 @@ async function feedGuard(env, ctx, code, dir, slot, producer, opts) {
     // (feedHealthNext); only a whole answer for the same direction ends it.
     const pinfo = feedPartialInfo(store.notes);
     const partial = !!pinfo;
+    // v24292 — every row its status stamp, once, before the copy is shared
+    // (statusStampPayload): the memo, the shared copy and the last good list
+    // then all hand out the same stamped rows.
+    payload = statusStampPayload(slot, dir, payload, now);
     let text = null;
     try { text = JSON.stringify(payload); } catch (e) { text = null; }
     if (kv && text != null) {
@@ -20020,6 +20057,7 @@ export {
   feedLocalDay,
   feedDayStartMs,
   feedGuard,
+  statusStampPayload,
   feedHealthNext,
   feedAutoDocked,
   feedDockAuto,

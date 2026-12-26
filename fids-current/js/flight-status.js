@@ -17,10 +17,13 @@
 // No words: only the 14 codes below, which every screen already turns into
 // words in all nine languages (fids-core.js SS, app.html ST_WORD,
 // studio-render.js STATUS_KEYS). Loaded by fids.html, gids.html, bids.html,
-// traffic.html, app.html and studio/player.html. In v24291 only the Studio
-// TV player reads it (js/studio-data.js); the boards and the phone keep their
-// own copies until the server stamps the rows. Tested in node
-// (tests/flight-status.test.js, tests/studio-on-tvs.test.js).
+// traffic.html, app.html and studio/player.html. Since v24292 the worker
+// bundles it too (workers/fids-proxy.js statusStampPayload) and stamps the
+// rows of the lists it shares; the boards (fids-core.js fidsServedStatus),
+// the phone (app.html adbToCard) and the Studio TV player (js/studio-data.js)
+// print the stamp, read again on each redraw, and keep their own rules for a
+// row without one. Tested in node (tests/flight-status.test.js,
+// tests/one-status-per-row.test.js, tests/studio-on-tvs.test.js).
 (function (root, factory) {
   var api = factory(root);
   if (typeof module === 'object' && module && module.exports) module.exports = api;

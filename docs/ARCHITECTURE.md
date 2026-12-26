@@ -58,10 +58,20 @@ flight-data Worker can import (CommonJS, no ESM). It also defines a stamp,
 `row._st`: a small timeline of status codes with no clock inside it, so a row
 judged once reads correctly at any later moment, and a screen uses it only when
 it still matches the row it holds. It deals in the 14 status codes only; each
-screen turns them into words in all nine languages. Today only the Studio TV
-player uses it (`studio-data.js`); the boards and the phone app keep their own
-copies until the Worker stamps the rows. `tests/flight-status.test.js` keeps
-the copy equal to `fids-core.js`.
+screen turns them into words in all nine languages. `tests/flight-status.test.js`
+keeps the copy equal to `fids-core.js`.
+
+Since v24292 the flight-data Worker stamps each row of the lists it shares
+(`statusStampPayload` in `workers/fids-proxy.js`, inside `feedGuard`): the
+registry's authority airports, Halifax and Orlando's own route. Moncton, Tampa,
+Miami's own route and the other airports' own `{list}` routes are not stamped
+yet. The boards (`fidsServedStatus` in `mapADB`), the phone app (`adbToCard`)
+and the Studio TV player print the stamp, read at the proxy's clock
+(`ocBrain.serverNow()` in `brain-ask.js`), and read it again on their own
+redraw (board 30 s, phone 15 s, Studio 20 s), so a status turns with no new
+list. A staff correction always wins over the stamp. A row with no good stamp
+is judged by each screen's own rules, as before. `tests/one-status-per-row.test.js`
+covers the Worker, the clock and the three screens.
 
 ## Known structural debt
 

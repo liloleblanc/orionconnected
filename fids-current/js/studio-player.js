@@ -321,7 +321,7 @@
     const namesReady = new Promise(function (done) {
       if (window.FIDS_SHARED_OFF_BOARD) { done(); return; }
       const names = document.createElement('script');
-      names.src = '../js/shared-names.js?v=24291';
+      names.src = '../js/shared-names.js?v=24292';
       names.async = true;
       names.addEventListener('load', function () { done(); });
       names.addEventListener('error', function () { done(); });
@@ -329,7 +329,7 @@
     });
     pilotRouterPromise = new Promise(function (resolve, reject) {
       const script = document.createElement('script');
-      script.src = '../js/feed-router.js?v=24291';
+      script.src = '../js/feed-router.js?v=24292';
       script.async = true;
       script.addEventListener('load', function () {
         if (typeof window.adbFetch === 'function') namesReady.then(function () { resolve(window.adbFetch); });
@@ -339,6 +339,16 @@
       document.head.appendChild(script);
     });
     return pilotRouterPromise;
+  }
+
+  // v24292 - the rows of both directions, their status read again at the
+  // clock of the brain (studio-data.js restatus); a page with an older
+  // studio-data.js has no restatus, and its rows stay as they were read
+  function restatusRows() {
+    try {
+      if (typeof StudioData.restatus !== 'function') return 0;
+      return StudioData.restatus(flightRows) + StudioData.restatus(arrivalRows);
+    } catch (error) { return 0; }
   }
 
   // A frame that fails to draw on a TV is a broken design: the TV goes to
@@ -594,7 +604,10 @@
     if (documentModel && documentModel.family === 'checkin') drawFrame();
   });
 
-  setInterval(function () { if (documentModel) drawFrame(); }, 20000);
+  // v24292 - and first the status of each row read with the status rules,
+  // read again at the clock of the brain (StudioData.restatus): a TV turns a
+  // status at its time with no new read of the list
+  setInterval(function () { if (documentModel) { restatusRows(); drawFrame(); } }, 20000);
 
   // A table's next page or an ad's next picture, within a second of its
   // time, drawn once (a weak TV stick is not asked to draw the same frame
