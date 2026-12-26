@@ -309,7 +309,8 @@ test('serverNow is what the rules read the stamps at (FidsStatus.now), and the a
 });
 
 // ── 3. THE BOARD (fids-core.js) ──────────────────────────────────────────
-function board() {
+function board(opts) {
+  const withRules = !(opts && opts.noRules);
   const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
   const nothing = (name) => new Proxy(function () {}, {
     get(t, k) {
@@ -341,6 +342,7 @@ function board() {
   vm.createContext(ctx);
   // the page loads the rules before the board (fids.html, gids.html, bids.html)
   for (const f of ['flight-status.js', 'host-airport.js', 'board-strings.js', 'feed-router.js', 'fids-core.js', 'airport-coords.js']) {
+    if (f === 'flight-status.js' && !withRules) continue;   // a page that never loaded the rules
     vm.runInContext(read('fids-current/js/' + f), ctx, { filename: f });
   }
   vm.runInContext('var __the = function (n) { return eval(n); };', ctx);
@@ -377,13 +379,15 @@ test('the board prints the stamp of the row at the clock of the proxy; a stamp t
   assert.equal(tamper((r) => { r._st.d = 'arr'; }), 'scheduled', 'its direction (d)');
   assert.equal(tamper((r) => { r.departure.revisedTime = at(T0 + 125 * MIN); }), 'scheduled', 'a new time the stamp was not made with');
   assert.equal(tamper((r) => { r._st.s = [[1, 'nonsense']]; }), 'scheduled', 'a code no screen knows');
-  // a page without the rules: exactly as before
-  const S = ctx.FidsStatus;
-  try {
-    delete ctx.FidsStatus;
-    assert.equal(map(stamped)[0].status, 'scheduled');
-    assert.equal(the('fidsServedStatus')(stamped[0], 'dep'), null);
-  } finally { ctx.FidsStatus = S; }
+  // a page without the rules: exactly as before. A board of its own that
+  // never loaded flight-status.js (taking the rules away from a loaded board
+  // is not the same on every Node: Node 20 keeps a copy on the context)
+  const bare = board({ noRules: true });
+  bare.clock.t = T0 + 31 * MIN;
+  assert.equal(bare.ctx.FidsStatus, undefined, 'the bare board has no rules');
+  assert.equal(bare.map(stamped)[0].status, 'scheduled');
+  assert.equal(bare.the('fidsServedStatus')(stamped[0], 'dep'), null);
+  assert.ok(ctx.FidsStatus, 'the board with the rules keeps them');
   // the served code is always the rules of the board for the row at that moment
   for (const later of [0, 29, 31, 90]) {
     clock.t = T0 + later * MIN;
