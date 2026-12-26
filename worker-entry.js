@@ -1,4 +1,5 @@
 import proxy from "./workers/fids-proxy.js";
+import { miaStampList } from "./workers/fids-proxy.js";
 import { homePlanes } from "./workers/home-planes.js";
 import { trafficLandings } from "./workers/traffic-landings.js";
 import { phoneFollow } from "./workers/phone-follow.js";
@@ -109,9 +110,15 @@ const DAY = 86400;
 const MIA_FIDS_BASE = 'https://webvids.miami-airport.com/webfids/webfids?action=';
 const MIA_TTL = 60;
 
+// v24295 - the last answer of /miafids for each direction, by the text it
+// was made from (one per isolate).
+const _miaBodyMem = { dep: null, arr: null };
+
 // Only the fields the board renders. Everything else in the record (their
 // own logo paths, formatted-time duplicates, sort keys) is dropped here so
-// the display never receives it.
+// the display never receives it. v24295: the answer adds one field of ours
+// to each row the page maps, _st, its status stamp (where /miafids answers,
+// miaStampList).
 const MIA_FIELDS = [
   'city', 'stt', 'ett', 'att', 'status', 'gate', 'terminal', 'bags',
   'airlineName', 'CXR', 'TRN', 'CTY', 'TYP', 'REG', 'timeInMillis',
@@ -1087,19 +1094,31 @@ export default {
         }
         if (!r || !r.ok) return new Response('MIA upstream ' + (r ? r.status : 'unreachable'), { status: 502, headers: NO_STORE });
         const xml = await r.text();
+        const okHeaders = {
+          'Content-Type': 'application/json',
+          'Cache-Control': 'public, max-age=' + MIA_TTL,
+          'Access-Control-Allow-Origin': '*',
+        };
+        // v24295 - the same text from Miami is the same answer: its rows
+        // and their status stamps hold no clock (miaStampList).
+        const memo = _miaBodyMem[dir];
+        if (memo && memo.xml === xml) return new Response(memo.body, { status: 200, headers: okHeaders });
         const list = miaParseFlights(xml);
         // An empty parse means the upstream shape changed under us. Say so
         // with a 502 rather than serving [] — the client falls back to its
         // other source on a bad status, but would treat [] as "no flights"
         // and wipe the board.
         if (!list.length) return new Response('MIA parse produced 0 flights', { status: 502, headers: NO_STORE });
-        return new Response(JSON.stringify({ list, direction: dir, count: list.length }), {
+        // v24295 - every row its status stamp, read with the page's own
+        // miaToAdbFlight (workers/fids-proxy.js miaStampList). A failure
+        // leaves the rows as they came: each screen then uses its own rules.
+        let rows = list;
+        try { rows = miaStampList(list, dir, Date.now()); } catch (e) { rows = list; }
+        const body = JSON.stringify({ list: rows, direction: dir, count: rows.length });
+        _miaBodyMem[dir] = { xml, body };
+        return new Response(body, {
           status: 200,
-          headers: {
-            'Content-Type': 'application/json',
-            'Cache-Control': 'public, max-age=' + MIA_TTL,
-            'Access-Control-Allow-Origin': '*',
-          },
+          headers: okHeaders,
         });
       } catch (e) {
         return new Response('MIA fetch failed', { status: 502, headers: NO_STORE });

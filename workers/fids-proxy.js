@@ -6180,6 +6180,637 @@ function yqmServeReset() {
 }
 __name(yqmServeReset, "yqmServeReset");
 // ════════════════════════════════════════════════════════════════════
+// v24295 — ONE STATUS AT THE AIRPORTS OWN LISTS (step 3b, PR 3)
+// ════════════════════════════════════════════════════════════════════
+// The own {list} routes (Toronto, Montreal-Trudeau, Saint-Hubert, Billy
+// Bishop, LaGuardia, JFK, Newark) are stamped inside feedGuard
+// (statusStampPayload, ownRouteStampRows), and Miami where the board site
+// serves /miafids (worker-entry.js, miaStampList). A stamp fits a row only
+// when it was made from the row the page maps, so the rows are read here
+// with token-for-token copies of the page adapters of
+// fids-current/js/feed-router.js (with their full-line comments left out),
+// and each list is built exactly as _adbFetchRaw builds it there
+// (OWN_ROUTE_VIEWS): the same filter, the same operator pick, the same
+// direction word. A change on either side is a change on both, in the same
+// commit: tests/own-route-status.test.js fails until it is. The page has
+// the one Intl line (fidsEasternOffset there); here the same offset comes
+// from the cached formatter of tzOffsetAt.
+function fidsEasternOffset(ref) {
+  try {
+    const t = Object.prototype.toString.call(ref) === "[object Date]" ? ref.getTime() : NaN;
+    if (!isFinite(t)) return null;
+    const o = String(tzOffsetAt("America/New_York", t));
+    return /^[+-]\d{2}:\d{2}$/.test(o) && o !== "+00:00" ? o : null;
+  } catch (e) {
+    return null;
+  }
+}
+__name(fidsEasternOffset, "fidsEasternOffset");
+function tpaTimeObj(isoLocal) {
+  const m = String(isoLocal || '').match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?/);
+  if (!m) return null;
+  const Y = m[1], Mo = m[2], Da = m[3], H = m[4], Mi = m[5], S = m[6] || '00';
+  const ref = new Date(`${Y}-${Mo}-${Da}T${H}:${Mi}:${S}Z`);
+  const off = fidsEasternOffset(ref) || '-05:00';
+  const local = `${Y}-${Mo}-${Da} ${H}:${Mi}:${S}${off}`;
+  let utc = local;
+  try { utc = new Date(`${Y}-${Mo}-${Da}T${H}:${Mi}:${S}${off}`).toISOString().slice(0, 19).replace('T', ' ') + '+00:00'; } catch (e) {}
+  return { local, utc };
+}
+__name(tpaTimeObj, "tpaTimeObj");
+function yyzIataFromId2(id2) {
+  const m = String(id2 || '').match(/^([A-Z]{2}|[A-Z]\d|\d[A-Z])/);
+  return m ? m[0] : '';
+}
+__name(yyzIataFromId2, "yyzIataFromId2");
+function yyzStatus(code) {
+  const c = String(code || '').toUpperCase();
+  if (c === 'CAN') return 'cancelled';
+  if (c === 'DIV') return 'diverted';
+  if (c === 'DEL') return 'delayed';
+  if (c === 'DEP') return 'departed';
+  if (c === 'GTC') return 'gateclosed';   // v23925 — gate closed, not boarding (see yqmStatus)
+  if (c === 'GTO') return 'scheduled';
+  if (c === 'BRD' || c === 'BOR' || c === 'BOA' || c === 'FBO') return 'boarding';
+  if (c === 'ARR' || c === 'BAG' || c === 'ONB') return 'arrived';
+  if (c === 'LDD' || c === 'LND') return 'landed';
+  if (c === 'ONT') return 'ontime';
+  return 'scheduled';
+}
+__name(yyzStatus, "yyzStatus");
+function yyzToAdbFlight(f) {
+  if (!f || typeof f !== 'object') return null;
+  const isDep = String(f.type || '').toUpperCase() === 'DEP';
+  const number = String(f.id2 || f.id || '').trim().toUpperCase();
+  if (!number) return null;
+  const iata = yyzIataFromId2(number);
+  const airline = { iata: iata || null, icao: (f.alCode || '').toUpperCase() || null, name: f.al || null };
+  const sched = f.schTime ? { local: f.schTime, utc: f.schTime } : null;
+  if (!sched) return null;
+  const revised = (f.latestTm && f.latestTm !== f.schTime) ? { local: f.latestTm, utc: f.latestTm } : null;
+  const routes = Array.isArray(f.routes) ? f.routes : [];
+  let otherR, viaR;
+  if (isDep) { otherR = routes[routes.length - 1]; viaR = routes.slice(0, -1); }
+  else       { otherR = routes[0];                 viaR = routes.slice(1); }
+  const other = otherR
+    ? { iata: (otherR.code || '').toUpperCase() || null, icao: null, name: otherR.name || otherR.city || null }
+    : { iata: null, icao: null, name: null };
+  const home = { iata: 'YYZ', icao: 'CYYZ', name: 'Toronto Pearson' };
+  const term = (f.term || '').toUpperCase() || null;          // T1 / T3
+  const carousel = (f.carousel != null && f.carousel !== '') ? String(f.carousel) : '';
+  const homeSide = {
+    airport: home,
+    terminal: term,
+    gate: (f.gate || '') || null,
+    ...(!isDep && carousel ? { baggageBelt: carousel } : {}),  // real belt on arrivals
+    scheduledTime: sched,
+    ...(revised ? { revisedTime: revised } : {}),
+    airline, quality: ['Live']
+  };
+  const otherSide = { airport: other, airline, quality: ['Live'] };
+  const out = {
+    number, callSign: (f.id || null),
+    status: yyzStatus(f.status),
+    codeshareStatus: 'IsOperator', isCargo: false,
+    departure: isDep ? homeSide : otherSide,
+    arrival: isDep ? otherSide : homeSide,
+    _claimTimed: true,
+    ...(f._st && typeof f._st === 'object' && !Array.isArray(f._st) ? { _st: f._st } : {})
+  };
+  if (viaR.length) {
+    const viaCity = viaR.map(r => (r && (r.city || r.code) || '')).filter(Boolean).join(', ');
+    if (viaCity) out._mcoViaStop = viaCity;
+    const _yyzStops = routes
+      .map(r => ({ iata: String((r && r.code) || '').toUpperCase(), city: (r && (r.city || r.name)) || '' }))
+      .filter(s => s.iata || s.city);
+    if (_yyzStops.length > 1) out._stops = _yyzStops;
+  }
+  return out;
+}
+__name(yyzToAdbFlight, "yyzToAdbFlight");
+const YUL_OPERATOR_CODES = { JZA: 'QK', PVL: 'PB', ROU: 'RV' };
+function yulStatus(s) {
+  const t = String(s || '').trim().toLowerCase();
+  if (t.includes('cancel')) return 'cancelled';
+  if (t.includes('divert')) return 'diverted';
+  if (t.includes('delay')) return 'delayed';
+  if (t.includes('early')) return 'early';
+  if (t.includes('depart')) return 'departed';
+  if (t.includes('arriv')) return 'arrived';
+  if (t.includes('land')) return 'landed';   // v24120 — see yqmStatus
+  return fidsNeutralWord(t);   // v23968 — the feed's own neutral word
+}
+__name(yulStatus, "yulStatus");
+function yulAirlineIata(number) {
+  const m = String(number || '').trim().toUpperCase().match(/^([A-Z]{2}|[A-Z]\d|\d[A-Z])\s?\d/);
+  return m ? m[1] : '';
+}
+__name(yulAirlineIata, "yulAirlineIata");
+function yulGroupKey(f) {
+  return String(f.PublicDisplayFlightNumber || '').trim().toUpperCase() + '|'
+    + String(f.AirportIataCode || '').toUpperCase() + '|'
+    + (String(f.ArrivalOrDeparture || '').toUpperCase() === 'A' ? 'A' : 'D') + '|'
+    + String(f.ScheduledTime || '');
+}
+__name(yulGroupKey, "yulGroupKey");
+function yulOperatorEvidence(rows) {
+  const codes = Object.create(null);
+  for (const f of (Array.isArray(rows) ? rows : [])) {
+    if (!f || !f.PublicDisplayFlightNumber) continue;
+    const k = yulGroupKey(f);
+    const m = String(f.FlightId || '').match(/^[[A-Z]?\d{4}([A-Z]{3})\d/);
+    (codes[k] = codes[k] || new Set()).add(m ? m[1] : '?');
+  }
+  const out = Object.create(null);
+  for (const k of Object.keys(codes)) {
+    if (codes[k].size !== 1) continue;
+    const c = [...codes[k]][0];
+    const op = c !== 'ACA' ? YUL_OPERATOR_CODES[c] : null;
+    if (op && op !== yulAirlineIata(k.split('|')[0])) out[k] = { op, src: 'own', basis: 'YUL ' + c };
+  }
+  return out;
+}
+__name(yulOperatorEvidence, "yulOperatorEvidence");
+function yulToAdbFlight(f, ev) {
+  if (!f || typeof f !== 'object') return null;
+  const isDep = String(f.ArrivalOrDeparture || '').toUpperCase() !== 'A';
+  const number = String(f.PublicDisplayFlightNumber || '').trim().toUpperCase();
+  if (!number || !f.ScheduledTime) return null;
+  const airline = { iata: yulAirlineIata(number) || null, icao: null, name: f.AirlineName || null };
+  const sched = tpaTimeObj(f.ScheduledTime);
+  if (!sched) return null;
+  let revised = null;
+  const revHm = String(f.FormattedActualBlockTime || f.FormatedEstimatedBlockTime || f.FormattedUpdatedTime || '').trim();
+  const schHm = String(f.FormattedScheduledTime || '').trim();
+  if (/^\d{1,2}:\d{2}$/.test(revHm) && revHm !== schHm) {
+    const day = String(f.ScheduledTime).slice(0, 10);
+    const schMin = parseInt(schHm.slice(0, 2), 10) * 60 + parseInt(schHm.slice(-2), 10);
+    const revMin = parseInt(revHm.split(':')[0], 10) * 60 + parseInt(revHm.split(':')[1], 10);
+    let d = new Date(day + 'T00:00:00');
+    if (revMin - schMin < -720) d.setDate(d.getDate() + 1);      // 23:50 → 00:20
+    else if (revMin - schMin > 720) d.setDate(d.getDate() - 1);  // 00:10 → 23:40
+    const dayAdj = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    revised = tpaTimeObj(dayAdj + 'T' + revHm.padStart(5, '0') + ':00');
+  }
+  const otherName = String(f.AirportNameTranslated || f.AirportName || '').replace(/\s*\*+\s*$/, '').trim();
+  const other = { iata: String(f.AirportIataCode || '').toUpperCase() || null, icao: null, name: otherName || null };
+  const home = { iata: 'YUL', icao: 'CYUL', name: 'Montréal-Trudeau' };
+  const yulBelt = (!isDep && f.TerminalBelt != null && f.TerminalBelt !== '') ? String(f.TerminalBelt) : '';
+  const homeSide = {
+    airport: home,
+    terminal: null,                                  // single-terminal airport
+    gate: String(f.TerminalGate || '').trim() || null,
+    ...(yulBelt ? { baggageBelt: yulBelt } : {}),
+    scheduledTime: sched,
+    ...(revised ? { revisedTime: revised } : {}),
+    airline, quality: ['Live']
+  };
+  const otherSide = { airport: other, airline, quality: ['Live'] };
+  const opEv = ev && ev[yulGroupKey(f)];
+  return {
+    number, callSign: null,
+    status: yulStatus(f.OperationalStatusDescription),
+    codeshareStatus: 'IsOperator', isCargo: false,
+    ...(opEv ? { _opEv: opEv } : {}),
+    departure: isDep ? homeSide : otherSide,
+    arrival: isDep ? otherSide : homeSide,
+    ...(f._st && typeof f._st === 'object' && !Array.isArray(f._st) ? { _st: f._st } : {})
+  };
+}
+__name(yulToAdbFlight, "yulToAdbFlight");
+function yhuStatus(s) {
+  const t = String(s || '').trim().toLowerCase();
+  if (t.includes('cancel')) return 'cancelled';
+  if (t.includes('divert')) return 'diverted';
+  if (t.includes('delay')) return 'delayed';
+  if (t.includes('early')) return 'early';
+  if (t.includes('depart')) return 'departed';
+  if (t.includes('arriv')) return 'arrived';
+  if (t.includes('land')) return 'landed';   // v24120 — see yqmStatus
+  if (t.includes('board')) return 'boarding';
+  return fidsNeutralWord(t);   // v23968 — the feed's own neutral word
+}
+__name(yhuStatus, "yhuStatus");
+function yhuToAdbFlight(f) {
+  if (!f || typeof f !== 'object' || !f.flightId || !f.flightState) return null;
+  const id = f.flightId, st = f.flightState, props = st.properties || {};
+  const isDep = String(id.flightKind || '').toLowerCase() !== 'arrival';
+  const alIata = String((id.airlineDesignator || {}).iata || '').toUpperCase();
+  const number = (alIata + String(id.flightNumber || '')).trim();
+  if (!number || !st.scheduledTime) return null;
+  const airline = { iata: alIata || null, icao: String((id.airlineDesignator || {}).icao || '').toUpperCase() || null, name: null };
+  const sched = tpaTimeObj(st.scheduledTime);
+  if (!sched) return null;
+  const mct = props.mostConfidentTime || props.actualTime || props.estimatedTime || null;
+  const revised = (mct && mct !== st.scheduledTime) ? tpaTimeObj(mct) : null;
+  const stops = Array.isArray((st.route || {}).stops) ? st.route.stops : [];
+  const otherR = isDep ? stops[stops.length - 1] : stops[0];
+  const other = otherR
+    ? { iata: String(otherR.iata || '').toUpperCase() || null, icao: String(otherR.icao || '').toUpperCase() || null, name: null }
+    : { iata: null, icao: null, name: null };
+  const home = { iata: 'YHU', icao: 'CYHU', name: 'Montréal Métropolitain' };
+  const belt = (!isDep && props.carousel != null && props.carousel !== '') ? String(props.carousel) : '';
+  const homeSide = {
+    airport: home,
+    terminal: null,
+    gate: String(f.gate || f.synthGate || '').trim() || null,
+    ...(belt ? { baggageBelt: belt } : {}),           // real belt on arrivals
+    scheduledTime: sched,
+    ...(revised ? { revisedTime: revised } : {}),
+    airline, quality: ['Live']
+  };
+  const otherSide = { airport: other, airline, quality: ['Live'] };
+  const out = {
+    number, callSign: null,
+    status: yhuStatus(props.status || props.remarkDescription),
+    codeshareStatus: 'IsOperator', isCargo: false,
+    departure: isDep ? homeSide : otherSide,
+    arrival: isDep ? otherSide : homeSide,
+    ...(f._st && typeof f._st === 'object' && !Array.isArray(f._st) ? { _st: f._st } : {})
+  };
+  if (stops.length > 1) {
+    out._stops = stops.map(r => ({ iata: String((r && r.iata) || '').toUpperCase(), city: '' })).filter(x => x.iata);
+  }
+  return out;
+}
+__name(yhuToAdbFlight, "yhuToAdbFlight");
+const YTZ_CITY_IATA = {
+  'boston, ma': 'BOS', 'chicago-midway, il': 'MDW', 'fredericton, nb': 'YFC',
+  'halifax, ns': 'YHZ', 'moncton, nb': 'YQM', 'montréal-met, qc': 'YHU',
+  'montreal-met, qc': 'YHU', 'montréal-trudeau, qc': 'YUL', 'montreal-trudeau, qc': 'YUL',
+  'nashville, tn': 'BNA', 'new york-newark, nj': 'EWR', 'ottawa, on': 'YOW',
+  'quebec city, qc': 'YQB', 'sault ste marie, on': 'YAM', 'thunder bay, on': 'YQT',
+  'timmins, on': 'YTS', 'washington-dulles, va': 'IAD', 'windsor, on': 'YQG',
+  'boston': 'BOS', 'montreal': 'YUL', 'ottawa': 'YOW', 'quebec city': 'YQB',
+  'sudbury, on': 'YSB', 'north bay, on': 'YYB', 'mont-tremblant, qc': 'YTM',
+  'stephenville, nl': 'YJT', 'st. john\'s, nl': 'YYT', 'charlottetown, pe': 'YYG', 'charlottetown, pei': 'YYG',
+  'burlington, vt': 'BTV', 'myrtle beach, sc': 'MYR', 'orlando-melbourne, fl': 'MLB'
+};
+function ytzStatus(s) {
+  const t = String(s || '').trim().toLowerCase();
+  if (t.includes('cancel')) return 'cancelled';
+  if (t.includes('divert')) return 'diverted';
+  if (t.includes('delay') || t.includes('late')) return 'delayed';
+  if (t.includes('early')) return 'early';
+  if (t.includes('depart')) return 'departed';
+  if (t.includes('arriv')) return 'arrived';
+  if (t.includes('land')) return 'landed';   // v24120 — see yqmStatus
+  if (t.includes('board')) return 'boarding';
+  return fidsNeutralWord(t);   // v23968 — the feed's own neutral word
+}
+__name(ytzStatus, "ytzStatus");
+function ytzToAdbFlight(f) {
+  if (!f || typeof f !== 'object') return null;
+  const isDep = String(f.kind || 'dep') !== 'arr';
+  const number = String(f.flightNo || '').trim().toUpperCase();
+  if (!number || !/^\d{1,2}:\d{2}$/.test(String(f.time || '')) || !f.date) return null;
+  const alIata = (number.match(/^([A-Z]{2}|[A-Z]\d|\d[A-Z])\s?\d/) || [])[1] || '';
+  if (f.operatorLogo && alIata && f.operatorLogo !== alIata) return null;
+  const airline = { iata: alIata || null, icao: null, name: f.operatorLogo === 'AC' ? 'Air Canada' : 'Porter' };
+  const sched = tpaTimeObj(f.date + 'T' + String(f.time).padStart(5, '0') + ':00');
+  if (!sched) return null;
+  const cityKey = String(f.city || '').trim().toLowerCase();
+  const other = {
+    iata: YTZ_CITY_IATA[cityKey] || null, icao: null,
+    name: String(f.city || '').replace(/,\s*[A-Z]{2}$/, '').trim() || null
+  };
+  const home = { iata: 'YTZ', icao: 'CYTZ', name: 'Toronto Billy Bishop' };
+  const homeSide = { airport: home, terminal: null, gate: String(f.gate || '').trim() || null, scheduledTime: sched, airline, quality: ['Live'] };
+  const otherSide = { airport: other, airline, quality: ['Live'] };
+  return {
+    number, callSign: null,
+    status: ytzStatus(f.status),
+    codeshareStatus: 'IsOperator', isCargo: false,
+    departure: isDep ? homeSide : otherSide,
+    arrival: isDep ? otherSide : homeSide,
+    ...(f._st && typeof f._st === 'object' && !Array.isArray(f._st) ? { _st: f._st } : {})
+  };
+}
+__name(ytzToAdbFlight, "ytzToAdbFlight");
+function fidsOperatorRanker(rows, codeOf, numOf) {
+  var pres = Object.create(null), low = Object.create(null);
+  (rows || []).forEach(function (f) {
+    var c = codeOf(f);
+    pres[c] = (pres[c] || 0) + 1;
+    if (numOf(f) < 1000) low[c] = (low[c] || 0) + 1;
+  });
+  var presOf = function (f) { return pres[codeOf(f)] || 0; };
+  var lowPresOf = function (f) { return low[codeOf(f)] || 0; };
+  var beats = function (f, a) {
+    var lf = lowPresOf(f), la = lowPresOf(a);
+    if (lf !== la) return lf > la;
+    var pf = presOf(f), pa = presOf(a);
+    if (pf !== pa) return pf > pa;
+    return numOf(f) < numOf(a);
+  };
+  var pick = function (b) {
+    var mainline = b.filter(function (f) { return numOf(f) < 1000; });
+    var cands = mainline.length ? mainline : b;
+    return cands.reduce(function (a, f) { return beats(f, a) ? f : a; });
+  };
+  return { beats: beats, pick: pick, presOf: presOf, lowPresOf: lowPresOf };
+}
+__name(fidsOperatorRanker, "fidsOperatorRanker");
+const PANYNJ_HOME = {
+  LGA: { iata: 'LGA', icao: 'KLGA', name: 'New York LaGuardia' },
+  JFK: { iata: 'JFK', icao: 'KJFK', name: 'New York JFK' },
+  EWR: { iata: 'EWR', icao: 'KEWR', name: 'Newark Liberty' }
+};
+function panynjStatus(s, isDep) {
+  const t = String(s || '').trim().toLowerCase();
+  if (t.includes('cancel')) return 'cancelled';
+  if (t.includes('divert')) return 'diverted';
+  if (t.includes('delay')) return 'delayed';
+  if (t.includes('depart')) return 'departed';
+  if (t.includes('arriv') || t.includes('land')) return isDep ? 'departed' : (t.includes('arriv') ? 'arrived' : 'landed');   // v24120 — see yqmStatus
+  if (t.includes('board') || t.includes('final')) return 'boarding';
+  if (t.includes('route')) return 'enroute';
+  return fidsNeutralWord(t);   // v23968 — the feed's own neutral word
+}
+__name(panynjStatus, "panynjStatus");
+function panynjTimeObj(dateStr, time12) {
+  const m = String(time12 || '').trim().match(/^(\d{1,2}):(\d{2})\s*([AP])\.?M\.?$/i);
+  if (!m || !dateStr) return null;
+  let h = parseInt(m[1], 10) % 12;
+  if (/p/i.test(m[3])) h += 12;
+  return tpaTimeObj(`${dateStr}T${String(h).padStart(2, '0')}:${m[2]}:00`);
+}
+__name(panynjTimeObj, "panynjTimeObj");
+function panynjToAdbFlight(f, direction, ap) {
+  if (!f || typeof f !== 'object') return null;
+  const isDep = direction === 'Departure';
+  const code = String(f.airlineCode || '').trim().toUpperCase();
+  const num = String(f.flightNumber == null ? '' : f.flightNumber).trim();
+  const number = (code + num) || num;
+  if (!number) return null;
+  const sched = panynjTimeObj(f.dateScheduled, f.timeScheduled);
+  if (!sched) return null;
+  const revisedRaw = f.timeRevised
+    ? panynjTimeObj(f.dateRevised || f.dateScheduled, f.timeRevised)
+    : null;
+  const revised = (revisedRaw && revisedRaw.local !== sched.local) ? revisedRaw : null;
+  const airline = { iata: code || null, icao: null, name: f.airlineName || null };
+  const home = PANYNJ_HOME[ap] || { iata: ap, icao: null, name: ap };
+  const otherCode = String((isDep ? f.destinationAirportCode : f.originAirportCode) || '')
+    .trim().toUpperCase() || null;
+  const otherName = String((isDep ? f.destinationName : f.originName) || '')
+    .replace(/\s*\([A-Z]{3}\)\s*$/, '').trim() || null;
+  const other = { iata: otherCode, icao: null, name: otherName };
+  const homeSide = {
+    airport: home,
+    terminal: String(f.terminal || '').trim().toUpperCase() || null,   // LGA/EWR A/B/C, JFK 1/4/5/7/8
+    gate: String(f.gate || '').trim().toUpperCase() || null,
+    scheduledTime: sched,
+    ...(revised ? { revisedTime: revised } : {}),
+    airline, quality: ['Live']
+  };
+  const otherSide = { airport: other, airline, quality: ['Live'] };
+  return {
+    number, callSign: null,
+    status: panynjStatus(f.status, isDep),
+    codeshareStatus: 'IsOperator', isCargo: false,
+    departure: isDep ? homeSide : otherSide,
+    arrival: isDep ? otherSide : homeSide,
+    ...(f._st && typeof f._st === 'object' && !Array.isArray(f._st) ? { _st: f._st } : {})
+  };
+}
+__name(panynjToAdbFlight, "panynjToAdbFlight");
+function panynjOperatorPick(rows, wantDep) {
+  const _numOf = (f) => parseInt(f.flightNumber, 10) || 1e9;
+        // MAINLINE presence (rows numbered <1000) is the honest signal:
+        // raw row counts lie once codeshares inflate a marketing carrier
+        // past the operator (Qatar's 205 paper rows at JFK vs JetBlue's
+        // real fleet), while number ranges alone hand regional metal (AA
+        // Eagle 4479, UA Express 3656) to low-numbered codeshares (BA
+        // "1916", Avianca "2137"). Chain: mainline presence → raw presence
+        // → lowest number. One exclusion: a bucket containing a sub-1000
+        // flight drops its 7000+ rows first, so Aeroméxico 405 beats the
+        // Delta 8xxx riding on it despite Delta's fleet size.
+        // v24071 — the rule is fidsOperatorRanker (above), shared with the
+        // boards' codeshare pass for the other feeds; the same counts, the
+        // same order. A sub-1000 number in the bucket IS the operator:
+        // mainline international flights fly 1–999 (QR 706, VS 4, AM 405,
+        // BA 112) and marketing codeshares essentially never do — without
+        // this, JetBlue's codeshare "B6 6595" on Qatar's own Doha departure
+        // outweighs QR 706 on fleet size alone.
+        const _rank = fidsOperatorRanker(rows, (f) => String(f.airlineCode || '').toUpperCase(), _numOf);
+        const _lowPresOf = _rank.lowPresOf;
+        const _beats = _rank.beats;
+        const _pickOperator = _rank.pick;
+        const buckets = {};
+        for (const f of rows) {
+          const k = [f.dateScheduled, f.timeScheduled,
+            (wantDep ? f.destinationAirportCode : f.originAirportCode) || ''].join('|');
+          (buckets[k] = buckets[k] || []).push(f);
+        }
+        const keep = [];
+        for (const k in buckets) {
+          const b = buckets[k];
+          const byGate = {};
+          const gateless = [];
+          for (const f of b) {
+            const g = String(f.gate || '').trim();
+            if (g) (byGate[g] = byGate[g] || []).push(f);
+            else gateless.push(f);
+          }
+          const gates = Object.keys(byGate);
+          if (!gates.length) {
+            keep.push(_pickOperator(b));
+            continue;
+          }
+          // gateless rows (codeshares often omit the gate) join the subgroup
+          // whose operator candidate is strongest
+          if (gateless.length) {
+            let best = gates[0];
+            for (const g of gates) {
+              if (_beats(_pickOperator(byGate[g]), _pickOperator(byGate[best]))) best = g;
+            }
+            byGate[best].push(...gateless);
+          }
+          for (const g of gates) keep.push(_pickOperator(byGate[g]));
+        }
+        // Second pass: codeshare rows sometimes carry a DIFFERENT scheduled
+        // time than the operator's row (Air France "2102" at 1:45 for a
+        // Delta 1:59 departure; Qatar's 200 JetBlue-metal rows at JFK), so
+        // they never share a bucket and survive pass one. Physics closes
+        // the gap: two flights cannot leave the SAME GATE for the SAME CITY
+        // within 30 minutes — rows that do are one movement, and presence
+        // picks the operator again. Gateless strays get the same ±30 min
+        // same-destination test, dropped only against a carrier with 5x
+        // their presence (so a real flight never loses to a peer).
+        const _minsOf = (f) => {
+          const m = String(f.timeScheduled || '').match(/^(\d{1,2}):(\d{2})\s*([AP])M$/i);
+          if (!m) return null;
+          return ((parseInt(m[1], 10) % 12) + (/p/i.test(m[3]) ? 12 : 0)) * 60 + parseInt(m[2], 10);
+        };
+        const _otherOf = (f) => (wantDep ? f.destinationAirportCode : f.originAirportCode) || '';
+        const kept = [];
+        for (const f of keep) {
+          const fm = _minsOf(f), fg = String(f.gate || '').trim();
+          let winner = true;
+          for (const g of keep) {
+            if (g === f || _otherOf(g) !== _otherOf(f)) continue;
+            const gm = _minsOf(g);
+            if (fm == null || gm == null || Math.abs(fm - gm) > 30) continue;
+            const gg = String(g.gate || '').trim();
+            const sameGate = fg && gg && fg === gg;
+            // Gateless drop needs BOTH a crushing presence gap AND a
+            // codeshare-range number (≥2000): unassigned-gate rows are also
+            // what real international mainline flights look like hours out
+            // (VS 4 to Heathrow, QR 706 to Doha), and those must never lose
+            // to a bigger carrier that happens to fly the same city.
+            const crushed = _numOf(f) >= 2000
+              && Math.max(_lowPresOf(g), 1) >= Math.max(_lowPresOf(f), 1) * 5;
+            if ((sameGate || (!fg && crushed)) && _beats(g, f)) {
+              winner = false;
+              break;
+            }
+          }
+          if (winner) kept.push(f);
+        }
+  return kept;
+}
+__name(panynjOperatorPick, "panynjOperatorPick");
+function miaTimeShape(localIso, offsetMs) {
+  const m = String(localIso || '').match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?/);
+  if (!m) return null;
+  const Y = m[1], Mo = m[2], Da = m[3], H = m[4], Mi = m[5], S = m[6] || '00';
+  const sign = offsetMs <= 0 ? '+' : '-';
+  const absMin = Math.round(Math.abs(offsetMs) / 60000);
+  const off = sign + String(Math.floor(absMin / 60)).padStart(2, '0') + ':' + String(absMin % 60).padStart(2, '0');
+  const local = `${Y}-${Mo}-${Da} ${H}:${Mi}:${S}${off}`;
+  let utc = local;
+  try {
+    utc = new Date(Date.parse(`${Y}-${Mo}-${Da}T${H}:${Mi}:${S}Z`) + offsetMs)
+      .toISOString().slice(0, 19).replace('T', ' ') + '+00:00';
+  } catch (e) {}
+  return { local, utc };
+}
+__name(miaTimeShape, "miaTimeShape");
+const MIA_DELAY_MIN = 15;
+function miaStatus(statusText, delayMin) {
+  const t = String(statusText || '').trim().toLowerCase();
+  if (t.startsWith('cancel')) return 'cancelled';
+  if (t.startsWith('divert')) return 'diverted';
+  if (t.startsWith('depart')) return 'departed';
+  if (t.startsWith('arriv')) return 'arrived';
+  if (t.startsWith('land')) return 'landed';   // v24120 — see yqmStatus
+  if (t.startsWith('board')) return 'boarding';
+  if (t.startsWith('delay')) return 'delayed';
+  if (delayMin >= MIA_DELAY_MIN) return 'delayed';
+  return fidsNeutralWord(t);   // v23968 — the feed's own neutral word
+}
+__name(miaStatus, "miaStatus");
+function miaToAdbFlight(f, direction) {
+  if (!f || typeof f !== 'object') return null;
+  const isDep = direction === 'Departure';
+  const code = String(f.CXR || '').trim().toUpperCase();
+  const trn = String(f.TRN || '').trim();
+  const number = (code + trn) || trn;
+  if (!number) return null;
+
+  const ms = parseInt(f.timeInMillis, 10);
+  const sttMs = Date.parse(String(f.stt || '') + 'Z');
+  const offsetMs = (isFinite(ms) && isFinite(sttMs)) ? (ms - sttMs) : 0;
+
+  const sched = miaTimeShape(f.stt, offsetMs);
+  const revisedSrc = f.att || f.ett || '';
+  const revised = (revisedSrc && revisedSrc !== f.stt) ? miaTimeShape(revisedSrc, offsetMs) : null;
+  let delayMin = 0;
+  if (revisedSrc && f.stt) {
+    const d = Date.parse(revisedSrc + 'Z') - Date.parse(String(f.stt) + 'Z');
+    if (isFinite(d)) delayMin = Math.round(d / 60000);
+  }
+
+  const airline = { iata: code || null, icao: null, name: f.airlineName || null };
+  const home = { iata: 'MIA', icao: 'KMIA', name: 'Miami' };
+  let cityName = String(f.city || '').trim();
+  if (typeof _cityFromStopLabel === 'function') cityName = _cityFromStopLabel(cityName);
+  const _cm = cityName.match(/^(.+?),\s*([A-Za-z.\s]{2,8})$/);
+  if (_cm) cityName = _cm[1].trim();
+  if (cityName && cityName === cityName.toUpperCase()) {
+    const SMALL = { OF: 1, THE: 1, AND: 1, DE: 1, DEL: 1, DA: 1, DI: 1, LA: 1, LE: 1, EL: 1 };
+    cityName = cityName.split(/\s+/).map(function (w, i) {
+      if (/^[A-Z]{3}$/.test(w) && i > 0 && !SMALL[w]) return w;      // JFK, LGA, MSY
+      if (i > 0 && SMALL[w]) return w.toLowerCase();
+      if (/^(ST|MT|FT)\.?$/.test(w)) return w.charAt(0) + w.slice(1).toLowerCase() + (w.endsWith('.') ? '' : '.');
+      return w.charAt(0) + w.slice(1).toLowerCase();
+    }).join(' ')
+      .replace(/([A-Za-z])(['’-])([a-z])/g, function (_, a, p, c) { return a + p + c.toUpperCase(); });
+  }
+  const other = { iata: String(f.CTY || '').trim().toUpperCase() || null, icao: null, name: cityName || null };
+
+  const bags = String(f.bags || '').trim();
+  const miaTerm = String(f.terminal || '').trim().toUpperCase();
+  const homeSide = {
+    airport: home,
+    terminal: (miaTerm && miaTerm !== 'NO') ? miaTerm : null,
+    gate: String(f.gate || '').trim().toUpperCase() || null,
+    ...(!isDep && bags ? { baggageBelt: bags } : {}),
+    scheduledTime: sched,
+    ...(revised ? { revisedTime: revised } : {}),
+    airline, quality: ['Live']
+  };
+  const otherSide = { airport: other, airline, quality: ['Live'] };
+
+  const out = {
+    number, callSign: null,
+    status: miaStatus(f.status, delayMin),
+    codeshareStatus: 'IsOperator', isCargo: false,
+    departure: isDep ? homeSide : otherSide,
+    arrival: isDep ? otherSide : homeSide,
+    ...(f._st && typeof f._st === 'object' && !Array.isArray(f._st) ? { _st: f._st } : {})
+  };
+  if (miaTerm === 'NO') out._noPublicTerminal = true;
+  if (f.TYP) out.aircraft = { model: String(f.TYP).trim() };
+  if (f.REG) out.reg = String(f.REG).trim().toUpperCase();
+  return out;
+}
+__name(miaToAdbFlight, "miaToAdbFlight");
+// Each own list as the page builds it (feed-router.js _adbFetchRaw): pairs
+// of [the raw row, the row the page maps from it, or null].
+const OWN_ROUTE_VIEWS = {
+  YYZ: (rows, wantDep) => rows.filter((f) => (String(f.type || "").toUpperCase() === "DEP") === wantDep).map((f) => [f, yyzToAdbFlight(f)]),
+  YUL: (rows, wantDep) => {
+    const opEv = yulOperatorEvidence(rows);
+    return rows.filter((f) => (String(f.ArrivalOrDeparture || "").toUpperCase() !== "A") === wantDep).map((f) => [f, yulToAdbFlight(f, opEv)]);
+  },
+  YHU: (rows, wantDep) => rows.filter((f) => (String(((f || {}).flightId || {}).flightKind || "").toLowerCase() !== "arrival") === wantDep).map((f) => [f, yhuToAdbFlight(f)]),
+  YTZ: (rows) => rows.map((f) => [f, ytzToAdbFlight(f)]),
+  LGA: (rows, wantDep, code) => panynjOperatorPick(rows, wantDep).map((f) => [f, panynjToAdbFlight(f, wantDep ? "Departure" : "Arrival", code)]),
+  JFK: (rows, wantDep, code) => panynjOperatorPick(rows, wantDep).map((f) => [f, panynjToAdbFlight(f, wantDep ? "Departure" : "Arrival", code)]),
+  EWR: (rows, wantDep, code) => panynjOperatorPick(rows, wantDep).map((f) => [f, panynjToAdbFlight(f, wantDep ? "Departure" : "Arrival", code)]),
+  MIA: (rows, wantDep) => rows.map((f) => [f, miaToAdbFlight(f, wantDep ? "Departure" : "Arrival")])
+};
+// The raw rows of one own list, each the page maps carrying the stamp of
+// its mapped row (FidsStatus.stampList over exactly the mapped list, so the
+// margin is the one every screen takes over that list). A raw row the page
+// drops (a codeshare the pick leaves out, a Billy Bishop mirror, the other
+// direction of a list with both) gets none. Stamped rows are new objects:
+// the rows given are never changed. On any failure, or with nothing to
+// stamp, the same array comes back.
+function ownRouteStampRows(code, dir, rows, now) {
+  try {
+    const read = OWN_ROUTE_VIEWS[code];
+    if (!read || !Array.isArray(rows) || !rows.length || (dir !== "dep" && dir !== "arr")) return rows;
+    const pairs = read(rows, dir === "dep", code).filter((p) => p[1] && typeof p[1] === "object");
+    if (!pairs.length) return rows;
+    const stamped = FidsStatus.stampList(pairs.map((p) => p[1]), dir, now).rows;
+    const at = new Map();
+    pairs.forEach((p, i) => { const st = stamped[i] && stamped[i]._st; if (st) at.set(p[0], st); });
+    if (!at.size) return rows;
+    return rows.map((r) => (at.has(r) ? Object.assign({}, r, { _st: at.get(r) }) : r));
+  } catch (e) {
+    return rows;
+  }
+}
+__name(ownRouteStampRows, "ownRouteStampRows");
+// Miami, for the board site Worker (worker-entry.js /miafids).
+function miaStampList(list, dir, now) {
+  return ownRouteStampRows("MIA", dir, list, now);
+}
+__name(miaStampList, "miaStampList");
+// ════════════════════════════════════════════════════════════════════
 // GENERIC AUTHORITY-FEED MACHINERY (2026-09-05 overnight batch)
 // ════════════════════════════════════════════════════════════════════
 // With the AeroDataBox subscription gone, every airport we can moves to
@@ -8543,19 +9174,28 @@ __name(_feedResetMemory, "_feedResetMemory");
  * stamp is judged by each screen as before.
  *   - "win": the registry's ADB rows (an array) — the authority airports,
  *     Halifax, the far-end lists and the dock probe;
- *   - "list": only an ADB-shaped body ({departures} or {arrivals}: Orlando's
- *     own route). An airport's own raw {list} is left as it is (step 3b,
- *     part 3), and so is Moncton ("cyqm": its copy stays cyqm.ca's own
- *     text, and its answer is stamped where it is served, after our own
- *     folds, yqmStampText, v24294) and anything else.
+ *   - "list": an ADB-shaped body ({departures} or {arrivals}: Orlando's
+ *     own route), and since v24295 an airport's own raw {list} (Toronto,
+ *     Montreal-Trudeau, Saint-Hubert, Billy Bishop, LaGuardia, JFK and
+ *     Newark): `code`, the airport, says how the page maps its rows, and
+ *     each row the page maps gets the stamp of that mapping
+ *     (ownRouteStampRows). A {list} with no code, or of an airport with no
+ *     reader here, is left as it is. Moncton is not stamped here ("cyqm":
+ *     its copy stays cyqm.ca's own text, and its answer is stamped where it
+ *     is served, after our own folds, yqmStampText, v24294), nor is anything
+ *     else.
  * The stamp carries no clock, so the same list asked at two moments is the
  * same text and the same hash. It never throws: on any failure the payload
  * is handed back exactly as it came.
  */
-function statusStampPayload(slot, dir, payload, now) {
+function statusStampPayload(slot, dir, payload, now, code) {
   try {
     if (slot === "cyqm" || payload == null || (dir !== "dep" && dir !== "arr")) return payload;
     if (slot === "win" && Array.isArray(payload)) return FidsStatus.stampList(payload, dir, now).rows;
+    if (slot === "list" && typeof payload === "object" && !Array.isArray(payload) && Array.isArray(payload.list)) {
+      const list = ownRouteStampRows(String(code || "").toUpperCase(), dir, payload.list, now);
+      return list === payload.list ? payload : { ...payload, list };
+    }
     if (slot === "list" && typeof payload === "object" && !Array.isArray(payload) && !("list" in payload)) {
       const key = dir === "arr" ? "arrivals" : "departures";
       if (Array.isArray(payload[key])) return { ...payload, [key]: FidsStatus.stampList(payload[key], dir, now).rows };
@@ -8713,7 +9353,7 @@ async function feedGuard(env, ctx, code, dir, slot, producer, opts) {
     // v24292 — every row its status stamp, once, before the copy is shared
     // (statusStampPayload): the memo, the shared copy and the last good list
     // then all hand out the same stamped rows.
-    payload = statusStampPayload(slot, dir, payload, now);
+    payload = statusStampPayload(slot, dir, payload, now, code);
     let text = null;
     try { text = JSON.stringify(payload); } catch (e) { text = null; }
     if (kv && text != null) {
@@ -20628,6 +21268,10 @@ export {
   feedDayStartMs,
   feedGuard,
   statusStampPayload,
+  ownRouteStampRows,
+  miaStampList,
+  fidsEasternOffset,
+  tpaTimeObj,
   feedHealthNext,
   feedAutoDocked,
   feedDockAuto,

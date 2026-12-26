@@ -752,6 +752,7 @@ function worker() {
     .replace('import { homePlanes } from "./workers/home-planes.js";', () => 'const { homePlanes } = (() => {\n' + planes + '\nreturn { homePlanes };\n})();')
     .replace('import { trafficLandings } from "./workers/traffic-landings.js";', 'const trafficLandings = async () => null;')
     .replace('import { phoneFollow } from "./workers/phone-follow.js";', 'const phoneFollow = async () => null;')
+    .replace('import { miaStampList } from "./workers/fids-proxy.js";', 'const miaStampList = (list) => list;')
     .replace('export { AirportBrain } from "./workers/fids-proxy.js";', '')
     .replace('export default {', 'return {');
   return new Function(src)();

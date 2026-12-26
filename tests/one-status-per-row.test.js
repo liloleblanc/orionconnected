@@ -50,7 +50,7 @@ const arrival = (T0) => ({ number: 'AC 620', status: 'Landed', airline: { iata: 
   arrival: { airport: { iata: 'YHZ' }, scheduledTime: at(T0 + 120 * MIN) } });
 
 // ── 1. THE WORKER ────────────────────────────────────────────────────────
-test('the worker stamps a window list and Orlando\'s own route, and leaves Moncton and the airports\' own {list} exactly as they came', () => {
+test('the worker stamps a window list, Orlando\'s own route and an airport\'s own {list}, and leaves Moncton and a {list} of no airport exactly as they came', () => {
   const T0 = Date.UTC(2026, 11, 25, 15, 0);
   const win = [departed(T0), expected(T0)];
   const before = clone(win);
@@ -77,13 +77,32 @@ test('the worker stamps a window list and Orlando\'s own route, and leaves Monct
   // the wrong direction for the shape: nothing to stamp, the same object
   const wrong = { departures: [departed(T0)] };
   assert.equal(statusStampPayload('list', 'arr', wrong, T0), wrong);
-  // Moncton's shared copy (cyqm) and the airports' own {list} routes (PR 3):
-  // untouched (v24294: Moncton is stamped where it is served, yqmStampText,
-  // tests/yqm-one-status.test.js)
+  // Moncton's shared copy (cyqm): untouched (v24294: Moncton is stamped where
+  // it is served, yqmStampText, tests/yqm-one-status.test.js)
   for (const p of [[departed(T0)], { departures: [departed(T0)] }, 'raw text']) assert.equal(statusStampPayload('cyqm', 'dep', p, T0), p);
+  // an airport's own {list} (v24295): stamped when the airport is named, each
+  // row as the page maps it (tests/own-route-status.test.js); with no airport,
+  // or one with no reader in the worker, untouched
   const own = { list: [departed(T0)] };
   assert.equal(statusStampPayload('list', 'dep', own, T0), own);
+  assert.equal(statusStampPayload('list', 'dep', own, T0, 'TPA'), own);
+  assert.equal(statusStampPayload('list', 'dep', own, T0, 'YQM'), own);
   assert.equal(own.list[0]._st, undefined);
+  const yulRows = JSON.parse(read('tests/fixtures/yul-operator-sample.json')).list;
+  const yul = { list: clone(yulRows), extra: 'kept' };
+  const Ty = Date.parse(yulRows[0].ScheduledTime + '-04:00');
+  for (const [d, side] of [['dep', 'D'], ['arr', 'A']]) {
+    const s = statusStampPayload('list', d, yul, Ty, 'YUL');
+    assert.notEqual(s, yul, 'a new object');
+    assert.equal(s.extra, 'kept');
+    assert.equal(s.list.length, yulRows.length, 'every raw row is handed on');
+    for (const r of s.list) {
+      if (r.ArrivalOrDeparture === side) assert.equal(r._st && r._st.d, d, r.PublicDisplayFlightNumber + ': the rows of this direction are stamped');
+      else assert.equal(r._st, undefined, 'the other direction is not');
+    }
+    assert.deepEqual(statusStampPayload('list', d, yul, Ty, 'yul'), s, 'the airport in any case');
+  }
+  assert.deepEqual(yul.list, yulRows, 'the rows the producer gave are not touched');
   // anything else: as it came
   assert.equal(statusStampPayload('win', 'departures', win, T0), win, 'a direction the rules do not know');
   assert.equal(statusStampPayload('win', 'dep', null, T0), null);
@@ -174,7 +193,7 @@ test('the worker module loads in Node with the rules in it, and both bundles rea
   assert.match(read('worker-entry.js'), /^import proxy from "\.\/workers\/fids-proxy\.js";$/m);
   // called once, in the protection, just before the copy is made
   assert.equal((SRC.match(/= statusStampPayload\(/g) || []).length, 1);
-  assert.match(SRC, /payload = statusStampPayload\(slot, dir, payload, now\);\n\s*let text = null;\n\s*try \{ text = JSON\.stringify\(payload\); \}/);
+  assert.match(SRC, /payload = statusStampPayload\(slot, dir, payload, now, code\);\n\s*let text = null;\n\s*try \{ text = JSON\.stringify\(payload\); \}/);
 });
 
 // ── 2. THE CLOCK OF THE PROXY (brain-ask.js serverNow) ───────────────────
