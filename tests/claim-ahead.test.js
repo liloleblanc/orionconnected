@@ -240,7 +240,8 @@ test('the row\'s own time is on the day nearest its schedule: an early landing a
 test('mapADB reads the margin off its list once and a withheld word is not the airport\'s own', () => {
   const src = fnIn(CORE, 'mapADB');
   assert.match(src, /const _claimAheadMs=_adbClaimAheadMs\(list,mode\);/);
-  assert.match(src, /const st=adbStatus\(f,mode,schedTs,nowTs,_claimAheadMs\);/);
+  // v24292 — the stamp the worker put on the row first (fidsServedStatus), else the same rules
+  assert.match(src, /const st=\(typeof fidsServedStatus==='function'&&fidsServedStatus\(f,mode\)\)\|\|adbStatus\(f,mode,schedTs,nowTs,_claimAheadMs\);/);
   assert.match(src, /const _stExplicit=_ADB_EXPLICIT_STATUS\.test\([^\n]*\)&&!_adbClaimWithheld\(f,mode,st\);/);
 });
 

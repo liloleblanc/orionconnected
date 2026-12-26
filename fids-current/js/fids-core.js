@@ -42985,7 +42985,7 @@ try { if (typeof window !== 'undefined') { window._gateLbl = _gateLbl; window._G
 
 // On-screen BUILD TAG (bottom-left, faint) — ends the 'which build am I
 // looking at' guessing during preview reviews. Bump with the cache token.
-var FIDS_BUILD_TAG = 'v24291';
+var FIDS_BUILD_TAG = 'v24292';
 // v23333 — THE SECOND STREAM MOVES TO THE AIRPORT TOUR. The stream box loads
 // rotate.html?ap=MIA&stream=2 once and keeps that page for weeks; only the
 // boards inside it reload on a build-tag change (this line). Miami has had
@@ -50251,6 +50251,61 @@ function _adbClaimWithheld(f, mode, st) {
   if (mode !== 'dep') return st !== 'arrived' && st !== 'landed';
   return st !== 'departed';
 }
+// v24292 - ONE STATUS PER ROW: the status the worker worked out for the row
+// (row._st, stamped by fids-proxy.js statusStampPayload with the rules of
+// js/flight-status.js, which are adbStatus below, token for token), read at
+// the clock of the brain (FidsStatus.now). Null when the row has no stamp,
+// when its stamp no longer matches the row (its word, direction or times
+// changed on this page) or when the page has no flight-status.js: adbStatus
+// decides then, exactly as before.
+function fidsServedStatus(f, mode) {
+  try {
+    var S = (typeof window !== 'undefined') ? window.FidsStatus : null;
+    return (S && typeof S.servedCode === 'function') ? S.servedCode(f, mode, S.now()) : null;
+  } catch (e) { return null; }
+}
+// v24292 - ON EACH 30 s REDRAW. A row of the board whose status came from
+// its stamp keeps the stamp, out of sight (a property no copy or save
+// carries), and the redraw reads it again at the clock of the brain
+// (fidsRestatusRows): a row turns at its step with no new list, as a new
+// list would have turned it. The row is set as mapADB sets it for that code
+// (status, _stInferred, _stExplicit). Left exactly as they are: a row with
+// no stamp, a row the staff of the airport corrected in any way
+// (fidsOpsApplyFix, _opsFix: a staff correction always wins, and the next
+// list brings the row again), and a row whose status anything else changed
+// since it was mapped (the de-dupe, a later pass).
+function fidsStampSource(row, f, mode, st) {
+  try {
+    var S = (typeof window !== 'undefined') ? window.FidsStatus : null;
+    if (!row || !S || typeof S.servedCode !== 'function' || !S.servedCode(f, mode, 0)) return;
+    Object.defineProperty(row, '_stSrc', { value: { f: f, d: mode, c: st }, writable: true, configurable: true, enumerable: false });
+  } catch (e) {}
+}
+function fidsRestatusRows(rows) {
+  var n = 0;
+  if (!Array.isArray(rows)) return 0;
+  for (var i = 0; i < rows.length; i++) {
+    var r = rows[i], s = r && r._stSrc;
+    if (!s || r.status !== s.c) continue;
+    if (r._opsFix) continue;
+    var st = fidsServedStatus(s.f, s.d);
+    if (!st || st === s.c) continue;
+    r.status = st;
+    r._stInferred = adbStatusInferred(s.f, st);
+    r._stExplicit = _ADB_EXPLICIT_STATUS.test(String(s.f.status || '').replace(/[\s_-]+/g, '').toLowerCase()) && !_adbClaimWithheld(s.f, s.d, st);
+    s.c = st;
+    n++;
+  }
+  return n;
+}
+// the redraw of every 30 s (below, next to tick): both lists, whatever the
+// screen, so a gate or a belt screen draws the new status at its own next draw
+function fidsStatusRedraw() {
+  var n = 0;
+  try { n += fidsRestatusRows(data.dep); } catch (e) {}
+  try { n += fidsRestatusRows(data.arr); } catch (e) {}
+  return n;
+}
 function adbStatus(f, mode, schedTs, nowTs, aheadMs) {
   const raw=String(f.status||'').replace(/[\s_-]+/g,'').toLowerCase();
   // AeroDataBox's explicit status is authoritative. In particular, EnRoute /
@@ -50912,7 +50967,9 @@ function mapADB(raw, mode, kept) {
     const revL=_actualL||_predL||_revisedL;
     const revTs=revL?_adbNearestDayTs(adbTs(revL),schedTs):null;
     const upd=(revTs&&Math.abs(revTs-schedTs)>5*60000)?adbHHMM(revL):null;
-    const st=adbStatus(f,mode,schedTs,nowTs,_claimAheadMs);
+    // v24292 - the status the worker stamped on the row, read at the brain
+    // clock (fidsServedStatus), else the rules of this board, as before
+    const st=(typeof fidsServedStatus==='function'&&fidsServedStatus(f,mode))||adbStatus(f,mode,schedTs,nowTs,_claimAheadMs);
     const _stInferred=adbStatusInferred(f,st);   // v23915 — see adbStatusInferred
     // v23925 — and whether the word is the feed's own (an explicit status,
     // not one worked out from a revised time or the hour). The departures
@@ -51282,6 +51339,8 @@ function mapADB(raw, mode, kept) {
     // v24071 — the airport's own record of the flight (Sea-Tac's, which
     // every seller's row opens): the codeshare pass reads it.
     if (f._csKey) _row._csKey = String(f._csKey);
+    // v24292 - a status from the stamp of the row: the 30 s redraw reads it again (fidsStampSource)
+    if (typeof fidsStampSource === 'function') fidsStampSource(_row, f, mode, st);
     // BD 61 - the touchdown the worker saw on our own live data (Moncton, feed-router.js yqmToAdbFlight), read by the gate.
     if (f._liveDown) _row._liveDown = f._liveDown;
     return _row;
@@ -54348,7 +54407,9 @@ _ocEvery(tick, 1000);
 startPaging();
 
 // Status refresh every 30s
-_ocEvery(() => { if (screenType === 'main' && (data.dep.length || data.arr.length)) render(); }, 30 * 1000);
+// v24292 - first the status stamps of the rows, read again at the brain
+// clock (fidsStatusRedraw): a status turns at its time with no new list
+_ocEvery(() => { try { fidsStatusRedraw(); } catch (e) {} if (screenType === 'main' && (data.dep.length || data.arr.length)) render(); }, 30 * 1000);
 
 // Demo: rebuild every 60s so statuses evolve with clock
 // Preserves manually added test flights

@@ -151,7 +151,7 @@
     const otherAirport = other.airport || {};
     const revised = movement.revisedTime || movement.predictedTime || movement.scheduledTime || {};
     const at = stampOf(revised), scheduled = stampOf(movement.scheduledTime);
-    return normalizeFlight({
+    const out = normalizeFlight({
       flight: flight.number || flight.flight || '',
       airline: movementAirline.iata || movementAirline.icao || '',
       destination: otherAirport.name || otherAirport.iata || '',
@@ -164,6 +164,33 @@
       held: HELD_WORDS.test(String(flight.status || '').replace(/[\s_-]+/g, '').toLowerCase()),
       newTime: at != null && scheduled != null && at > scheduled + 60000
     });
+    // v24292 - read with the rules: the row and its rules, out of sight (no
+    // copy or save carries them), for the 20 s draw of the TV (restatus)
+    if (ctx) {
+      try { Object.defineProperty(out, '_stSrc', { value: { flight: flight, ctx: ctx }, configurable: true, writable: true, enumerable: false }); } catch (error) {}
+    }
+    return out;
+  }
+
+  // v24292 - ONE STATUS PER ROW, ON THE DRAW OF THE TV. Its status is the
+  // stamp of the row read at a moment (or the rules at that moment), so a
+  // row read with the rules (normalizeOperationalFlight, _stSrc) is read
+  // again at the clock of the brain on each 20 s draw of the player
+  // (studio-player.js): a TV turns a status at its time with no new read of
+  // the list, as the board beside it does on its own redraw. Its hold (held,
+  // newTime) does not move with the clock, and a row read without the rules
+  // is left as it is. Returns how many rows turned.
+  function restatus(rows) {
+    let turned = 0;
+    for (const row of (Array.isArray(rows) ? rows : [])) {
+      const src = row && row._stSrc;
+      if (!src || !src.ctx || !src.ctx.S) continue;
+      let now;
+      try { now = typeof src.ctx.S.now === 'function' ? src.ctx.S.now() : Date.now(); } catch (error) { now = Date.now(); }
+      const word = readableStatus(ruledStatus(src.flight, Object.assign({}, src.ctx, { now: now })));
+      if (word !== row.status) { row.status = word; turned += 1; }
+    }
+    return turned;
   }
 
   // ── WHAT A TV LISTS (v24237) ────────────────────────────────────────────
@@ -473,6 +500,7 @@
     sunDown,
     normalizeFlight,
     normalizeOperationalFlight,
+    restatus,
     rowOffEveryScreen,
     previewAdapter,
     legacyReadOnlyAdapter,

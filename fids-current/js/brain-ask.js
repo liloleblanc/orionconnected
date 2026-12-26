@@ -26,6 +26,10 @@
 // (the last answer grows old): a page that leans on health to skip its own
 // polls follows a part the brain always watches (the board follows them all).
 //
+// v24292 - every answer also says the time of the proxy, and quick answers
+// set the clock of the page to it (serverNow, THE CLOCK OF THE PROXY below):
+// the status stamps of the rows are read at that clock (js/flight-status.js).
+//
 // No words: nothing here is shown to anybody. Loaded by fids.html,
 // gids.html, bids.html, traffic.html (for js/fids-core.js), studio/player.html
 // and app.html; tested in node (tests/brain-ask.test.js).
@@ -58,6 +62,38 @@
       if (x !== null && (typeof x !== 'number' || !isFinite(x))) return false;
     }
     return true;
+  }
+
+  // -- THE CLOCK OF THE PROXY (v24292) ---------------------------------------
+  // Each answer carries the time of the proxy when it answered (t). An ask
+  // notes the time of this device before it asks (t0) and when the answer is
+  // read (t1): t minus the middle of the two is how far this clock is behind
+  // the proxy (its skew). One clock for the page, shared by every asker.
+  // Only quick answers count (under SKEW_FAST_MS, so the middle is near the
+  // moment t was written); the last SKEW_KEEP are kept, and the largest wins
+  // (a slow answer only makes the skew look smaller). A skew past
+  // SKEW_MAX_MS is not a clock set wrong but a broken answer, and is dropped.
+  // serverNow is the time of this device moved by that skew, or the time of
+  // this device alone before the first quick answer. js/flight-status.js
+  // reads the status stamp of a row at it (FidsStatus.now), so every screen
+  // of an airport turns a status at the same time of the proxy, whatever the
+  // clock of the device says.
+  var SKEW_FAST_MS = 3000;
+  var SKEW_KEEP = 5;
+  var SKEW_MAX_MS = 36 * 3600000;
+  var skews = [];
+  function noteServerTime(t0, t1, t) {
+    if (typeof t !== 'number' || !isFinite(t) || typeof t0 !== 'number' || typeof t1 !== 'number') return;
+    var took = t1 - t0;
+    if (!(took >= 0 && took < SKEW_FAST_MS)) return;
+    var skew = t - (t0 + t1) / 2;
+    if (!isFinite(skew) || Math.abs(skew) > SKEW_MAX_MS) return;
+    skews.push(skew);
+    while (skews.length > SKEW_KEEP) skews.shift();
+  }
+  function serverNow() {
+    var n = Date.now();
+    return skews.length ? n + Math.max.apply(null, skews) : n;
   }
 
   function createBrainAsker(opts) {
@@ -161,6 +197,7 @@
           end({ fail: 'timeout' });
         }, timeoutMs);
         var p;
+        var t0 = Date.now();   // the clock of this device, for the skew (noteServerTime)
         try {
           if (!fetchFn) throw new Error('no fetch');
           var o = { cache: 'no-store' };
@@ -169,7 +206,11 @@
         } catch (e) { p = Promise.reject(e); }
         Promise.resolve(p).then(function (r) {
           if (!r || !r.ok) return { fail: r && r.status === 404 ? 'missing' : 'error' };
-          return r.json().then(function (j) { return validAnswer(j, ap) ? { v: j.v } : { fail: 'error' }; });
+          return r.json().then(function (j) {
+            if (!validAnswer(j, ap)) return { fail: 'error' };
+            try { noteServerTime(t0, Date.now(), j.t); } catch (e) {}
+            return { v: j.v };
+          });
         }).then(end, function () { end({ fail: 'error' }); });
       });
     }
@@ -243,5 +284,5 @@
     };
   }
 
-  return { createBrainAsker: createBrainAsker, PARTS: PARTS.slice(), DEFAULTS: DEFAULTS };
+  return { createBrainAsker: createBrainAsker, PARTS: PARTS.slice(), DEFAULTS: DEFAULTS, serverNow: serverNow };
 });
