@@ -120,6 +120,28 @@ test('the day of a flight is the boards\' day, every hour of a year, in every zo
     }
   }
   assert.ok(n > 60000);
+  // a zone no browser knows: the UTC day, as the boards fall back to
+  const t0 = Date.UTC(2026, 11, 26, 3, 30);
+  assert.equal(Data.localDateKey(t0, 'Not/AZone'), boardKey(t0, 'Not/AZone'));
+  assert.equal(Data.localDateKey(t0, 'Not/AZone'), '2026-12-26');
+});
+
+test('the day key comes from the store with no language and no pragma', () => {
+  const Words = require('../fids-current/js/board-strings.js');
+  // the store writes the day from digits (BoardStrings.isoDay), whatever the
+  // English locale of META reads like
+  assert.equal(typeof Words.isoDay, 'function');
+  assert.equal(Words.isoDay(Date.UTC(2026, 11, 26, 3, 30), TZ), '2026-12-25');
+  assert.equal(Words.isoDay(Date.UTC(2026, 11, 26, 4, 30), TZ), '2026-12-26');
+  assert.equal(Words.isoDay(Date.UTC(2027, 0, 1, 12), 'Pacific/Auckland'), '2027-01-02');
+  assert.equal(Words.isoDay(Date.UTC(2026, 2, 8, 6, 30), TZ), '2026-03-08');
+  assert.equal(Words.isoDay(Date.UTC(2026, 11, 26), 'Not/AZone'), '');
+  assert.equal(Words.isoDay(NaN, TZ), '');
+  // the Studio asks it, and passes no language and carries no i18n-ok
+  const fn = sdFn('function localDateKey(ts, timeZone) {');
+  assert.match(fn, /words\.isoDay\(/);
+  assert.doesNotMatch(fn, /i18n-ok/);
+  assert.doesNotMatch(fn, /'(en|fr|es|de|it|pt|ja|zh|ar)(-[A-Z]{2})?'/);
 });
 
 // ── (b) A BOARD AND A STUDIO TV SIDE BY SIDE ─────────────────────────────

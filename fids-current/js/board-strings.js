@@ -2300,6 +2300,19 @@
       return new Date(t + dt.getTime() % 60000);
     } catch (e) { return dt; }
   }
+  // The day of an instant on the zone calendar, written 2026-12-26: a key
+  // for code (one row per flight and day), never printed. The digits come
+  // from _wall, so no language decides the key. An unknown zone, or a date
+  // that is not one, gives ''.
+  function isoDay(d, tz) {
+    var dt = toDate(d == null ? new Date() : d);
+    if (isNaN(dt.getTime())) return '';
+    try {
+      var w = _wall(dt, tz);
+      if (!(w.y > 0 && w.mo > 0 && w.d > 0)) return '';
+      return w.y + '-' + (w.mo < 10 ? '0' : '') + w.mo + '-' + (w.d < 10 ? '0' : '') + w.d;
+    } catch (e) { return ''; }
+  }
 
   // Is a feed's text in this language? Japanese, Chinese and Arabic by their
   // script; the five Latin languages by their own short words against
@@ -2660,6 +2673,7 @@
   api.demoClock = demoClock;
   api.setDemoClock = setDemoClock;
   api.clockNow = clockNow;
+  api.isoDay = isoDay;
   api.DEMO_CLOCK = DEMO_CLOCK;
   api.looksLike = looksLike;
   api.date = date;

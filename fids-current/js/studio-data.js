@@ -234,11 +234,13 @@
     return ts - Math.round(d / 86400000) * 86400000;
   }
   // the day of a moment at the airport, as fids-core.js fidsLocalDateKey
-  // writes it (2026-12-26), through the one store of dates (board-strings.js)
+  // writes it (2026-12-26), from the one store of dates (board-strings.js
+  // isoDay, whose digits no language decides); an unknown zone gives the
+  // UTC day, as the boards do
   function localDateKey(ts, timeZone) {
     const words = root.BoardStrings || (typeof module === 'object' && module.exports && typeof require === 'function' ? require('./board-strings.js') : null);
     let key = '';
-    try { key = words && typeof words.date === 'function' ? words.date(new Date(ts || Date.now()), 'en', { year: 'numeric', month: '2-digit', day: '2-digit' }, timeZone || 'UTC') : ''; } catch (error) { key = ''; } // i18n-ok: code (a day key, never printed)
+    try { key = words && typeof words.isoDay === 'function' ? words.isoDay(new Date(ts || Date.now()), timeZone || 'UTC') : ''; } catch (error) { key = ''; }
     return /^\d{4}-\d{2}-\d{2}$/.test(key) ? key : new Date(ts || Date.now()).toISOString().slice(0, 10);
   }
   function b5LandedTs(f) {
