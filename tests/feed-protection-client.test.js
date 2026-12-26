@@ -358,6 +358,36 @@ test('Moncton: refusals are tried three times as before, only the last try asks 
   assert.equal(cold.win.fidsFeedStatus('YQM', 'dep').asOf, cold.now - 20 * MIN);
 });
 
+test('Moncton departures: the page asks its own site for the takeoff notes only when the worker did not fold them (X-Feed-Up), and never reads a list from the browser cache', async () => {
+  // v24294 — the worker folds the receiver's takeoffs into the answer and says
+  // so (X-Feed-Up: rx); the page then skips its own fold. Without that word
+  // (an older worker, a slow or refused site) the page folds them as before.
+  const MON = (now) => [{ flightId: 'PD2373', localTimestamp: Math.floor(now / 1000) + 3600 - 3 * 3600, scheduledTime: '5:00 PM', status: 'On Time', city: 'Toronto' }];
+  let up = true;
+  const inits = [];
+  const B = board((u, init, now) => {
+    if (u === '/traffic/YQM/takeoffs') return json({ ap: 'YQM', now: 0, takeoffs: [] });
+    if (!u.startsWith(PROXY + '/yqm/')) return new Response('{}', { status: 404 });
+    inits.push(init || {});
+    return json(MON(now), 200, Object.assign({ 'X-Feed-State': 'live' }, up ? { 'X-Feed-Up': 'rx' } : {}));
+  });
+  B.ctx.AP.YQM = { tz: 'America/Moncton' };
+  // a page served over https, as the boards are: its own site answers the notes
+  B.ctx.location = { protocol: 'https:', hostname: 'fids.example', origin: 'https://fids.example', search: '' };
+  const traffic = () => B.calls.filter((c) => c.startsWith('/traffic/')).length;
+  const a = await B.win.adbFetch('YQM', 'Departure');
+  assert.equal(a.departures.length, 1);
+  assert.equal(traffic(), 0, 'the worker folded them: no request for the notes');
+  assert.ok(inits.length >= 1 && inits.every((i) => i.cache === 'no-store'), 'every list asked past the browser cache');
+  await B.win.adbFetch('YQM', 'Arrival');
+  assert.equal(traffic(), 0, 'the arrivals never ask for them');
+  // an answer without the word: the page folds them itself, as before
+  up = false; B.tick(5 * MIN);
+  const b = await B.win.adbFetch('YQM', 'Departure');
+  assert.equal(b.departures.length, 1);
+  assert.deepEqual(plain(B.calls.filter((c) => c.startsWith('/traffic/'))), ['/traffic/YQM/takeoffs']);
+});
+
 test('Moncton: three refusals and no list anywhere — an empty second source says "unavailable", rows from it are live', async () => {
   // The webhook cache answers Moncton's window URL. Rows from it are Moncton's
   // own (live); nothing from it, after cyqm.ca refused all three tries and no

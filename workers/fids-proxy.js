@@ -5697,6 +5697,489 @@ function liveMoveReset() {
 }
 __name(liveMoveReset, "liveMoveReset");
 // ════════════════════════════════════════════════════════════════════
+// v24294 — ONE STATUS AT MONCTON (step 3b, part 3 of ONE BRAIN, MANY STATIONS)
+// ════════════════════════════════════════════════════════════════════
+// Since v24292 the worker stamps the rows of the lists it shares
+// (statusStampPayload): every screen prints the one status the server worked
+// out. Moncton was left out there, on purpose: its rows are folded with what
+// OUR data saw after cyqm.ca answers (the memory, our touchdown, BD 61), and
+// its takeoffs were folded by each page itself (#1243). A stamp made on the
+// raw text would have been refused by every page that folded, so Moncton is
+// stamped where it is served, after every fold:
+//
+//   GET /yqm/flights/{departures,arrivals} (and its ?lastgood=1 copy):
+//     the airport's text (feedGuard, the shared copy stays cyqm.ca's own)
+//     -> the rows it dropped, remembered (yqmWithMemory)
+//     -> our touchdown, arrivals (yqmWithLive)
+//     -> our takeoff, departures (yqmServeUp): the receiver's notes, read
+//        from the board site's own public route (/traffic/YQM/takeoffs,
+//        workers/home-planes.js TAKEOFFS), folded by the page's own
+//        yqmFoldTakeoffs; the answer says so (X-Feed-Up: rx) only when the
+//        fold ran on notes as fresh as a page's own, and a page then skips
+//        its own fold (feed-router.js adbFetch); otherwise it folds them as
+//        before, so a slow or refused site costs nothing
+//     -> the stamp (yqmStampText): each row is read the way every screen
+//        reads it (the page's own yqmToAdbFlight, copied below token for
+//        token, tests/yqm-one-status.test.js) and stamped with the rules of
+//        js/flight-status.js, at the margin of the rows a board lists, and
+//        the remembered rows at their own (each is a separate mapADB on the
+//        board). The airport's words and times are never rewritten: the
+//        stamp rides on a copy of each row as _st.
+//
+// A page that knows more than the answer (its own memory of a touchdown or
+// takeoff, _YQM_LIVE_KEPT / _YQM_LIVE_UP_KEPT) maps the row differently, the
+// stamp no longer fits (FidsStatus.servedCode checks the word and every time
+// against the row as mapped) and the page's own rules decide, as before.
+// The stamp reads no clock, so the same text is always the same answer
+// (stamped once per isolate, _yqmStampMem). Nothing here asks anything but
+// the board site's takeoff notes; no Durable Object, binding or config.
+//
+// The page reads Moncton's offset through its browser; the worker through
+// tzOffsetAt, asked at the same instant, null (never a guess) when it fails.
+function yqmMonctonOffsetMin(d) {
+  try {
+    const t = d instanceof Date ? d.getTime() : NaN;
+    if (!isFinite(t)) return null;
+    const m = String(tzOffsetAt("America/Moncton", t)).match(/^([+-])(\d{2}):(\d{2})$/);
+    const mins = m ? (m[1] === "-" ? -1 : 1) * (Number(m[2]) * 60 + Number(m[3])) : 0;
+    // "+00:00" is what tzOffsetAt says when it cannot read the zone, and
+    // Moncton is never on UTC
+    return mins ? mins : null;
+  } catch (e) {
+    return null;
+  }
+}
+__name(yqmMonctonOffsetMin, "yqmMonctonOffsetMin");
+// ── THE PAGE'S OWN READING OF A MONCTON ROW, TOKEN FOR TOKEN ────────────
+// yqmTimeObj, yqmClockToMin, fidsNeutralWord, yqmStatus, yqmToAdbFlight,
+// yqmWallS and yqmFoldTakeoffs of fids-current/js/feed-router.js, where the
+// reasons for each rule are written. A change there is a change here, in
+// the same commit: tests/yqm-one-status.test.js compares the tokens. The
+// page memory they reach through typeof does not exist in the worker, so
+// the worker reads exactly the folds it made.
+function yqmTimeObj(tsSeconds) {
+  if (!tsSeconds || typeof tsSeconds !== 'number') return null;
+  const d = new Date(tsSeconds * 1000);
+  if (isNaN(d.getTime())) return null;
+  const Y = d.getUTCFullYear(), Mo = String(d.getUTCMonth() + 1).padStart(2, '0'), Da = String(d.getUTCDate()).padStart(2, '0');
+  const H = String(d.getUTCHours()).padStart(2, '0'), Mi = String(d.getUTCMinutes()).padStart(2, '0'), S = String(d.getUTCSeconds()).padStart(2, '0');
+  let off = '-04:00';
+  const offMin = yqmMonctonOffsetMin(d);
+  if (offMin != null) {
+    const a = Math.abs(offMin);
+    off = `${offMin < 0 ? '-' : '+'}${String(Math.floor(a / 60)).padStart(2, '0')}:${String(a % 60).padStart(2, '0')}`;
+  }
+  const local = `${Y}-${Mo}-${Da} ${H}:${Mi}:${S}${off}`;
+  let utc = local;
+  try { utc = new Date(`${Y}-${Mo}-${Da}T${H}:${Mi}:${S}${off}`).toISOString().slice(0, 19).replace('T', ' ') + '+00:00'; } catch (e) {}
+  return { local, utc };
+}
+__name(yqmTimeObj, "yqmTimeObj");
+function yqmClockToMin(s) {
+  const m = String(s || '').match(/(\d{1,2}):(\d{2})\s*(AM|PM)?/i);
+  if (!m) return null;
+  let h = parseInt(m[1], 10); const min = parseInt(m[2], 10);
+  const ap = (m[3] || '').toUpperCase();
+  if (ap === 'PM' && h !== 12) h += 12;
+  if (ap === 'AM' && h === 12) h = 0;
+  return h * 60 + min;
+}
+__name(yqmClockToMin, "yqmClockToMin");
+function fidsNeutralWord(s) {
+  const t = String(s || '').toLowerCase().replace(/[\s_-]+/g, '');
+  if (t.includes('ontime')) return 'ontime';
+  if (t.includes('expected')) return 'expected';
+  return 'scheduled';
+}
+__name(fidsNeutralWord, "fidsNeutralWord");
+function yqmStatus(s) {
+  const t = String(s || '').toLowerCase();
+  if (t.includes('cancel')) return 'cancelled';
+  if (t.includes('divert')) return 'diverted';
+  if (t.includes('gate closed') || /^\s*closed\s*$/.test(t)) return 'gateclosed';
+  if (t.includes('final call') || t.includes('last call')) return 'final';
+  if (t.includes('board')) return 'boarding';
+  if (t.includes('depart')) return 'departed';
+  if (t.includes('arriv')) return 'arrived';
+  if (t.includes('land')) return 'landed';
+  if (t.includes('delay')) return 'delayed';
+  return fidsNeutralWord(t);   // v23968 — "OnTime" / "Expected" / "Scheduled" or ""
+}
+__name(yqmStatus, "yqmStatus");
+function yqmToAdbFlight(f, direction) {
+  if (!f || typeof f !== 'object') return null;
+  const isDep = direction === 'Departure';
+  const number = String(f.flightId || ((f.airlineCode || '') + (f.flightNumber || ''))).trim();
+  if (!number) return null;
+  const sched = yqmTimeObj(f.localTimestamp);
+  let revised = null;
+  let revDelta = 0;   // v24216 — minutes off the schedule, for the takeoff window below
+  const schedMin = yqmClockToMin(f.scheduledTime);
+  const actMin = yqmClockToMin(f.actualTime);
+  if (sched && f.localTimestamp && schedMin != null && actMin != null && actMin !== schedMin) {
+    let delta = actMin - schedMin;
+    if (delta < -720) delta += 1440;   // rolled past midnight
+    else if (delta > 720) delta -= 1440;
+    revDelta = delta;
+    revised = yqmTimeObj(f.localTimestamp + delta * 60);
+  }
+  const airline = { iata: (f.airlineCode || '').toUpperCase() || null, icao: null, name: f.airlineName || null };
+  const home = { iata: 'YQM', icao: 'CYQM', name: 'Moncton' };
+  const other = { iata: (f.airportCode || '').toUpperCase() || null, icao: null, name: f.airportCity || null };
+  const homeSide = {
+    airport: home,
+    terminal: f.terminal || null,
+    gate: f.gate || null,
+    scheduledTime: sched,
+    ...(revised ? { revisedTime: revised } : {}),
+    airline, quality: ['Live']
+  };
+  const otherSide = { airport: other, airline, quality: ['Live'] };
+  const out = {
+    number,
+    callSign: null,
+    status: yqmStatus(f.status),
+    codeshareStatus: 'IsOperator',
+    isCargo: false,
+    departure: isDep ? homeSide : otherSide,
+    arrival: isDep ? otherSide : homeSide,
+    ...(revised ? { _claimTimed: true } : {}),
+    ...(f._st && typeof f._st === 'object' && !Array.isArray(f._st) ? { _st: f._st } : {})
+  };
+  if (f.remembered === true) out._yqmRemembered = true;
+  if (!isDep && f.remembered !== true && !/cancel|divert/i.test(String(f.status || ''))) {
+    const okNote = (n) => !!(n && typeof n === 'object' && Number(n.t) > 0 && Number(n.w) > 0);
+    let ld = okNote(f.liveDown) ? f.liveDown : null;
+    const kept = (typeof _YQM_LIVE_KEPT === 'object' && _YQM_LIVE_KEPT) ? _YQM_LIVE_KEPT : null;
+    if (kept) {
+      const kk = number + '|' + f.localTimestamp, nowMs = Date.now();
+      if (ld) {
+        const was = (okNote(kept[kk]) && nowMs - Number(kept[kk].t) * 1000 <= 30 * 3600000) ? kept[kk] : null;
+        if (was && Number(was.t) === Number(ld.t)) {
+          ld = Object.assign({}, ld, { st: (Number(was.st) > 0 || Number(ld.st) > 0) ? 1 : 0 });
+        } else if (was && Number(was.t) < Number(ld.t)) {
+          ld = was;
+        }
+        kept[kk] = ld;
+        for (const k in kept) {
+          if (Object.prototype.hasOwnProperty.call(kept, k) && !(nowMs - Number(kept[k].t) * 1000 <= 30 * 3600000)) delete kept[k];
+        }
+      } else if (okNote(kept[kk]) && nowMs - Number(kept[kk].t) * 1000 <= 30 * 3600000) {
+        ld = kept[kk];
+      }
+    }
+    if (ld) {
+      out._liveDown = { t: Number(ld.t) * 1000, st: !!ld.st };
+      const down = yqmTimeObj(Number(ld.w));
+      if (down && !/arriv|land/i.test(String(f.status || ''))) {
+        out.status = 'landed';
+        homeSide.revisedTime = down;
+        out._claimTimed = true;
+      }
+    }
+  }
+  if (isDep && f.remembered !== true && typeof f.localTimestamp === 'number' && !/cancel|divert/i.test(String(f.status || ''))) {
+    const okUp = (n) => !!(n && typeof n === 'object' && Number(n.t) > 0 && Number(n.w) > 0);
+    const inWin = (n) => Number(n.w) >= f.localTimestamp + revDelta * 60 - 1800 && Number(n.w) <= f.localTimestamp + 3 * 3600;
+    let lu = (okUp(f.liveUp) && inWin(f.liveUp)) ? f.liveUp : null;
+    const keptUp = (typeof _YQM_LIVE_UP_KEPT === 'object' && _YQM_LIVE_UP_KEPT) ? _YQM_LIVE_UP_KEPT : null;
+    if (keptUp) {
+      const kk = number + '|' + f.localTimestamp, nowMs = Date.now();
+      const fresh = (n) => okUp(n) && nowMs - Number(n.t) * 1000 <= 30 * 3600000;
+      for (const k in keptUp) {
+        if (Object.prototype.hasOwnProperty.call(keptUp, k) && !fresh(keptUp[k])) delete keptUp[k];
+      }
+      const was = keptUp[kk] || null;
+      if (lu && !(was && Number(was.t) <= Number(lu.t))) keptUp[kk] = { w: Number(lu.w), t: Number(lu.t) };
+      const best = [lu, keptUp[kk] || null].filter((n) => n && inWin(n)).sort((a, b) => Number(a.t) - Number(b.t))[0];
+      lu = best || null;
+    }
+    if (lu) {
+      out._liveUp = { t: Number(lu.t) * 1000 };
+      const up = yqmTimeObj(Number(lu.w));
+      if (up && !/depart/i.test(String(f.status || ''))) {
+        out.status = 'departed';
+        homeSide.revisedTime = up;
+        out._claimTimed = true;
+      }
+    }
+  }
+  return out;
+}
+__name(yqmToAdbFlight, "yqmToAdbFlight");
+function yqmWallS(utcS) {
+  const offMin = yqmMonctonOffsetMin(new Date(utcS * 1000));
+  return offMin == null ? null : utcS + offMin * 60;
+}
+__name(yqmWallS, "yqmWallS");
+function yqmFoldTakeoffs(rows, notes) {
+  const list = Array.isArray(rows) ? rows : [];
+  const ns = (Array.isArray(notes) ? notes : []).filter((n) => n && typeof n.cs === 'string' && /^[A-Z]{3}\d{1,4}[A-Z]{0,2}$/.test(n.cs)
+    && typeof n.to === 'string' && /^[A-Z]{3}$/.test(n.to) && typeof n.up === 'number' && n.up > 0);
+  if (!ns.length || !list.length) return list;
+  const pairs = [];
+  list.forEach((f, i) => {
+    if (!f || typeof f !== 'object' || f.remembered === true || typeof f.localTimestamp !== 'number') return;
+    if (/cancel|divert/i.test(String(f.status || ''))) return;
+    const num = String(f.flightNumber || String(f.flightId || '').replace(/^[A-Z0-9]{2}(?=\d)/i, '')).replace(/\D/g, '').replace(/^0+(?=\d)/, '');
+    if (!num) return;
+    const dest = String(f.airportCode || '').toUpperCase();
+    let exp = f.localTimestamp;
+    const sM = yqmClockToMin(f.scheduledTime), aM = yqmClockToMin(f.actualTime);
+    if (sM != null && aM != null && aM !== sM) {
+      let delta = aM - sM;
+      if (delta < -720) delta += 1440; else if (delta > 720) delta -= 1440;
+      exp = f.localTimestamp + delta * 60;
+    }
+    ns.forEach((n, j) => {
+      if (n.to !== dest) return;
+      const digits = n.cs.slice(3).replace(/\D/g, '').replace(/^0+(?=\d)/, '');
+      const jazzShort = n.cs.slice(0, 3) === 'JZA' && num.length === 4 && digits === num.slice(1);
+      if (digits !== num && !jazzShort) return;
+      const w = yqmWallS(n.up);
+      if (w == null) return;
+      if (w < exp - 1800 || w > f.localTimestamp + 3 * 3600) return;
+      pairs.push({ i, j, w, gap: Math.abs(w - exp) });
+    });
+  });
+  if (!pairs.length) return list;
+  pairs.sort((a, b) => a.gap - b.gap);
+  const rowTaken = {}, noteTaken = {}, got = {};
+  for (const pr of pairs) {
+    if (rowTaken[pr.i] || noteTaken[pr.j]) continue;
+    rowTaken[pr.i] = noteTaken[pr.j] = true;
+    got[pr.i] = { w: pr.w, t: ns[pr.j].up, cs: ns[pr.j].cs, by: 'rx' };
+  }
+  return list.map((f, i) => (got[i] ? Object.assign({}, f, { liveUp: got[i] }) : f));
+}
+__name(yqmFoldTakeoffs, "yqmFoldTakeoffs");
+// ── OUR TAKEOFFS, FOR THE WORKER ────────────────────────────────────────
+// The receiver's notes as every page reads them: the board site's public
+// route, the same answer a page gets from its own origin. A plain GET: no
+// binding, no key (the site serves the notes to anyone, 4 hours of them).
+//   - 2.5 s at most; anything but { ap: "YQM", takeoffs: [...] } is no read;
+//   - one read at a time per isolate, shared by every request that comes
+//     while it runs (a brain move sends every Moncton screen at once);
+//   - a good read is used for 15 s, a failed one is not asked again for 15 s;
+//   - the last good read is kept 10 minutes (notes only accumulate inside
+//     the site's 4 hours), and handed out with its own time, so a caller
+//     knows how fresh it is (yqmServeUp says rx only up to 60 s).
+// Resolves to { list, at } or null; never rejects.
+const YQM_TAKEOFFS_URL = "https://fids.orionconnected.com/traffic/YQM/takeoffs";
+const YQM_TAKEOFFS_MS = 2500;
+const YQM_TAKEOFFS_MEMO_MS = 15000;
+const YQM_KEEP_MS = 600000;
+const YQM_UP_FRESH_MS = 60000;      // a page keeps its own notes 60 s (yqmTakeoffNotes)
+const YQM_UP_WAIT_MS = 800;         // the most the route waits for them past the airport
+const _yqmUpMem = { good: null, failAt: 0, p: null, pAt: 0 };
+async function yqmTakeoffsRead() {
+  let timer = null;
+  try {
+    const ctl = typeof AbortController === "function" ? new AbortController() : null;
+    const late = new Promise((res) => { timer = setTimeout(() => { try { if (ctl) ctl.abort(); } catch (e) {} res(null); }, YQM_TAKEOFFS_MS); });
+    const ask = fetch(YQM_TAKEOFFS_URL, { headers: { "Accept": "application/json", "User-Agent": FEED_READER_UA }, ...(ctl ? { signal: ctl.signal } : {}) })
+      .then((r) => (r && r.ok ? r.json() : null)).catch(() => null);
+    const j = await Promise.race([ask, late]);
+    return (j && typeof j === "object" && j.ap === "YQM" && Array.isArray(j.takeoffs)) ? j.takeoffs : null;
+  } catch (e) {
+    return null;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+__name(yqmTakeoffsRead, "yqmTakeoffsRead");
+function yqmTakeoffsLoad(env, now) {
+  void env;
+  const m = _yqmUpMem;
+  const kept = (t) => (m.good && t - m.good.at >= 0 && t - m.good.at <= YQM_KEEP_MS ? m.good : null);
+  try {
+    if (m.good && now - m.good.at >= 0 && now - m.good.at < YQM_TAKEOFFS_MEMO_MS) return Promise.resolve(m.good);
+    if (m.failAt && now - m.failAt >= 0 && now - m.failAt < YQM_TAKEOFFS_MEMO_MS) return Promise.resolve(kept(now));
+    // a read that never settled (its request was cancelled) is not waited on
+    if (m.p && now - m.pAt >= 0 && now - m.pAt <= YQM_TAKEOFFS_MS + 2000) return m.p;
+    const at = now;
+    const p = yqmTakeoffsRead().then((list) => {
+      if (list) { m.good = { at, list }; m.failAt = 0; } else m.failAt = at;
+      return list ? m.good : kept(at);
+    }, () => { m.failAt = at; return kept(at); }).finally(() => { if (m.p === p) m.p = null; });
+    m.p = p; m.pAt = at;
+    return p;
+  } catch (e) {
+    return Promise.resolve(null);
+  }
+}
+__name(yqmTakeoffsLoad, "yqmTakeoffsLoad");
+// The notes folded into one departures answer (the page's yqmFoldTakeoffs).
+// { text, n, ok }: n rows took a note; ok when the fold ran on a list of
+// rows. Anything else hands the text back as it came.
+function yqmWithTakeoffs(text, ups) {
+  try {
+    if (!ups || !Array.isArray(ups.list)) return { text, n: 0, ok: false };
+    const rows = JSON.parse(text);
+    if (!Array.isArray(rows)) return { text, n: 0, ok: false };
+    const out = yqmFoldTakeoffs(rows, ups.list);
+    let n = 0;
+    for (let i = 0; i < out.length; i++) if (out[i] !== rows[i]) n++;
+    return n ? { text: JSON.stringify(out), n, ok: true } : { text, n: 0, ok: true };
+  } catch (e) {
+    return { text, n: 0, ok: false };
+  }
+}
+__name(yqmWithTakeoffs, "yqmWithTakeoffs");
+// The route's takeoff step: departures only, the notes asked at the top of
+// the route (upP, beside cyqm.ca), waited for YQM_UP_WAIT_MS at most past the
+// airport. rx: the fold ran, on notes read within YQM_UP_FRESH_MS, with
+// Moncton's offset readable (without it no note fits a row, and the page
+// must not be told the fold was done). Never throws.
+async function yqmServeUp(seg, text, upP) {
+  if (seg !== "departures" || !upP) return { text, n: 0, rx: false };
+  try {
+    const ups = await brainWithin(upP, YQM_UP_WAIT_MS);
+    if (!ups) return { text, n: 0, rx: false };
+    const f = yqmWithTakeoffs(text, ups);
+    const now = Date.now();
+    const rx = !!f.ok && now - ups.at >= 0 && now - ups.at <= YQM_UP_FRESH_MS && yqmMonctonOffsetMin(new Date(now)) !== null;
+    return { text: f.text, n: f.n, rx };
+  } catch (e) {
+    return { text, n: 0, rx: false };
+  }
+}
+__name(yqmServeUp, "yqmServeUp");
+// ── THE STAMP ───────────────────────────────────────────────────────────
+// One answer of one direction, every row stamped: each row read as the
+// screens read it (yqmToAdbFlight), the margin of the listed rows taken once
+// (FidsStatus.claimAheadMs, as mapADB takes it over the list a board holds)
+// and that of the remembered rows separately (the board maps them in a
+// mapADB of their own: _yqmKeptArrivals, _gateFeedKept). _st goes on a copy
+// of each row; nothing else of the row changes, so the stream box's receiver
+// script and every older page read the rows as before. { text, n }: n rows
+// stamped. Memoized on the text, which says everything the stamp depends on.
+const _yqmStampMem = { departures: null, arrivals: null };
+function yqmStampText(seg, text) {
+  const dir = seg === "arrivals" ? "arr" : seg === "departures" ? "dep" : "";
+  if (!dir || typeof text !== "string") return { text, n: 0 };
+  try {
+    const mem = _yqmStampMem[seg];
+    if (mem && mem.src === text) return mem.out;
+    const rows = JSON.parse(text);
+    if (!Array.isArray(rows)) return { text, n: 0 };
+    const direction = dir === "dep" ? "Departure" : "Arrival";
+    const views = rows.map((r) => { try { return yqmToAdbFlight(r, direction); } catch (e) { return null; } });
+    const own = [], kept = [];
+    views.forEach((v, i) => { if (v) (rows[i].remembered === true ? kept : own).push(v); });
+    const mOwn = FidsStatus.claimAheadMs(own, dir), mKept = FidsStatus.claimAheadMs(kept, dir);
+    let n = 0;
+    const out = rows.map((r, i) => {
+      if (!views[i]) return r;
+      let st = null;
+      try { st = FidsStatus.stamp(views[i], dir, r.remembered === true ? mKept : mOwn); } catch (e) { st = null; }
+      if (!st) return r;
+      n++;
+      return Object.assign({}, r, { _st: st });
+    });
+    const res = { text: JSON.stringify(out), n };
+    _yqmStampMem[seg] = { src: text, out: res };
+    return res;
+  } catch (e) {
+    return { text, n: 0 };
+  }
+}
+__name(yqmStampText, "yqmStampText");
+// ── THE BRAIN AT MONCTON ────────────────────────────────────────────────
+// What the Moncton brain watches of its flights (brainRead): not the copies
+// of cyqm.ca's lists, but the folds of OUR data on them, the moments every
+// screen must hear of at once: a touchdown, a stop on a stand, a takeoff.
+// The lists themselves keep each screen's own refresh, as before (a load the
+// brain starts at every screen asks cyqm.ca from every isolate in the same
+// half minute, a site that blocks by address).
+//
+// The folds are worked out from the two shared copies (cyqm.ca's own text),
+// the live note (liveMoveLoad) and the takeoff notes (yqmTakeoffsLoad, 1 s
+// at most here: an ask that wakes the brain is answered within 4 s), with
+// the very functions the route uses, and kept in this isolate the way a page
+// keeps them: per flight and scheduled time, the earliest touchdown and
+// takeoff, the stand once seen, 30 hours. A fold counts only once it has been
+// seen for as long as any route isolate may still answer without it (the
+// note's memo and the store's edge copy: 105 s for a touchdown, 45 s for a
+// takeoff), so the load it starts finds it. The mark is a count of the folds
+// that counted: it never goes back, so a read that fails or misses a note, a
+// note that ages out and a row that leaves the list move nothing. A brain
+// that starts again takes what its first full read of each side sees as
+// known (the touchdowns: the arrivals copy and the live note; the takeoffs:
+// the departures copy and the notes), and its mark starts again from 0: the
+// one move a start costs.
+const YQM_MARK_WAIT_MS = { a: 105000, s: 105000, d: 45000 };
+const YQM_MARK_KEEP_S = 30 * 3600;
+const YQM_BRAIN_UP_MS = 1000;
+const _yqmMark = { seq: 0, base: { a: false, d: false }, el: {} };
+function yqmMarkSeen(el, key, kind, w, now) {
+  const e = el[key];
+  if (!e) { el[key] = { kind, w, seen: now, in: false }; return; }
+  // an earlier time for the same movement: what the screens print changed
+  if (w < e.w) { e.w = w; e.seen = now; e.in = false; }
+}
+__name(yqmMarkSeen, "yqmMarkSeen");
+async function yqmBrainFoldMark(env, docs, now) {
+  const M = _yqmMark;
+  try {
+    const rowsOf = (d) => {
+      if (!d || typeof d !== "object" || typeof d.p !== "string") return null;
+      const r = JSON.parse(d.p);
+      return Array.isArray(r) ? r : null;
+    };
+    const dep = rowsOf(docs && docs[0]), arr = rowsOf(docs && docs[1]);
+    const seenNow = [];
+    let readA = false, readD = false;
+    if (arr) {
+      const doc = await liveMoveLoad(env, "YQM", now);
+      if (doc) {
+        readA = true;
+        for (const r of yqmLiveFold(arr, doc, now).rows) {
+          const ld = r && r.liveDown;
+          if (!ld || !(Number(ld.w) > 0)) continue;
+          const k = yqmSeenFlight(r) + "|" + r.localTimestamp;
+          seenNow.push(["a|" + k, "a", Number(ld.w)]);
+          if (Number(ld.st) > 0) seenNow.push(["s|" + k, "s", Number(ld.w)]);
+        }
+      }
+    }
+    if (dep) {
+      const ups = await brainWithin(yqmTakeoffsLoad(env, now), YQM_BRAIN_UP_MS);
+      if (ups && Array.isArray(ups.list)) {
+        readD = true;
+        for (const r of yqmFoldTakeoffs(dep, ups.list)) {
+          const lu = r && r.liveUp;
+          if (!lu || !(Number(lu.w) > 0)) continue;
+          seenNow.push(["d|" + yqmSeenFlight(r) + "|" + r.localTimestamp, "d", Number(lu.w)]);
+        }
+      }
+    }
+    for (const [key, kind, w] of seenNow) yqmMarkSeen(M.el, key, kind, w, now);
+    const wall = yqmMonctonWallS(now);
+    for (const key of Object.keys(M.el)) {
+      const e = M.el[key];
+      if (!(wall - e.w <= YQM_MARK_KEEP_S) || now - e.seen > YQM_MARK_KEEP_S * 1000) { delete M.el[key]; continue; }
+      // until a full read of its side: what a brain that starts sees is known
+      if (!M.base[e.kind === "d" ? "d" : "a"]) { e.in = true; continue; }
+      if (!e.in && now - e.seen >= YQM_MARK_WAIT_MS[e.kind]) { e.in = true; M.seq++; }
+    }
+    if (readA) M.base.a = true;
+    if (readD) M.base.d = true;
+    return M.seq;
+  } catch (e) {
+    return M.seq;
+  }
+}
+__name(yqmBrainFoldMark, "yqmBrainFoldMark");
+// (tests start each case from a fresh isolate)
+function yqmServeReset() {
+  _yqmUpMem.good = null; _yqmUpMem.failAt = 0; _yqmUpMem.p = null; _yqmUpMem.pAt = 0;
+  _yqmStampMem.departures = null; _yqmStampMem.arrivals = null;
+  for (const k of Object.keys(_yqmCyqmMem)) delete _yqmCyqmMem[k];
+  _yqmMark.seq = 0; _yqmMark.base = { a: false, d: false }; _yqmMark.el = {};
+}
+__name(yqmServeReset, "yqmServeReset");
+// ════════════════════════════════════════════════════════════════════
 // GENERIC AUTHORITY-FEED MACHINERY (2026-09-05 overnight batch)
 // ════════════════════════════════════════════════════════════════════
 // With the AeroDataBox subscription gone, every airport we can moves to
@@ -6567,6 +7050,12 @@ __name(farArrYtzRows, "farArrYtzRows");
 // once a minute however many screens and far ends read it. Their firewall
 // answers a plain client differently from a browser, so it asks the way a
 // browser asks. null when cyqm.ca answered nothing.
+// v24294 — and a good answer is kept 30 s in this isolate (_yqmCyqmMem): the
+// edge cache above does nothing on a workers.dev host (the Cache API has no
+// effect there), so every load asked cyqm.ca. A refusal or an empty list is
+// never kept: the board's three tries still ask again at once. A load served
+// from here says the time of the request (X-Feed-As-Of), for a list up to
+// 30 s older.
 function feedYqmRows(t) {
   try {
     const j = JSON.parse(t);
@@ -6575,7 +7064,15 @@ function feedYqmRows(t) {
   } catch (e) { return 0; }
 }
 __name(feedYqmRows, "feedYqmRows");
+const YQM_CYQM_MEMO_MS = 30000;
+const _yqmCyqmMem = {};
 function yqmCyqmText(seg) {
+  const now = Date.now();
+  const m = _yqmCyqmMem[seg];
+  if (m && now - m.at >= 0 && now - m.at < YQM_CYQM_MEMO_MS) {
+    feedNote("ok");
+    return Promise.resolve(m.text);
+  }
   return fetchAuthorityText(
     "yqm/" + seg,
     "https://www.cyqm.ca/wp-json/ch-flight-data/v1/flights/" + seg,
@@ -6587,7 +7084,11 @@ function yqmCyqmText(seg) {
       "Accept-Language": "en-CA,en;q=0.9",
       "Referer": "https://www.cyqm.ca/"
     } }
-  );
+  ).then((text) => {
+    // a list with rows only: an empty one is asked again, as a refusal is
+    if (typeof text === "string" && feedYqmRows(text) > 0) _yqmCyqmMem[seg] = { at: Date.now(), text };
+    return text;
+  });
 }
 __name(yqmCyqmText, "yqmCyqmText");
 // Moncton: cyqm.ca's own list, the one Moncton's boards read through
@@ -7340,7 +7841,9 @@ const FEED_REFUSED_PREFIX = "fr:v1:";   // FIDS_LIVE_FLIGHTS: the last refusal, 
 // stream 1 is pinned to it: docking it would turn that stream into a tour.
 // Its health is still recorded and shown; docking it stays a person's call.
 const FEED_NO_AUTODOCK = { YQM: "second source; stream 1 is pinned here" };
-const FEED_EXPOSE = "X-Feed-State, X-Feed-Stale, X-Feed-Age, X-Feed-As-Of, X-Feed-Source, X-Feed-Partial";
+// v24294 — X-Feed-Up: Moncton's departures say the worker folded our takeoffs
+// (yqmServeUp); a page that cannot read it folds them itself.
+const FEED_EXPOSE = "X-Feed-State, X-Feed-Stale, X-Feed-Age, X-Feed-As-Of, X-Feed-Source, X-Feed-Partial, X-Feed-Up";
 const FEED_CHALLENGE_RE = /perfdrive|shieldsquare|rdwr|radware|captcha|cf-chl|cf_chl|challenge-platform|just a moment|attention required|access denied|request unsuccessful|incapsula|pardon our interruption|are you a robot|bot protection|wp remote firewall|blocked because|ddos-guard|sucuri/i;
 
 // A FEED THAT CARRIES ITS OWN STAMP (rule 5). The list is frozen when the
@@ -8026,7 +8529,7 @@ function _feedMemoSet(k, res, ttlS, now) {
   while (_feedMemo.size > 12) _feedMemo.delete(_feedMemo.keys().next().value);
 }
 /** Test hook: forget every per-isolate memory. */
-function _feedResetMemory() { _feedMemo.clear(); _feedFailSeen.clear(); _feedPartialSeen.clear(); _feedProbeAt.clear(); _feedRefused.clear(); }
+function _feedResetMemory() { _feedMemo.clear(); _feedFailSeen.clear(); _feedPartialSeen.clear(); _feedProbeAt.clear(); _feedRefused.clear(); for (const k of Object.keys(_yqmCyqmMem)) delete _yqmCyqmMem[k]; }
 __name(_feedResetMemory, "_feedResetMemory");
 
 /**
@@ -8042,7 +8545,9 @@ __name(_feedResetMemory, "_feedResetMemory");
  *     Halifax, the far-end lists and the dock probe;
  *   - "list": only an ADB-shaped body ({departures} or {arrivals}: Orlando's
  *     own route). An airport's own raw {list} is left as it is (step 3b,
- *     part 3), and so is Moncton ("cyqm") and anything else.
+ *     part 3), and so is Moncton ("cyqm": its copy stays cyqm.ca's own
+ *     text, and its answer is stamped where it is served, after our own
+ *     folds, yqmStampText, v24294) and anything else.
  * The stamp carries no clock, so the same list asked at two moments is the
  * same text and the same hash. It never throws: on any failure the payload
  * is handed back exactly as it came.
@@ -14982,13 +15487,23 @@ echo "$id" > "$SEEN"
 // enough to tell "the Hetzner display server stopped polling three hours ago"
 // without keeping a log of who watched the board. Capped at 12 entries, 7-day
 // TTL, written via waitUntil so it never delays the board.
+// v24294 — once a minute at most per network in each isolate
+// (_boardClientNoted): the Moncton brain sends every screen there to reload
+// within the same half minute, and one key takes about one write a second.
+// The count is of those notes, not of every request.
+const BOARD_CLIENT_NOTE_MS = 60000;
+const _boardClientNoted = new Map();
 async function noteBoardClient(env, request, path) {
   try {
     if (!env.CITY_BG_CACHE) return;
     const cf = request.cf || {};
     const org = String(cf.asOrganization || "unknown").slice(0, 60);
-    const map = (await env.CITY_BG_CACHE.get("streamprobe:v1", { type: "json" })) || {};
     const now = Date.now();
+    const was = _boardClientNoted.get(org);
+    if (was && now - was >= 0 && now - was < BOARD_CLIENT_NOTE_MS) return;
+    if (_boardClientNoted.size >= 64) _boardClientNoted.clear();
+    _boardClientNoted.set(org, now);
+    const map = (await env.CITY_BG_CACHE.get("streamprobe:v1", { type: "json" })) || {};
     const e = map[org] || { first: now, count: 0 };
     e.last = now;
     e.count = (e.count || 0) + 1;
@@ -15988,15 +16503,23 @@ __name(brainServedAirports, "brainServedAirports");
 // serveGuardedList (list), Halifax and the registry through the window route
 // (win). A load a screen makes when the copy moves is served from that copy
 // while it is fresh (feedGuard), as any other load is. Not watched: Miami
-// (its boards read /miafids first), Tampa (read by the browser itself), and
-// a fast path (FEED_FAST, Moncton), which asks the airport on every request:
-// there every screen of the airport would ask cyqm.ca within the same
-// seconds, a site that blocks by address and refuses about a third of the
-// asks at random. Its boards keep their own refresh, exactly as before,
-// until a load the brain starts can be served from the copy.
+// (its boards read /miafids first) and Tampa (read by the browser itself).
+// v24294 — Moncton, a fast path (FEED_FAST) that asks cyqm.ca on each load,
+// is read through its two copies for the folds of our own data on them only
+// (brainRead, yqmBrainFoldMark: a touchdown, a stand, a takeoff), not for the
+// copies themselves: a load every screen made when a copy moved would ask
+// cyqm.ca from every isolate in the same half minute, a site that blocks by
+// address and refuses about a third of the asks at random. So a change of
+// cyqm.ca's own list still reaches a Moncton screen at its own refresh (5
+// minutes at most), as before, and a fold within about two minutes. To read
+// the takeoff notes, the Moncton brain also asks the board site's public
+// route (yqmTakeoffsLoad, 1 s at most): the one request a brain makes. Any
+// other fast path stays unwatched until it has the same.
 function brainFlightKeys(code) {
   const c = String(code || "").toUpperCase();
-  if (c === "MIA" || c === "TPA" || FEED_FAST[c]) return [];
+  if (c === "MIA" || c === "TPA") return [];
+  if (c === "YQM") return ["fg:v1:YQM:cyqm:departures", "fg:v1:YQM:cyqm:arrivals"];
+  if (FEED_FAST[c]) return [];
   if (Object.prototype.hasOwnProperty.call(FEED_OWN_ROUTES, c)) return [`fg:v1:${c}:list:dep`, `fg:v1:${c}:list:arr`];
   if (c === "YHZ" || Object.prototype.hasOwnProperty.call(AUTHORITY_HANDLERS, c.toLowerCase())) return [`fg:v1:${c}:win:dep`, `fg:v1:${c}:win:arr`];
   return [];
@@ -16020,6 +16543,8 @@ __name(brainScreensOf, "brainScreensOf");
 // never a feed: no feedGuard, no producer, no dock probe (feedDockAuto starts
 // probes; feedAutoDocked is the same answer without them). A part that could
 // not be read is left out, and the brain keeps what it knew of it.
+// v24294 — at Moncton the flights are the folds of our own data, and to see
+// the takeoffs the brain reads the board site's own notes (yqmBrainFoldMark).
 const BRAIN_KV_TTL = 30;
 async function brainRead(env, ap, now) {
   const out = {};
@@ -16043,7 +16568,14 @@ async function brainRead(env, ap, now) {
   }
   const keys = brainFlightKeys(ap);
   if (!keys.length) out.flights = BRAIN_UNWATCHED;
-  else if (live) {
+  else if (live && ap === "YQM") {
+    // v24294 — Moncton: the folds of our own data on its two copies, and
+    // nothing of the copies themselves (brainFlightKeys, yqmBrainFoldMark)
+    jobs.push((async () => {
+      const docs = await Promise.all(keys.map((k) => Promise.resolve().then(() => live.get(k, { type: "json", cacheTtl: BRAIN_KV_TTL })).catch(() => null)));
+      out.flights = brainHash(JSON.stringify(["yqm-folds", await yqmBrainFoldMark(env, docs, now)]));
+    })().catch(() => {}));
+  } else if (live) {
     jobs.push((async () => {
       const seen = await Promise.all(keys.map(async (k) => {
         const d = await live.get(k, { type: "json", cacheTtl: BRAIN_KV_TTL });
@@ -19400,10 +19932,17 @@ var fids_proxy_default = {
     // through to that cache instead of caching an error as data.
     if (path === "/yqm/flights/departures" || path === "/yqm/flights/arrivals") {
       const _seg = path.endsWith("arrivals") ? "arrivals" : "departures";
-      // v23996 — Moncton's fast path is unchanged: cyqm.ca is asked on every
-      // request exactly as before (FEED_FAST), and a refusal still answers
-      // 503, because the board's own chain (feed-router.js) tries three times
-      // on a 503 and that clears nearly all of cyqm.ca's random refusals.
+      // v24294 — our takeoff notes, asked beside cyqm.ca (departures only;
+      // yqmTakeoffsLoad, shared, never fails), carried to their end whatever
+      // this answer turns out to be.
+      const _upP = _seg === "departures" ? yqmTakeoffsLoad(env, Date.now()).catch(() => null) : null;
+      if (_upP && ctx && typeof ctx.waitUntil === "function") { try { ctx.waitUntil(_upP); } catch (e) {} }
+      // v23996 — Moncton's fast path is unchanged: cyqm.ca is asked by the
+      // request itself (FEED_FAST; v24294: at most every 30 s per isolate and
+      // direction for a good answer, yqmCyqmText; a refusal is asked again at
+      // once), and a refusal still answers 503, because the board's own chain
+      // (feed-router.js) tries three times on a 503 and that clears nearly all
+      // of cyqm.ca's random refusals.
       // Answering a refusal with the last good copy instead (200, stale) made
       // the board stop at the first try and put "Live data unavailable" on
       // Moncton's screen for a refusal its next try would have cleared. So
@@ -19426,6 +19965,14 @@ var fids_proxy_default = {
         if (_seg === "arrivals") {
           try { _live = await yqmWithLive(env, _seg, _mem.text, Date.now()); } catch (e) { _live = { text: _mem.text, n: 0 }; }
         }
+        // v24294 — our takeoffs on the departures (yqmServeUp), then every row
+        // its status, worked out once for every screen (yqmStampText), on the
+        // answer only: the shared copy, the memory and the sweep keep reading
+        // cyqm.ca's own text.
+        let _up = { text: _live.text, n: 0, rx: false };
+        try { _up = await yqmServeUp(_seg, _live.text, _upP); } catch (e) { _up = { text: _live.text, n: 0, rx: false }; }
+        let _stp = { text: _up.text, n: 0 };
+        try { _stp = yqmStampText(_seg, _up.text); } catch (e) { _stp = { text: _up.text, n: 0 }; }
         // v24169 — the arrival sweep (yqmArrSweep): one FR24 lookup per
         // arriving aircraft for every screen, after the answer, at most about
         // once a minute (its own lock). The rows cyqm.ca sent, never the
@@ -19433,12 +19980,14 @@ var fids_proxy_default = {
         if (_seg === "arrivals" && ctx && typeof ctx.waitUntil === "function") {
           try { ctx.waitUntil(yqmArrSweep(env, ctx, _txt, Date.now()).catch(() => {})); } catch (e) {}
         }
-        return new Response(_live.text, { headers: {
+        return new Response(_stp.text, { headers: {
           "Content-Type": "application/json",
           "Cache-Control": "public, max-age=30",
           "X-Feed-Source": "yqm-cyqm-proxy",
           "X-Feed-Remembered": String(_mem.added || 0),
           "X-Feed-Live": String(_live.n || 0),
+          "X-Feed-Stamped": String(_stp.n || 0),
+          ...(_up.rx ? { "X-Feed-Up": "rx" } : {}),
           ...feedHeaders(_g),
           ...corsHeaders(origin)
         } });
@@ -19452,11 +20001,18 @@ var fids_proxy_default = {
         if (_seg === "arrivals") {
           try { _lgLive = await yqmWithLive(env, _seg, _g.payload, Date.now()); } catch (e) { _lgLive = { text: _g.payload, n: 0 }; }
         }
-        return new Response(_lgLive.text, { headers: {
+        // v24294 — the same takeoff fold and stamp as a live answer
+        let _lgUp = { text: _lgLive.text, n: 0, rx: false };
+        try { _lgUp = await yqmServeUp(_seg, _lgLive.text, _upP); } catch (e) { _lgUp = { text: _lgLive.text, n: 0, rx: false }; }
+        let _lgStp = { text: _lgUp.text, n: 0 };
+        try { _lgStp = yqmStampText(_seg, _lgUp.text); } catch (e) { _lgStp = { text: _lgUp.text, n: 0 }; }
+        return new Response(_lgStp.text, { headers: {
           "Content-Type": "application/json",
           "Cache-Control": "no-store",
           "X-Feed-Source": "yqm-cyqm-lastgood",
           "X-Feed-Live": String(_lgLive.n || 0),
+          "X-Feed-Stamped": String(_lgStp.n || 0),
+          ...(_lgUp.rx ? { "X-Feed-Up": "rx" } : {}),
           ...feedHeaders(_g),
           ...corsHeaders(origin)
         } });
@@ -20031,6 +20587,20 @@ export {
   yqmLiveFold,
   yqmWithLive,
   yqmRowExpS,
+  yqmMonctonOffsetMin,
+  yqmTimeObj,
+  yqmToAdbFlight,
+  yqmFoldTakeoffs,
+  yqmWallS,
+  yqmTakeoffsLoad,
+  yqmWithTakeoffs,
+  yqmServeUp,
+  yqmStampText,
+  yqmBrainFoldMark,
+  yqmServeReset,
+  yqmCyqmText,
+  YQM_TAKEOFFS_URL,
+  noteBoardClient,
   LIVE_MOVE_AIRPORTS as _liveMoveAirports,
   LIVE_STANDS as _liveStands,
   _authorityRosterHas,

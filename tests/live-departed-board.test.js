@@ -383,12 +383,16 @@ test('the notes come from the page\'s own site, for departures only, once a minu
   assert.deepEqual(timers, [3000]);
 });
 
-test('the router asks for the notes for the departures list only, beside the list, never from the proxy or the receiver map', () => {
+test('the router asks for the notes for the departures list only, and only when the worker did not fold them (X-Feed-Up), never from the proxy or the receiver map', () => {
   const at = ROUTER.indexOf("if (iata === 'YQM') {\n    const seg = direction === 'Departure' ? 'departures' : 'arrivals';");
   assert.ok(at > 0);
   const block = ROUTER.slice(at, ROUTER.indexOf('    console.warn(`[FIDS] YQM cyqm.ca feed ${direction}: ${_lastWhy} after 3 attempts`);', at));
-  assert.match(block, /const _yqmUpNotes = direction === 'Departure' \? yqmTakeoffNotes\(\) : null;\n\s+for \(let attempt = 1; attempt <= 3; attempt\+\+\) \{/);
-  assert.match(block, /const rowsAll = _yqmUpNotes \? yqmFoldTakeoffs\(rowsFeed, await _yqmUpNotes\) : rowsFeed;[\s\S]*const _split = yqmSplitRemembered\(rowsAll, direction\);/);
+  // v24294 — the worker folds them itself and says so; the page folds only without that word
+  assert.doesNotMatch(block, /_yqmUpNotes/, 'no longer asked before the answer is in');
+  assert.match(block, /_upDone = direction === 'Departure' && String\(\(r\.headers && r\.headers\.get\('X-Feed-Up'\)\) \|\| ''\) === 'rx';/);
+  assert.match(block, /const rowsAll = \(direction === 'Departure' && !_upDone\) \? yqmFoldTakeoffs\(rowsFeed, await yqmTakeoffNotes\(\)\) : rowsFeed;[\s\S]*const _split = yqmSplitRemembered\(rowsAll, direction\);/);
+  // never from the browser's own cache (a load the brain starts must find the fold)
+  assert.match(block, /await fetch\(attempt === 3 \? yqmUrl \+ '\?lastgood=1' : yqmUrl, \{ cache: 'no-store', headers: \{ 'Accept': 'application\/json' \} \}\);/);
   const notes = fnIn(ROUTER, 'yqmTakeoffNotes');
   assert.ok(!/fids-proxy|workers\.dev|\/adsb\/|acadiecentre|adsb\.orionconnected|now\.json/.test(notes), 'the board site itself');
   assert.equal((ROUTER.match(/\/traffic\/YQM\/takeoffs/g) || []).length, 2, 'one request (and its comment)');
@@ -402,7 +406,7 @@ function appFn(name) {
 }
 const appLine = (re) => { const m = APP.match(re); assert.ok(m); return m[0]; };
 
-test('the phone says Departed at 11:36, the boards\' word in all nine languages; its webhook overlay keeps a row with our takeoff', async () => {
+test('the phone says Departed at 11:36, the boards\' word in all nine languages; its webhook overlay fills only the aircraft', async () => {
   const card = new Function(['Date', 'REGIONAL_FAM', 'AIRLINE', 'BRAND', 'REGIONAL_OP', 'wmUrls'],
     appFn('adbHHMM') + appFn('inferOperator') + appFn('nearestDayTs') + APP_CLAIM + appFn('adbToCard') + '; return adbToCard;')(FakeDate, {}, {}, {}, {}, () => null);
   CLOCK.now = T(13, 11, 40);
@@ -414,22 +418,32 @@ test('the phone says Departed at 11:36, the boards\' word in all nine languages;
   for (const L of BoardStrings.LANGS) assert.ok(BoardStrings.bs('stDeparted', L), 'stDeparted in ' + L);
   assert.equal(BoardStrings.LANGS.length, 9);
 
-  // The webhook overlay (fetchDir) would replace the whole row and lose the takeoff.
+  // v24294 — the webhook overlay (fetchDir) fills in the aircraft only: the
+  // row keeps its status, its times, its stamp and our takeoff.
   const now = Date.now();
   const iso = (ms) => new Date(ms).toISOString().replace('T', ' ').slice(0, 19) + '+00:00';
   const mk = (n, extra) => Object.assign({ number: n, status: 'Delayed', departure: { scheduledTime: { utc: iso(now - 30 * MIN) } } }, extra || {});
-  const ours = mk('AC7995', { status: 'departed', _liveUp: { t: now - 4 * MIN } });
+  const STAMP = { v: 1, d: 'dep', w: 'departed', k: 'x', c: 'departed', m: 90 };
+  const ours = mk('AC7995', { status: 'departed', _liveUp: { t: now - 4 * MIN }, _st: STAMP });
   const other = mk('PD2370');
-  const hook = (n) => ({ received_at: new Date(now - MIN).toISOString(), flight: mk(n, { status: 7, _fromHook: true }) });
+  const list = [ours, other];
+  const hook = (n) => ({ received_at: new Date(now - MIN).toISOString(), flight: mk(n, { status: 7, _fromHook: true, aircraft: { reg: 'C-GKQE', model: 'De Havilland Canada Dash 8-400' } }) });
   const fetchDir = new Function('adbFetch', 'CACHED_ICAO', 'APP_PROXY', 'fetch', 'claimAheadMs', 'adbToCard', 'cardList', 'TZ',
-    'adbFmt', 'cityCodeOf', 'WH_STATUS_ENUM', 'CURAP',
-    appFn('_rawKey') + appFn('fetchDir') + '; return fetchDir;')(
-    async () => ({ departures: [ours, other] }), { YQM: 'CYQM' }, 'https://proxy.invalid',
+    'adbFmt', 'cityCodeOf', 'CURAP',
+    appFn('adbTs') + appFn('_hookAircraft') + appFn('fetchDir') + '; return fetchDir;')(
+    async () => ({ departures: list }), { YQM: 'CYQM' }, 'https://proxy.invalid',
     async () => ({ ok: true, async json() { return { flights: [hook('AC7995'), hook('PD2370')] }; } }),
     () => 0, (x) => ({ flight: x.number, schedTime: '11:10', raw: x }), (all) => all, {}, () => '', () => '',
-    { 7: 'delayed' }, 'YQM');
+    'YQM');
   const got = await fetchDir('dep', 'YQM');
   const by = Object.fromEntries(got.map((x) => [x.flight, x.raw]));
-  assert.equal(by.AC7995, ours, 'kept: the webhook would lose the takeoff');
-  assert.equal(by.PD2370._fromHook, true, 'any other row still takes the webhook record');
+  assert.equal(by.AC7995.status, 'departed', 'the row keeps its word');
+  assert.equal(by.AC7995._liveUp, ours._liveUp, 'and our takeoff');
+  assert.equal(by.AC7995._st, STAMP, 'and its stamp');
+  assert.equal(by.AC7995.aircraft.reg, 'C-GKQE', 'the push gives the tail');
+  assert.equal(by.PD2370.status, 'Delayed', 'no row takes the push record whole');
+  assert.equal(by.PD2370._fromHook, undefined);
+  assert.equal(by.PD2370.aircraft.reg, 'C-GKQE');
+  assert.equal(list[0], ours, 'the list adbFetch handed over is not changed');
+  assert.equal(ours.aircraft, undefined);
 });

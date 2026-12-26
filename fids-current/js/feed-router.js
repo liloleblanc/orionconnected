@@ -639,7 +639,15 @@ function yqmToAdbFlight(f, direction) {
     // the schedule (cyqm.ca adds "at" exactly when the time differs; Porter's
     // early and on-time movements come bare), so it is left to the list's own
     // margin like any row that keeps its schedule.
-    ...(revised ? { _claimTimed: true } : {})
+    ...(revised ? { _claimTimed: true } : {}),
+    // v24294 — the status the worker stamped on the row (_st, see yqmStampText
+    // in workers/fids-proxy.js), carried to the board, the phone and the
+    // Studio, which read it only while it fits the row as mapped here
+    // (FidsStatus.servedCode): a touchdown or takeoff this page knows and the
+    // answer did not (the memories below) changes the row, and its own rules
+    // decide. Names nothing outside the row, so the harnesses that lift this
+    // function alone keep running; the worker runs a copy of this function.
+    ...(f._st && typeof f._st === 'object' && !Array.isArray(f._st) ? { _st: f._st } : {})
   };
   // v23918 — a row the worker kept after cyqm.ca dropped it ("remembered",
   // see yqmWithMemory in workers/fids-proxy.js). Mapped exactly like a live
@@ -2166,15 +2174,16 @@ async function _adbFetchRaw(iata, direction) {
     let _lastWhy = '';
     // What the worker called the last refusal ("blocked" or "error").
     let _yqmFail = '';
-    // v24216 — the takeoffs our own receiver heard, asked beside the list
-    // (departures only; never fails, see yqmTakeoffNotes).
-    const _yqmUpNotes = direction === 'Departure' ? yqmTakeoffNotes() : null;
     for (let attempt = 1; attempt <= 3; attempt++) {
       try {
         // v23996 — a refusal still answers 503, so these three tries run as
         // they always have. Only the LAST try asks the worker for its last
         // good copy (?lastgood=1), for a screen that has none of its own.
-        const r = await fetch(attempt === 3 ? yqmUrl + '?lastgood=1' : yqmUrl, { headers: { 'Accept': 'application/json' } });
+        // v24294 — never from the browser's own cache: the answer says
+        // max-age=30, and a load the brain starts within 30 s of the last one
+        // came back from that cache without the touchdown or takeoff it was
+        // started for.
+        const r = await fetch(attempt === 3 ? yqmUrl + '?lastgood=1' : yqmUrl, { cache: 'no-store', headers: { 'Accept': 'application/json' } });
         if (!r.ok) { _lastWhy = `HTTP ${r.status}`; } // i18n-ok: debug
         if (!r.ok) {
           try { _yqmFail = String((r.headers && r.headers.get('X-Feed-State')) || '') || 'error'; } catch (eH) { _yqmFail = 'error'; }
@@ -2197,7 +2206,14 @@ async function _adbFetchRaw(iata, direction) {
           const rowsFeed = Array.isArray(raw) ? raw : (Array.isArray(raw && raw.flights) ? raw.flights : []);
           // v24216 — each takeoff note to the departure row it fits
           // (yqmFoldTakeoffs), before the rows are mapped.
-          const rowsAll = _yqmUpNotes ? yqmFoldTakeoffs(rowsFeed, await _yqmUpNotes) : rowsFeed;
+          // v24294 — the worker folds the notes itself and says so (X-Feed-Up:
+          // rx, yqmServeUp in workers/fids-proxy.js), and then stamps the rows:
+          // this page asks the notes only when the answer does not say it
+          // (an older worker, notes the worker could not read fresh), and folds
+          // them as before (departures only; never fails, see yqmTakeoffNotes).
+          let _upDone = false;
+          try { _upDone = direction === 'Departure' && String((r.headers && r.headers.get('X-Feed-Up')) || '') === 'rx'; } catch (eU) { _upDone = false; }
+          const rowsAll = (direction === 'Departure' && !_upDone) ? yqmFoldTakeoffs(rowsFeed, await yqmTakeoffNotes()) : rowsFeed;
           // v23918 — the rows the worker remembered go to the gate maps'
           // evidence only (yqmSplitRemembered); the board lists the rest.
           const _split = yqmSplitRemembered(rowsAll, direction);

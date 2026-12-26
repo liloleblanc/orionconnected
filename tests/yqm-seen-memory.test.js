@@ -185,6 +185,8 @@ test('a KV failure still answers with the upstream list, and writes nothing', as
 
 test('the /yqm/flights route answers the feed plus what it dropped; an upstream failure is a 503, and the last good answer only for the last try', async () => {
   const mod = await worker();
+  // v24294 — a fresh isolate: cyqm.ca's good answer is kept 30 s (yqmCyqmText)
+  mod.yqmServeReset();
   // Rows timed against the real clock: one landed two hours ago and dropped, one due later.
   const wall = Math.floor(Date.now() / 1000) + (() => {
     const p = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Moncton', timeZoneName: 'shortOffset' }).formatToParts(new Date());
@@ -211,16 +213,20 @@ test('the /yqm/flights route answers the feed plus what it dropped; an upstream 
     const r1 = await call();
     assert.equal(r1.status, 200);
     assert.equal(r1.headers.get('X-Feed-Remembered'), '0');
-    assert.equal((await r1.json()).length, 2);
+    const rows1 = await r1.json();
+    assert.equal(rows1.length, 2);
+    // v24294 — each row stamped for the screens, the airport's own row otherwise
+    assert.equal(r1.headers.get('X-Feed-Stamped'), '2');
+    assert.deepEqual(rows1.map((r) => { const c = Object.assign({}, r); delete c._st; return c; }), [landed, later]);
     // The feed drops the landed row; the next answer (after the edge cache) carries it back.
-    edge.clear();
+    edge.clear(); mod.yqmServeReset();
     upstream = JSON.stringify([later]);
     const r2 = await call();
     const rows = await r2.json();
     assert.equal(r2.headers.get('X-Feed-Remembered'), '1');
     assert.deepEqual(rows.map((r) => [r.flightId, !!r.remembered]), [['PD2373', false], ['PD2381', true]]);
     // Upstream refusing: still the 503 the board's three tries run on…
-    edge.clear();
+    edge.clear(); mod.yqmServeReset();
     ok = false;
     const r3a = await call();
     assert.equal(r3a.status, 503, 'a refusal is not answered with a copy: the board tries again');
@@ -228,7 +234,7 @@ test('the /yqm/flights route answers the feed plus what it dropped; an upstream 
     // …and on its last try (v23996), Moncton's own last answer from the
     // worker's last-good copy, marked stale with its time — never a list made
     // of memory…
-    edge.clear();
+    edge.clear(); mod.yqmServeReset();
     const r3 = await call('?lastgood=1');
     assert.equal(r3.status, 200);
     assert.equal(r3.headers.get('X-Feed-State'), 'stale');
@@ -237,7 +243,7 @@ test('the /yqm/flights route answers the feed plus what it dropped; an upstream 
     const r3rows = await r3.json();
     assert.ok(r3rows.length >= 1 && r3rows.every((r) => !r.remembered), 'cyqm.ca\'s own rows, no remembered ones');
     // …and with no copy at all, still the 503 the client falls back on.
-    edge.clear();
+    edge.clear(); mod.yqmServeReset();
     const bare = { FIDS_USERS: env.FIDS_USERS, FIDS_LIVE_FLIGHTS: kv() };
     const r4 = await mod.default.fetch(new Request('https://fids-proxy.example/yqm/flights/arrivals?lastgood=1'), bare, { waitUntil() {} });
     assert.equal(r4.status, 503);

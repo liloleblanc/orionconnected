@@ -431,25 +431,48 @@ test('the phone says Landed for every airport, as the boards do: Moncton\'s note
   assert.equal(lift.movedTime({ schedTime: '23:40', estTime: '23:42', state: 'landed' }), false);
 });
 
-test('the phone\'s Moncton webhook overlay never replaces a row that carries the touchdown', async () => {
+test('the phone\'s Moncton webhook overlay fills only the aircraft: the status, the times, the stamp and our touchdown stay the served row\'s, and the board\'s last good list is not changed', async () => {
   const now = Date.now();
   const iso = (ms) => new Date(ms).toISOString().replace('T', ' ').slice(0, 19) + '+00:00';
   const mk = (n, extra) => Object.assign({ number: n, status: 'Delayed', arrival: { scheduledTime: { utc: iso(now - 10 * MIN) } } }, extra || {});
-  const ours = mk('AC1986', { status: 'landed', _liveDown: { t: now - 2 * MIN, st: false } });
+  const STAMP = { v: 1, d: 'arr', w: 'landed', k: 'x', c: 'landed', m: 90 };
+  const ours = mk('AC1986', { status: 'landed', _liveDown: { t: now - 2 * MIN, st: false }, _st: STAMP, aircraft: { reg: '', model: 'Boeing 737 MAX 8' } });
   const other = mk('PD2381');
-  const hook = (n) => ({ received_at: new Date(now - MIN).toISOString(), flight: mk(n, { status: 9, _fromHook: true }) });
+  const lastGood = [ours, other];
+  // a push writes its times with a space ("2026-09-04 08:30Z"), which Safari will not read without help
+  const hookTime = (ms) => new Date(ms).toISOString().replace('T', ' ').slice(0, 16) + 'Z';
+  const hook = (n, extra) => ({ received_at: new Date(now - MIN).toISOString(),
+    flight: mk(n, Object.assign({ status: 9, _fromHook: true, arrival: { scheduledTime: { utc: hookTime(now - 10 * MIN) } },
+      aircraft: { registration: 'C-FFIQ', hexIcao: 'c07c1a', typeName: 'Airbus A220' } }, extra || {})) });
+  const old = { received_at: new Date(now - 91 * MIN).toISOString(), flight: mk('PD2381', { aircraft: { reg: 'C-OLDX' } }) };
   const fetchDir = new Function('adbFetch', 'CACHED_ICAO', 'APP_PROXY', 'fetch', 'claimAheadMs', 'adbToCard', 'cardList', 'TZ',
-    'adbFmt', 'cityCodeOf', 'WH_STATUS_ENUM', 'CURAP',
-    appFn('_rawKey') + appFn('fetchDir') + '; return fetchDir;')(
-    async () => ({ arrivals: [ours, other] }), { YQM: 'CYQM' }, 'https://proxy.invalid',
-    async () => ({ ok: true, async json() { return { flights: [hook('AC1986'), hook('PD2381')] }; } }),
+    'adbFmt', 'cityCodeOf', 'CURAP',
+    appFn('adbTs') + appFn('_hookAircraft') + appFn('fetchDir') + '; return fetchDir;')(
+    async () => ({ arrivals: lastGood }), { YQM: 'CYQM' }, 'https://proxy.invalid',
+    async () => ({ ok: true, async json() { return { flights: [hook('AC1986'), old, hook('PD2381')] }; } }),
     () => 0, (x) => ({ flight: x.number, schedTime: '23:40', raw: x }), (all) => all, {}, () => '', () => '',
-    { 9: 'arrived' }, 'YQM');
+    'YQM');
   const got = await fetchDir('arr', 'YQM');
   const by = Object.fromEntries(got.map((c) => [c.flight, c.raw]));
-  assert.equal(by.AC1986, ours, 'kept: the webhook would lose the touchdown');
-  assert.equal(by.PD2381._fromHook, true, 'any other row still takes the webhook record');
-  assert.equal(by.PD2381.status, 'arrived');
+  assert.equal(by.AC1986.status, 'landed', 'the word is the served row\'s');
+  assert.equal(by.AC1986._liveDown, ours._liveDown, 'and our touchdown');
+  assert.equal(by.AC1986._st, STAMP, 'and the stamp');
+  assert.equal(by.AC1986.arrival, ours.arrival, 'and the times');
+  assert.equal(by.AC1986.aircraft.reg, 'C-FFIQ', 'an empty field takes the push\'s');
+  assert.equal(by.AC1986.aircraft.model, 'Boeing 737 MAX 8', 'a field the row has stays');
+  assert.equal(by.AC1986.aircraft.modeS, 'C07C1A');
+  assert.equal(by.PD2381.status, 'Delayed', 'no row takes the push record whole');
+  assert.equal(by.PD2381._fromHook, undefined);
+  assert.equal(by.PD2381.aircraft.reg, 'C-FFIQ', 'the newest record within 90 minutes, never the older one');
+  assert.deepEqual(lastGood, [ours, other], 'the list adbFetch handed over is the same list');
+  assert.equal(ours.aircraft.reg, '', 'and its rows are not changed');
+  assert.equal(other.aircraft, undefined);
+  // the same flight a day away, or another number, takes nothing
+  const H = new Function(appFn('adbTs') + appFn('_hookAircraft') + '; return _hookAircraft;')();
+  const far = H([mk('PD2381')], [hook('PD2381', { arrival: { scheduledTime: { utc: hookTime(now + 23 * 60 * MIN) } } })], now, 'arr');
+  assert.equal(far[0].aircraft, undefined);
+  assert.equal(H([mk('PD2382')], [hook('PD2381')], now, 'arr')[0].aircraft, undefined);
+  assert.deepEqual(H(null, [hook('PD2381')], now, 'arr'), []);
 });
 
 // The pictures found the card did not repaint: the stop note came, the
