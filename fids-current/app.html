@@ -3492,7 +3492,7 @@ function adbToCard(f,dir,aheadMs,ap,list){
     estTime:adbHHMM(here.runwayTime&&here.runwayTime.local)||adbHHMM(here.predictedTime&&here.predictedTime.local)||adbHHMM(here.revisedTime&&here.revisedTime.local)||adbHHMM(here.scheduledTime&&here.scheduledTime.local),
     otherTime:otherTime, durMin:durMin,
     gate:(here.gate&&here.gate!=='-')?here.gate:'',
-    belt:(dir==='arr'&&arr.baggageBelt&&arr.baggageBelt!=='-')?arr.baggageBelt:'',
+    belt:(dir==='arr'&&arr.baggageBelt&&!/^\s*(none|null|undefined|n\/?a|tba|tbd|-+|—+)?\s*$/i.test(String(arr.baggageBelt)))?arr.baggageBelt:'',
     terminal:(here.terminal&&here.terminal!=='-')?here.terminal:'',
     aircraft:_acRaw, reg:_reg,
     operatedBy:op, opCode:_opR.op, state:state, timeliness:timeliness,

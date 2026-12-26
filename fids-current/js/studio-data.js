@@ -141,6 +141,9 @@
   // its schedule (_gateDelayHasTime), so a gate keeps its Delayed only the
   // grace past that time.
   const HELD_WORDS = /^(boarding|final|finalcall|gateclosed|delayed)$/;
+  // v24297 - a feed's word for no belt (Boston's feed sends "None") is no
+  // belt, as on the boards (fids-core.js mapADB)
+  const NO_BELT = /^\s*(none|null|undefined|n\/?a|tba|tbd|-+|—+)?\s*$/i;
 
   function normalizeOperationalFlight(value, direction, ctx) {
     const flight = value || {};
@@ -151,13 +154,14 @@
     const otherAirport = other.airport || {};
     const revised = movement.revisedTime || movement.predictedTime || movement.scheduledTime || {};
     const at = stampOf(revised), scheduled = stampOf(movement.scheduledTime);
+    const belt = movement.baggageBelt || movement.baggageBeltName || movement.baggageClaim || '';
     const out = normalizeFlight({
       flight: flight.number || flight.flight || '',
       airline: movementAirline.iata || movementAirline.icao || '',
       destination: otherAirport.name || otherAirport.iata || '',
       airport: otherAirport.iata || '',
       gate: movement.gate || movement.terminal || '',
-      belt: movement.baggageBelt || movement.baggageBeltName || movement.baggageClaim || '',
+      belt: NO_BELT.test(String(belt)) ? '' : belt,
       time: readableTime(revised.local || revised.utc || revised),
       at: at,
       status: readableStatus(ctx ? ruledStatus(flight, ctx) : flight.status),
