@@ -605,7 +605,11 @@ test('the six adapters pass an object stamp on as it is, and nothing else', () =
 });
 
 // 10. THE SCREENS
-function board(ap) {
+// A page without the rules is a board of its own that never loaded
+// flight-status.js: taking the rules away from a loaded board is not the same
+// on every Node (Node 20 keeps a copy on the context after a delete).
+function board(ap, opts) {
+  const withRules = !(opts && opts.noRules);
   const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
   const nothing = (name) => new Proxy(function () {}, {
     get(t, k) {
@@ -641,6 +645,7 @@ function board(ap) {
   ctx.window = ctx; ctx.self = ctx; ctx.globalThis = ctx;
   vm.createContext(ctx);
   for (const f of ['flight-status.js', 'host-airport.js', 'board-strings.js', 'feed-router.js', 'fids-core.js', 'airport-coords.js']) {
+    if (f === 'flight-status.js' && !withRules) continue;
     vm.runInContext(read('fids-current/js/' + f), ctx, { filename: f });
   }
   vm.runInContext('var __the = function (n) { return eval(n); };', ctx);
@@ -691,6 +696,8 @@ test('the board, the phone and the Studio print the stamp of an own list at the 
   const raw = fx('yul-operator-sample.json').list;
   const T0 = Date.parse(raw[0].ScheduledTime + '-04:00');
   const B = board('YUL');
+  const bare = board('YUL', { noRules: true });
+  assert.equal(bare.ctx.FidsStatus, undefined, 'the bare board has no rules');
   const body = W.statusStampPayload('list', 'dep', { list: clone(raw) }, T0, 'YUL');
   const text = JSON.stringify(body);
   B.ctx.fetch = async () => ({ ok: true, status: 200, headers: { get() { return null; } }, json: async () => JSON.parse(text), text: async () => text });
@@ -726,8 +733,12 @@ test('the board, the phone and the Studio print the stamp of an own list at the 
       assert.deepEqual(t, own, why + at(T));
     }
     // a page without the rules: a stamp changes nothing
-    assert.deepEqual(await screens(B, list, null), await screens(B, noSt, null), 'no FidsStatus' + at(T));
+    bare.clock.server = B.clock.server;
+    bare.clock.t = B.clock.t;
+    assert.deepEqual(await screens(bare, list, null), await screens(bare, noSt, null), 'no FidsStatus' + at(T));
   }
+  assert.equal(bare.ctx.FidsStatus, undefined, 'the bare board never got rules');
+  assert.ok(B.ctx.FidsStatus, 'the board with the rules keeps them');
   assert.ok(shown > 100, 'the board lists the rows (' + shown + ')');
   assert.ok(ownWouldDiffer > 0, 'the device clock alone would have said otherwise: the stamp is what the screens print');
   function at(T) { return ' at ' + new Date(T).toISOString(); }
