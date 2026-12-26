@@ -831,7 +831,9 @@ test('(review) a gate corrected by the 10-second read is a gate change at once o
   const w = await world();
   const A = board(w, { token: await w.token('yqm') });
   const liftGateHistory = (X) => X.run([line(CORE, /var _GATE_HISTORY_KEY = '[^']+';/, '_GATE_HISTORY_KEY'),
-    ...['_gateRowKey', '_gcGate', 'getGateHistory', 'setGateHistory', '_gateLegacyRecord', 'trackGateChanges', 'getInboundGateRedirect'].map((n) => lift(CORE, n, 'fids-core.js')),
+    'var _GATE_MOVE_V = 1;',
+    ...['_gateRowKey', '_gcGate', 'getGateHistory', 'setGateHistory', '_gateLegacyRecord', 'trackGateChanges', 'getInboundGateRedirect',
+      'fidsServedGateMove', '_gateServedSkew', '_gateSameSet', '_gateServedRecord', '_gateRecordKept'].map((n) => lift(CORE, n, 'fids-core.js')),
     'var LIVE_MODE = true;'].join('\n'));
   const B = board(w, {});
   const D = board(w, {});

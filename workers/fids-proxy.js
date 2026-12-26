@@ -6275,7 +6275,8 @@ function yyzToAdbFlight(f) {
     departure: isDep ? homeSide : otherSide,
     arrival: isDep ? otherSide : homeSide,
     _claimTimed: true,
-    ...(f._st && typeof f._st === 'object' && !Array.isArray(f._st) ? { _st: f._st } : {})
+    ...(f._st && typeof f._st === 'object' && !Array.isArray(f._st) ? { _st: f._st } : {}),
+    ...(f._gt && typeof f._gt === 'object' && !Array.isArray(f._gt) ? { _gt: f._gt } : {})
   };
   if (viaR.length) {
     const viaCity = viaR.map(r => (r && (r.city || r.code) || '')).filter(Boolean).join(', ');
@@ -6374,7 +6375,8 @@ function yulToAdbFlight(f, ev) {
     ...(opEv ? { _opEv: opEv } : {}),
     departure: isDep ? homeSide : otherSide,
     arrival: isDep ? otherSide : homeSide,
-    ...(f._st && typeof f._st === 'object' && !Array.isArray(f._st) ? { _st: f._st } : {})
+    ...(f._st && typeof f._st === 'object' && !Array.isArray(f._st) ? { _st: f._st } : {}),
+    ...(f._gt && typeof f._gt === 'object' && !Array.isArray(f._gt) ? { _gt: f._gt } : {})
   };
 }
 __name(yulToAdbFlight, "yulToAdbFlight");
@@ -6426,7 +6428,8 @@ function yhuToAdbFlight(f) {
     codeshareStatus: 'IsOperator', isCargo: false,
     departure: isDep ? homeSide : otherSide,
     arrival: isDep ? otherSide : homeSide,
-    ...(f._st && typeof f._st === 'object' && !Array.isArray(f._st) ? { _st: f._st } : {})
+    ...(f._st && typeof f._st === 'object' && !Array.isArray(f._st) ? { _st: f._st } : {}),
+    ...(f._gt && typeof f._gt === 'object' && !Array.isArray(f._gt) ? { _gt: f._gt } : {})
   };
   if (stops.length > 1) {
     out._stops = stops.map(r => ({ iata: String((r && r.iata) || '').toUpperCase(), city: '' })).filter(x => x.iata);
@@ -6483,7 +6486,8 @@ function ytzToAdbFlight(f) {
     codeshareStatus: 'IsOperator', isCargo: false,
     departure: isDep ? homeSide : otherSide,
     arrival: isDep ? otherSide : homeSide,
-    ...(f._st && typeof f._st === 'object' && !Array.isArray(f._st) ? { _st: f._st } : {})
+    ...(f._st && typeof f._st === 'object' && !Array.isArray(f._st) ? { _st: f._st } : {}),
+    ...(f._gt && typeof f._gt === 'object' && !Array.isArray(f._gt) ? { _gt: f._gt } : {})
   };
 }
 __name(ytzToAdbFlight, "ytzToAdbFlight");
@@ -6571,7 +6575,8 @@ function panynjToAdbFlight(f, direction, ap) {
     codeshareStatus: 'IsOperator', isCargo: false,
     departure: isDep ? homeSide : otherSide,
     arrival: isDep ? otherSide : homeSide,
-    ...(f._st && typeof f._st === 'object' && !Array.isArray(f._st) ? { _st: f._st } : {})
+    ...(f._st && typeof f._st === 'object' && !Array.isArray(f._st) ? { _st: f._st } : {}),
+    ...(f._gt && typeof f._gt === 'object' && !Array.isArray(f._gt) ? { _gt: f._gt } : {})
   };
 }
 __name(panynjToAdbFlight, "panynjToAdbFlight");
@@ -9205,6 +9210,183 @@ function statusStampPayload(slot, dir, payload, now, code) {
 }
 __name(statusStampPayload, "statusStampPayload");
 
+// ════════════════════════════════════════════════════════════════════
+// v24296 — GATE CHANGES, ONCE (step 3b, part 4)
+// ════════════════════════════════════════════════════════════════════
+// A screen tells a gate change by comparing the gate of a departure across
+// the lists it fetched (fids-core.js trackGateChanges), so a screen that
+// loads or restarts after a move missed it, and two screens could disagree.
+// Those lists are the shared copies feedGuard writes, and at each write the
+// worker holds the copy before and the new one. It remembers each move once,
+// the way a screen that saw every copy does, and puts it on the departure:
+//   _gt: { v: 1, d: "dep", g: the gate now, l: the gates it was moved away
+//          from (oldest first, at most 4), t: the moment it left each one,
+//          at: the last of them }
+//   - a departure is its number and scheduled time; a dash is no gate;
+//   - a row that goes blank keeps its last gate, carried as a marker (g the
+//     last gate, which no screen takes: its row has no gate) for the next
+//     copy to compare against;
+//   - a word that makes a screen end its record ends the memory, and so do a
+//     few more (GATE_MOVE_GONE, a runway time): the worker forgets sooner
+//     than a screen, never later;
+//   - two rows under one key with different gates, fields or words are left
+//     with none (ambiguous);
+//   - the moment of a move is the share interval after the copy before, not
+//     the clock of the write (gateMoveAt): two isolates that renew the same
+//     copy write the same text and the same hash.
+// The board and the gate screen merge it into their own record (fids-core.js
+// fidsServedGateMove, _gateServedRecord); a field that does not fit is
+// refused and an old page never sees it. Covered: the departures of the
+// registry lists ("win"), Orlando's {departures} and the own {list} routes
+// (GATE_MOVE_OWN, read through OWN_ROUTE_VIEWS as the page reads them). Not
+// Moncton (its copy stays cyqm.ca's own text), Miami (no shared copy of its
+// own route), Tampa, nor a fast path. No clock inside, and it never throws:
+// on any failure the payload comes back as it came.
+const GATE_MOVE_V = 1;
+const GATE_MOVE_LEFT_MAX = 4;
+const GATE_MOVE_OWN = { YYZ: true, YUL: true, YHU: true, YTZ: true, LGA: true, JFK: true, EWR: true };
+const GATE_MOVE_SKIP = { YQM: true, MIA: true, TPA: true };
+const GATE_MOVE_GONE = { departed: true, cancelled: true, canceled: true, cancelleduncertain: true, canceleduncertain: true,
+  arrived: true, landed: true, enroute: true, approaching: true, active: true };
+// The gate of a row as a screen reads it (fids-core.js _gcGate), "" for none.
+function gateMoveGate(g) {
+  const s = String(g == null ? "" : g).trim();
+  return s && s !== "—" && s !== "-" ? s : "";
+}
+__name(gateMoveGate, "gateMoveGate");
+function gateMoveKey(view) {
+  const n = String((view && view.number) || "").replace(/\s+/g, "").toUpperCase();
+  const st = view && view.departure && view.departure.scheduledTime;
+  const at = st ? String(st.utc || st.local || "") : "";
+  return n && at ? n + "|" + at : "";
+}
+__name(gateMoveKey, "gateMoveKey");
+function gateMoveGone(view) {
+  const w = String((view && view.status) || "").replace(/[\s_-]+/g, "").toLowerCase();
+  if (GATE_MOVE_GONE[w]) return true;
+  const rt = view && view.departure && view.departure.runwayTime;
+  return !!(rt && (rt.utc || rt.local));
+}
+__name(gateMoveGone, "gateMoveGone");
+// The memory a row carries, { g, l, t } of a field this worker wrote, or null.
+function gateMoveMemo(x) {
+  if (!x || typeof x !== "object" || Array.isArray(x) || x.v !== GATE_MOVE_V || x.d !== "dep") return null;
+  const g = gateMoveGate(x.g);
+  if (!g || g !== x.g || !Array.isArray(x.l) || !Array.isArray(x.t)) return null;
+  const l = x.l, t = x.t;
+  if (l.length !== t.length || l.length > GATE_MOVE_LEFT_MAX) return null;
+  for (let i = 0; i < l.length; i++) {
+    if (typeof l[i] !== "string" || !l[i] || gateMoveGate(l[i]) !== l[i] || l[i] === g || l.indexOf(l[i]) !== i) return null;
+    if (typeof t[i] !== "number" || !isFinite(t[i]) || !(t[i] > 0)) return null;
+  }
+  return { g, l: l.slice(), t: t.slice() };
+}
+__name(gateMoveMemo, "gateMoveMemo");
+// [raw row, the row the page maps from it] of the departures of a payload, or
+// null for a payload this pass leaves alone.
+function gateMovePairs(slot, payload, code) {
+  if (slot === "win") return Array.isArray(payload) ? payload.filter((r) => r && typeof r === "object").map((r) => [r, r]) : null;
+  if (slot !== "list" || !payload || typeof payload !== "object" || Array.isArray(payload)) return null;
+  if (Array.isArray(payload.list)) {
+    const read = GATE_MOVE_OWN[code] ? OWN_ROUTE_VIEWS[code] : null;
+    return read ? read(payload.list, true, code).filter((p) => p[1] && typeof p[1] === "object") : null;
+  }
+  if (code === "MCO" && !("list" in payload) && Array.isArray(payload.departures)) {
+    return payload.departures.filter((r) => r && typeof r === "object").map((r) => [r, r]);
+  }
+  return null;
+}
+__name(gateMovePairs, "gateMovePairs");
+// key -> { gate, memo, field, gone, raws }; ambiguous: true when two rows of
+// the key differ in gate, field or word.
+function gateMoveIndex(pairs) {
+  const idx = new Map();
+  for (const [raw, view] of pairs) {
+    const k = gateMoveKey(view);
+    if (!k) continue;
+    const dep = view.departure || {};
+    const f = view._gt && typeof view._gt === "object" ? view._gt : raw._gt;
+    const field = f && typeof f === "object" && !Array.isArray(f) ? JSON.stringify(f) : "";
+    const e = { gate: gateMoveGate(dep.gate || "—"), memo: gateMoveMemo(f), field, gone: gateMoveGone(view), raws: [raw] };
+    const was = idx.get(k);
+    if (!was) { idx.set(k, e); continue; }
+    if (!was.ambiguous && was.gate === e.gate && was.field === e.field && was.gone === e.gone) { was.raws.push(raw); continue; }
+    was.ambiguous = true;
+    was.raws.push(raw);
+  }
+  return idx;
+}
+__name(gateMoveIndex, "gateMoveIndex");
+// The memory of one departure after this copy, from the one before: { g, l, t }
+// or null for none. As the screen: a first sighting, a departure that left
+// or was cancelled, or an ambiguous key has none; a blank keeps the last gate.
+function gateMoveNext(p, c, at) {
+  if (!c || c.ambiguous || c.gone || !p || p.ambiguous || p.gone) return null;
+  const pm = p.memo;
+  const pg = p.gate || (pm ? pm.g : "");
+  if (!pg) return null;
+  const mine = pm && pm.g === pg ? pm : null;
+  const pl = mine ? mine.l : [], pt = mine ? mine.t : [];
+  if (!c.gate) return { g: pg, l: pl, t: pt };
+  if (c.gate === pg) return pl.length ? { g: pg, l: pl, t: pt } : null;
+  const l = [], t = [];
+  pl.concat([pg]).forEach((x, i) => { if (x && x !== c.gate && !l.includes(x)) { l.push(x); t.push(i < pl.length ? pt[i] : at); } });
+  return { g: c.gate, l: l.slice(-GATE_MOVE_LEFT_MAX), t: t.slice(-GATE_MOVE_LEFT_MAX) };
+}
+__name(gateMoveNext, "gateMoveNext");
+// The moment a move first carried by a copy written at now is dated: the
+// share interval after the copy before (whole intervals while it went
+// unrenewed), never after now and never a whole interval before it.
+function gateMoveAt(docAt, now, shareS) {
+  const T = Number(shareS) * 1000;
+  if (!(typeof docAt === "number" && isFinite(docAt)) || !(T > 0) || docAt > now) return now;
+  return Math.min(now, docAt + T * Math.max(1, Math.floor((now - docAt) / T)));
+}
+__name(gateMoveAt, "gateMoveAt");
+function gateMovePayload(slot, dir, payload, prev, at, code) {
+  try {
+    const c = String(code || "").toUpperCase();
+    if (dir !== "dep" || slot === "cyqm" || payload == null || FEED_FAST[c] || GATE_MOVE_SKIP[c]) return payload;
+    if (!(typeof at === "number" && isFinite(at) && at > 0)) return payload;
+    const cur = gateMovePairs(slot, payload, c);
+    if (!cur || !cur.length) return payload;
+    let before = new Map();
+    if (prev != null) {
+      const pp = gateMovePairs(slot, prev, c);
+      if (pp) before = gateMoveIndex(pp);
+    }
+    const put = new Map();
+    for (const [k, e] of gateMoveIndex(cur)) {
+      const n = gateMoveNext(before.get(k), e, at);
+      for (const r of e.raws) put.set(r, n);
+    }
+    let changed = false;
+    const fix = (r) => {
+      if (!put.has(r)) return r;
+      const n = put.get(r);
+      const had = Object.prototype.hasOwnProperty.call(r, "_gt");
+      if (!n) {
+        if (!had) return r;
+        changed = true;
+        const o = Object.assign({}, r);
+        delete o._gt;
+        return o;
+      }
+      const gt = { v: GATE_MOVE_V, d: "dep", g: n.g, l: n.l, t: n.t, ...(n.l.length ? { at: n.t[n.t.length - 1] } : {}) };
+      if (had && JSON.stringify(r._gt) === JSON.stringify(gt)) return r;
+      changed = true;
+      return Object.assign({}, r, { _gt: gt });
+    };
+    if (slot === "win") { const out = payload.map(fix); return changed ? out : payload; }
+    if (Array.isArray(payload.list)) { const list = payload.list.map(fix); return changed ? { ...payload, list } : payload; }
+    const departures = payload.departures.map(fix);
+    return changed ? { ...payload, departures } : payload;
+  } catch (e) {
+    return payload;
+  }
+}
+__name(gateMovePayload, "gateMovePayload");
+
 /**
  * Run one airport's feed through the protection.
  *   code     airport (upper-case); slot names the payload shape ("win" for the
@@ -9354,6 +9536,8 @@ async function feedGuard(env, ctx, code, dir, slot, producer, opts) {
     // (statusStampPayload): the memo, the shared copy and the last good list
     // then all hand out the same stamped rows.
     payload = statusStampPayload(slot, dir, payload, now, code);
+    // v24296 — every departure the shared copies moved to another gate, once (gateMovePayload)
+    payload = gateMovePayload(slot, dir, payload, doc ? doc.p : null, gateMoveAt(doc ? doc.at : null, now, shareS), code);
     let text = null;
     try { text = JSON.stringify(payload); } catch (e) { text = null; }
     if (kv && text != null) {
@@ -21268,6 +21452,9 @@ export {
   feedDayStartMs,
   feedGuard,
   statusStampPayload,
+  gateMovePayload,
+  gateMoveGate,
+  gateMoveAt,
   ownRouteStampRows,
   miaStampList,
   fidsEasternOffset,

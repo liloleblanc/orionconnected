@@ -746,7 +746,12 @@ test('the board, the phone and the Studio print the stamp of an own list at the 
 
 // 11. AN OLD PAGE
 test('an old page (v24294, adapters with no pass-through) maps a stamped answer exactly as an unstamped one', async () => {
-  const lines = ROUTER.split('\n    ' + ST_LINE);
+  // v24296: five adapters pass the gate change on (_gt) after the stamp; that
+  // line goes first, so each adapter is as v24295 had it
+  const GT_LINE = "...(f._gt && typeof f._gt === 'object' && !Array.isArray(f._gt) ? { _gt: f._gt } : {})";
+  assert.equal(ROUTER.split(',\n    ' + GT_LINE).length, 6, 'the gate change follows the stamp in five adapters');
+  const v24295 = ROUTER.split(',\n    ' + GT_LINE).join('');
+  const lines = v24295.split('\n    ' + ST_LINE);
   assert.equal(lines.length, 8, 'Moncton and the six own adapters');
   const old = page(lines[0] + '\n    ' + ST_LINE + lines.slice(1).join(''));
   for (const c of CASES().filter((x) => ['yul-operator-sample dep', 'fararr yhu-arr', 'fararr ytz-arr', 'jfk-arr-sample as JFK', 'mia-dep-sample.xml', 'yyz-arr-2026-11-02-1918'].includes(x.name))) {

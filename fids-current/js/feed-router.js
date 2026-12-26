@@ -1053,7 +1053,8 @@ function yyzToAdbFlight(f) {
     // its slips), so an arrived or departed word far ahead of the row's own
     // time is not believed (adbStatus, _ADB_CLAIM_AHEAD_TIMED_MS).
     _claimTimed: true,
-    ...(f._st && typeof f._st === 'object' && !Array.isArray(f._st) ? { _st: f._st } : {})
+    ...(f._st && typeof f._st === 'object' && !Array.isArray(f._st) ? { _st: f._st } : {}),
+    ...(f._gt && typeof f._gt === 'object' && !Array.isArray(f._gt) ? { _gt: f._gt } : {})
   };
   // Via routing (intermediate stop) — reuse the generic "via <city>" label.
   if (viaR.length) {
@@ -1180,7 +1181,8 @@ function yulToAdbFlight(f, ev) {
     ...(opEv ? { _opEv: opEv } : {}),
     departure: isDep ? homeSide : otherSide,
     arrival: isDep ? otherSide : homeSide,
-    ...(f._st && typeof f._st === 'object' && !Array.isArray(f._st) ? { _st: f._st } : {})
+    ...(f._st && typeof f._st === 'object' && !Array.isArray(f._st) ? { _st: f._st } : {}),
+    ...(f._gt && typeof f._gt === 'object' && !Array.isArray(f._gt) ? { _gt: f._gt } : {})
   };
 }
 
@@ -1249,7 +1251,8 @@ function yhuToAdbFlight(f) {
     codeshareStatus: 'IsOperator', isCargo: false,
     departure: isDep ? homeSide : otherSide,
     arrival: isDep ? otherSide : homeSide,
-    ...(f._st && typeof f._st === 'object' && !Array.isArray(f._st) ? { _st: f._st } : {})
+    ...(f._st && typeof f._st === 'object' && !Array.isArray(f._st) ? { _st: f._st } : {}),
+    ...(f._gt && typeof f._gt === 'object' && !Array.isArray(f._gt) ? { _gt: f._gt } : {})
   };
   if (stops.length > 1) {
     out._stops = stops.map(r => ({ iata: String((r && r.iata) || '').toUpperCase(), city: '' })).filter(x => x.iata);
@@ -1321,7 +1324,8 @@ function ytzToAdbFlight(f) {
     codeshareStatus: 'IsOperator', isCargo: false,
     departure: isDep ? homeSide : otherSide,
     arrival: isDep ? otherSide : homeSide,
-    ...(f._st && typeof f._st === 'object' && !Array.isArray(f._st) ? { _st: f._st } : {})
+    ...(f._st && typeof f._st === 'object' && !Array.isArray(f._st) ? { _st: f._st } : {}),
+    ...(f._gt && typeof f._gt === 'object' && !Array.isArray(f._gt) ? { _gt: f._gt } : {})
   };
 }
 // v24071 — WHO FLIES A FLIGHT THAT A FEED LISTS UNDER SEVERAL NUMBERS. The
@@ -1438,7 +1442,8 @@ function panynjToAdbFlight(f, direction, ap) {
     codeshareStatus: 'IsOperator', isCargo: false,
     departure: isDep ? homeSide : otherSide,
     arrival: isDep ? otherSide : homeSide,
-    ...(f._st && typeof f._st === 'object' && !Array.isArray(f._st) ? { _st: f._st } : {})
+    ...(f._st && typeof f._st === 'object' && !Array.isArray(f._st) ? { _st: f._st } : {}),
+    ...(f._gt && typeof f._gt === 'object' && !Array.isArray(f._gt) ? { _gt: f._gt } : {})
   };
 }
 
