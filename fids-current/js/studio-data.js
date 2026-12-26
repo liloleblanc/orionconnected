@@ -193,6 +193,305 @@
     return turned;
   }
 
+
+  // ── v24297 — MONCTON: THE BELTS OF THE BOARDS ───────────────────────────
+  // Moncton's own feed gives no belt, so a Studio TV at Moncton printed a
+  // dash for every arrival, and a Studio belt TV set to belt 1 or 2 listed
+  // nothing (a feed that falls back to another source even printed belts 3
+  // and 4 the airport does not have). The boards and the phone deal the belt
+  // themselves (fids-core.js _yqmBeltPass, app.html yqmBeltPass): belt 2, or
+  // belt 1 when two flights would share belt 2 (decision of 2026-10-12). The
+  // Studio now runs the same pass on Moncton arrivals (decision of
+  // 2026-12-26), with the copies below of the boards' own code, token for
+  // token (tests/studio-yqm-belts.test.js holds them to fids-core.js), over
+  // the rows the boards would list (their 3 h trail and lookahead), the
+  // arrivals the worker remembered (window._yqmRemembered, which
+  // feed-router.js sets) and the belts already frozen in this browser, under
+  // a key of its own (studio_yqm_belts_v1). Every other airport and every
+  // other field of a row are as before.
+  var YQM_BELT_MAIN = '2';
+
+  var YQM_BELT_OVERFLOW = '1';
+
+  var YQM_BELT_MEMO_HRS = 30;
+
+  var YQM_BELT_SHARE_MS = 20 * 60000;
+
+  var BIDS_WINDOW_TRAIL_MS = 45 * 60000;
+
+  const DEPART_TRAIL_HRS = 3;
+
+  function adbTs(str) { if(!str)return null; return new Date(str.replace(' ','T')).getTime(); }
+
+  function nearestDayTs(ts, refTs) {
+    if (!ts || !refTs) return ts;
+    var d = ts - refTs;
+    if (Math.abs(d) <= 12 * 3600000) return ts;
+    return ts - Math.round(d / 86400000) * 86400000;
+  }
+  // the day of a moment at the airport, as fids-core.js fidsLocalDateKey
+  // writes it (2026-12-26), through the one store of dates (board-strings.js)
+  function localDateKey(ts, timeZone) {
+    const words = root.BoardStrings || (typeof module === 'object' && module.exports && typeof require === 'function' ? require('./board-strings.js') : null);
+    let key = '';
+    try { key = words && typeof words.date === 'function' ? words.date(new Date(ts || Date.now()), 'en', { year: 'numeric', month: '2-digit', day: '2-digit' }, timeZone || 'UTC') : ''; } catch (error) { key = ''; } // i18n-ok: code (a day key, never printed)
+    return /^\d{4}-\d{2}-\d{2}$/.test(key) ? key : new Date(ts || Date.now()).toISOString().slice(0, 10);
+  }
+  function b5LandedTs(f) {
+    var a = f && f._actualArrTime;
+    if (!a) return 0;
+    if (typeof a === 'number') return a;
+    var t = (typeof adbTs === 'function') ? adbTs(String(a)) : Date.parse(String(a));
+    return isFinite(t) ? t : 0;
+  }
+  function yqmBagTs(f) {
+    var a = 0;
+    try { a = b5LandedTs(f); } catch (e) { a = 0; }
+    return (a > 0) ? a
+         : (typeof f._revTs === 'number' && f._revTs > 0) ? f._revTs
+         : (typeof f._sortTs === 'number' && f._sortTs > 0) ? f._sortTs : 0;
+  }
+  function yqmLanded(f) {
+    if (!f) return false;
+    try { if (b5LandedTs(f) > 0) return true; } catch (e) {}
+    return f._stInferred !== true && /^(arrived|landed)$/.test(String(f.status || '').replace(/[\s_-]+/g, '').toLowerCase());
+  }
+  function yqmFlightDay(f, tz) {
+    var day = '';
+    try {
+      day = (typeof localDateKey === 'function') ? localDateKey(f._sortTs, tz || 'America/Moncton')
+          : new Date(f._sortTs).toISOString().slice(0, 10);
+    } catch (e) { day = String(f._sortTs || ''); }
+    return String(f.flight || '') + '|' + day;
+  }
+  function yqmAssignBelts(rows, o) {
+    try {
+      if (!Array.isArray(rows) || !rows.some(function (f) { return f && f._yqmBelt; })) return rows;
+      o = o || {};
+      var dur = (typeof BIDS_WINDOW_TRAIL_MS === 'number' && BIDS_WINDOW_TRAIL_MS > 0) ? BIDS_WINDOW_TRAIL_MS : 45 * 60000;
+      var share = (typeof YQM_BELT_SHARE_MS === 'number' && YQM_BELT_SHARE_MS > 0) ? Math.min(YQM_BELT_SHARE_MS, dur) : dur;
+      var span = function (intl) { return intl ? dur : share; };
+      var now = (typeof o.now === 'number' && o.now > 0) ? o.now : 0;
+      var memo = (now && o.memo && typeof o.memo === 'object') ? o.memo : null;
+      var isBelt = function (b) { return b === YQM_BELT_MAIN || b === YQM_BELT_OVERFLOW; };
+      var noBags = function (f) { return /cancel|divert/i.test(String((f && f.status) || '')); };
+      var held = Object.create(null);
+      held[YQM_BELT_MAIN] = [];
+      held[YQM_BELT_OVERFLOW] = [];
+      var busyUntil = function (belt, t, len) {
+        var until = 0;
+        held[belt].forEach(function (w) { if (w[0] < t + len && w[1] > t && w[1] > until) until = w[1]; });
+        return until;
+      };
+      var seen = Object.create(null), all = [];
+      rows.forEach(function (f) {
+        if (!f) return;
+        seen[yqmFlightDay(f, o.tz)] = true;
+        all.push({ f: f, listed: true });
+      });
+      (Array.isArray(o.kept) ? o.kept : []).forEach(function (f) {
+        if (!f || !f._yqmBelt) return;
+        var k = yqmFlightDay(f, o.tz);
+        if (seen[k]) return;
+        seen[k] = true;
+        all.push({ f: f, listed: false });
+      });
+      var groups = [], byKey = Object.create(null);
+      all.forEach(function (e) {
+        var f = e.f, t = yqmBagTs(f);
+        if (!f._yqmBelt) {
+          if (held[f._belt] && t && !noBags(f)) held[f._belt].push([t, t + dur]);
+          return;
+        }
+        if (e.listed) f._belt = YQM_BELT_MAIN;
+        if (!t || noBags(f)) return;
+        var k = (f._locIata || f.origin || '') + '|' + (f._sortTs || t);
+        var g = byKey[k];
+        if (!g) { g = byKey[k] = { t: t, rows: [], keys: [], intl: false, landed: false, fixed: null }; groups.push(g); }
+        g.rows.push(e);
+        g.keys.push(yqmFlightDay(f, o.tz));
+        if (f._yqmBelt === 'intl') g.intl = true;
+        if (yqmLanded(f)) g.landed = true;
+        if (t < g.t) g.t = t;
+      });
+      if (memo) {
+        Object.keys(memo).forEach(function (k) {
+          var m = memo[k];
+          if (!m || !isBelt(m.b) || !(m.t > 0) || now - m.t > YQM_BELT_MEMO_HRS * 3600000) delete memo[k];
+        });
+        groups.forEach(function (g) {
+          var begun = g.landed || g.t <= now;
+          g.keys.forEach(function (k) {
+            if (!memo[k]) return;
+            if (!begun) { delete memo[k]; return; }       // revised into the future, not down: thawed
+            if (!g.fixed) g.fixed = memo[k].b;
+          });
+        });
+        Object.keys(memo).forEach(function (k) {
+          if (!seen[k]) held[memo[k].b].push([memo[k].t, memo[k].t + span(memo[k].i === 1)]);
+        });
+      }
+      groups.forEach(function (g) { if (g.fixed) { g.belt = g.fixed; held[g.belt].push([g.t, g.t + span(g.intl)]); } });
+      groups.forEach(function (g) { if (!g.fixed && g.intl) { g.belt = YQM_BELT_MAIN; held[g.belt].push([g.t, g.t + dur]); } });
+      groups.filter(function (g) { return !g.fixed && !g.intl; })
+        .sort(function (a, b) { return a.t - b.t; })
+        .forEach(function (g) {
+          var main = busyUntil(YQM_BELT_MAIN, g.t, share), over = busyUntil(YQM_BELT_OVERFLOW, g.t, share);
+          g.belt = !main ? YQM_BELT_MAIN : (!over ? YQM_BELT_OVERFLOW : (over < main ? YQM_BELT_OVERFLOW : YQM_BELT_MAIN));
+          held[g.belt].push([g.t, g.t + share]);
+        });
+      groups.forEach(function (g) {
+        g.rows.forEach(function (e) { if (e.listed) e.f._belt = g.belt; });
+        if (memo && (g.fixed || g.landed || g.t <= now)) {
+          g.keys.forEach(function (k) { memo[k] = g.intl ? { b: g.belt, t: g.t, i: 1 } : { b: g.belt, t: g.t }; });
+        }
+      });
+    } catch (e) {}
+    return rows;
+  }
+  // one row per flight and day, the latest revision of the airport (AC2040Z
+  // over AC2040), as the boards keep it before the pass
+  function collapseRevisions(list, tz) {
+    try {
+      if (!Array.isArray(list) || list.length < 2) return list;
+      var groups = Object.create(null), order = [], i;
+      for (i = 0; i < list.length; i++) {
+        var f = list[i];
+        var m = String((f && f.flight) || '').match(/^([A-Z]{2,3})\s?(\d{1,4})([A-Z])?$/);
+        if (!m) { order.push({ solo: f }); continue; }
+        var day = '';
+        try {
+          day = (typeof localDateKey === 'function' && f._sortTs)
+            ? localDateKey(f._sortTs, tz || 'UTC') : String(f._sortTs || i);
+        } catch (e) { day = String(f._sortTs || i); }
+        var key = m[1] + '|' + m[2] + '|' + day;
+        if (!groups[key]) { groups[key] = []; order.push({ key: key }); }
+        groups[key].push({ f: f, base: m[1] + m[2], suffix: m[3] || '' });
+      }
+      var out = [];
+      for (i = 0; i < order.length; i++) {
+        if (order[i].solo) { out.push(order[i].solo); continue; }
+        var g = groups[order[i].key];
+        if (!g) continue;
+        groups[order[i].key] = null;                       // emit each group once
+        if (g.length === 1) { out.push(g[0].f); continue; }
+        var suffixed = false;
+        for (var k = 0; k < g.length; k++) if (g[k].suffix) { suffixed = true; break; }
+        if (!suffixed) { for (k = 0; k < g.length; k++) out.push(g[k].f); continue; }
+        g.sort(function (a, b) { return (b.suffix || '').localeCompare(a.suffix || ''); });
+        var win = g[0];
+        try {
+          win.f._revisionRaw = win.f.flight;               // 'AC2040Z'
+          win.f._revision = win.suffix;                    // 'Z' — the 26th change
+          win.f._revisionsCollapsed = g.length - 1;
+          win.f.flight = win.base;                         // 'AC2040' — what the passenger holds
+        } catch (e) {}
+        out.push(win.f);
+      }
+      return out;
+    } catch (e) { return list; }
+  }
+  var EXPLICIT_STATUS = /^(cancelled|canceled|cancelleduncertain|canceleduncertain|diverted|arrived|landed|enroute|approaching|active|departed|boarding|gateclosed|final|finalcall|delayed|early)$/;
+
+  function statusInferred(f, st) {
+    var raw = String((f && f.status) || '').replace(/[\s_-]+/g, '').toLowerCase();
+    if (EXPLICIT_STATUS.test(raw)) return false;
+    var s = String(st || '');
+    if (!/^(landed|arrived|departed|boarding|final|gateclosed)$/.test(s)) return false;
+    var leg = /^(landed|arrived)$/.test(s) ? (f && f.arrival) : (f && f.departure);
+    if (leg && leg.runwayTime && (leg.runwayTime.local || leg.runwayTime.utc)) return false;
+    return true;
+  }
+  function busyCount(depRaw, arrRaw) {
+    var nowTs = Date.now(), horizon = 12 * 3600000, n = 0;
+    function scan(list, mode) {
+      for (var i = 0; i < (list || []).length; i++) {
+        var f = list[i] || {};
+        var side = mode === 'dep' ? f.departure : f.arrival;
+        var sL = side && side.scheduledTime && (side.scheduledTime.local || side.scheduledTime.utc);
+        if (!sL) continue;
+        var ts = adbTs(sL);
+        if (!ts) continue;
+        if (nowTs - ts > DEPART_TRAIL_HRS * 3600000) continue;
+        if (ts - nowTs > horizon) continue;
+        n++;
+      }
+    }
+    scan(depRaw && depRaw.departures, 'dep');
+    scan(arrRaw && arrRaw.arrivals, 'arr');
+    return n;
+  }
+  function lookaheadHrs(n) { return n < 20 ? 24 : n < 50 ? 18 : 12; }
+  const YQM_INTL_CARRIERS = ['TS', 'WG'];
+  const YQM_CA_FALLBACK = ['YYZ', 'YTZ', 'YUL', 'YVR', 'YYC', 'YEG', 'YOW', 'YQM', 'YHZ', 'YQB', 'YWG',
+    'YYJ', 'YSJ', 'YYT', 'YFC', 'YYG', 'YQT', 'YQY', 'YDF', 'YQX', 'YYR', 'YYY',
+    'YXE', 'YXS', 'YXU', 'YZF', 'YZR', 'YHM', 'YKF', 'YAM', 'YSB', 'YYB', 'YPQ',
+    'YZT', 'YYF', 'YXT', 'YPR', 'YYD', 'YDQ', 'YKA', 'KM8'];
+  // which kind of Moncton arrival, as mapADB marks it (app.html
+  // yqmBeltKind): a sun-charter carrier (TS, WG) or an origin outside
+  // Canada clears customs; a Canadian origin is one of these codes or any
+  // code of three that starts with Y
+  function yqmBeltKind(airline, loc) {
+    if (YQM_INTL_CARRIERS.indexOf(airline) >= 0) return 'intl';
+    const ca = !!loc && (YQM_CA_FALLBACK.indexOf(loc) >= 0 || /^Y[A-Z0-9]{2}$/i.test(loc));
+    return ca ? 'dom' : 'intl';
+  }
+  // the row the boards hold for a flight, from the answer (the fields of
+  // mapADB the pass reads); it never writes to the flight
+  function yqmBeltRow(flight, code) {
+    const f = flight || {}, leg = f.arrival || {}, far = (f.departure || {}).airport || {};
+    const up = function (value) { return String(value == null ? '' : value).trim().toUpperCase(); };
+    const at = function (t) { return t && (t.local || t.utc) || null; };
+    const sL = at(leg.scheduledTime), sched = sL ? adbTs(sL) : null;
+    const upd = at(leg.runwayTime) || at(leg.predictedTime) || at(leg.revisedTime);
+    const number = up(f.number).replace(/\s+/g, '');
+    const prefix = (number.match(/^([A-Z]{2,3}|[A-Z][0-9]|[0-9][A-Z])(?=\d)/) || [])[0] || '';
+    const loc = up(far.iata || String(far.icao || '').slice(1)).split(',')[0].trim();
+    return { flight: number, _sortTs: sched, _revTs: upd && sched ? nearestDayTs(adbTs(upd), sched) : null, status: code,
+      _stInferred: statusInferred(f, code), _actualArrTime: at(leg.runwayTime), _locIata: loc, origin: String(far.name || ''),
+      _yqmBelt: yqmBeltKind(prefix || up((f.airline || {}).iata || (leg.airline || {}).iata), loc), _belt: YQM_BELT_MAIN };
+  }
+  const YQM_BELT_STORE = 'studio_yqm_belts_v1';
+  // values: the flights of the list, rows off every screen out; rows: their
+  // Studio rows, in the same order; raw: the whole answer; dep: the last
+  // departures answer (how far ahead the boards list, _fidsSetLookahead)
+  function yqmBeltPass(values, rows, ctx, page, raw, dep, tz) {
+    const now = Date.now(), zone = tz || 'America/Moncton';
+    const la = lookaheadHrs(busyCount({ departures: Array.isArray(dep) ? dep : [] }, { arrivals: raw }));
+    const inCut = function (r, trailHrs) { return !!r._sortTs && now - r._sortTs <= trailHrs * 3600000 && r._sortTs - now <= la * 3600000; };
+    const codeOf = function (f, c) { return c ? ruledStatus(f, c) : f.status; };
+    const listed = [];
+    values.forEach(function (f, i) {
+      const r = yqmBeltRow(f, codeOf(f, ctx));
+      rows[i].belt = '';
+      if (inCut(r, DEPART_TRAIL_HRS)) listed.push({ r: r, i: i });
+    });
+    const rem = page && page._yqmRemembered;
+    const keptRaw = rem && String(rem.ap || '').toUpperCase() === 'YQM' && Array.isArray(rem.arrivals) ? rem.arrivals : [];
+    const keptCtx = statusRules(page, keptRaw, 'arr');
+    const kept = collapseRevisions(keptRaw.filter(function (f) { return !rowOffEveryScreen(f, 'arr', 'YQM', keptRaw, page); })
+      .map(function (f) { return yqmBeltRow(f, codeOf(f, keptCtx)); }).filter(function (r) { return inCut(r, 30); }), zone);
+    const store = page && page.localStorage;
+    let memo = {}, saved = '';
+    try { const s = store ? store.getItem(YQM_BELT_STORE) : null, p = s ? JSON.parse(s) : null; if (p && typeof p === 'object' && !Array.isArray(p)) { memo = p; saved = s; } } catch (error) {}
+    const passRows = collapseRevisions(listed.map(function (e) { return e.r; }), zone);
+    yqmAssignBelts(passRows, { kept: kept, now: now, memo: memo, tz: zone });
+    // a revision the boards fold into a later one (AC2040 under AC2040Z) is
+    // the same flight: it shows the belt of the row that stands for it
+    const stands = new Set(passRows), latest = Object.create(null);
+    passRows.forEach(function (r) { if (r._revisionRaw) latest[r.flight + '|' + localDateKey(r._sortTs, zone)] = r; });
+    listed.forEach(function (e) {
+      let r = e.r;
+      if (!stands.has(r)) {
+        const m = String(r.flight || '').match(/^([A-Z]{2,3})\s?(\d{1,4})([A-Z])?$/);
+        r = m ? latest[m[1] + m[2] + '|' + localDateKey(r._sortTs, zone)] : null;
+      }
+      if (r && r._yqmBelt && r._belt) rows[e.i].belt = r._belt;
+    });
+    try { const s = JSON.stringify(memo); if (store && s !== saved) store.setItem(YQM_BELT_STORE, s); } catch (error) {}
+    return rows;
+  }
+
   // ── WHAT A TV LISTS (v24237) ────────────────────────────────────────────
   // The rows of a Studio design on a TV, as the boards keep them
   // (fids-core.js): sorted by their time, and a row leaves as it leaves the
@@ -391,6 +690,7 @@
     const context = airport || {};
     const page = scope || (typeof globalThis !== 'undefined' ? globalThis : {});
     let lastHealth = { ok: true, source: 'operational-read-only', fallback: false, checkedAt: null };
+    let lastDepartures = null;
     return {
       id: 'operational-read-only',
       mode: 'read-only',
@@ -404,8 +704,11 @@
           const mode = requestedDirection === 'arrivals' ? 'arr' : 'dep';
           // v24291 - the status rules of the boards, when the page has them
           const ctx = statusRules(page, values, mode);
-          return values.filter(function (flight) { return !rowOffEveryScreen(flight, mode, context.iata || '', values, page); })
-            .map(function (flight) { return normalizeOperationalFlight(flight, requestedDirection, ctx); });
+          if (mode === 'dep') lastDepartures = values;
+          const shown = values.filter(function (flight) { return !rowOffEveryScreen(flight, mode, context.iata || '', values, page); });
+          const rows = shown.map(function (flight) { return normalizeOperationalFlight(flight, requestedDirection, ctx); });
+          if (mode === 'arr' && String(context.iata || '').toUpperCase() === 'YQM') yqmBeltPass(shown, rows, ctx, page, values, lastDepartures, context.timezone);
+          return rows;
         } catch (error) {
           lastHealth = { ok: false, source: 'operational-read-only', fallback: false, reason: error && error.message || 'Airport data unavailable.', checkedAt: new Date().toISOString() }; // i18n-ok: debug
           throw error;
@@ -502,6 +805,8 @@
     normalizeOperationalFlight,
     restatus,
     rowOffEveryScreen,
+    yqmBeltPass,
+    localDateKey,
     previewAdapter,
     legacyReadOnlyAdapter,
     operationalReadOnlyAdapter,

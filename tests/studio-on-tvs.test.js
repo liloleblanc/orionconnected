@@ -1773,12 +1773,17 @@ const arrRow = (number, status, belt, minutes, city) => ({ number, status, airli
 test('a gate TV shows its next flight, not the one gone this morning; a belt TV its own belt; each header says what the screen is', async () => {
   const w = await publishedWorld();
   await saveAndPublish(w, 'admin', design('bag-look', 'bids', nine('Welcome to Moncton')));
+  const hfxBags = design('bag-hfx', 'bids', nine('Welcome to Halifax'));
+  hfxBags.airport = { ...hfxBags.airport, iata: 'YHZ', timezone: 'America/Halifax' };
+  await saveAndPublish(w, 'admin', hfxBags, 'YHZ');
   const lines = {
     GATE44: { claimed: true, id: 'GATE44', name: 'Gate 4', airport: 'YQM', board: 'gids', gate: '4', belt: '', choices: { langs: ['fr'] }, design: 'gate-look' },
-    BAGS22: { claimed: true, id: 'BAGS22', name: 'Belts', airport: 'YQM', board: 'bids', gate: '', belt: '2', choices: { langs: ['fr'] }, design: 'bag-look' }
+    BAGS22: { claimed: true, id: 'BAGS22', name: 'Belts', airport: 'YQM', board: 'bids', gate: '', belt: '2', choices: { langs: ['fr'] }, design: 'bag-look' },
+    BAGS33: { claimed: true, id: 'BAGS33', name: 'Belts', airport: 'YHZ', board: 'bids', gate: '', belt: '2', choices: { langs: ['fr'] }, design: 'bag-hfx' }
   };
   const answer = answerFrom(server(w, lines));
-  await answer.prime([API + '/api/screens/GATE44', API + '/api/screens/BAGS22', API + '/api/studio/live/YQM/gate-look', API + '/api/studio/live/YQM/bag-look', API + '/api/dry-dock']);
+  await answer.prime([API + '/api/screens/GATE44', API + '/api/screens/BAGS22', API + '/api/screens/BAGS33', API + '/api/studio/live/YQM/gate-look',
+    API + '/api/studio/live/YQM/bag-look', API + '/api/studio/live/YHZ/bag-hfx', API + '/api/dry-dock']);
   const rows = {
     departures: [depRow('AC 1001', 'Departed', '4', -480), depRow('AC 1002', 'Departed', '4', 5), depRow('AC 1003', 'Boarding', '04', 20), depRow('AC 1004', 'Expected', '4', 180), depRow('AC 1005', 'Expected', '2', 30)],
     arrivals: [arrRow('AC 2001', 'Arrived', '1', -120), arrRow('AC 2002', 'Arrived', '2', -10), arrRow('AC 2003', 'Expected', '1', 30), arrRow('AC 2004', 'Arrived', '2', -200), arrRow('AC 2005', 'Expected', '2', 300)]
@@ -1789,10 +1794,22 @@ test('a gate TV shows its next flight, not the one gone this morning; a belt TV 
   assert.doesNotMatch(g, /AC 1001|AC 1002/, 'gone from the gate: this morning\'s and the one departed early');
   assert.doesNotMatch(g, /AC 1005/, 'another gate');
   assert.match(g, /<div class="fx-title">Porte 4</, 'the header names the gate');
+  // a belt TV lists the belt the airport gives (Halifax here)
+  const hbags = await playerTv('?ap=YHZ&screen=BAGS33&design=bag-hfx', answer, { rows });
+  const hb = hbags.nodes.playerFrame.innerHTML;
+  assert.match(hb, /AC 2002/, 'the arrival on its belt now');
+  assert.doesNotMatch(hb, /AC 2001|AC 2003/, 'another belt');
+  assert.doesNotMatch(hb, /AC 2004|AC 2005/, 'gone hours ago, or hours away');
+  assert.match(hb, /<div class="fx-title">Retrait des bagages</, 'the header of a belt screen');
+  // v24297 - at Moncton the belt is the one the boards deal (Moncton sends
+  // none, so the belts of these rows are not its own): the two arrivals of
+  // the belt window, 40 minutes apart, are both on belt 2, the normal belt
+  // (tests/studio-yqm-belts.test.js)
   const bags = await playerTv('?ap=YQM&screen=BAGS22&design=bag-look', answer, { rows });
   const b = bags.nodes.playerFrame.innerHTML;
-  assert.match(b, /AC 2002/, 'the arrival on its belt now');
-  assert.doesNotMatch(b, /AC 2001|AC 2003/, 'another belt');
+  assert.match(b, /AC 2002/, 'the arrival on belt 2 now');
+  assert.match(b, /AC 2003/, 'the next one, on belt 2 by the boards\' pass');
+  assert.doesNotMatch(b, /AC 2001/, 'gone from the belt');
   assert.doesNotMatch(b, /AC 2004|AC 2005/, 'gone hours ago, or hours away');
   assert.match(b, /<div class="fx-title">Retrait des bagages</, 'the header of a belt screen');
   assert.doesNotMatch(b, /Départs/);
