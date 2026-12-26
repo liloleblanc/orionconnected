@@ -426,7 +426,7 @@ test('no language says "photo ID": the rule is government-issued ID (two non-pho
 
 test('the band goes under NOW BOARDING and under FINAL CALL, never the countdown or GATE CLOSED; the strip note is gone', () => {
   const uxg = fn('uxgGateHtml');
-  assert.match(uxg, /function _boardBandHtml\(\) \{\s*try \{\s*var _bInfo = _gateCloseBandInfo\(currentFlight, airlineCode, _bt\.effDepForBoard, Date\.now\(\), iata, _bt\.boardTs, _door\.kept\);/);
+  assert.match(uxg, /function _boardBandHtml\(\) \{\s*try \{\s*var _bInfo = _gateCloseBandInfo\(currentFlight, airlineCode, _bt\.effDepForBoard, _doorNow, iata, _bt\.boardTs, _door\.kept\);/);
   assert.match(uxg, /return _gateBandHtml\(_gateDocsVariant\(currentFlight, iata, airlineCode\), _bInfo, tz, _frF, _rc2Contrast\(_bPair\.ink, '#FFFFFF'\) >= 3\);/);
   assert.equal((uxg.match(/\+ _boardBandHtml\(\)/g) || []).length, 2, 'boarding and the final call');
   assert.match(uxg, /\+ _boardWelcomeStripHtml\('boarding'\)\s*\+ _boardBandHtml\(\)/);

@@ -266,7 +266,7 @@ test('a quiet airport still shows a gate rather than nothing', () => {
 
 test('the gate cycle shares the one live-gate rule instead of its own copy', () => {
   const cycle = core.slice(core.indexOf('function pickGate()'), core.indexOf('// TWO drive modes:'));
-  assert.match(cycle, /var gates = _gateLiveGates\(data\.dep\)/);
+  assert.match(cycle, /var gates = _gateLiveGates\(data\.dep, \(typeof _fidsFlightNow === 'function'\) \? _fidsFlightNow\(\) : Date\.now\(\)\)/);
   // The inline filter it replaced must be gone, or the two can drift apart.
   assert.doesNotMatch(cycle, /f\.status === 'cancelled' \|\| f\.status === 'departed'/);
 });
@@ -408,7 +408,7 @@ test('every pick path holds a gate whose flight the airport still calls Boarding
   assert.ok(boots.has('3'), 'the gids boot pick may land on the held gate');
   // The cycle's hop goes through the same function (see the test above).
   const cycle = core.slice(core.indexOf('function pickGate()'), core.indexOf('// TWO drive modes:'));
-  assert.match(cycle, /_gateLiveGates\(data\.dep\)/);
+  assert.match(cycle, /_gateLiveGates\(data\.dep, \(typeof _fidsFlightNow === 'function'\) \? _fidsFlightNow\(\) : Date\.now\(\)\)/);
   // A clock-made boarding (a row a pre-v23925 screen remembered) holds nothing.
   assert.deepEqual(liveGates([Object.assign({}, held[0], { _stInferred: true }), held[1]], NOW), ['5']);
 });

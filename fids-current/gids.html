@@ -1322,7 +1322,9 @@ window.addEventListener("DOMContentLoaded", async function() {
             var _live = [];
             try {
               if (typeof _gateLiveGates === 'function' && typeof data !== 'undefined' && data) {
-                _live = _gateLiveGates(data.dep) || [];
+                // v24297 - on the flight clock, as the gate paints its flight
+                // and as the two picks in fids-core.js read it (_fidsFlightNow)
+                _live = _gateLiveGates(data.dep, (typeof _fidsFlightNow === 'function') ? _fidsFlightNow() : 0) || [];
               }
             } catch (e) {}
             var _pool = [];

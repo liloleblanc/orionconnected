@@ -223,7 +223,7 @@ test('a boarding call, a gate change, a cancellation and the lists always win ov
   assert.match(SRC, /takeover: !!\(wrap && wrap\.classList\.contains\('g8-takeover'\)\)/);
   assert.match(SRC, /document\.querySelectorAll\('\.gl-solo, \.gl-gc-title'\)/);
   assert.match(SRC, /window\._gatePaintedCd\.st/);
-  assert.match(SRC, /_gateCardsDue\(_gateCardsLive\(\), Date\.now\(\)\)/);
+  assert.match(SRC, /_gateCardsDue\(_gateCardsLive\(\), \(typeof _fidsFlightNow === 'function'\) \? _fidsFlightNow\(\) : Date\.now\(\)\)/);
   assert.match(SRC, /lists: !!\(due && due\.sbcard\)/);
   // and the Later-at-this-gate strip under the window stays in view
   assert.match(SRC, /var strip = s\.mediaEl\.querySelector\('\.gl-strip'\);/);

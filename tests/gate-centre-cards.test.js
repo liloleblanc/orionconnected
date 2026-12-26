@@ -203,7 +203,7 @@ test('the gate publishes the facts from its own paint, not idle under any sign, 
   // the deck: only through _gateCardsDue, on the facts of this gate's own
   // flight; while the lists are due, the lists alone (below)
   const deck = fn('_buildGateAdSlideList');
-  assert.match(deck, /var _gcDue = _gateCardsDue\(_gateCardsLive\(\), Date\.now\(\)\);[\s\S]{0,200}if \(_gcDue\.sbcard && !_gcPin\) return \[\{ type: 'sbcard' \}\];\s*if \(_gcDue\.ovcard\) deck\.splice\(Math\.min\(2, deck\.length\), 0, \{ type: 'ovcard' \}\);\s*if \(_gcDue\.docscard\) deck\.splice\(Math\.min\(6, deck\.length\), 0, \{ type: 'docscard' \}\);\s*if \(_gcDue\.closecard\) deck\.push\(\{ type: 'closecard' \}\);/);
+  assert.match(deck, /var _gcDue = _gateCardsDue\(_gateCardsLive\(\), \(typeof _fidsFlightNow === 'function'\) \? _fidsFlightNow\(\) : Date\.now\(\)\);[\s\S]{0,200}if \(_gcDue\.sbcard && !_gcPin\) return \[\{ type: 'sbcard' \}\];\s*if \(_gcDue\.ovcard\) deck\.splice\(Math\.min\(2, deck\.length\), 0, \{ type: 'ovcard' \}\);\s*if \(_gcDue\.docscard\) deck\.splice\(Math\.min\(6, deck\.length\), 0, \{ type: 'docscard' \}\);\s*if \(_gcDue\.closecard\) deck\.push\(\{ type: 'closecard' \}\);/);
   assert.equal((deck.match(/type: '(ovcard|docscard|closecard)'/g) || []).length, 3, 'nowhere else');
   assert.match(fn('_gateCardsLive'), /if \(!m \|\| !cf \|\| String\(cf\.flight \|\| ''\) !== m\.flight\) return null;/);
   // the renderer draws a card only when it has something true to show, after
@@ -781,7 +781,7 @@ test('a card after a skipped weather or heritage slot is drawn, never a blank pa
 test('under the countdown, NOW BOARDING and FINAL CALL the list is a column beside the sign, never over it', () => {
   const uxg = fn('uxgGateHtml');
   // built from the same facts, only under a takeover
-  assert.match(uxg, /var _sbColHtml = '';\s*if \(_gateSign\.boardActive \|\| _gateSign\.finalActive \|\| showCountdown\) \{\s*try \{ _sbColHtml = _gateSbColHtml\(window\._gateCardsModel, Date\.now\(\)\); \}/);
+  assert.match(uxg, /var _sbColHtml = '';\s*if \(_gateSign\.boardActive \|\| _gateSign\.finalActive \|\| showCountdown\) \{\s*try \{ _sbColHtml = _gateSbColHtml\(window\._gateCardsModel, _doorNow\); \}/);
   // the last child of each takeover, after the sign (or the countdown's body)
   // (the sign is the boarding sequence's: the two panels or the one centre)
   assert.match(uxg, /return _g8SignHtml\(_P\.L, _P\.R, _seq\.st\.nextTs\);\s*\}\)\(\)\s*\+ _sbColHtml\s*\+ '<\/div>';\s*\}\s*\/\/ Build final call HTML/);
@@ -866,7 +866,8 @@ test('the countdown opens and closes on its instant, so the lists move beside it
   const uxg = fn('uxgGateHtml');
   // one instant for the door and the countdown, the printed boarding time
   // the instant the countdown closes on
-  assert.match(uxg, /var _doorNow = Date\.now\(\);\s*var _door = _gateDoor\(currentFlight, _doorNow, iata, window\._gateInbound, data\.arr, tz, equipRaw\);/);
+  assert.match(uxg, /var _doorNow = \(typeof ctx\.flightNow === 'number' && isFinite\(ctx\.flightNow\)\) \? ctx\.flightNow : _fidsFlightNow\(\);/);
+  assert.match(uxg, /var _door = _gateDoor\(currentFlight, _doorNow, iata, window\._gateInbound, data\.arr, tz, equipRaw\);/);
   assert.match(uxg, /if \(_leadShown >= 5 && _leadShown <= 90\) \{ _boardLeadShown = _leadShown; _cdBoardTs = boardTs; \}\s*\}\s*if \(!_cdBoardTs && _signDepTs\) _cdBoardTs = _signDepTs - _boardLeadShown \* 60000;/);
   assert.match(uxg, /var _gateSign = _gateSignPhase\(stKey, minsToDep, _boardLeadShown, currentFlight, inbDelayed, _cdBoardTs \? _cdBoardTs - _doorNow : undefined\);/);
   assert.match(uxg, /var showCountdown = _gateSign\.showCountdown;\s*(\/\/[^\n]*\n\s*)*try \{ window\._gatePaintedCd = \{ k: _gateRowKey\(currentFlight\), cd: !!showCountdown, dep: _signDepTs \|\| 0, st: stKey, lead: _boardLeadShown, inb: !!inbDelayed, board: _cdBoardTs \|\| 0 \}; \} catch \(ePc\) \{\}/);
