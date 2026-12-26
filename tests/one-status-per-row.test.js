@@ -77,7 +77,9 @@ test('the worker stamps a window list and Orlando\'s own route, and leaves Monct
   // the wrong direction for the shape: nothing to stamp, the same object
   const wrong = { departures: [departed(T0)] };
   assert.equal(statusStampPayload('list', 'arr', wrong, T0), wrong);
-  // Moncton (cyqm) and the airports' own {list} routes (PR 3): untouched
+  // Moncton's shared copy (cyqm) and the airports' own {list} routes (PR 3):
+  // untouched (v24294: Moncton is stamped where it is served, yqmStampText,
+  // tests/yqm-one-status.test.js)
   for (const p of [[departed(T0)], { departures: [departed(T0)] }, 'raw text']) assert.equal(statusStampPayload('cyqm', 'dep', p, T0), p);
   const own = { list: [departed(T0)] };
   assert.equal(statusStampPayload('list', 'dep', own, T0), own);
@@ -660,7 +662,7 @@ test('a Studio TV reads each row again at the clock of the proxy on its 20 s dra
 
 // ── 6. ONE BUILD ─────────────────────────────────────────────────────────
 // v24292 brought the stamps; every later build keeps them, so the pages are
-// held to the build tag itself, v24292 or later (v24293: new drawings).
+// held to the build tag itself, v24292 or later (v24293: new drawings; v24294: Moncton stamped).
 test('the build, v24292 or later, is the same everywhere a page asks for a script', () => {
   const TAG = (/^var FIDS_BUILD_TAG = 'v(\d+)';$/m.exec(CORE) || [])[1];
   assert.ok(TAG && Number(TAG) >= 24292, 'the build tag is v24292 or later: ' + TAG);

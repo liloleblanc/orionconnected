@@ -647,6 +647,9 @@ async function withNet(answer, fn) {
 test('a far end that is down is "unavailable", never "no such flight"', async () => {
   const m = await load();
   const yqm = JSON.stringify(fx('yqm-arr.json').list.filter((r) => !r.remembered));
+  // v24294 — cyqm.ca's good answer is kept 30 s per isolate (yqmCyqmText):
+  // each case below starts from a fresh isolate
+  m.yqmServeReset();
   // Up: rows.
   await withNet(() => new Response(yqm, { status: 200 }), async () => {
     const rows = await m.farArrList('yqm', {});
@@ -654,6 +657,7 @@ test('a far end that is down is "unavailable", never "no such flight"', async ()
   });
   // A firewall's 403, a challenge page, an empty list: null, not [].
   for (const [label, resp] of [['403', () => new Response('blocked', { status: 403 })], ['challenge page', () => new Response('<html>challenge</html>', { status: 200 })], ['empty list', () => new Response('[]', { status: 200 })]]) {
+    m.yqmServeReset();
     await withNet(resp, async () => { assert.equal(await m.farArrList('yqm', {}), null, label); });
   }
   // The route answers it as unavailable, cached briefly; a row found is found.
@@ -665,6 +669,7 @@ test('a far end that is down is "unavailable", never "no such flight"', async ()
     return { status: r.status, cc: r.headers.get('Cache-Control'), j: await r.json() };
   };
   const q = 'f=AC2040&to=YQM&from=YUL&dep=' + Date.parse('2026-10-04T19:15:00-04:00');
+  m.yqmServeReset();
   await withNet(() => new Response('<html>challenge</html>', { status: 200 }), async () => {
     const a = await ask(q);
     assert.equal(a.status, 200);

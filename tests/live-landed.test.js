@@ -377,9 +377,10 @@ test('the note is read at most once per 45 s per isolate', async () => {
   assert.equal(kv.log.gets.length, 2);
 });
 
-test('the /yqm/flights route folds the live answer and the ?lastgood=1 copy; the memory, the sweep and the stored copy never see liveDown', async () => {
+test('the /yqm/flights route folds the live answer and the ?lastgood=1 copy, then stamps it; the memory, the sweep and the stored copy never see liveDown or a stamp', async () => {
   const mod = await load();
   mod.liveMoveReset();
+  mod.yqmServeReset();
   mod._yqmSeenMem.arrivals = null; mod._yqmSeenMem.departures = null;
   const now = Date.now();
   const wall = mod.yqmMonctonWallS(now);
@@ -401,6 +402,8 @@ test('the /yqm/flights route folds the live answer and the ?lastgood=1 copy; the
   const asked = [];
   globalThis.fetch = async (u) => {
     asked.push(String(u));
+    // v24294 — the departures ask the board site for our takeoff notes too
+    if (String(u) === mod.YQM_TAKEOFFS_URL) return new Response(JSON.stringify({ ap: 'YQM', now: 0, takeoffs: [] }), { status: 200 });
     assert.match(String(u), /^https:\/\/www\.cyqm\.ca\/wp-json\/ch-flight-data\/v1\/flights\/(arrivals|departures)$/, 'only cyqm.ca, faked');
     return ok ? new Response(JSON.stringify(rows), { status: 200 }) : new Response('blocked', { status: 403 });
   };
@@ -419,16 +422,22 @@ test('the /yqm/flights route folds the live answer and the ?lastgood=1 copy; the
     assert.equal(got[0].status, rows[0].status);
     assert.equal(got[1].liveDown.st, 1, 'AC2040 Arrived carries it hidden');
     assert.equal(got[2].liveDown, undefined, 'AC646 is still to come');
+    // v24294 — every row stamped after the fold: AC1986 reads Landed off its stamp
+    assert.equal(r1.headers.get('X-Feed-Stamped'), '3');
+    for (const g of got) assert.equal(g._st && g._st.d, 'arr');
+    assert.equal(got[0]._st.w, 'landed', 'the stamp is of the row as the boards map it, our touchdown in');
+    assert.equal(got[0].status, rows[0].status, 'the airport\'s own word is never rewritten');
     await Promise.all(waits);
     // The airport's remembered words and the stored last good copy are cyqm.ca's own.
-    for (const [k, v] of kv.m) if (k !== LIVE) assert.ok(!String(v.v).includes('liveDown'), k + ' never holds liveDown');
-    // The departures list is never folded.
+    for (const [k, v] of kv.m) if (k !== LIVE) assert.ok(!String(v.v).includes('liveDown') && !String(v.v).includes('"_st"'), k + ' never holds liveDown or a stamp');
+    // The departures list is never folded with a touchdown.
     edge.clear();
     const rd = await call('/yqm/flights/departures');
     assert.equal(rd.headers.get('X-Feed-Live'), '0');
     assert.ok(!(await rd.text()).includes('liveDown'));
     // cyqm.ca refuses; the board's last try gets the worker's copy, folded too.
     edge.clear();
+    mod.yqmServeReset();
     ok = false;
     const r2 = await call('/yqm/flights/arrivals');
     assert.equal(r2.status, 503);
@@ -439,9 +448,11 @@ test('the /yqm/flights route folds the live answer and the ?lastgood=1 copy; the
     assert.equal(r3.headers.get('X-Feed-Live'), '2');
     const lg = await r3.json();
     assert.equal(lg[0].liveDown.t, note.dn, 'the last good copy says Landed too');
+    assert.equal(r3.headers.get('X-Feed-Stamped'), '3');
+    assert.equal(lg[0]._st.w, 'landed', 'and its stamp');
     await Promise.all(waits);
-    for (const [k, v] of kv.m) if (k !== LIVE) assert.ok(!String(v.v).includes('liveDown'), k + ' never holds liveDown');
-    assert.ok(asked.every((u) => u.startsWith('https://www.cyqm.ca/')), 'nothing but cyqm.ca was asked');
+    for (const [k, v] of kv.m) if (k !== LIVE) assert.ok(!String(v.v).includes('liveDown') && !String(v.v).includes('"_st"'), k + ' never holds liveDown or a stamp');
+    assert.ok(asked.every((u) => u.startsWith('https://www.cyqm.ca/') || u === mod.YQM_TAKEOFFS_URL), 'nothing but cyqm.ca and the board site\'s notes were asked');
   } finally {
     globalThis.fetch = realFetch;
     delete globalThis.caches;

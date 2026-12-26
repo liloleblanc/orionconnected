@@ -50,7 +50,10 @@ const card = new Function(['REGIONAL_FAM', 'AIRLINE', 'BRAND', 'REGIONAL_OP', 'w
   fn('adbHHMM') + fn('inferOperator') + fn('nearestDayTs') + APP_CLAIM + fn('adbToCard') + '; return adbToCard;')({}, {}, {}, {}, () => null);
 const MIN = 60000;
 const iso = (ms) => new Date(ms).toISOString().replace('T', ' ').slice(0, 16) + 'Z';
-const loc = (ms) => new Date(ms).toISOString().slice(0, 16).replace('T', ' ');
+// a local time as every adapter writes it: the wall clock with its offset
+// (Moncton in winter here), the same instant as the utc one. v24294: the
+// phone reads the local time first, as the boards' rules do.
+const loc = (ms) => new Date(ms - 4 * 3600000).toISOString().slice(0, 16).replace('T', ' ') + '-04:00';
 function row(o) {
   const dep = Date.now() + (o.inMin || 0) * MIN;
   const d = { scheduledTime: { utc: iso(dep), local: loc(dep) } };

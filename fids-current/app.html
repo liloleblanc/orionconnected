@@ -6,7 +6,7 @@
 <!-- v24145 — host-airport.js first: the desktop request below builds its
      board link with fidsBoardUrl, and the note above the title says why the
      app loads this file at all. -->
-<script src="js/host-airport.js?v=24293"></script>
+<script src="js/host-airport.js?v=24294"></script>
 <script>
 /* v24139 — A PHONE THAT ASKS ITS BROWSER FOR THE DESKTOP SITE GETS THE BOARD.
    Request desktop site on the app only reloaded the app: the browser asks
@@ -52,7 +52,7 @@
      before the app resolves its airport, hence the head. -->
 <title>Airport Companion</title>
 <!-- the two faces of the hotel lists (Playfair Display, Montserrat: SIL OFL), shared with the cards of the gates -->
-<link rel="stylesheet" href="css/hotel-list-card.css?v=24293">
+<link rel="stylesheet" href="css/hotel-list-card.css?v=24294">
 <style>
   /* v24030 — the boards' own face, Bricolage Grotesque (SIL OFL), from this
      site's own files (the boards' font.css faces), not Inter from Google */
@@ -922,17 +922,17 @@
 </div>
 
 <!-- v24030 — the boards' store: the clock rule (boardTime) and their words -->
-<script src="js/board-strings.js?v=24293"></script>
-<script src="js/shared-names.js?v=24293"></script>
+<script src="js/board-strings.js?v=24294"></script>
+<script src="js/shared-names.js?v=24294"></script>
 <!-- the names of the places, anywhere, that the shared names do not have (placeOf) -->
-<script src="js/earth-places.js?v=24293"></script>
-<script src="data/airline-colors.js?v=24293"></script>
-<script src="js/feed-router.js?v=24293"></script>
-<script src="js/brain-ask.js?v=24293"></script>
-<script src="js/flight-status.js?v=24293"></script>
+<script src="js/earth-places.js?v=24294"></script>
+<script src="data/airline-colors.js?v=24294"></script>
+<script src="js/feed-router.js?v=24294"></script>
+<script src="js/brain-ask.js?v=24294"></script>
+<script src="js/flight-status.js?v=24294"></script>
 <!-- the hotel lists: the lists of a city and their rules (season, areas), shared with the
      cards of the gates -->
-<script src="js/hotel-list-card.js?v=24293"></script>
+<script src="js/hotel-list-card.js?v=24294"></script>
 <script>
 const PROXY='https://fids-proxy.n-leblanc1984.workers.dev';
 const SVG={
@@ -2376,7 +2376,7 @@ function wxHtml(code){if(!WX_ON||!code)return '';const t=wxTemp(code);return '<s
 function _coords(){
   if(window.AIRPORT_COORDS)return Promise.resolve(window.AIRPORT_COORDS);
   if(!_coordsP)_coordsP=new Promise(function(ok){
-    const sc=document.createElement('script');sc.src='js/airport-coords.js?v=24293';
+    const sc=document.createElement('script');sc.src='js/airport-coords.js?v=24294';
     sc.onload=function(){ok(window.AIRPORT_COORDS||{});};sc.onerror=function(){_coordsP=null;ok({});};
     document.head.appendChild(sc);
   });
@@ -2490,9 +2490,10 @@ function acKick(f){
 // limit of anything currently in the path.
 const APP_PROXY='https://fids-proxy.n-leblanc1984.workers.dev';
 const TZ={}; for(var _tk in AIRPORTS) TZ[_tk]=AIRPORTS[_tk].tz;
-// Airports with a push feed whose cached records overlay the scrape, so
-// status and gate come from the push rather than the scrape interval — the
-// same overlay the big board does for Moncton.
+// Airports with a push feed whose cached records fill in the aircraft of the
+// rows (registration, Mode S, type), the one thing only the push knows: the
+// same merge the big board does for Moncton (v24294, _hookAircraft). Status,
+// times and gate stay the airport's own list's.
 //
 // v23829 — the push behind this entry is a paid webhook subscription that is
 // STILL LIVE and still delivering, and it is metered: each delivery draws on a
@@ -2501,7 +2502,6 @@ const TZ={}; for(var _tk in AIRPORTS) TZ[_tk]=AIRPORTS[_tk].tz;
 // to make. When the balance runs out the pushes simply stop and the scrape
 // underneath carries the board on its own.
 const CACHED_ICAO={YQM:'CYQM'};
-const WH_STATUS_ENUM={0:'scheduled',1:'scheduled',2:'active',3:'scheduled',4:'boarding',5:'gateclosed',6:'departed',7:'delayed',8:'active',9:'arrived',10:'cancelled',11:'diverted',12:'cancelled'};
 let DIR='dep';                 // active flights-view direction
 // Format a Date in the airport's local time as YYYY-MM-DDTHH:MM (ADB window).
 function adbFmt(d,tz){
@@ -3309,14 +3309,21 @@ function adbToCard(f,dir,aheadMs,ap,list){
   // the operating carrier's name moves to the "Operated by" line instead.
   const code=REGIONAL_FAM[opCode]||opCode;
   const raw=String(f.status||'').toLowerCase();
-  const sc=(here.scheduledTime&&(here.scheduledTime.utc||here.scheduledTime.local))||'';
-  const rv=(here.revisedTime&&(here.revisedTime.utc||here.revisedTime.local))||'';
+  // v24294 - each time of the row read the way the boards read it (adbStatus,
+  // js/flight-status.js): the local time first, else the utc one; for the
+  // schedule, the utc time when the local one carries no offset (schedTsOf).
+  // Every adapter writes the local time with its offset (or equal to the utc
+  // time), so this is the same instant as before; the order is the rules'.
+  const _lt=(t)=>(t&&(t.local||t.utc))||'';
+  const _ls=(t)=>(t&&((t.local&&t.utc&&!/[+-]\d\d:?\d\d$|Z$/.test(String(t.local)))?t.utc:(t.local||t.utc)))||'';
+  const sc=_ls(here.scheduledTime);
+  const rv=_lt(here.revisedTime);
   // v24030 — the boards' adbStatus, word for word in what it decides (see
   // statusOf): the feed's word; an actual runway time on this leg; the
   // airport's moved time (Delayed / Early, 5 minutes or more); its neutral word.
   const _w=raw.replace(/[\s_-]+/g,'');
-  const _act=(here.runwayTime&&(here.runwayTime.utc||here.runwayTime.local))||'';
-  const _upd=_act||(here.predictedTime&&(here.predictedTime.utc||here.predictedTime.local))||rv;
+  const _act=_lt(here.runwayTime);
+  const _upd=_act||_lt(here.predictedTime)||rv;
   const _ms=(t)=>{const v=new Date(String(t).replace(' ','T')).getTime();return isFinite(v)?v:0;};
   // v24107 — and a word that says something happened is held back while the
   // row's own time for it is still too far ahead (the boards' adbStatus):
@@ -3510,10 +3517,47 @@ function adbToCard(f,dir,aheadMs,ap,list){
     _stSrc:_stSrc
   };
 }
-// Key matching the board's: flight number + scheduled UTC (dep or arr leg).
-function _rawKey(f){
-  return (f.number||'')+'|'+(((f.departure&&f.departure.scheduledTime&&f.departure.scheduledTime.utc)
-    ||(f.arrival&&f.arrival.scheduledTime&&f.arrival.scheduledTime.utc)||''));
+// v24294 - THE PUSH GIVES THE AIRCRAFT ONLY, as on the boards
+// (_yqmCacheAircraftMerge in fids-core.js). The overlay used to put the push
+// record in place of the row, which took away what the airport and the
+// worker had put on it: the status the worker stamped (_st), our touchdown
+// and takeoff, the remembered times. Now a row keeps all of that, and a push
+// record of the same flight (received within 90 minutes, scheduled at this
+// end within 6 hours of the row, the newest) fills in the aircraft fields the
+// row has empty: registration, Mode S, type. A new array of new rows: the
+// array adbFetch handed over is the page's last good list, and is never
+// changed. Times are read with adbTs (a push writes "2026-09-04 08:30Z").
+// (The old key compared "+00:00" with "Z" and seldom matched: Moncton's
+// cards now show the tails the boards show.)
+function _hookAircraft(raw,flights,nowMs,dir){
+  const out=Array.isArray(raw)?raw.slice():[];
+  try{
+    const cutoff=nowMs-90*60000;
+    const schedOf=(f)=>{const l=f&&(dir==='arr'?f.arrival:f.departure),t=l&&l.scheduledTime;const v=t?adbTs(String(t.utc||t.local||'')):NaN;return isFinite(v)?v:0;};
+    const byNum={};
+    for(const rec of (Array.isArray(flights)?flights:[])){
+      const cf=rec&&rec.flight;
+      if(!cf||typeof cf!=='object')continue;
+      const at=adbTs(String(rec.received_at||''));
+      if(!(at>=cutoff))continue;
+      const num=String(cf.number||'').replace(/\s+/g,'').toUpperCase();
+      if(num)(byNum[num]=byNum[num]||[]).push({at:at,f:cf,s:schedOf(cf)});
+    }
+    for(let i=0;i<out.length;i++){
+      const row=out[i];
+      if(!row||typeof row!=='object')continue;
+      const num=String(row.number||'').replace(/\s+/g,'').toUpperCase(), s=schedOf(row);
+      let hit=null;
+      for(const c of (num&&byNum[num])||[]){ if(!c.s||!s||Math.abs(c.s-s)>6*3600000)continue; if(!hit||c.at>hit.at)hit=c; }
+      if(!hit)continue;
+      const ac=(hit.f.aircraft&&typeof hit.f.aircraft==='object')?hit.f.aircraft:{}, mine=(row.aircraft&&typeof row.aircraft==='object')?row.aircraft:{};
+      const pick={reg:String(ac.reg||ac.registration||'').trim(),modeS:String(ac.modeS||ac.hexIcao||'').trim().toUpperCase(),model:String(ac.model||ac.typeName||'').trim()};
+      const fill={};
+      for(const k in pick){ if(pick[k]&&!String(mine[k]||'').trim())fill[k]=pick[k]; }
+      if(Object.keys(fill).length)out[i]=Object.assign({},row,{aircraft:Object.assign({},mine,fill)});
+    }
+  }catch(e){}
+  return out;
 }
 // Fetch one direction across two back-to-back 12h windows. For airports with a
 // webhook (YQM/CYQM), overlay the fresher real-time records on the scrape.
@@ -3547,29 +3591,16 @@ async function fetchDir(dir,ap){
   // dedupeRows, which keeps the copy whose word knows the most, as the boards
   // do (feed-router.js already merges the two ADB windows by this key, for
   // both).
-  // ── WEBHOOK OVERLAY (real-time, more direct) for YQM ──
+  // ── WEBHOOK AIRCRAFT (the push records) for YQM ──
+  // v24294 - the aircraft only, on new rows (_hookAircraft): the status, the
+  // times, the stamp and our touchdown and takeoff stay the served row's.
   const icao=CACHED_ICAO[ap];
   if(icao && raw.length){
     try{
       const cr=await fetch(APP_PROXY+'/flights/cached/'+icao+'?direction='+(dir==='arr'?'arr':'dep'),{cache:'no-store'});
       if(cr.ok){
         const cj=await cr.json();
-        if(cj && Array.isArray(cj.flights) && cj.flights.length){
-          const cutoffW=Date.now()-90*60000;   // ignore webhook records >90 min old
-          const byKey={};
-          for(const recw of cj.flights){
-            let _t=0; try{_t=new Date(recw.received_at).getTime();}catch(e){}
-            const cf=recw&&recw.flight;
-            if(cf && _t>=cutoffW){
-              if(typeof cf.status==='number') cf.status=WH_STATUS_ENUM[cf.status]||String(cf.status);
-              byKey[_rawKey(cf)]=cf;
-            }
-          }
-          // BD 61 — a row that carries our own touchdown (_liveDown) is kept:
-          // the webhook record would replace the whole row and lose it.
-          // v24216 — and so is one that carries our own takeoff (_liveUp).
-          for(let i=0;i<raw.length;i++){ const k=_rawKey(raw[i]); if(byKey[k]&&!raw[i]._liveDown&&!raw[i]._liveUp) raw[i]=byKey[k]; }
-        }
+        if(cj && Array.isArray(cj.flights) && cj.flights.length) raw=_hookAircraft(raw,cj.flights,Date.now(),dir);
       }
     }catch(e){}
   }

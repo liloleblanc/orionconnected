@@ -228,7 +228,7 @@ function noFetch() {
   return { calls, restore: () => { globalThis.fetch = real; } };
 }
 
-test('the readers fingerprint the four parts from the stores only, and never fetch', async () => {
+test('the readers fingerprint the four parts from the stores only, and never fetch; the Moncton brain asks only the board site for its takeoff notes', async () => {
   const mod = await import(workerPath);
   const now = Date.now();
   const users = kv({
@@ -269,24 +269,45 @@ test('the readers fingerprint the four parts from the stores only, and never fet
     // only these keys were ever read
     const read = new Set([...users.asked, ...live.asked]);
     assert.deepEqual([...read].sort(), ['airport:YHZ', 'dry-dock', 'feed-health', 'fg:v1:YHZ:win:arr', 'fg:v1:YHZ:win:dep', 'screens']);
-    // Moncton: its config, dock and screens, and no flight copy or live note
-    users.asked.length = 0; live.asked.length = 0;
-    const { BRAIN_UNWATCHED } = await import(brainPath);
-    const yqm = await mod.brainRead(env, 'YQM', now);
-    assert.equal(yqm.flights, BRAIN_UNWATCHED);
-    assert.deepEqual(live.asked, [], 'nothing of the flights store is read for a fast path');
+    // and no other airport's brain makes one either (v24294: only Moncton's reads the takeoff notes)
+    for (const ap of ['YHZ', 'YUL', 'MCO', 'SYD', 'LGA', 'YYZ', 'TPA', 'MIA']) await mod.brainRead(env, ap, now);
     assert.deepEqual(f.calls, [], 'no request left the worker');
   } finally { f.restore(); }
+  // v24294 — Moncton: its config, dock and screens, and of the flights its two
+  // copies and the live note (the folds of our own data, yqmBrainFoldMark);
+  // the one request is the board site's takeoff notes
+  mod.yqmServeReset(); mod.liveMoveReset();
+  users.m.set('screens', JSON.stringify({ v: 1, screens: {} }));
+  users.asked.length = 0; live.asked.length = 0;
+  live.m.set('fg:v1:YQM:cyqm:departures', JSON.stringify({ v: 1, at: now, h: 'd', n: 0, p: '[]' }));
+  live.m.set('fg:v1:YQM:cyqm:arrivals', JSON.stringify({ v: 1, at: now, h: 'a', n: 0, p: '[]' }));
+  const real = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (u) => { calls.push(String(u && u.url || u)); return new Response(JSON.stringify({ ap: 'YQM', now: 0, takeoffs: [] }), { status: 200 }); };
+  try {
+    const { BRAIN_UNWATCHED } = await import(brainPath);
+    const env = { FIDS_USERS: users, FIDS_LIVE_FLIGHTS: live };
+    const yqm = await mod.brainRead(env, 'YQM', now);
+    for (const p of ['config', 'dock', 'screens', 'flights']) assert.equal(typeof yqm[p], 'string', p);
+    assert.notEqual(yqm.flights, BRAIN_UNWATCHED, 'Moncton is watched');
+    assert.deepEqual([...new Set(live.asked)].sort(), ['fg:v1:YQM:cyqm:arrivals', 'fg:v1:YQM:cyqm:departures', 'live:v1:YQM:arr']);
+    assert.deepEqual(calls, [mod.YQM_TAKEOFFS_URL], 'the board site\'s notes, nothing else');
+    // a copy that changes moves nothing: only the folds do (tests/yqm-one-status.test.js)
+    live.m.set('fg:v1:YQM:cyqm:arrivals', JSON.stringify({ v: 1, at: now + 1, h: 'b', n: 0, p: '[]' }));
+    assert.equal((await mod.brainRead(env, 'YQM', now + 1000)).flights, yqm.flights);
+  } finally { globalThis.fetch = real; mod.yqmServeReset(); mod.liveMoveReset(); }
 });
 
 test('flights are watched through the shared copy the boards read, and not where there is none', async () => {
   const mod = await import(workerPath);
-  // Moncton asks cyqm.ca on every request (FEED_FAST): a load every screen made
-  // when the copy moved would ask it from every screen within the same seconds
-  assert.deepEqual(mod.brainFlightKeys('YQM'), [], 'a fast path is not watched');
-  assert.deepEqual(mod.brainFlightKeys('yqm'), []);
+  // v24294 — Moncton asks cyqm.ca on each load (FEED_FAST): its two copies are
+  // read for the folds of our own data on them only (brainRead), so a copy that
+  // moves sends no screen to cyqm.ca
+  assert.deepEqual(mod.brainFlightKeys('YQM'), ['fg:v1:YQM:cyqm:departures', 'fg:v1:YQM:cyqm:arrivals']);
+  assert.deepEqual(mod.brainFlightKeys('yqm'), ['fg:v1:YQM:cyqm:departures', 'fg:v1:YQM:cyqm:arrivals']);
   assert.match(WORKER, /const FEED_FAST = \{ YQM: true \};/);
-  assert.match(WORKER, /if \(c === "MIA" \|\| c === "TPA" \|\| FEED_FAST\[c\]\) return \[\];/);
+  assert.match(WORKER, /if \(c === "MIA" \|\| c === "TPA"\) return \[\];\n  if \(c === "YQM"\) return \["fg:v1:YQM:cyqm:departures", "fg:v1:YQM:cyqm:arrivals"\];\n  if \(FEED_FAST\[c\]\) return \[\];/);
+  assert.match(WORKER, /else if \(live && ap === "YQM"\) \{[\s\S]{0,400}out\.flights = brainHash\(JSON\.stringify\(\["yqm-folds", await yqmBrainFoldMark\(env, docs, now\)\]\)\);/);
   assert.deepEqual(mod.brainFlightKeys('YHZ'), ['fg:v1:YHZ:win:dep', 'fg:v1:YHZ:win:arr']);
   for (const own of ['YYZ', 'YUL', 'YHU', 'YTZ', 'LGA', 'JFK', 'EWR', 'MCO']) {
     assert.deepEqual(mod.brainFlightKeys(own), [`fg:v1:${own}:list:dep`, `fg:v1:${own}:list:arr`], own);
@@ -304,6 +325,19 @@ test('the brain reads and never asks a feed, a provider or a paid lookup', () =>
   const body = WORKER.slice(at, WORKER.indexOf('__name(brainRead,', at));
   assert.ok(at > 0 && body.length > 200);
   assert.doesNotMatch(body, /\bfetch\s*\(|feedGuard|feedDockAuto|feedProbe|feedProducerFor|FEED_OWN_ROUTES\[[^\]]*\]\(|\.list\(|yqmArrSweep|yqmCyqmText|fr24|adbFetch|\.put\(|\.delete\(/i);
+  // v24294 — what it calls at Moncton: the one request is the board site's
+  // takeoff notes, and nothing of a feed, a position or a store write
+  const fnBody = (name) => {
+    const i = WORKER.search(new RegExp('\\n(async )?function ' + name + '\\('));
+    assert.ok(i > 0, name);
+    return WORKER.slice(i, WORKER.indexOf('\n__name(' + name + ',', i));
+  };
+  const calls = ['yqmBrainFoldMark', 'yqmTakeoffsLoad', 'yqmTakeoffsRead', 'yqmMarkSeen', 'liveMoveLoad', 'yqmLiveFold', 'yqmFoldTakeoffs'].map(fnBody).join('\n');
+  assert.equal((calls.match(/\bfetch\s*\(/g) || []).length, 1, 'one request');
+  assert.match(calls, /\bfetch\(YQM_TAKEOFFS_URL, /);
+  assert.match(WORKER, /\nconst YQM_TAKEOFFS_URL = "https:\/\/fids\.orionconnected\.com\/traffic\/YQM\/takeoffs";\n/);
+  // (a touchdown note says by: "fr24", which is no call)
+  assert.doesNotMatch(calls, /feedGuard|yqmCyqmText|yqmArrSweep|flightradar|fr24\w*\s*\(|adsb|acinfo|\.put\(|\.delete\(|\.list\(/i);
   // and the core has no store or network of its own
   assert.doesNotMatch(BRAIN_SRC, /\bfetch\s*\(\s*["'`]http|FIDS_LIVE_FLIGHTS|FIDS_USERS|flightradar|aerodatabox/i);
   // the cron keeps its one job (tests/provider-ban.test.js): no brain in it

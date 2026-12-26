@@ -73,6 +73,21 @@ list. A staff correction always wins over the stamp. A row with no good stamp
 is judged by each screen's own rules, as before. `tests/one-status-per-row.test.js`
 covers the Worker, the clock and the three screens.
 
+Since v24294 Moncton is stamped too, where it is served: `GET /yqm/flights/*`
+folds the rows cyqm.ca dropped (the memory), our own touchdown (FR24, arrivals)
+and our own takeoff (the receiver's notes from the board site's
+`/traffic/YQM/takeoffs`, departures; the answer says `X-Feed-Up: rx`, and the
+page then skips its own fold), and stamps every row after those folds
+(`yqmStampText`), reading each row with a token-for-token copy of the page's
+`yqmToAdbFlight`. The shared copy stays cyqm.ca's own text. A page that knows a
+touchdown or takeoff the answer lacks maps the row differently, refuses the
+stamp and uses its own rules. The Moncton brain watches the folds of our own
+data on its two copies (a touchdown, a stand, a takeoff), not the copies
+themselves, and to see the takeoffs it reads the board site's takeoff notes:
+the one request a brain makes (`yqmBrainFoldMark`). Tampa, Miami's own route
+and the other airports' own `{list}` routes are still not stamped.
+`tests/yqm-one-status.test.js` covers it.
+
 ## Known structural debt
 
 The live renderer is still a large shared file and the display styling still
