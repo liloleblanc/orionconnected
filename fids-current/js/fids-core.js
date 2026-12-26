@@ -1831,13 +1831,31 @@ function getOverrideForFlight(flightNum, row) {
 // feed's arrival gate, often a phantom) overwrote its departure namesake's.
 // Now each departure is its own record, and `left` lists every gate the feed
 // has moved it away from, so a flight moved 4 -> 2 -> 3 is still news at
-// gate 4. Only the feed's own gate is compared ('—' is no gate); an operator
-// override is applied to the gate's own copy later and is never seen here.
+// gate 4. The gate of the row is compared (a dash is no gate): the feed gate, or
+// since v24230 the gate the staff of the airport corrected it to
+// (fidsOpsApplyFix runs first, so a correction is a gate change at once).
 //
 // The entry persists until the flight departs or is cancelled (the feed's
 // status) or leaves the feed.
+//
+// v24296 - GATE CHANGES, ONCE (step 3b, part 4). The worker remembers each
+// move its shared copies show and puts it on the departure row as _gt
+// (workers/fids-proxy.js gateMovePayload): { v, d, g: the gate now, l: the
+// gates it was moved away from, t: when it left each one, at: the last of
+// them, at the clock of the worker }. A
+// screen that loads or restarts after a move then shows the same move as a
+// screen that watched it. mapADB keeps the field out of sight on the row
+// (fidsGateMoveSource); trackGateChanges asks fidsServedGateMove first, and
+// a field that does not fit the row (another gate, a staff correction, a
+// move made before the row came into the hours of the board, anything else
+// odd) is refused: the rule below then runs as before. A served move is
+// merged into what this screen already holds (_gateServedRecord): a gate this
+// screen saw the flight leave is never dropped, and a clock it already holds
+// is never moved back. Moved records carry the airport (ap): another airport
+// open in the same browser (the stream tour) keeps them (_gateRecordKept).
 // ══════════════════════════════════════════════════════════════════════
 var _GATE_HISTORY_KEY = 'fids_gate_history';
+var _GATE_MOVE_V = 1;
 
 function getGateHistory() {
   try { return JSON.parse(localStorage.getItem(_GATE_HISTORY_KEY) || '{}'); } catch(e) { return {}; }
@@ -1869,6 +1887,116 @@ function _gateLegacyRecord(hist, f, perNum, curGate) {
   return e;
 }
 
+// v24296 - the clock of the worker against the clock of this device: the
+// brain sets it (FidsStatus.now); 0 with no brain or no rules on the page.
+function _gateServedSkew() {
+  try {
+    var S = (typeof window !== 'undefined') ? window.FidsStatus : null;
+    var d = (S && typeof S.now === 'function') ? (S.now() - Date.now()) : 0;
+    return isFinite(d) ? d : 0;
+  } catch (e) { return 0; }
+}
+
+// v24296 - THE MOVE THE WORKER SAW, WHEN IT FITS THIS ROW: { g, l, at }, or
+// null and the rule of this screen runs as before. It fits when it is the
+// version 1 field of a departure, its gate is the gate of the row now (after
+// any staff correction: a correction the worker never saw is refused), it
+// lists one to four other clean gates once each with the moment the flight
+// left each one (t, in order, the last one at), and at least one of those
+// moments is inside the hours of the board for this row (LOOKAHEAD_HRS before
+// its time). A gate the flight left before the row came into those hours is
+// left out: a screen watching the board never saw the flight there.
+function fidsServedGateMove(f, cur) {
+  var s = f && f._gtSrc;
+  if (!s || typeof s !== 'object' || Array.isArray(s)) return null;
+  if (s.v !== _GATE_MOVE_V || s.d !== 'dep') return null;
+  if (typeof s.g !== 'string' || !s.g || s.g !== cur || s.g !== _gcGate(s.g)) return null;
+  var l = s.l, t = s.t;
+  if (!Array.isArray(l) || !Array.isArray(t) || l.length < 1 || l.length > 4 || t.length !== l.length) return null;
+  if (typeof s.at !== 'number' || !isFinite(s.at) || !(s.at > 0) || t[t.length - 1] !== s.at) return null;
+  for (var i = 0; i < l.length; i++) {
+    var x = l[i];
+    if (typeof x !== 'string' || !x || x !== _gcGate(x) || x === s.g || l.indexOf(x) !== i) return null;
+    if (typeof t[i] !== 'number' || !isFinite(t[i]) || !(t[i] > 0) || (i > 0 && t[i] < t[i - 1])) return null;
+  }
+  var la = (typeof LOOKAHEAD_HRS === 'number' && LOOKAHEAD_HRS > 0) ? LOOKAHEAD_HRS : 24;
+  var from = (Number(f._sortTs) || 0) - la * 3600000;
+  var keep = [];
+  for (i = 0; i < l.length; i++) if (t[i] >= from) keep.push(l[i]);
+  if (!keep.length) return null;
+  return { g: s.g, l: keep, at: s.at };
+}
+
+function _gateSameSet(a, b) {
+  if (a.length !== b.length) return false;
+  for (var i = 0; i < a.length; i++) if (b.indexOf(a[i]) < 0) return false;
+  return true;
+}
+
+// v24296 - A SERVED MOVE, MERGED INTO WHAT THIS SCREEN HOLDS for the row
+// (entry, or none). The record to write, or null when nothing changes, so a
+// list that says the same again writes nothing.
+//   - the gates are a union: a gate this screen saw the flight leave stays;
+//   - a record that already has the flight at this gate keeps its clock and
+//     only gains the gates it missed (the feed catching up with a staff
+//     correction does not light the badge again), unless the worker saw a
+//     newer move than the one this screen took from it;
+//   - a screen that saw a change newer than the move of the worker (a staff
+//     correction, or its end) records it by its own rule, as it does today;
+//   - otherwise the move is timed at the moment of the worker (srvAt), on the
+//     clock of this device for changedAt, never later than now; seenAt is
+//     when this screen first held it.
+function _gateServedRecord(entry, f, cur, sm, ap) {
+  var now = Date.now();
+  var skew = _gateServedSkew();
+  var uni = function (a) {
+    var out = [];
+    for (var i = 0; i < a.length; i++) { var g = a[i]; if (g && g !== cur && out.indexOf(g) < 0) out.push(g); }
+    return out.slice(-4);
+  };
+  var e = (entry && typeof entry === 'object') ? entry : null;
+  var mine = e ? (Array.isArray(e.left) ? e.left.slice() : (e.previousGate ? [e.previousGate] : [])) : [];
+  var was = mine.slice();
+  if (e && e.currentGate && e.currentGate !== cur) was.push(e.currentGate);
+  var left = uni(sm.l.concat(was));
+  if (e && e.changedAt > 0 && e.currentGate === cur && !(e.srvAt > 0 && sm.at > e.srvAt)) {
+    if (_gateSameSet(left, uni(mine))) return null;
+    var keep = {};
+    for (var k in e) if (Object.prototype.hasOwnProperty.call(e, k)) keep[k] = e[k];
+    keep.left = left;
+    if (!keep.previousGate) keep.previousGate = left[left.length - 1];
+    if (ap && !keep.ap) keep.ap = ap;
+    return keep;
+  }
+  var rec = { flight: String(f.flight).toUpperCase(), currentGate: cur };
+  var own = e ? ((e.srvAt > 0) ? e.srvAt : ((e.changedAt > 0) ? e.changedAt + skew : 0)) : 0;
+  if (e && e.currentGate && e.currentGate !== cur && own >= sm.at) {
+    rec.previousGate = e.currentGate;
+    rec.left = left;
+    rec.changedAt = now;
+  } else {
+    rec.previousGate = sm.l[sm.l.length - 1];
+    rec.left = left;
+    rec.changedAt = Math.max(1, Math.min(now, Math.round(sm.at - skew)));
+    rec.srvAt = sm.at;
+    rec.seenAt = now;
+  }
+  if (ap) rec.ap = ap;
+  return rec;
+}
+
+// v24296 - A RECORD NOT IN THIS LIST THAT STAYS: a move (local or served) of
+// another airport, until 30 hours past its time. The stream tour keeps the
+// next airport loaded beside the one on screen, and both write here: the
+// pass of one used to wipe the moves of the other. Everything else is
+// purged as before: first sightings, records with no airport, and the
+// records of this airport.
+function _gateRecordKept(k, e, ap, now) {
+  if (!e || typeof e !== 'object' || !(e.changedAt > 0) || !e.ap || !ap || e.ap === ap) return false;
+  var ts = Number(String(k).split('|')[1]);
+  return isFinite(ts) && ts > 0 && now - ts < 30 * 3600000;
+}
+
 // Call this on every FIDS data refresh with the departures. Detects gate
 // changes by comparing each departure's gate in the feed against the gate
 // the feed gave it last time, and records the change in history.
@@ -1879,6 +2007,8 @@ function trackGateChanges(flightsArr) {
   var now = Date.now();
   var active = {};
   var perNum = {};
+  var ap = '';
+  try { ap = (typeof _pageAirport === 'function') ? _pageAirport() : ''; } catch (eAp) { ap = ''; }
   flightsArr.forEach(function (f) {
     if (f && f.flight && f._sortTs) { var n = String(f.flight).toUpperCase(); perNum[n] = (perNum[n] || 0) + 1; }
   });
@@ -1905,6 +2035,20 @@ function trackGateChanges(flightsArr) {
       if (entry) { hist[key] = entry; changed = true; }
     }
 
+    // v24296 - a move the worker saw, when it fits this row (fidsServedGateMove),
+    // merged into what this screen holds (_gateServedRecord). Any failure here
+    // leaves the row to the rule below.
+    var sm = null;
+    try { sm = (typeof fidsServedGateMove === 'function') ? fidsServedGateMove(f, curGate) : null; } catch (eSm) { sm = null; }
+    if (sm && typeof _gateServedRecord === 'function') {
+      var rec;
+      try { rec = _gateServedRecord(entry, f, curGate, sm, ap); } catch (eRec) { rec = undefined; }
+      if (rec !== undefined) {
+        if (rec) { hist[key] = rec; changed = true; }
+        return;
+      }
+    }
+
     // No history: first time we've seen this departure — just record its gate.
     if (!entry) {
       hist[key] = { flight: String(f.flight).toUpperCase(), currentGate: curGate, changedAt: 0 };
@@ -1925,14 +2069,19 @@ function trackGateChanges(flightsArr) {
         left: left.slice(-4),
         changedAt: now
       };
+      if (ap) hist[key].ap = ap;   // v24296 - whose move it is (_gateRecordKept)
       changed = true;
       console.log('[FIDS] Gate change:', key, entry.currentGate, '→', curGate);
     }
   });
 
-  // Purge records for departures no longer in the feed.
+  // Purge records for departures no longer in the feed (v24296: but not the
+  // moves of another airport open in this browser, _gateRecordKept).
   Object.keys(hist).forEach(function(k) {
-    if (!active[k]) { delete hist[k]; changed = true; }
+    if (active[k]) return;
+    var kept = false;
+    try { kept = (typeof _gateRecordKept === 'function') && _gateRecordKept(k, hist[k], ap, now); } catch (eKept) { kept = false; }
+    if (!kept) { delete hist[k]; changed = true; }
   });
 
   if (changed) setGateHistory(hist);
@@ -1944,9 +2093,13 @@ function getInboundGateRedirect(gateNumber) {
   if (!gateNumber) return null;
   var hist = getGateHistory();
   var match = null;
+  // v24296 - the moves of another airport kept in this browser are not this gate
+  var ap = '';
+  try { ap = (typeof _pageAirport === 'function') ? _pageAirport() : ''; } catch (eAp) { ap = ''; }
   Object.keys(hist).forEach(function(k) {
     var e = hist[k];
     if (!e || !e.currentGate || !e.changedAt || e.currentGate === gateNumber) return;
+    if (e.ap && ap && e.ap !== ap) return;
     var left = Array.isArray(e.left) ? e.left : (e.previousGate ? [e.previousGate] : []);
     if (left.indexOf(gateNumber) < 0) return;
     // Only the most recent move wins
@@ -42990,7 +43143,7 @@ try { if (typeof window !== 'undefined') { window._gateLbl = _gateLbl; window._G
 
 // On-screen BUILD TAG (bottom-left, faint) — ends the 'which build am I
 // looking at' guessing during preview reviews. Bump with the cache token.
-var FIDS_BUILD_TAG = 'v24295';
+var FIDS_BUILD_TAG = 'v24296';
 // v23333 — THE SECOND STREAM MOVES TO THE AIRPORT TOUR. The stream box loads
 // rotate.html?ap=MIA&stream=2 once and keeps that page for weeks; only the
 // boards inside it reload on a build-tag change (this line). Miami has had
@@ -44442,7 +44595,17 @@ function render() {
       // v23973 — the record is per departure (_gateRowKey), not per number.
       const _gh = (typeof getGateHistory === 'function') ? getGateHistory() : null;
       const _ge = _gh && _gh[_gateRowKey(f)];
-      if (_ge && _ge.changedAt && (Date.now() - _ge.changedAt) < 15 * 60000 && _ge.previousGate) _gateChanged = true;
+      // v24296 - a move the worker saw (srvAt) is timed at the clock of the
+      // worker (FidsStatus.now), so every screen turns the badge off at the
+      // same moment; a device clock far behind it that the brain has not set
+      // yet counts from when this screen first held the move (seenAt).
+      let _geAge = Date.now() - ((_ge && _ge.changedAt) || 0);
+      if (_ge && _ge.srvAt > 0) {
+        const _gS = (typeof window !== 'undefined') ? window.FidsStatus : null;
+        const _gA = (_gS && typeof _gS.now === 'function') ? (_gS.now() - _ge.srvAt) : NaN;
+        _geAge = (isFinite(_gA) && _gA >= -120000) ? Math.max(0, _gA) : ((_ge.seenAt > 0) ? Math.max(0, Date.now() - _ge.seenAt) : 15 * 60000);
+      }
+      if (_ge && _ge.changedAt && _geAge < 15 * 60000 && _ge.previousGate) _gateChanged = true;
     } catch (e) {}
     const _apUpRow = (((document.getElementById('apSel') || {}).value) || '').toUpperCase();
     const _isAirsideRow = _apUpRow === 'MCO' || _apUpRow === 'TPA';
@@ -50286,6 +50449,17 @@ function fidsStampSource(row, f, mode, st) {
     Object.defineProperty(row, '_stSrc', { value: { f: f, d: mode, c: st }, writable: true, configurable: true, enumerable: false });
   } catch (e) {}
 }
+// v24296 - A GATE CHANGE THE WORKER SAW (row _gt, workers/fids-proxy.js
+// gateMovePayload), kept on a departure out of sight, as the stamp is: no
+// copy or save of the row carries it. trackGateChanges reads it
+// (fidsServedGateMove); a row rebuilt by anything later simply has none.
+function fidsGateMoveSource(row, f, mode) {
+  try {
+    var g = f && f._gt;
+    if (!row || mode !== 'dep' || !g || typeof g !== 'object' || Array.isArray(g)) return;
+    Object.defineProperty(row, '_gtSrc', { value: g, writable: true, configurable: true, enumerable: false });
+  } catch (e) {}
+}
 function fidsRestatusRows(rows) {
   var n = 0;
   if (!Array.isArray(rows)) return 0;
@@ -51346,6 +51520,8 @@ function mapADB(raw, mode, kept) {
     if (f._csKey) _row._csKey = String(f._csKey);
     // v24292 - a status from the stamp of the row: the 30 s redraw reads it again (fidsStampSource)
     if (typeof fidsStampSource === 'function') fidsStampSource(_row, f, mode, st);
+    // v24296 - a gate change the worker saw (row _gt), read by trackGateChanges
+    if (typeof fidsGateMoveSource === 'function') fidsGateMoveSource(_row, f, mode);
     // BD 61 - the touchdown the worker saw on our own live data (Moncton, feed-router.js yqmToAdbFlight), read by the gate.
     if (f._liveDown) _row._liveDown = f._liveDown;
     return _row;

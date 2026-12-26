@@ -88,6 +88,8 @@ function board({ now, dep, hist = {}, langs = ['en', 'fr'], ap = 'YQM', extra = 
   Object.assign(ctx, extra);
   Object.assign(ctx.window, win);
   const names = ['_gcGate', 'getGateHistory', 'setGateHistory', '_gateLegacyRecord', 'trackGateChanges', 'getInboundGateRedirect',
+    // v24296 - a gate change the worker saw, merged into the record of the screen
+    'fidsServedGateMove', '_gateServedSkew', '_gateSameSet', '_gateServedRecord', '_gateRecordKept',
     '_gateRowKey', 'fidsEscHtml', 'frFirstAirport', '_stripCityCode', '_dispIata', '_realIata', '_gateDayWords', '_gateLbl',
     '_gateMovedAway', '_gateLaterTz', '_gateLaterDay', '_gateLaterModel', '_gateLaterHHMM', '_gateLaterTs',
     '_gateLaterClock', '_gateLaterPlace', '_gateLaterPlaceHtml', '_gateLaterDayWords', '_gateLaterKey',
@@ -95,7 +97,7 @@ function board({ now, dep, hist = {}, langs = ['en', 'fr'], ap = 'YQM', extra = 
     '_gateLaterPairHtml', '_gateMoveArrow', '_gateLaterSlotHtml', '_gateLaterStripHtml', '_gateChangeAccent', '_gateChangeAccent3', '_orbEmblemCarrier', '_orbMono', '_gateChangeOrbHtml',
     '_gateChangeNoticeHtml', '_gateLaterFitBox', '_gateLaterScale', '_gateLaterInkOver', '_gateLaterAlign',
     '_gateChangeSoloHtml'];
-  const code = [CORE.match(/^var _GATE_HISTORY_KEY = .*;$/m)[0], CORE.match(/^var _CITY_CODE_TAIL = .*;$/m)[0], src('var _GATE_LBL = {'),
+  const code = [CORE.match(/^var _GATE_HISTORY_KEY = .*;$/m)[0], CORE.match(/^var _GATE_MOVE_V = .*;$/m)[0], CORE.match(/^var _CITY_CODE_TAIL = .*;$/m)[0], src('var _GATE_LBL = {'),
     'var GATE_LATER_MAX = 3;',
     src('var _GATE_DOOR_ORDER = {'),
     // the airport under-names: AP's `sub` (data), indexed at load

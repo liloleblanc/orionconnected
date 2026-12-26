@@ -191,9 +191,10 @@ test('the worker module loads in Node with the rules in it, and both bundles rea
   assert.match(SRC, /^import FidsStatus from "\.\.\/fids-current\/js\/flight-status\.js";$/m, 'its own line');
   assert.match(SRC, /^import \{ AirportBrainCore, BRAIN_UNWATCHED, brainHash \} from "\.\/airport-brain\.js";$/m, 'the brain import as it was');
   assert.match(read('worker-entry.js'), /^import proxy from "\.\/workers\/fids-proxy\.js";$/m);
-  // called once, in the protection, just before the copy is made
+  // called once, in the protection, just before the copy is made (since
+  // v24296 the gate changes of the copy follow it, tests/gate-move-served.test.js)
   assert.equal((SRC.match(/= statusStampPayload\(/g) || []).length, 1);
-  assert.match(SRC, /payload = statusStampPayload\(slot, dir, payload, now, code\);\n\s*let text = null;\n\s*try \{ text = JSON\.stringify\(payload\); \}/);
+  assert.match(SRC, /payload = statusStampPayload\(slot, dir, payload, now, code\);\n\s*\/\/[^\n]*\n\s*payload = gateMovePayload\([^\n]*\);\n\s*let text = null;\n\s*try \{ text = JSON\.stringify\(payload\); \}/);
 });
 
 // ── 2. THE CLOCK OF THE PROXY (brain-ask.js serverNow) ───────────────────

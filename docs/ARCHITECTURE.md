@@ -104,6 +104,35 @@ no new Intl line. A page older than v24295 drops the stamp in its adapters and
 uses its own rules. Tampa is still not stamped. `tests/own-route-status.test.js`
 covers it.
 
+Since v24296 the Worker also remembers gate changes, once (`gateMovePayload`,
+right after the stamp in `feedGuard`). A screen used to tell a gate change only
+by comparing the lists it fetched itself (`trackGateChanges`), so a screen that
+loaded or restarted after a move never knew of it, and two screens could
+disagree. The Worker holds the shared copy before and the new one at each
+write, compares the departures as a screen does (number and scheduled time; a
+dash is no gate; a blank keeps the last gate; a departed, cancelled or
+airborne word, or a runway time, ends the memory; two rows under one key that
+differ are left out) and puts `_gt` on the departure:
+`{ v: 1, d: "dep", g, l, t, at }`, the gate now, up to four gates it was moved
+away from with the moment it left each, and the last of those moments. The
+moment is the share interval after the copy before (`gateMoveAt`), so two
+isolates write the same text. It covers the registry lists (`"win"`), Orlando's
+`{departures}` and the own `{list}` routes of Toronto, Montreal-Trudeau,
+Saint-Hubert, Billy Bishop, LaGuardia, JFK and Newark (read through
+`OWN_ROUTE_VIEWS`); not Moncton, Miami, Tampa or a fast path. The adapters
+pass `_gt` on; `mapADB` keeps it out of sight on the row (`fidsGateMoveSource`)
+and `trackGateChanges` merges it into the record of the screen
+(`fidsServedGateMove`, `_gateServedRecord`): it must name the gate of the row
+now (a staff correction the Worker never saw wins), the gates are a union, a
+record already at that gate keeps its clock, and a gate left before the row
+came into the hours of the board is left out. A served move carries `srvAt`,
+the Worker moment, and the NEW GATE badge counts its 15 minutes on the Worker
+clock (`FidsStatus.now`), so every screen turns it off together. Records now
+carry their airport (`ap`): the moves of another airport open in the same
+browser are kept, not purged, and are not offered to this airport's gate
+screens. A page older than v24296 drops the field in its adapters.
+`tests/gate-move-served.test.js` covers it.
+
 ## Known structural debt
 
 The live renderer is still a large shared file and the display styling still
