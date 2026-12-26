@@ -81,8 +81,34 @@
   var SKEW_FAST_MS = 3000;
   var SKEW_KEEP = 5;
   var SKEW_MAX_MS = 36 * 3600000;
+  var SKEW_STEP_MS = 2000;
   var skews = [];
+  // A clock of the device set again (a TV that starts hours behind and is
+  // then put right by the network, a clock put back on automatic) moves the
+  // time of the device by the whole step at once, and every skew kept from
+  // before is wrong by that much: kept as the largest, it would move
+  // serverNow by the step until five new answers pushed it out, and for good
+  // while the brain is down. So each look (an answer read, a call of
+  // serverNow) notes the time of the device beside a steady clock that no
+  // setting moves (performance.now), and when the time of the device moved
+  // more than SKEW_STEP_MS apart from the steady clock since the last look,
+  // the kept skews are dropped: serverNow is then the time of the device
+  // alone until the next quick answer (about 15 s later). A page with no
+  // steady clock keeps its skews as before.
+  var seen = null;   // the two clocks at the last look: { wall, mono }
+  function steadyNow() {
+    try {
+      return typeof performance === 'object' && performance && typeof performance.now === 'function' ? performance.now() : NaN;
+    } catch (e) { return NaN; }
+  }
+  function look() {
+    var wall = Date.now(), mono = steadyNow();
+    if (typeof wall !== 'number' || !isFinite(wall) || typeof mono !== 'number' || !isFinite(mono)) { seen = null; return; }
+    if (seen && Math.abs((wall - seen.wall) - (mono - seen.mono)) > SKEW_STEP_MS) skews = [];
+    seen = { wall: wall, mono: mono };
+  }
   function noteServerTime(t0, t1, t) {
+    look();
     if (typeof t !== 'number' || !isFinite(t) || typeof t0 !== 'number' || typeof t1 !== 'number') return;
     var took = t1 - t0;
     if (!(took >= 0 && took < SKEW_FAST_MS)) return;
@@ -92,6 +118,7 @@
     while (skews.length > SKEW_KEEP) skews.shift();
   }
   function serverNow() {
+    look();
     var n = Date.now();
     return skews.length ? n + Math.max.apply(null, skews) : n;
   }

@@ -176,9 +176,13 @@ test('the worker module loads in Node with the rules in it, and both bundles rea
 });
 
 // ── 2. THE CLOCK OF THE PROXY (brain-ask.js serverNow) ───────────────────
-function brainPage(start) {
-  const D = { t: start };
+// steady: the page has a steady clock (performance.now), which moves with
+// the time of the device but not with a step of its setting (D.step)
+function brainPage(start, steady) {
+  const D = { t: start, step: 0 };
   const ctx = { window: {}, Date: { now: () => D.t }, Promise, setTimeout, clearTimeout, AbortController, console };
+  if (steady === true) ctx.performance = { now: () => D.t - D.step - start + 1000 };
+  else if (steady) ctx.performance = steady;
   vm.createContext(ctx);
   vm.runInContext(read('fids-current/js/brain-ask.js'), ctx, { filename: 'brain-ask.js' });
   const api = ctx.window.ocBrain;
@@ -195,7 +199,9 @@ function brainPage(start) {
     for (let i = 0; i < 10; i++) await new Promise((r) => setImmediate(r));
     a.stop();
   }
-  return { D, api, ask };
+  // the setting of the clock of the device moved by ms at once
+  const set = (ms) => { D.t += ms; D.step += ms; };
+  return { D, api, ask, set };
 }
 test('serverNow: the clock of the page moved to the proxy by quick answers only, the largest skew of the last five, garbage dropped, the device alone before any', async () => {
   const P = brainPage(5e12);
@@ -231,6 +237,62 @@ test('serverNow: the clock of the page moved to the proxy by quick answers only,
   await R.ask(100, R.D.t + 50 + 30000);
   await R.ask(100, R.D.t + 50 + 5000);
   assert.equal(R.api.serverNow() - R.D.t, 30000);
+});
+
+test('serverNow: a clock of the device set again drops the skews kept from before, forward or back; time going by does not; a page with no steady clock is as before', async () => {
+  const H = 3600000;
+  // a TV that starts 3 hours behind: the proxy is 3 hours ahead of it
+  const F = brainPage(5e12, true);
+  await F.ask(200, F.D.t + 100 + 3 * H);
+  assert.equal(F.api.serverNow() - F.D.t, 3 * H);
+  // then the network puts its clock right, 3 hours forward
+  F.set(3 * H);
+  assert.equal(F.api.serverNow(), F.D.t, 'the old skew is dropped: the time of the device, not 3 hours ahead of it');
+  // and stays dropped while the brain says nothing
+  F.D.t += 10 * MIN;
+  assert.equal(F.api.serverNow(), F.D.t);
+  // the next quick answer sets it again, from the new setting
+  await F.ask(200, F.D.t + 100 + 1500);
+  assert.equal(F.api.serverNow() - F.D.t, 1500);
+  // a TV 2 hours ahead, put back on the right time: the skew of 2 hours back goes
+  const B = brainPage(5e12, true);
+  await B.ask(200, B.D.t + 100 - 2 * H);
+  assert.equal(B.api.serverNow() - B.D.t, -2 * H);
+  B.set(-2 * H);
+  assert.equal(B.api.serverNow(), B.D.t, 'back: dropped too');
+  B.D.t += 30 * MIN;
+  assert.equal(B.api.serverNow(), B.D.t, 'the brain down: still the device, not 2 hours behind it');
+  // a step found at an answer: the skews from before go, the new one stays
+  const A = brainPage(5e12, true);
+  await A.ask(200, A.D.t + 100 + 3 * H);
+  A.set(3 * H);
+  await A.ask(200, A.D.t + 100 + 4000);
+  assert.equal(A.api.serverNow() - A.D.t, 4000, 'only the answer after the step');
+  // no step: the time going by, answers between, a second off: kept
+  const K = brainPage(5e12, true);
+  await K.ask(200, K.D.t + 100 + 60000);
+  K.D.t += 20 * MIN;
+  assert.equal(K.api.serverNow() - K.D.t, 60000, 'time going by');
+  K.set(1000);
+  assert.equal(K.api.serverNow() - K.D.t, 60000, 'under 2 s: kept');
+  K.set(-1500);
+  await K.ask(100, K.D.t + 50 + 20000);
+  assert.equal(K.api.serverNow() - K.D.t, 60000, 'the largest still wins');
+  // no steady clock on the page (or a broken one): the skews are kept as before
+  for (const steady of [undefined, {}, { now: () => NaN }, { now() { throw new Error('no'); } }]) {
+    const N = brainPage(5e12, steady);
+    assert.equal(N.api.serverNow(), 5e12, 'no answer yet: the time of the device');
+    await N.ask(200, N.D.t + 100 + 60000);
+    assert.equal(N.api.serverNow() - N.D.t, 60000);
+    N.set(3 * H);
+    assert.equal(N.api.serverNow() - N.D.t, 60000, 'nothing to see the step by: as before');
+    await N.ask(100, N.D.t + 50 + 5000);
+    assert.equal(N.api.serverNow() - N.D.t, 60000);
+  }
+  const ASK = read('fids-current/js/brain-ask.js');
+  assert.match(ASK, /var SKEW_STEP_MS = 2000;/);
+  assert.match(ASK, /function serverNow\(\) \{\n\s*look\(\);/);
+  assert.match(ASK, /function noteServerTime\(t0, t1, t\) \{\n\s*look\(\);/);
 });
 
 test('serverNow is what the rules read the stamps at (FidsStatus.now), and the asker is otherwise as it was', () => {
@@ -428,6 +490,19 @@ test('the phone card takes the stamp of the row and whether the word was held ba
   for (const code of FS.CODES) assert.match(APP, new RegExp('[{,\\s]' + code + ":\\['st"), code);
 });
 
+// The list of the phone (app.html cardList, as tests/companion-app-rows
+// lifts it), and its 15 s tick, with the clock of the test for Date.now
+const APP_TRAIL = (APP.match(/\nconst DEPART_TRAIL_HRS = \d+;\n/) || [''])[0];
+const appCardList = () => new Function(APP_TRAIL + ['_cityKey', '_fltNum', 'sameFlight', '_appCsLearn', 'oneRowPerFlight', 'rowPlace',
+  'dedupeRows', 'collapseRevisions', 'adbFmt', 'localDateKey', 'cardList'].map(appFn).join('') + 'return cardList;')();
+const TICK = APP.slice(APP.indexOf('// v24292 - ONE STATUS PER ROW, ON THE 15 s TICK'), APP.indexOf('\nasync function load(o){'));
+function phoneTick(win, page, S, clock) {
+  return new Function('window', 'document', 'S', 'cardList', 'Date',
+    'let LOADED=true, CURAP="YHZ", DIR="dep", FEED="win", FLIGHTS=S.list; const CACHE=S.cache;\n'
+    + 'function showList(ap,dir,list,feed,o){ FLIGHTS=list; S.lists.push(list); S.shown.push({ap,dir,n:list.length,o}); }\n'
+    + TICK + '\nreturn { cardsRestatus, cardsTick, ST_EXPLICIT, flights: () => FLIGHTS };')(win, page, S, appCardList(), { now: () => clock.t });
+}
+
 test('the phone turns a card at its step on its 15 s tick, draws it again once, and leaves a card the staff corrected', () => {
   const T0 = Date.now();
   const clock = { t: T0 };
@@ -445,11 +520,8 @@ test('the phone turns a card at its step on its 15 s tick, draws it again once, 
   list[2].state = 'boarding';   // something else changed it since
   const page = { hidden: false };
   const shown = [];
-  const TICK = APP.slice(APP.indexOf('// v24292 - ONE STATUS PER ROW, ON THE 15 s TICK'), APP.indexOf('\nasync function load(o){'));
-  const P = new Function('window', 'document', 'S',
-    'let LOADED=true, CURAP="YHZ", DIR="dep", FEED="win", FLIGHTS=S.list;\n'
-    + 'function showList(ap,dir,list,feed,o){ S.shown.push({ap,dir,n:list.length,o}); }\n'
-    + TICK + '\nreturn { cardsRestatus, cardsTick, ST_EXPLICIT };')(PHONE_WIN, page, { list, shown });
+  // (cards made without the list of the phone carry no place in it: drawn as they stand)
+  const P = phoneTick(PHONE_WIN, page, { list, shown, lists: [], cache: {} }, clock);
   clock.t = T0 + 29 * MIN;
   P.cardsTick();
   assert.equal(shown.length, 0, 'nothing turned: nothing drawn');
@@ -475,6 +547,69 @@ test('the phone turns a card at its step on its 15 s tick, draws it again once, 
   // the tick is on the 15 s clock of the page, after the clock itself
   assert.match(APP, /setInterval\(\(\)=>\{ tickClock\(\); try\{cardsTick\(\);\}catch\(e\)\{\} \},15000\);/);
   assert.match(APP, /let _held=!!_own&&/);
+});
+
+test('a card that has gone at its step goes up among the gone on the tick, where a new list at that time puts it, and the list kept for the airport follows', () => {
+  const T0 = Date.now();
+  const clock = { t: T0 };
+  const PHONE_WIN = { FidsStatus: ruled(clock) };
+  const card = phoneCard(PHONE_WIN);
+  const cardList = appCardList();
+  const dep = (n, to, off, status) => ({ number: n, status: status || 'Departed', airline: { iata: 'AC', name: 'Air Canada' },
+    departure: { airport: { iata: 'YHZ' }, scheduledTime: at(T0 + off * MIN), gate: '4' },
+    arrival: { airport: { iata: to }, scheduledTime: at(T0 + (off + 90) * MIN) } });
+  // gone already: AC 400 (20 minutes ago), AC 500, and AC 510 and AC 512 at
+  // the same minute; still to come: AC 610, AC 700, and AC 600 and AC 620,
+  // whose Departed is held back as Scheduled until T0 + 30 and T0 + 35 min
+  const rows = FS.stampList([dep('AC 400', 'YUL', -20), dep('AC 500', 'YUL', 10), dep('AC 510', 'YYZ', 15), dep('AC 512', 'YOW', 15),
+    expected(T0), departed(T0), dep('AC 620', 'YYT', 125), dep('AC 700', 'YQX', 150, 'Expected')], 'dep', T0).rows;
+  const O = { la: 24, tz: 'America/Halifax' };
+  // a new list of the phone at the clock of the test: the cards, then the list
+  const fresh = () => cardList(rows.map((r) => card(clone(r), 'dep', 90 * MIN, 'YHZ', rows)), 'dep', clock.t, O);
+  const line = (l) => l.map((c) => c.flight + ' ' + c.state);
+  const list = fresh();
+  assert.deepEqual(line(list), ['AC400 departed', 'AC500 departed', 'AC512 departed', 'AC510 departed',
+    'AC610 expected', 'AC600 scheduled', 'AC620 scheduled', 'AC700 expected']);
+  const page = { hidden: false };
+  const S = { list, shown: [], lists: [], cache: { 'YHZ|dep': { list, feed: 'win', at: T0 } } };
+  const P = phoneTick(PHONE_WIN, page, S, clock);
+  clock.t = T0 + 29 * MIN;
+  P.cardsTick();
+  assert.equal(S.shown.length, 0, 'nothing turned: nothing drawn, nothing ordered');
+  assert.equal(P.flights(), list);
+  clock.t = T0 + 31 * MIN;
+  page.hidden = true;
+  P.cardsTick();
+  assert.equal(S.shown.length, 0, 'a hidden page does nothing');
+  assert.deepEqual(line(P.flights()), line(list));
+  page.hidden = false;
+  P.cardsTick();
+  // AC 600 has gone: on top among the gone, newest last, as a new list has
+  // it; AC 400, gone more than 30 minutes, leaves as a new list leaves it
+  assert.equal(S.shown.length, 1);
+  assert.deepEqual(S.shown[0].o, { keepScroll: true }, 'the row under the finger kept');
+  assert.deepEqual(line(P.flights()), ['AC500 departed', 'AC512 departed', 'AC510 departed', 'AC600 departed',
+    'AC610 expected', 'AC620 scheduled', 'AC700 expected']);
+  assert.deepEqual(line(P.flights()), line(fresh()), 'the order of a new list at that time');
+  assert.equal(S.cache['YHZ|dep'].list, P.flights(), 'the list kept for the airport is the one on screen');
+  assert.ok(P.flights().every((c) => list.includes(c)), 'the same cards, put in order: none made again');
+  clock.t = T0 + 32 * MIN;
+  P.cardsTick();
+  assert.equal(S.shown.length, 1, 'nothing turned since: nothing drawn');
+  // AC 620 goes at its step, and the two gone at the same minute keep the
+  // order a new list gives them, tick after tick
+  clock.t = T0 + 36 * MIN;
+  P.cardsTick();
+  assert.equal(S.shown.length, 2);
+  assert.deepEqual(line(P.flights()), ['AC500 departed', 'AC512 departed', 'AC510 departed', 'AC600 departed', 'AC620 departed',
+    'AC610 expected', 'AC700 expected']);
+  assert.deepEqual(line(P.flights()), line(fresh()));
+  // the order is the one of cardList itself: no second way of ordering
+  const TICK_FN = appFn('cardsTick');
+  assert.match(TICK_FN, /cardList\(was,DIR,Date\.now\(\),\{again:true,la:Infinity\}\)/);
+  assert.match(appFn('cardList'), /if\(o\.again\)rows=all\.slice\(\)\.sort\(\(a,b\)=>a\._ord-b\._ord\);/);
+  assert.match(appFn('cardList'), /rows\.forEach\(\(f,i\)=>\{f\._ord=i;\}\);/);
+  assert.doesNotMatch(TICK_FN, /rowPlace|MAX_DEPARTED|\.sort\(/);
 });
 
 test('the phone takes the margin of a list as the boards do: the local time first', () => {
@@ -528,4 +663,14 @@ test('the build is v24292 everywhere a page asks for a script', () => {
     assert.ok(tags.length >= 2, page);
     for (const t of tags) assert.equal(t, '24292', page);
   }
+  // the Studio TV player: every file it asks for, scripts and styles (its
+  // own studio-data.js and studio-player.js among them), at the build tag
+  const TAG = (/^var FIDS_BUILD_TAG = 'v(\d+)';$/m.exec(CORE) || [])[1];
+  const PLAYER = read('fids-current/studio/player.html');
+  const asks = [...PLAYER.matchAll(/(?:src|href)="([^"?]+)\?v=([^"]*)"/g)].map((m) => [m[1], m[2]]);
+  assert.equal(asks.length, (PLAYER.match(/\?v=/g) || []).length, 'every ?v= of the page is read here');
+  for (const f of ['studio-data.js', 'studio-player.js', 'studio-render.js', 'brain-ask.js', 'flight-status.js', 'studio-player.css']) {
+    assert.ok(asks.some(([u]) => u.endsWith('/' + f)), 'studio/player.html asks for ' + f);
+  }
+  for (const [u, v] of asks) assert.equal(v, TAG, 'studio/player.html ' + u);
 });

@@ -3638,13 +3638,23 @@ function rowPlace(f,now){
 // due ten minutes before it, on the phone, and above it on the boards.
 // RW 5 — and a row past the lookahead stayed: a large airport's boards list
 // 12 hours ahead, and the phone listed everything the feed sent.
+// v24292 - each row keeps its place in the list as it stands before the
+// gone rows are lifted out (_ord). o.again: the list already on screen,
+// whose cards turned on the 15 s tick (cardsTick): its rows are put back in
+// that order and ordered again only, the gone on top and the rest below, as
+// a new list would order them at that time.
 function cardList(all,dir,now,o){
   o=o||{};
   const MAX_DEPARTED=5, la=(o.la>0?o.la:24)*3600000;
-  // (mapADB's own cut: DEPART_TRAIL_HRS behind, the lookahead ahead)
-  const rows=collapseRevisions(oneRowPerFlight(dedupeRows(all.filter(f=>!f._ts||(now-f._ts<=DEPART_TRAIL_HRS*3600000&&f._ts-now<=la))
-    .sort((a,b)=>a._ts-b._ts),dir),all),o.tz);
-  if(typeof plDown==='function')plDown(rows);   // v24262 — the same rows, before the list's own cuts
+  let rows;
+  if(o.again)rows=all.slice().sort((a,b)=>a._ord-b._ord);
+  else{
+    // (mapADB's own cut: DEPART_TRAIL_HRS behind, the lookahead ahead)
+    rows=collapseRevisions(oneRowPerFlight(dedupeRows(all.filter(f=>!f._ts||(now-f._ts<=DEPART_TRAIL_HRS*3600000&&f._ts-now<=la))
+      .sort((a,b)=>a._ts-b._ts),dir),all),o.tz);
+    rows.forEach((f,i)=>{f._ord=i;});
+    if(typeof plDown==='function')plDown(rows);   // v24262 — the same rows, before the list's own cuts
+  }
   const gone=rows.filter(f=>rowPlace(f,now)==='past').sort((a,b)=>b._ts-a._ts).slice(0,MAX_DEPARTED).reverse();
   return gone.concat(rows.filter(f=>!f._ts||(rowPlace(f,now)==='live'&&f._ts-now<=la)));
 }
@@ -4038,10 +4048,17 @@ function cardsRestatus(list){
   return n;
 }
 // the list on screen, drawn again (as a new list is, the reader's row held
-// still) only when a card turned
+// still) only when a card turned, and first put in the order a new list
+// would give it (cardList, o.again): a card that has gone now goes up among
+// the gone. Rows already cut to the lookahead are not cut again (la), and
+// the list kept for the airport (CACHE) is the one on screen.
 function cardsTick(){
   if(document.hidden||!LOADED)return;
-  if(cardsRestatus(FLIGHTS))showList(CURAP,DIR,FLIGHTS,FEED,{keepScroll:true});
+  if(!cardsRestatus(FLIGHTS))return;
+  const was=FLIGHTS, c=CACHE[CURAP+'|'+DIR];
+  const list=was.every(f=>f&&typeof f._ord==='number')?cardList(was,DIR,Date.now(),{again:true,la:Infinity}):was;
+  if(c&&c.list===was)c.list=list;
+  showList(CURAP,DIR,list,FEED,{keepScroll:true});
 }
 async function load(o){
   if(document.hidden)return;
