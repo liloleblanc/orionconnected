@@ -1897,6 +1897,36 @@ function _gateServedSkew() {
   } catch (e) { return 0; }
 }
 
+// v24297 - ONE CLOCK FOR BOARDING AND FINAL CALL (decision of 2026-12-26).
+// The departures board (its Boarding and Final call, _fidsShownRow) and the
+// gate (the flight it shows, its signs, countdown, boarding sequence, close
+// band, lists and cards, its keys and its clock tick) read this clock, not
+// the clock of the device: the time of the proxy once the brain has answered
+// (FidsStatus.now, js/brain-ask.js serverNow), else the time of this device
+// as before. So every board and gate of an airport turns Boarding and Final
+// call at the same minute, whatever the clock of a TV says. Each paint reads
+// it once and hands that one instant to its key, its sign and its countdown.
+// It never steps back by a little: serverNow can fall back by up to about
+// three seconds when the largest skew it keeps is replaced or the device
+// clock is nudged, and a sign read at its minute would flip back for a
+// paint. A step back of up to five seconds is held (the clock stands still
+// until the time of the proxy catches up); a longer one is a clock set
+// again, and is taken at once. Pages that print only the airport word (the
+// phone list, the companion app, Studio, the Moncton departures board) are
+// left as they are.
+function _fidsFlightNow() {
+  var t = NaN;
+  try {
+    var S = (typeof window !== 'undefined') ? window.FidsStatus : null;
+    if (S && typeof S.now === 'function') t = S.now();
+  } catch (e) { t = NaN; }
+  if (typeof t !== 'number' || !isFinite(t)) t = Date.now();
+  var last = Number(_fidsFlightNow.last) || 0;
+  if (last > t && last - t <= 5000) return last;
+  _fidsFlightNow.last = t;
+  return t;
+}
+
 // v24296 - THE MOVE THE WORKER SAW, WHEN IT FITS THIS ROW: { g, l, at }, or
 // null and the rule of this screen runs as before. It fits when it is the
 // version 1 field of a departure, its gate is the gate of the row now (after
@@ -6619,7 +6649,8 @@ function updateSubScreens() {
   // v24143 — a screen picked by flight walks too (_gateLiveGates hands it the
   // live flights when the feed has no gates).
   var _walk = (useGate || _byFlight) && _gateWalkActive();
-  var _live = _walk ? _gateLiveGates(flights) : [];
+  // v24297 - on the flight clock, as the gate paints its flight (_fidsFlightNow)
+  var _live = _walk ? _gateLiveGates(flights, (typeof _fidsFlightNow === 'function') ? _fidsFlightNow() : 0) : [];
   var _stale = _walk && _live.length && _live.indexOf(oldVal) === -1;
   if (locations.includes(oldVal) && !_stale) { subSel.value = oldVal; subScreenVal = oldVal; }
   else {
@@ -8243,9 +8274,12 @@ function getDedicatedRenderKey() {
   const iata = document.getElementById('apSel').value;
   if (screenType === 'gate') {
     const _nowMs2 = Date.now();
+    // v24297 - the departure and its door word on the flight clock the paint
+    // reads (_fidsFlightNow); the arrival with no departure stays on _nowMs2
+    const _fltNow2 = _fidsFlightNow();
     // v23925 — the same list the gate paints (_gateFlightsAt), so the key and
     // the painted flight cannot disagree about the hold.
-    const gateFlights = _gateFlightsAt(subScreenVal, _nowMs2);
+    const gateFlights = _gateFlightsAt(subScreenVal, _fltNow2);
     const first = gateFlights[0];
     const second = gateFlights[1];
     return JSON.stringify({
@@ -8261,7 +8295,7 @@ function getDedicatedRenderKey() {
       langsKey: (typeof langs !== 'undefined' && Array.isArray(langs)) ? langs.join('+') : '',
       // v23925 — and the door word a sign opens on (_gateDoorFor): the schedule
       // boarding opens on the clock, with nothing in the row changing.
-      first: first ? { flight:first.flight, status:first.status, upd:first.upd, time:first.time, gate:first.gate, airline:first.airline, loc:first._locIata, sort:first._sortTs, door:_gateDoorFor(first, _nowMs2, iata).word } : null,
+      first: first ? { flight:first.flight, status:first.status, upd:first.upd, time:first.time, gate:first.gate, airline:first.airline, loc:first._locIata, sort:first._sortTs, door:_gateDoorFor(first, _fltNow2, iata).word } : null,
       second: second ? { flight:second.flight, status:second.status, upd:second.upd, time:second.time, gate:second.gate, airline:second.airline, loc:second._locIata, sort:second._sortTs } : null,
       // v23973 — what Later at this gate and the gate-change notice show.
       later: _gateLaterKeyNow(iata),
@@ -10461,16 +10495,13 @@ function updateDedicatedTimeOnly() {
   if (emptyTime) emptyTime.textContent = (emptyTime.classList && emptyTime.classList.contains('gl-solo-clock')) ? String(timeStr).replace(/^0(\d)/, '$1') : timeStr;
   // Update boarding countdown
   if (screenType === 'gate') {
-    const _nowMs3 = Date.now();
+    // v24297 - the flight clock (_fidsFlightNow): the flight, its door word,
+    // countdown, close band, lists and next call turn on the minute the paint
+    // turns them; the arrival card and the day line read the device below
+    const _nowMs3 = _fidsFlightNow();
     // v23925 — the one current-flight list (_gateFlightsAt), hold included.
     const gateFlights = _gateFlightsAt(subScreenVal, _nowMs3);
     const cf = gateFlights[0];
-    const cdEl = document.querySelector('.gate-countdown-big .gate-countdown-val');
-    if (cf && cdEl) {
-      const cdStr = getBoardingCountdown(cf._sortTs);
-      if (cdStr) { cdEl.textContent = cdStr; cdEl.parentElement.style.display = ''; }
-      else { cdEl.parentElement.style.display = 'none'; }
-    }
     // v24130 — THE INCOMING CARD COUNTS DOWN ON ITS MINUTE. The arrivals-only
     // gate (_gateArrivalOnlyHtml) prints Arrives in N min, and its key does
     // not carry the minute while the aeroplane is still to come (a rebuild a
@@ -10480,7 +10511,7 @@ function updateDedicatedTimeOnly() {
     try {
       const _aeEl = document.getElementById('gateArrEta');
       if (_aeEl && !cf && window._gateInbound && !window._gateCurrentFlight && typeof _gateArrivalOnlyEta === 'function') {
-        const _ae = _gateArrivalOnlyEta(window._gateInbound, _nowMs3);
+        const _ae = _gateArrivalOnlyEta(window._gateInbound, Date.now());
         if (_aeEl.textContent !== _ae) _aeEl.textContent = _ae;
         _aeEl.style.display = _ae ? '' : 'none';
       }
@@ -10647,7 +10678,7 @@ function updateDedicatedTimeOnly() {
     try {
       const _pDay = window._gatePaintedDay;
       if (_pDay && window.FIDSGateDate && document.querySelector('#gateView .v2-fi-dayline')) {
-        const _dNow = window.FIDSGateDate.zonedDateOrdinal(_nowMs3, _pDay.tz);
+        const _dNow = window.FIDSGateDate.zonedDateOrdinal(Date.now(), _pDay.tz);
         if (_dNow !== null && _dNow !== _pDay.d) { _pDay.d = _dNow; requestGateRebuild(); }
       }
     } catch (eDay) {}
@@ -10869,22 +10900,6 @@ function formatDuration(mins) {
   if (h === 0) return m + 'min';
   if (m === 0) return h + 'h';
   return h + 'h ' + (m < 10 ? '0' : '') + m + 'min';
-}
-
-function getBoardingCountdown(depTs) {
-  if (!depTs) return '';
-  const now = Date.now();
-  const minsToDepart = Math.round((depTs - now) / 60000);
-  if (minsToDepart <= 0 || minsToDepart > 90) return '';
-  const boardMins = Math.max(0, minsToDepart - 30);
-  if (boardMins <= 0) return TL('nowBoarding');
-  if (boardMins === 1) return TL('boardsIn') + ' 1 ' + TL('minute');
-  if (boardMins > 59) {
-    const h = Math.floor(boardMins / 60);
-    const m = boardMins % 60;
-    return TL('boardsIn') + ' ' + h + ' HR ' + m + ' ' + TL('minutes');
-  }
-  return TL('boardsIn') + ' ' + boardMins + ' ' + TL('minutes');
 }
 
 // ── AIRLINE BRAND COLORS for gate screen theming ────────────────────────
@@ -14990,7 +15005,7 @@ function renderMobileGateHtml(ctx) {
   // painted word is noted for the one-second clock, as uxgGateHtml's is, so it
   // repaints on the minute the window opens or closes.
   let _mDoor = '';
-  try { _mDoor = _gateDoorFor(currentFlight, Date.now(), iata).word || ''; } catch (eM) { _mDoor = ''; }
+  try { _mDoor = _gateDoorFor(currentFlight, ctx.flightNow || _fidsFlightNow(), iata).word || ''; } catch (eM) { _mDoor = ''; }
   try { window._gatePaintedDoor = { k: _gateRowKey(currentFlight), w: _mDoor }; } catch (eP) {}
   const stKey = _mDoor || currentFlight.status || 'scheduled';
   const stLabel = _statusWord(stKey);
@@ -16145,7 +16160,7 @@ function _gateArrivalOnlyHtml(inb, iata, timeStr, dateDisplay, feedDown) {
 // The key for what the gate shows now (getDedicatedRenderKey, the gate's own
 // render key, the clock tick's check).
 function _gateLaterKeyNow(iata) {
-  try { return _gateLaterKey(_gateLaterModel(subScreenVal, Date.now(), iata)); } catch (e) { return ''; }
+  try { return _gateLaterKey(_gateLaterModel(subScreenVal, _fidsFlightNow(), iata)); } catch (e) { return ''; }
 }
 // After every paint of the gate: remember what was painted (the clock tick
 // asks for one repaint when it changes), mark the page while the notice is
@@ -16424,7 +16439,7 @@ function buildV2GateLayout(ctx, vars) {
   // it. With none, nothing changes. (C) the gate-change notice covers the
   // body of the screen below the banner.
   var _gl = null, _glStrip = '', _glNotice = '';
-  try { _gl = _gateLaterModel(subScreenVal, Date.now(), iata); } catch (eGl) { _gl = null; }
+  try { _gl = _gateLaterModel(subScreenVal, _fidsFlightNow(), iata); } catch (eGl) { _gl = null; }
   try { _glStrip = _gl ? _gateLaterStripHtml(_gl) : ''; } catch (eGs) { _glStrip = ''; }
   try { _glNotice = (_gl && _gl.full) ? _gateChangeNoticeHtml(_gl, vars.airlineCode) : ''; } catch (eGn) { _glNotice = ''; }
   var mediaCol =
@@ -22492,7 +22507,11 @@ function uxgGateHtml(ctx) {
       _acInfoKick(currentFlight, 'dep');
     }
   }
-  var minsToDep = effectiveDepTs ? Math.round((effectiveDepTs - Date.now()) / 60000) : 9999;
+  // v24297 - ONE CLOCK (_fidsFlightNow): the instant this paint decides the
+  // countdown, the door, the signs, the boarding sequence, the close band and
+  // the lists at, the one renderDedicatedScreen read for its pick and its key
+  var _doorNow = (typeof ctx.flightNow === 'number' && isFinite(ctx.flightNow)) ? ctx.flightNow : _fidsFlightNow();
+  var minsToDep = effectiveDepTs ? Math.round((effectiveDepTs - _doorNow) / 60000) : 9999;
   // v23925 — the departure's own status and its "revised by the feed" flag
   // come from one pure helper (_gateDepDisplayState) that reads the flight
   // row and nothing else, so no inbound, guess or clock can turn either.
@@ -22623,7 +22642,6 @@ function uxgGateHtml(ctx) {
   //     BOARDING from the airline's close time (_gateFinalCallOn).
   // (2026-10-13: at one instant, _doorNow, which the countdown below is also
   // decided at, so the one closes on the instant the other opens)
-  var _doorNow = Date.now();
   var _door = _gateDoor(currentFlight, _doorNow, iata, window._gateInbound, data.arr, tz, equipRaw);
   var _bt = _door.bt;
   var boardLeadMins = _bt.lead;
@@ -22657,7 +22675,7 @@ function uxgGateHtml(ctx) {
     stLabel = _statusWord(stKey);
     if (_door.kept) {
       _signDepTs = _door.basis._revTs || _door.basis._sortTs || effectiveDepTs;
-      if (_signDepTs) minsToDep = Math.round((_signDepTs - Date.now()) / 60000);
+      if (_signDepTs) minsToDep = Math.round((_signDepTs - _doorNow) / 60000);
     }
   }
   // v23925 — THE TIME IS PUSHED AHEAD. On a sign kept because the airport
@@ -22740,7 +22758,7 @@ function uxgGateHtml(ctx) {
   // each on its own line (French first in Québec), in the idle message strip
   // and in the takeover's bottom bar. Worked out before the signs, because
   // the countdown must not open while it is up (_gateSignPhase).
-  var inbDelayed = _gateInbLateNotice(currentFlight, inboundFlight, stKey, effectiveDepTs, Date.now());
+  var inbDelayed = _gateInbLateNotice(currentFlight, inboundFlight, stKey, effectiveDepTs, _doorNow);
   // v23925 — THE SIGNS SAY WHAT THE AIRPORT SAYS. NOW BOARDING, FINAL CALL,
   // GATE CLOSED and the "Boarding begins in N" countdown are decided in one
   // pure function of the flight's word and minsToDep (_gateSignPhase, beside
@@ -22766,7 +22784,7 @@ function uxgGateHtml(ctx) {
   // under the Boarding time is gone).
   var _gateClose = null;
   if (!showBoarding && !showCountdown && !isFinalCallStatus && !isGateClosedStatus && !inbDelayed && !_door.word) {
-    try { _gateClose = _gateCloseInfo(currentFlight, airlineCode, _bt.effDepForBoard, Date.now(), iata, _bt.boardTs); } catch (eGC) { _gateClose = null; }
+    try { _gateClose = _gateCloseInfo(currentFlight, airlineCode, _bt.effDepForBoard, _doorNow, iata, _bt.boardTs); } catch (eGC) { _gateClose = null; }
   }
   // v24012 — THE CENTRE CARDS' FACTS (_gateCardsBuild): the times this
   // paint prints, published for the deck; null under any sign, countdown or
@@ -22793,7 +22811,7 @@ function uxgGateHtml(ctx) {
   // (the wrap's g8-sbcol-on lays it out).
   var _sbColHtml = '';
   if (_gateSign.boardActive || _gateSign.finalActive || showCountdown) {
-    try { _sbColHtml = _gateSbColHtml(window._gateCardsModel, Date.now()); } catch (eSC) { _sbColHtml = ''; }
+    try { _sbColHtml = _gateSbColHtml(window._gateCardsModel, _doorNow); } catch (eSC) { _sbColHtml = ''; }
   }
   var _inbNoticeHtml = inbDelayed
     ? ('<span class="g8-msg-pair">' + _gateLbl('inbDelayed', _frF, function (w, i) { return '<span class="g8-msg-l g8-msg-l' + (i + 1) + '">' + w + '</span>'; }, '') + '</span>')
@@ -23098,7 +23116,7 @@ function uxgGateHtml(ctx) {
   // boarding time.
   function _boardBandHtml() {
     try {
-      var _bInfo = _gateCloseBandInfo(currentFlight, airlineCode, _bt.effDepForBoard, Date.now(), iata, _bt.boardTs, _door.kept);
+      var _bInfo = _gateCloseBandInfo(currentFlight, airlineCode, _bt.effDepForBoard, _doorNow, iata, _bt.boardTs, _door.kept);
       var _bPair = _rc2Pair(airlineCode);
       return _gateBandHtml(_gateDocsVariant(currentFlight, iata, airlineCode), _bInfo, tz, _frF, _rc2Contrast(_bPair.ink, '#FFFFFF') >= 3);
     } catch (e) { return ''; }
@@ -24444,7 +24462,7 @@ function uxgGateHtml(ctx) {
       cat: _cat, twoCabin: _twoCabin, region: _region,
       cabins: _G8_CABINS[airlineCode] || null, boardStage: currentFlight._boardStage
     });
-    var st = FIDSBoardSeq.stageAt(p, Date.now());
+    var st = FIDSBoardSeq.stageAt(p, _doorNow);
     try { st = _gateSeqMemo(currentFlight, p, st); } catch (eM) {}
     return { p: p, st: st };
   }
@@ -32416,7 +32434,9 @@ const gView = document.getElementById('gateView');
     gView.style.display = 'flex';
     bView.style.display = 'none';
 
-    const _nowMs = Date.now();
+    // v24297 - the flight clock (_fidsFlightNow), read once for the pick, the
+    // key and the paint (uxgGateHtml and the phone-width gate, ctx.flightNow)
+    const _nowMs = _fidsFlightNow();
     // v23925 — the gate's flights come from _gateFlightsAt: cancelled and
     // departed go at once, an ordinary flight ten minutes past its (revised)
     // time, and a flight the feed still calls boarding / final call / gate
@@ -32563,7 +32583,6 @@ const gView = document.getElementById('gateView');
       } catch (eArr) {}
       // Use revised time for boarding countdown when delayed
       const effectiveDepTs = currentFlight._revTs || currentFlight._sortTs;
-      const countdownStr = getBoardingCountdown(effectiveDepTs);
 
       // ══════════════════════════════════════════════════════════════════
       // INBOUND FLIGHT — reg-based is truth, gate-match is fallback only
@@ -32793,12 +32812,6 @@ const gView = document.getElementById('gateView');
         arrLineHtml = `<div class="gate-arr-line">✈ ${arrLbl} ${arrTimeStr} ${arrTzAbbr}${durationPart}</div>`;
       }
 
-      // ── BOARDING COUNTDOWN — big and prominent ──
-      let countdownHtml = '';
-      if (countdownStr) {
-        countdownHtml = `<div class="gate-countdown-big"><div class="gate-countdown-val">${countdownStr}</div></div>`;
-      }
-
       // ── COMPACT WEATHER for top bar ──
       const tioWxTop = TOMORROW_WX[locIata];
       let topWxHtml = '';
@@ -32860,7 +32873,7 @@ const gView = document.getElementById('gateView');
           + '|' + (getOverrideMessage(currentFlight.flight, currentFlight) || '')
           // BOARDING SEQUENCES — and the stage the sign painted, due or not
           // (_gateStageTerm), so a step comes on with nothing in the feed changing.
-          + '|' + _gateStageTerm(currentFlight, Date.now()) + '|' + _gateDoorFor(currentFlight, Date.now(), iata).word;
+          + '|' + _gateStageTerm(currentFlight, _nowMs) + '|' + _gateDoorFor(currentFlight, _nowMs, iata).word;
       };
       var _gateKey = _computeGateKey();
       if (window._lastGateKey !== _gateKey) {
@@ -32930,10 +32943,10 @@ const gView = document.getElementById('gateView');
         // Mobile: render a clean phone-friendly gate view; desktop: use full TV layout
         var _isMobileGate = (window.innerWidth || document.documentElement.clientWidth) < 700;
         if (_isMobileGate) {
-          gView.innerHTML = renderMobileGateHtml({ currentFlight, nextFlight, inboundFlight, iata, tz, timeStr, now, logoHtml, logoCode: bannerLogoCode, logoName: bannerLogoName, loc, locIata, arrTimeStr, durationStr, effectiveDepTs, arrInstant: _arrInstant, arrTz: arrTz });
+          gView.innerHTML = renderMobileGateHtml({ currentFlight, nextFlight, inboundFlight, iata, tz, timeStr, now, logoHtml, logoCode: bannerLogoCode, logoName: bannerLogoName, loc, locIata, arrTimeStr, durationStr, effectiveDepTs, flightNow: _nowMs, arrInstant: _arrInstant, arrTz: arrTz });
         } else {
           // Don't stop gate ads here — let the timer persist across DOM rebuilds
-          gView.innerHTML = uxgGateHtml({ currentFlight, nextFlight, inboundFlight, iata, tz, timeStr, now, logoHtml, loc, locIata, arrTimeStr, durationStr, effectiveDepTs, arrSchedStr: _arrSchedStr, arrRevised: _arrRevised, arrEarly: _arrEarly, arrTerm: _arrTerm, arrGate: _arrGate, arrInstant: _arrInstant, arrTz: arrTz });
+          gView.innerHTML = uxgGateHtml({ currentFlight, nextFlight, inboundFlight, iata, tz, timeStr, now, logoHtml, loc, locIata, arrTimeStr, durationStr, effectiveDepTs, flightNow: _nowMs, arrSchedStr: _arrSchedStr, arrRevised: _arrRevised, arrEarly: _arrEarly, arrTerm: _arrTerm, arrGate: _arrGate, arrInstant: _arrInstant, arrTz: arrTz });
         }
         // v23973 — Later at this gate: what was painted, and its type fitted.
         _gateLaterAfterPaint(iata);
@@ -33815,7 +33828,7 @@ const gView = document.getElementById('gateView');
       // leaves; the empty-gate screen below comes back after that.
       var _glSolo = null;
       try {
-        var _glM = ((window.innerWidth || document.documentElement.clientWidth) >= 700) ? _gateLaterModel(subScreenVal, Date.now(), iata) : null;
+        var _glM = ((window.innerWidth || document.documentElement.clientWidth) >= 700) ? _gateLaterModel(subScreenVal, _fidsFlightNow(), iata) : null;
         if (_glM && _glM.full) _glSolo = _glM;
       } catch (eSolo) { _glSolo = null; }
       if (_glSolo) {
@@ -43143,7 +43156,7 @@ try { if (typeof window !== 'undefined') { window._gateLbl = _gateLbl; window._G
 
 // On-screen BUILD TAG (bottom-left, faint) — ends the 'which build am I
 // looking at' guessing during preview reviews. Bump with the cache token.
-var FIDS_BUILD_TAG = 'v24296';
+var FIDS_BUILD_TAG = 'v24297';
 // v23333 — THE SECOND STREAM MOVES TO THE AIRPORT TOUR. The stream box loads
 // rotate.html?ap=MIA&stream=2 once and keeps that page for weeks; only the
 // boards inside it reload on a build-tag change (this line). Miami has had
@@ -43982,6 +43995,9 @@ function render() {
   if (viewMode === 'arr') mode = 'arr';
   const isDep  = mode === 'dep';
   const nowTs  = Date.now();
+  // v24297 - Boarding and Final call on the flight clock (_fidsFlightNow);
+  // which rows the board lists stays on nowTs
+  const _fltNowTs = _fidsFlightNow();
   // v24080 — the direction the rows on screen are drawn for. advancePage()
   // turns `mode` to the other direction at the end of the last language
   // slide of a page, but its rows are drawn only at the next slide (about
@@ -44286,7 +44302,7 @@ function render() {
     // window reads Boarding at an airport whose feed never says it, the word
     // the gate's sign shows at the same minute. A copy marked clock-made; the
     // board's data and every other reader keep the airport's own word.
-    const _fs       = isDep ? _fidsShownRow(f, nowTs, _apUpBoard) : f;
+    const _fs       = isDep ? _fidsShownRow(f, _fltNowTs, _apUpBoard) : f;
     const stKey     = (typeof window.fidsNormStatus === 'function') ? window.fidsNormStatus(_fs.status) : (_fs.status || 'scheduled');
     const isCanc    = stKey === 'cancelled';
     const isDiv     = stKey === 'diverted';
@@ -48130,7 +48146,7 @@ function _gateCardTurnDue(type) {
 function _renderGateCard(el, type, turn) {
   try {
     if (!el) return false;
-    var html = _gateCardHtml(type, _gateCardsLive(), Date.now(), window._gateInbFacts || null);
+    var html = _gateCardHtml(type, _gateCardsLive(), (typeof _fidsFlightNow === 'function') ? _fidsFlightNow() : Date.now(), window._gateInbFacts || null);
     if (!html) return false;
     if (turn && !_gateCardTurnDue(type)) return false;
     if (el.__gcardHtml !== html || !el.querySelector(':scope > .gcard')) { el.innerHTML = html; el.__gcardHtml = html; }
@@ -48151,7 +48167,7 @@ function _gateCardsRefreshSoon() {
         // text (CodeQL js/xss-through-dom): an unknown attribute repaints nothing
         var type = _GATE_CARD_TYPES[_GATE_CARD_TYPES.indexOf(card.getAttribute('data-gcard'))];
         if (!type) return;
-        var html = _gateCardHtml(type, _gateCardsLive(), Date.now(), window._gateInbFacts || null);
+        var html = _gateCardHtml(type, _gateCardsLive(), (typeof _fidsFlightNow === 'function') ? _fidsFlightNow() : Date.now(), window._gateInbFacts || null);
         if (html && el.__gcardHtml !== html) { el.innerHTML = html; el.__gcardHtml = html; }
       } catch (e2) {}
     }, 0);
@@ -58434,7 +58450,12 @@ function _gateDepsSeen(list, ap, now) {
             var _wasW = (was && !was._remembered) ? _gateRawStatus(was) : null;
             var _sawSwitch = _wasW != null && !/^(boarding|final|finalcall|gateclosed)$/.test(_wasW);
             d._doorSaid = { w: _dw, rev: d._revTs || null, upd: d.upd || null, gate: _dg || null };
-            if (_sawSwitch && Number(now) > 0) d._doorSaid.t = Number(now);
+            // v24297 - on the flight clock the final call and the boarding
+            // sequence read it against (_fidsFlightNow): now is the time of
+            // this device the caller passed, moved by how far that clock is ahead
+            var _tAhead = 0;
+            try { _tAhead = (typeof _fidsFlightNow === 'function') ? (_fidsFlightNow() - Date.now()) : 0; } catch (eT) { _tAhead = 0; }
+            if (_sawSwitch && Number(now) > 0) d._doorSaid.t = Number(now) + (isFinite(_tAhead) ? _tAhead : 0);
           }
         } else if (was && was._doorSaid && !d._doorSaid) {
           d._doorSaid = was._doorSaid;
@@ -70418,7 +70439,7 @@ function _buildGateAdSlideList() {
   // back with the deck when the flight closes. Not under ?scene=, the review
   // pin, which must still reach every scene (the list is then one slide).
   try {
-    var _gcDue = _gateCardsDue(_gateCardsLive(), Date.now());
+    var _gcDue = _gateCardsDue(_gateCardsLive(), (typeof _fidsFlightNow === 'function') ? _fidsFlightNow() : Date.now());
     var _gcPin = '';
     try { _gcPin = new URLSearchParams(location.search).get('scene') || ''; } catch (ePn) { _gcPin = ''; }
     if (_gcDue.sbcard && !_gcPin) return [{ type: 'sbcard' }];
@@ -72110,7 +72131,8 @@ window.ALLIANCE_SIZE_OVERRIDE_V21864 = {
         // here, so the opening gate came from the unfiltered list.
         // v24143 — where the feed gives no gate numbers this is the live
         // departures by flight (_gateFlightPicks), so the walk hops flights.
-        var gates = _gateLiveGates(data.dep);
+        // v24297 - on the flight clock, as the gate paints its flight (_fidsFlightNow)
+        var gates = _gateLiveGates(data.dep, (typeof _fidsFlightNow === 'function') ? _fidsFlightNow() : Date.now());
         if (gates.length < 1) return;
         var pool = gates.filter(function (g) { return g !== subScreenVal; });
         if (!pool.length) return;                      // only one live gate — leave it

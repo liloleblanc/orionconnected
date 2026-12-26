@@ -660,10 +660,14 @@ test('(B) every reader of the gate\'s flight asks the same list', () => {
   const paint = CORE.slice(CORE.indexOf('function renderDedicatedScreen()'), CORE.indexOf('const currentFlight = gateFlights[0];'));
   for (const [name, src] of [['getDedicatedRenderKey', key], ['updateDedicatedTimeOnly', time], ['renderDedicatedScreen', paint]]) {
     assert.ok(src.length > 100 && src.length < 12000, name + ' sliced');
-    assert.match(src, /_gateFlightsAt\(subScreenVal, _nowMs\d?\)/, name + ' reads _gateFlightsAt');
+    assert.match(src, /_gateFlightsAt\(subScreenVal, (_nowMs\d?|_fltNow2)\)/, name + ' reads _gateFlightsAt');
     assert.doesNotMatch(src, /> 10 \* 60000/, name + ' keeps no ten-minute copy of its own');
   }
   assert.match(fn('_gateLiveGates'), /if \(!_gateFlightLive\(f, now\)\) return;/, 'the walking pick shares the rule');
+  // v24297 - ONE CLOCK: the three read the flight clock of the page (_fidsFlightNow)
+  assert.match(key, /const _fltNow2 = _fidsFlightNow\(\);\s*(\/\/[^\n]*\n\s*)*const gateFlights = _gateFlightsAt\(subScreenVal, _fltNow2\);/);
+  assert.match(time, /const _nowMs3 = _fidsFlightNow\(\);\s*(\/\/[^\n]*\n\s*)*const gateFlights = _gateFlightsAt\(subScreenVal, _nowMs3\);/);
+  assert.match(paint, /const _nowMs = _fidsFlightNow\(\);/);
   // (v24272: the second question, _showFlight, and the welcome screen only it could open are gone)
   assert.doesNotMatch(CORE, /_showFlight/, 'the pick is asked once');
   assert.doesNotMatch(CORE, /_minsToDep3h/, 'no rounded clock of its own');
@@ -791,7 +795,8 @@ test('(C) the gate writes no time and no status onto the shared flight row', () 
   // revised; v23925 — it runs inside _gateBoardingTimes, which the gate's
   // Boarding field reads through _gateDoor.
   assert.match(fn('_gateBoardingTimes'), /boardTs = _gateBoardingFloorTs\(boardTs, effDep, cf, gi, arrRows, depDelayed\);/);
-  assert.match(UXG, /var _doorNow = Date\.now\(\);\s*var _door = _gateDoor\(currentFlight, _doorNow, iata, window\._gateInbound, data\.arr, tz, equipRaw\);/);
+  assert.match(UXG, /var _doorNow = \(typeof ctx\.flightNow === 'number' && isFinite\(ctx\.flightNow\)\) \? ctx\.flightNow : _fidsFlightNow\(\);/);
+  assert.match(UXG, /var _door = _gateDoor\(currentFlight, _doorNow, iata, window\._gateInbound, data\.arr, tz, equipRaw\);/);
   assert.doesNotMatch(UXG, /_bGi\._revTs|var _bArrTs/, 'no second copy of the floor inside the builder');
   assert.doesNotMatch(UXG, /_gateBoardingFloorTs\(|getBoardingLeadMins\(|var _delayB/, 'no second copy of the boarding time inside the builder');
 });
@@ -945,7 +950,7 @@ test('(C) the notice reads in the board\'s two languages, French first in Québe
   assert.ok(ar.startsWith('<span class="g8-msg-l g8-msg-l1" lang="ar" dir="rtl">' + lbl.ar), 'an Arabic half reads right to left');
   // Wired: the idle strip and the takeover bar both carry it, an operator's
   // message still wins, and a change in the inbound's lateness repaints.
-  assert.match(UXG, /var inbDelayed = _gateInbLateNotice\(currentFlight, inboundFlight, stKey, effectiveDepTs, Date\.now\(\)\);/);
+  assert.match(UXG, /var inbDelayed = _gateInbLateNotice\(currentFlight, inboundFlight, stKey, effectiveDepTs, _doorNow\);/);
   assert.match(UXG, /_gateLbl\('inbDelayed', _frF, function \(w, i\) \{ return '<span class="g8-msg-l g8-msg-l' \+ \(i \+ 1\) \+ '">' \+ w \+ '<\/span>'; \}, ''\)/);
   assert.match(UXG, /\} else if \(inbDelayed\) \{\s*r3Left = _inbNoticeHtml;/);
   assert.match(UXG, /_inbNotice: _inbNoticeHtml,/);
@@ -1324,7 +1329,8 @@ test('(D) the schedule boarding is marked clock-made, and the maps, the hold and
   const rs = CORE.lastIndexOf('function render() {');
   const renderSrc = CORE.slice(rs, CORE.indexOf('\nfunction ', rs + 10));
   assert.ok(renderSrc.length > 5000, 'render() sliced');
-  assert.match(renderSrc, /const _fs {7}= isDep \? _fidsShownRow\(f, nowTs, _apUpBoard\) : f;/);
+  assert.match(renderSrc, /const _fltNowTs = _fidsFlightNow\(\);/);
+  assert.match(renderSrc, /const _fs {7}= isDep \? _fidsShownRow\(f, _fltNowTs, _apUpBoard\) : f;/);
   assert.match(renderSrc, /window\.fidsNormStatus\(_fs\.status\)/);
   assert.match(renderSrc, /window\.fidsFormatStatus\(_fs, lang\)/);
   // The gate's door word is asked by the gate only: its paint, its two render
@@ -1473,7 +1479,7 @@ test('(D) Moncton AC1983 delayed while boarding: the sign keeps running, the dep
   // The Departure field moves to 05:50: it reads the real row.
   assert.deepEqual(g._gateDepDisplayState(r1), { stKey: 'delayed', depDelayed: true, revTsLater: true });
   assert.ok(UXG.indexOf('var depTimeHtml = _to12h(currentFlight.time)') < UXG.indexOf('var _door = _gateDoor('));
-  assert.match(UXG, /if \(_door\.word\) \{\s*stKey = _door\.word;\s*stLabel = _statusWord\(stKey\);\s*if \(_door\.kept\) \{\s*_signDepTs = _door\.basis\._revTs \|\| _door\.basis\._sortTs \|\| effectiveDepTs;\s*if \(_signDepTs\) minsToDep = Math\.round\(\(_signDepTs - Date\.now\(\)\) \/ 60000\);/);
+  assert.match(UXG, /if \(_door\.word\) \{\s*stKey = _door\.word;\s*stLabel = _statusWord\(stKey\);\s*if \(_door\.kept\) \{\s*_signDepTs = _door\.basis\._revTs \|\| _door\.basis\._sortTs \|\| effectiveDepTs;\s*if \(_signDepTs\) minsToDep = Math\.round\(\(_signDepTs - _doorNow\) \/ 60000\);/);
   assert.match(UXG, /\} else if \(depDelayed && !showBoarding\) \{/);
   // The departures board prints the airport's own Delayed and its new time.
   assert.equal(g._fidsShownRow(r1, t1, 'YQM'), r1);
@@ -1675,9 +1681,9 @@ test('(D) the gate opens and closes the schedule boarding on its minute, and its
   assert.match(time, /if \(cf && _pd && _pd\.k === _gateRowKey\(cf\)\) \{\s*const _dw = _gateDoorFor\(cf, _nowMs3, iata\)\.word;\s*if \(_dw !== _pd\.w\) \{ _pd\.w = _dw; requestGateRebuild\(\); \}/);
   assert.match(UXG, /window\._gatePaintedDoor = \{ k: _gateRowKey\(currentFlight\), w: _door\.word \};/);
   const key = CORE.slice(CORE.indexOf('function getDedicatedRenderKey()'), CORE.indexOf("if (screenType === 'baggage')", CORE.indexOf('function getDedicatedRenderKey()')));
-  assert.match(key, /door:_gateDoorFor\(first, _nowMs2, iata\)\.word/);
+  assert.match(key, /door:_gateDoorFor\(first, _fltNow2, iata\)\.word/);
   const gk = line(CORE, /var _computeGateKey = function \(\) \{[\s\S]*?\n\s*\};/, '_computeGateKey');
-  assert.match(gk, /\+ '\|' \+ _gateDoorFor\(currentFlight, Date\.now\(\), iata\)\.word;/);
+  assert.match(gk, /\+ '\|' \+ _gateDoorFor\(currentFlight, _nowMs, iata\)\.word;/);
   // The rail's Status shelf says what the sign says.
   assert.match(UXG, /_doorWord: _door\.word,/);
   assert.match(fn('_buildV2AircraftCol'), /var _stk = String\(\(vars && vars\._doorWord\) \|\| \(currentFlight && currentFlight\.status\) \|\| ''\)/);
@@ -1839,7 +1845,8 @@ test('(D) one boarding time on both screens: the lead reads the feed\'s own airc
   assert.equal((CORE.match(/_aircraftCode:_aircraftRaw,_feedAcCode:_aircraftRaw,/g) || []).length, 2);
   assert.equal(E._fidsBoardEquip({ _aircraftCode: 'DH4', _feedAcCode: '789' }, 'YHZ'), '789');
   assert.equal(E._fidsBoardEquip({ _aircraftCode: 'DH4', _feedAcCode: '789' }, 'YQM'), 'DH4');
-  assert.match(UXG, /var _doorNow = Date\.now\(\);\s*var _door = _gateDoor\(currentFlight, _doorNow, iata, window\._gateInbound, data\.arr, tz, equipRaw\);/);
+  assert.match(UXG, /var _doorNow = \(typeof ctx\.flightNow === 'number' && isFinite\(ctx\.flightNow\)\) \? ctx\.flightNow : _fidsFlightNow\(\);/);
+  assert.match(UXG, /var _door = _gateDoor\(currentFlight, _doorNow, iata, window\._gateInbound, data\.arr, tz, equipRaw\);/);
 });
 
 test('(D) a tight turn at Halifax: the next flight takes its gate on its printed boarding time, and the two screens agree every minute', async () => {
@@ -2013,7 +2020,7 @@ test('(D) Boarding again after a delay: the sign keeps running, only the departu
 test('(D) the phone-width gate says what the TV gate and the departures board say', () => {
   // The narrow gate (renderDedicatedScreen under 700 px) reads the door word.
   const mob = fn('renderMobileGateHtml');
-  assert.match(mob, /_mDoor = _gateDoorFor\(currentFlight, Date\.now\(\), iata\)\.word \|\| '';/);
+  assert.match(mob, /_mDoor = _gateDoorFor\(currentFlight, ctx\.flightNow \|\| _fidsFlightNow\(\), iata\)\.word \|\| '';/);
   assert.match(mob, /const stKey = _mDoor \|\| currentFlight\.status \|\| 'scheduled';/);
   assert.match(mob, /window\._gatePaintedDoor = \{ k: _gateRowKey\(currentFlight\), w: _mDoor \};/);
   assert.match(CORE, /if \(_isMobileGate\) \{\s*gView\.innerHTML = renderMobileGateHtml\(/);

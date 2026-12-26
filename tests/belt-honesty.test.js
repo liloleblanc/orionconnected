@@ -135,6 +135,22 @@ test('a belt the feed publishes is shown as published', () => {
   assert.equal(beltFor('BOS', { belt: 'INTL', terminal: 'A' }), 'A-INTL', "Boston's international claim keeps its name");
 });
 
+// v24297 - the phone (app.html adbToCard) and a Studio TV (studio-data.js
+// normalizeOperationalFlight) printed Boston's "None" as a belt. They now
+// read a feed's word for no belt with the boards' own rule (mapADB).
+test('the phone and a Studio TV read a feed\'s word for no belt as no belt, as the boards do', () => {
+  const rule = (SRC.match(/if \(_belt != null && (\/\^[^\n]*?\/i)\.test\(String\(_belt\)\)\) _belt = null;/) || [])[1];
+  assert.ok(rule, 'the boards\' rule (mapADB)');
+  const APP = fs.readFileSync(path.join(ROOT, 'fids-current', 'app.html'), 'utf8');
+  const SD = fs.readFileSync(path.join(ROOT, 'fids-current', 'js', 'studio-data.js'), 'utf8');
+  assert.ok(APP.includes("belt:(dir==='arr'&&arr.baggageBelt&&!" + rule + '.test(String(arr.baggageBelt)))?arr.baggageBelt:\'\','), 'the phone reads it');
+  assert.ok(SD.includes('const NO_BELT = ' + rule + ';\n'), 'the Studio reads it');
+  const Data = require(path.join(ROOT, 'fids-current', 'js', 'studio-data.js'));
+  const row = (belt) => Data.normalizeOperationalFlight({ number: 'B6 1', status: 'Expected', arrival: { baggageBelt: belt, scheduledTime: { utc: '2026-12-26T15:00Z' } }, departure: { airport: { iata: 'JFK', name: 'New York' } } }, 'arrivals').belt;
+  for (const w of ['None', 'none', 'TBA', 'tbd', 'N/A', 'n/a', 'null', 'undefined', '-', '--', '—', ' ', '']) assert.equal(row(w), '', `"${w}" is not a belt`);
+  for (const b of ['4', 'INTL', 'A-1', 'Belt 2']) assert.equal(row(b), b);
+});
+
 // v24042 — Moncton's belt is no longer settled row by row: every arrival
 // starts on belt 2, the normal belt, and the pass over the whole list
 // (_yqmAssignBelts, yqm-belts.test.js) moves a flight to belt 1 only when two

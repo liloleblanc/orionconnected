@@ -277,6 +277,44 @@ test('the app copies the boards\' code token for token, comments aside', () => {
     { locIata: '_far', cityName: '_farNm' }, 'a row with no place');
 });
 
+// v24297 - the page of a gate reads the move the worker saw (the row's _gt)
+// with the gate screens' own check: fids-core.js _gcGate and
+// fidsServedGateMove, copied token for token, with the card's _ts for the
+// row's _sortTs and the hours of the phone's list for LOOKAHEAD_HRS
+test('the page of a gate reads the move the worker saw with the boards\' own check', () => {
+  const REN = { _GATE_MOVE_V: 'GATE_MOVE_V', _gcGate: 'gcGate', _gtSrc: '_gt', _sortTs: '_ts', LOOKAHEAD_HRS: 'hrs', fidsServedGateMove: 'servedGateMove' };
+  sameCode(topFn(CORE, 'function _gcGate(g) {'), topFn(APP, 'function gcGate(g) {'), REN, 'gcGate is not the boards\' _gcGate');
+  const board = topFn(CORE, 'function fidsServedGateMove(f, cur) {'), phone = topFn(APP, 'function servedGateMove(f, cur, hrs) {');
+  assert.ok(board.startsWith('function fidsServedGateMove(f, cur) {\n'), 'the boards\' header');
+  assert.ok(phone.startsWith('function servedGateMove(f, cur, hrs) {\n'), 'the app\'s header: the hours of its list beside');
+  const body = (fn) => fn.slice(fn.indexOf('{\n'));
+  sameCode(body(board), body(phone), REN, 'servedGateMove is not the boards\' fidsServedGateMove');
+  assert.equal(/\nconst GATE_MOVE_V = (\d+);\n/.exec(APP)[1], /\nvar _GATE_MOVE_V = (\d+);\n/.exec(CORE)[1], 'one version of the rules');
+  // the card keeps the field exactly when mapADB keeps it (fidsGateMoveSource)
+  assert.ok(topFn(CORE, 'function fidsGateMoveSource(row, f, mode) {').includes("if (!row || mode !== 'dep' || !g || typeof g !== 'object' || Array.isArray(g)) return;"));
+  assert.match(fnOf('adbToCard'), /\n {4}_gt:\(dir==='dep'&&f\._gt&&typeof f\._gt==='object'&&!Array\.isArray\(f\._gt\)\)\?f\._gt:null\n {2}\};/);
+  // and the hours of its list are the ones the page reads (plNote, fetchDir)
+  assert.match(fnOf('fetchDir'), /plNote\(ap,dir,all,_la\);/);
+  assert.match(fnOf('plNote'), /\{names:names,down:\[\],la:la\}/);
+  // run beside each other on the same fields, they agree
+  const B = new Function('LOOKAHEAD_HRS', topFn(CORE, 'function _gcGate(g) {') + 'var _GATE_MOVE_V = 1;\n' + board + 'return fidsServedGateMove;');
+  const Pm = new Function(topFn(APP, 'function gcGate(g) {') + 'const GATE_MOVE_V = 1;\n' + phone + 'return servedGateMove;')();
+  const T = Date.UTC(2026, 11, 26, 15, 0);
+  const fields = [null, 'x', [], { v: 1, d: 'dep', g: '5', l: ['4'], t: [T - 600000], at: T - 600000 },
+    { v: 1, d: 'dep', g: '5', l: ['3', '4'], t: [T - 30 * 3600000, T - 600000], at: T - 600000 },
+    { v: 1, d: 'dep', g: '5', l: ['4'], t: [T - 20 * 3600000], at: T - 20 * 3600000 },
+    { v: 2, d: 'dep', g: '5', l: ['4'], t: [T], at: T }, { v: 1, d: 'arr', g: '5', l: ['4'], t: [T], at: T },
+    { v: 1, d: 'dep', g: '5', l: ['5'], t: [T], at: T }, { v: 1, d: 'dep', g: '5', l: [' 4'], t: [T], at: T },
+    { v: 1, d: 'dep', g: '5', l: ['4', '4'], t: [T, T], at: T }, { v: 1, d: 'dep', g: '5', l: ['4'], t: [T], at: T + 1 }];
+  let n = 0;
+  for (const hrs of [12, 18, 24]) for (const gt of fields) for (const cur of ['5', '6', '']) {
+    const want = B(hrs)({ _gtSrc: gt, _sortTs: T + 3600000 }, cur);
+    assert.deepEqual(Pm({ _gt: gt, _ts: T + 3600000 }, cur, hrs), want, JSON.stringify([hrs, gt, cur]));
+    if (want) n++;
+  }
+  assert.ok(n >= 6, 'some fit (' + n + ')');
+});
+
 // the boards' names for the far end by its name, as the app names its copies
 const FAR_NAMES = { CITY: 'FAR_CITY', CITY_FR: 'FAR_CITY_FRENCH', _CITY_V24066: 'FAR_CITY_V24066', _CITY_FR_V24066: 'FAR_CITY_FR_V24066',
   AP: 'FAR_AP', AP_LIST: 'FAR_AP_LIST', _CITY2IATA_ALIAS: 'FAR_NAME_ALIAS', _IATA_RENAMED: 'FAR_RENAMED', _CITY2IATA: 'FAR_NAME_INDEX',

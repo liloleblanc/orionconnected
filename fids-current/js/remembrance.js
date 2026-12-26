@@ -456,7 +456,8 @@
     var st = '';
     try { st = String((window._gatePaintedCd && window._gatePaintedCd.st) || ''); } catch (e) {}
     var due = null;
-    try { if (typeof _gateCardsDue === 'function' && typeof _gateCardsLive === 'function') due = _gateCardsDue(_gateCardsLive(), Date.now()); } catch (e2) { due = null; }
+    // v24297 - due on the flight clock of the deck (fids-core.js _fidsFlightNow)
+    try { if (typeof _gateCardsDue === 'function' && typeof _gateCardsLive === 'function') due = _gateCardsDue(_gateCardsLive(), (typeof _fidsFlightNow === 'function') ? _fidsFlightNow() : Date.now()); } catch (e2) { due = null; }
     var gc = false;
     var notes = document.querySelectorAll('.gl-solo, .gl-gc-title');
     for (var i = 0; i < notes.length; i++) if (shown(notes[i])) gc = true;

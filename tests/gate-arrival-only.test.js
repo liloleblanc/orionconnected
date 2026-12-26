@@ -585,7 +585,7 @@ test('the countdown line is patched in place by the clock tick, from the one hel
   const tick = CORE.slice(CORE.indexOf('function updateDedicatedTimeOnly()'), CORE.indexOf('// ── GATE SCREEN HELPERS'));
   assert.match(tick, /const _aeEl = document\.getElementById\('gateArrEta'\);/);
   assert.match(tick, /if \(_aeEl && !cf && window\._gateInbound && !window\._gateCurrentFlight && typeof _gateArrivalOnlyEta === 'function'\)/);
-  assert.match(tick, /const _ae = _gateArrivalOnlyEta\(window\._gateInbound, _nowMs3\);\s*if \(_aeEl\.textContent !== _ae\) _aeEl\.textContent = _ae;\s*_aeEl\.style\.display = _ae \? '' : 'none';/);
+  assert.match(tick, /const _ae = _gateArrivalOnlyEta\(window\._gateInbound, Date\.now\(\)\);\s*if \(_aeEl\.textContent !== _ae\) _aeEl\.textContent = _ae;\s*_aeEl\.style\.display = _ae \? '' : 'none';/);
   assert.match(fnSource('_gateArrivalOnlyHtml'), /var eta = _gateArrivalOnlyEta\(inb, now\);/, 'the builder writes it from the same helper');
 });
 

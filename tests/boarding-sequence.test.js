@@ -1652,7 +1652,7 @@ test('the gate repaints when a call is due: the sign carries its next minute, th
   assert.match(time, /document\.querySelector\('\.g8-sign\[data-stage-next-ts\]'\)/);
   assert.match(time, /if \(_sgEl && _sgTs > 0 && _nowMs3 >= _sgTs\) \{ _sgEl\.removeAttribute\('data-stage-next-ts'\); requestGateRebuild\(\); \}/);
   // the gate key carries the stage (a background tab catches up on its next render)
-  assert.match(CORE, /\+ '\|' \+ _gateStageTerm\(currentFlight, Date\.now\(\)\) \+ '\|' \+ _gateDoorFor\(currentFlight, Date\.now\(\), iata\)\.word;/);
+  assert.match(CORE, /\+ '\|' \+ _gateStageTerm\(currentFlight, _nowMs\) \+ '\|' \+ _gateDoorFor\(currentFlight, _nowMs, iata\)\.word;/);
   assert.match(UXG, /window\._gatePaintedStage = \{ k: _gateRowKey\(currentFlight\), i: _seq\.st\.i, next: _seq\.st\.nextTs \|\| 0 \};/);
   const G = gate();
   const cf = row('boarding');
