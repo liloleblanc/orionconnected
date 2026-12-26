@@ -3514,7 +3514,11 @@ function adbToCard(f,dir,aheadMs,ap,list){
     _liveDown:(f._liveDown&&typeof f._liveDown==='object')?f._liveDown:null,
     _liveUp:(f._liveUp&&typeof f._liveUp==='object')?f._liveUp:null,
     // v24292 - the stamp the state came from, for the 15 s tick (cardsRestatus), or null
-    _stSrc:_stSrc
+    _stSrc:_stSrc,
+    // v24297 - the move the worker saw for this departure (row _gt), as the
+    // boards keep it (fids-core.js fidsGateMoveSource), or null; a gate page
+    // reads it (plLeft)
+    _gt:(dir==='dep'&&f._gt&&typeof f._gt==='object'&&!Array.isArray(f._gt))?f._gt:null
   };
 }
 // v24294 - THE PUSH GIVES THE AIRCRAFT ONLY, as on the boards
@@ -3620,7 +3624,7 @@ async function fetchDir(dir,ap){
   if(dir==='arr'&&ap==='YQM'&&typeof yqmBeltPass==='function'){const _nb=Date.now(),_lb=(_la>0?_la:24)*3600000;
     yqmBeltPass(all.filter(f=>!f._ts||(_nb-f._ts<=DEPART_TRAIL_HRS*3600000&&f._ts-_nb<=_lb)));}
   // v24262 — what a gate's or a belt's page reads beside the list (plNote)
-  if(typeof plNote==='function')plNote(ap,dir,all);
+  if(typeof plNote==='function')plNote(ap,dir,all,_la);
   return cardList(all,dir,Date.now(),{la:_la,tz:TZ[ap]});
 }
 // v24043 — THE CUTOFF FIRST, THEN ONE ROW PER FLIGHT PER DAY.
@@ -5319,9 +5323,10 @@ function closeHotels(fromHistory){
 // ones that have left, not the cancelled or diverted (the gate's own screen
 // drops those too). The next one is the one the airport is boarding, else
 // the one whose time, its new time when it has one, comes first. A flight
-// the airport has moved is on the page of its new gate, and for a reader
-// who had it on this page the move is said at the top, as the wall's screen
-// says it.
+// the airport has moved is on the page of its new gate, and the page it
+// left says the move at the top, as the wall's screen says it: to every
+// reader when the worker saw the move (v24297, the field of the row, plLeft),
+// and to a reader who had it on this page whatever the worker says (PL_SEEN).
 // A BELT's flights are what the tracker says of each (followSteps, the
 // boards' own rules): Bags on belt while its bags step is the step it is on,
 // Landed while it is down and not yet on its stand, then the ones still to
@@ -5367,10 +5372,10 @@ function plDepth(){try{return (history.state&&history.state.n)||0;}catch(e){retu
 // which the list drops after 30 minutes, and past the newest five, while a
 // belt keeps its bags for 45.
 let PL_FRESH=null;
-function plNote(ap,dir,all){
+function plNote(ap,dir,all,la){
   const arr=dir==='arr', names={};
   for(const f of (all||[])){const w=plFlat(arr?f.belt:f.gate);if(w)for(const k of [w].concat(w.split(','))){names[k]=1;if(arr&&plTerm(f))names[plTerm(f)+k]=1;}}
-  PL_FRESH=PL_NOTE[ap+'|'+dir]={names:names,down:[]};
+  PL_FRESH=PL_NOTE[ap+'|'+dir]={names:names,down:[],la:la};
 }
 // cardList, called right after it, hands over its rows before it cuts them
 function plDown(rows){if(PL_FRESH)PL_FRESH.down=rows.filter(f=>f.dir==='arr'&&isDone(f));PL_FRESH=null;}
@@ -5397,9 +5402,57 @@ function plRows(list,p){
   }
   return p.term?rows.filter(f=>!plHall(f,p.kind)||plHall(f,p.kind)===p.term):rows;
 }
+// v24297 - THE MOVES THE WORKER SAW, AS THE GATE SCREENS READ THEM. The
+// worker remembers each move of a departure that its shared copies show
+// and puts it on the row (_gt, workers/fids-proxy.js gateMovePayload); the
+// card keeps it (adbToCard). The check is the one of the gate screens
+// (fids-core.js fidsServedGateMove and _gcGate), copied token for token,
+// with the _ts of the card for the _sortTs of the row and the hours of
+// this list for LOOKAHEAD_HRS (tests/phone-same-as-boards). It fits when
+// its gate is the gate of the card now (after a correction of the staff,
+// applyOps: one the worker never saw is refused), and only the gates the
+// flight left while it was in the hours of the list count.
+const GATE_MOVE_V = 1;
+function gcGate(g) {
+  var s = String(g == null ? '' : g).trim();
+  return (s && s !== '—' && s !== '-') ? s : '';
+}
+function servedGateMove(f, cur, hrs) {
+  var s = f && f._gt;
+  if (!s || typeof s !== 'object' || Array.isArray(s)) return null;
+  if (s.v !== GATE_MOVE_V || s.d !== 'dep') return null;
+  if (typeof s.g !== 'string' || !s.g || s.g !== cur || s.g !== gcGate(s.g)) return null;
+  var l = s.l, t = s.t;
+  if (!Array.isArray(l) || !Array.isArray(t) || l.length < 1 || l.length > 4 || t.length !== l.length) return null;
+  if (typeof s.at !== 'number' || !isFinite(s.at) || !(s.at > 0) || t[t.length - 1] !== s.at) return null;
+  for (var i = 0; i < l.length; i++) {
+    var x = l[i];
+    if (typeof x !== 'string' || !x || x !== gcGate(x) || x === s.g || l.indexOf(x) !== i) return null;
+    if (typeof t[i] !== 'number' || !isFinite(t[i]) || !(t[i] > 0) || (i > 0 && t[i] < t[i - 1])) return null;
+  }
+  var la = (typeof hrs === 'number' && hrs > 0) ? hrs : 24;
+  var from = (Number(f._ts) || 0) - la * 3600000;
+  var keep = [];
+  for (i = 0; i < l.length; i++) if (t[i] >= from) keep.push(l[i]);
+  if (!keep.length) return null;
+  return { g: s.g, l: keep, at: s.at };
+}
+// Did the airport move this departure away from the gate of page p, by the
+// memory of the worker (servedGateMove)? Read as the page reads its own
+// flights (plRows): the gate flattened, and where a number is two doors, in
+// the terminal of the page (plHall)
+function plLeft(f,p,hrs){
+  let sm=null;
+  try{sm=servedGateMove(f,gcGate(f.gate),hrs);}catch(e){sm=null;}
+  if(!sm)return false;
+  if(p.term&&plHall(f,'gate')&&plHall(f,'gate')!==p.term)return false;
+  const want=p.key.split(',');
+  return sm.l.some(x=>plFlat(x).split(',').some(k=>want.includes(k)));
+}
 // What the page says: its name and terminal, or the terminals to choose from;
-// on (bags on belt), down (landed), next, later; and the flights seen here
-// that the airport has since moved to another gate
+// on (bags on belt), down (landed), next, later; and the flights seen here,
+// or that the worker saw leave here, that the airport has since moved to
+// another gate
 function plModel(p,list,now,seen){
   const arr=p.kind==='belt', rows=plRows(list,p), eff=f=>f._revTs||f._ts||0;
   const terms=[...new Set(rows.map(f=>plHall(f,p.kind)).filter(Boolean))];
@@ -5422,8 +5475,13 @@ function plModel(p,list,now,seen){
   m.on.sort(byTime);m.down.sort(byTime);
   to.sort((a,b)=>(door(b)-door(a))||byTime(a,b));
   m.next=to[0]||null;m.later=to.slice(1);
-  if(!arr&&seen)m.moved=(list||[]).filter(f=>f.dir!=='arr'&&seen[flightKey(f)]&&!isDone(f)&&f.state!=='cancelled'&&f.state!=='diverted'
-    &&plFlat(f.gate)&&plFlat(f.gate)!==plFlat(m.name));
+  if(!arr){
+    const hrs=(PL_NOTE[CURAP+'|dep']||{}).la;
+    m.moved=(list||[]).filter(f=>f.dir!=='arr'&&!isDone(f)&&f.state!=='cancelled'&&f.state!=='diverted'
+      &&plFlat(f.gate)&&plFlat(f.gate)!==plFlat(m.name)&&((seen&&seen[flightKey(f)])||plLeft(f,p,hrs)));
+    // a gate the airport moved flights away from is a gate it named
+    if(m.moved.length)m.known=true;
+  }
   return m;
 }
 // ── drawing ──

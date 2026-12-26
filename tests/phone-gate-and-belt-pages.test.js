@@ -160,6 +160,114 @@ test('a moved flight is on the page of its new gate, and the page it left says s
   assert.doesNotMatch(B.body(), /class="slot"/);
 });
 
+// v24297 — THE MOVES THE WORKER SAW (decision of 2026-12-26). The worker
+// remembers each move of a departure (the row's _gt, workers/fids-proxy.js
+// gateMovePayload); the card keeps it (adbToCard) and the page the flight
+// left reads it with the gate screens' own check (servedGateMove, a token
+// copy of fids-core.js fidsServedGateMove, tests/phone-same-as-boards). So
+// every reader of the old gate's page is told, as the TV at that gate tells
+// everybody; and a reader who saw it there is still told when the worker
+// says nothing (PL_SEEN).
+const MOVED = (g, l, extra) => { const t = l.map((_, i) => NOW - (l.length - i) * 10 * MIN); return Object.assign({ v: 1, d: 'dep', g, l, t, at: t[t.length - 1] }, extra || {}); };
+test('v24297: a reader who opens the page a flight left is told the move the worker saw, with its new gate', () => {
+  const f = dep('AC1', 30, '5', { _gt: MOVED('5', ['4']) }), other = dep('AC2', 90, '4');
+  const A = app({ list: [f, other] });
+  A.openPlace(P('gate', '4'));
+  assert.ok(A.body().includes(BS.bs('gateChange', 'en')) && A.body().includes(SLOT5), A.body());
+  assert.ok(A.body().indexOf(SLOT5) < A.body().indexOf('PLANE'), 'the move is said first');
+  assert.equal(names(A.plModel(P('gate', '4'), [f, other], NOW, {}).moved), 'AC1');
+  // the new gate lists it as its own flight, and says no move
+  const m5 = A.plModel(P('gate', '5'), [f, other], NOW, {});
+  assert.equal(m5.next.flight, 'AC1');
+  assert.equal(m5.moved.length, 0);
+  // a move through two gates is said on each page it left
+  const g = dep('AC3', 40, '7', { _gt: MOVED('7', ['4', '6']) });
+  for (const k of ['4', '6']) assert.equal(names(A.plModel(P('gate', k), [g], NOW, {}).moved), 'AC3', k);
+  assert.equal(A.plModel(P('gate', '7'), [g], NOW, {}).moved.length, 0);
+  // a gate written another way is the same gate (plFlat)
+  const h = dep('AC4', 40, '12', { _gt: MOVED('12', ['53 B']) });
+  assert.equal(names(A.plModel(P('gate', '53B'), [h], NOW, {}).moved), 'AC4');
+});
+
+test('v24297: a field that does not fit tells nothing, as on the gate screens', () => {
+  const x = NOW - 10 * MIN;
+  const bad = {
+    'its gate is not the gate of the card (a correction of the staff)': MOVED('6', ['4']),
+    'another version': MOVED('5', ['4'], { v: 2 }),
+    'an arrival': MOVED('5', ['4'], { d: 'arr' }),
+    'its own gate among the gates left': { v: 1, d: 'dep', g: '5', l: ['4', '5'], t: [x - MIN, x], at: x },
+    'times not in order': { v: 1, d: 'dep', g: '5', l: ['3', '4'], t: [x, x - MIN], at: x - MIN },
+    'at is not the last time': { v: 1, d: 'dep', g: '5', l: ['4'], t: [x], at: x + MIN },
+    'more than four gates': MOVED('5', ['1', '2', '3', '4', '6']),
+    'a gate that is a number': { v: 1, d: 'dep', g: '5', l: [4], t: [x], at: x },
+    'a gate not trimmed': { v: 1, d: 'dep', g: '5', l: [' 4'], t: [x], at: x },
+    'no gate left': { v: 1, d: 'dep', g: '5', l: [], t: [], at: x },
+    'a list': [MOVED('5', ['4'])],
+    'a word': 'moved'
+  };
+  for (const [why, gt] of Object.entries(bad)) {
+    const f = dep('AC1', 30, '5', { _gt: gt });
+    const A = app({ list: [f, dep('AC2', 90, '4')] });
+    assert.equal(A.servedGateMove(f, A.gcGate(f.gate), 24), null, why);
+    A.openPlace(P('gate', '4'));
+    assert.doesNotMatch(A.body(), /class="slot"/, why);
+  }
+  // a move older than the hours of the list (12 here) is not this flight's
+  const old = { v: 1, d: 'dep', g: '5', l: ['4'], t: [NOW + 30 * MIN - 13 * H], at: NOW + 30 * MIN - 13 * H };
+  const f = dep('AC1', 30, '5', { _gt: old }), list = [f, dep('AC2', 90, '4')];
+  const A = app({ list });
+  A.plNote('YQM', 'dep', list, 12);
+  assert.equal(A.NOTE['YQM|dep'].la, 12);
+  assert.equal(A.plModel(P('gate', '4'), list, NOW, {}).moved.length, 0, 'older than 12 hours');
+  // and with no hours noted (plNote of three arguments) the window is 24 hours
+  const B = app({ list });
+  B.plNote('YQM', 'dep', list);
+  assert.equal(B.NOTE['YQM|dep'].la, undefined);
+  assert.equal(names(B.plModel(P('gate', '4'), list, NOW, {}).moved), 'AC1', 'inside 24 hours');
+});
+
+test('v24297: with the field refused, a reader who saw the flight at the gate is still told', () => {
+  const f = dep('AC1', 30, '4', { _gt: MOVED('9', ['4']) }), other = dep('AC2', 90, '4');
+  const A = app({ list: [f, other] });
+  A.openPlace(P('gate', '4'));
+  assert.doesNotMatch(A.body(), /class="slot"/);
+  f.gate = '5'; A.plDraw();
+  assert.ok(A.body().includes(BS.bs('gateChange', 'en')) && A.body().includes(SLOT5), 'PL_SEEN, as before');
+});
+
+test('v24297: where a number is two doors (JFK), the move is said on the page of the terminal of the flight only', () => {
+  const f = dep('B6100', 30, '6', { terminal: 'T5', _gt: MOVED('6', ['5']) });
+  const list = [f, dep('AA1', 60, '5', { terminal: 'T8' }), dep('DL1', 70, '5', { terminal: 'T4' }), dep('B6200', 80, '5', { terminal: 'T5' })];
+  const A = app({ list, ap: 'JFK' });
+  assert.equal(names(A.plModel(P('gate', '5', '5'), list, NOW, {}).moved), 'B6100');
+  for (const t of ['4', '8']) assert.equal(A.plModel(P('gate', '5', t), list, NOW, {}).moved.length, 0, 'T' + t);
+  // with no terminal said, the page asks which first, and says nothing yet
+  const m = A.plModel(P('gate', '5'), list, NOW, {});
+  assert.deepEqual([...m.terms], ['4', '5', '8']);
+  assert.equal(m.moved.length, 0);
+});
+
+test('v24297: a gate whose every flight moved away is a gate: the moves, then Awaiting Next Flight', () => {
+  const f = dep('AC1', 30, '5', { _gt: MOVED('5', ['4']) });
+  const A = app({ list: [f] });
+  A.openPlace(P('gate', '4'));
+  assert.ok(A.body().includes(SLOT5));
+  assert.ok(A.body().includes('Awaiting Next Flight'), A.body());
+  assert.doesNotMatch(A.body(), /is not on the list of departures/);
+  // one nothing names says so, as before
+  const B = app({ list: [f] }); B.openPlace(P('gate', '14'));
+  assert.ok(B.body().includes('Gate <bdi>14</bdi> is not on the list of departures'));
+});
+
+test('v24297: departed, cancelled and diverted flights and arrivals are never listed as moved, field or not', () => {
+  for (const state of ['departed', 'cancelled', 'diverted']) {
+    const f = dep('AC1', 30, '5', { state, _gt: MOVED('5', ['4']) });
+    assert.equal(app({ list: [f] }).plModel(P('gate', '4'), [f], NOW, {}).moved.length, 0, state);
+  }
+  const a = Object.assign(arr('AC9', 30, '2'), { gate: '5', _gt: MOVED('5', ['4']) });
+  assert.equal(app({ list: [a] }).plModel(P('gate', '4'), [a], NOW, {}).moved.length, 0, 'an arrival');
+});
+
 test('a belt: bags on it, landed, still to come, by the tracker\'s own steps', () => {
   const list = [
     arr('AC1', -50, '2', DOWN(-48, 1)),    // past the belt's 45 minutes

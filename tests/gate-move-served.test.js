@@ -29,8 +29,9 @@ import * as W from '../workers/fids-proxy.js';
 
 const require = createRequire(import.meta.url);
 const read = (p) => readFileSync(new URL('../' + p, import.meta.url), 'utf8');
-const { tokenize } = require('./i18n/tok.js');
+const { tokenize, htmlScripts } = require('./i18n/tok.js');
 const CORE = read('fids-current/js/fids-core.js');
+const APP = read('fids-current/app.html');
 const ROUTER = read('fids-current/js/feed-router.js');
 const WORKER = read('workers/fids-proxy.js');
 const MIN = 60000, HOUR = 3600000;
@@ -809,13 +810,42 @@ test('copies and pins: the gate of a row, the adapters, the calls', async () => 
   const ask = track.indexOf('fidsServedGateMove(f, curGate)'), first = track.indexOf('// No history: first time');
   assert.ok(ask > 0 && first > ask, 'trackGateChanges asks the worker before its own first sighting');
   assert.ok(track.indexOf("if (st === 'departed' || st === 'cancelled' || st === 'canceled')") < ask, 'after departed and cancelled end the record');
-  // the phone and the Studio read no field
-  for (const f of ['fids-current/app.html', ...['studio-data.js', 'studio-player.js', 'studio-board.js', 'studio-render.js', 'studio.js'].map((x) => 'fids-current/js/' + x)]) {
+  // the Studio reads no field
+  for (const f of ['studio-data.js', 'studio-player.js', 'studio-board.js', 'studio-render.js', 'studio.js'].map((x) => 'fids-current/js/' + x)) {
     assert.equal(/\b_gt(Src)?\b/.test(read(f)), false, f);
   }
-  // the version of the rules, one on each side
+  // v24297 - the phone reads it on the page of a gate (decision of
+  // 2026-12-26): the card keeps it as mapADB keeps it (adbToCard, as
+  // fidsGateMoveSource), and the page reads it only with the token copy of
+  // the check of the boards (servedGateMove, tests/phone-same-as-boards),
+  // nowhere else (comments aside)
+  const scripts = htmlScripts(APP).map((x) => tokenize(x.code, { file: 'app.html', lineBase: x.lineBase }).toks);
+  const isGt = (x) => x.t === 'id' && /^_gt(Src)?$/.test(x.v);
+  const main = scripts.find((toks) => toks.some((x, i) => x.v === 'function' && toks[i + 1] && toks[i + 1].v === 'adbToCard'));
+  assert.ok(main, 'the main script of app.html');
+  for (const toks of scripts) if (toks !== main) assert.equal(toks.some(isGt), false, 'no other script reads the field');
+  const appCode = main;
+  const appGt = appCode.map((x, i) => (isGt(x) ? i : -1)).filter((i) => i >= 0);
+  const inFn = (name) => {
+    const at = appCode.findIndex((x, i) => x.t === 'id' && x.v === 'function' && appCode[i + 1] && appCode[i + 1].v === name);
+    assert.ok(at >= 0, name + ' in app.html');
+    let i = appCode.findIndex((x, j) => j > at && x.t === 'punc' && x.v === '{'), depth = 0;
+    const from = i;
+    for (; i < appCode.length; i++) {
+      if (appCode[i].t !== 'punc') continue;
+      if (appCode[i].v === '{' || appCode[i].v === '${') depth++;
+      else if (appCode[i].v === '}' || appCode[i].v === '}$') { depth--; if (depth === 0) break; }
+    }
+    return [from, i];
+  };
+  const spans = ['adbToCard', 'servedGateMove'].map(inFn);
+  assert.ok(appGt.length >= 2, 'the phone reads the field');
+  for (const i of appGt) assert.ok(spans.some(([a, b]) => i > a && i < b), 'the field is read in adbToCard and servedGateMove only (token ' + i + ')');
+  assert.ok(APP.includes("_gt:(dir==='dep'&&f._gt&&typeof f._gt==='object'&&!Array.isArray(f._gt))?f._gt:null"), 'adbToCard keeps the field of a departure only');
+  // the version of the rules, one on each side, and the phone's copy
   assert.match(WORKER, /\nconst GATE_MOVE_V = 1;\n/);
   assert.match(CORE, /\nvar _GATE_MOVE_V = 1;\n/);
+  assert.match(APP, /\nconst GATE_MOVE_V = 1;\n/);
 });
 
 // ════════════════════════════════════════════════════════════════════════
