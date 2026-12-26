@@ -315,7 +315,7 @@ test('the card as drawn, in every language: From the archive, the caption, the 1
 // Every card of the Air Canada set by its livery and its type. The A350-1000 wears the scheme of 2017.
 const LIVERY = {
   'air-canada-747-305-80': 1980, 'air-canada-767': 1980, 'air-canada-caps': 1980, 'air-canada-dc8-80': 1980, [KEY]: 1980,
-  'air-canada': 1987, 'air-canada-l1011-87': 1987, 'air-canada-767-87': 1987, 'air-canada-727-87': 1987,
+  'air-canada': 1987, 'air-canada-l1011-87': 1987, 'air-canada-767-87': 1987, 'air-canada-727-87': 1987, 'air-canada-a320-87': 1987,
   'air-canada-dc9-93': 1993, 'air-canada-747-305-93': 1993, 'air-canada-l1011-93': 1993,
   'air-canada-747-305-2017': 2017, 'air-canada-dc9-2017': 2017, 'air-canada-a350-1000': 2017,
   'air-canada-dc8': 1965
@@ -325,10 +325,10 @@ const TYPE = {
   'air-canada-747-305-80': '747', 'air-canada-747-305-2017': '747', 'air-canada-747-305-93': '747',
   'air-canada-dc8': 'DC-8', 'air-canada-dc8-80': 'DC-8', 'air-canada-767': '767', 'air-canada-767-87': '767',
   'air-canada-l1011-87': 'L-1011', 'air-canada-l1011-93': 'L-1011', 'air-canada-a350-1000': 'A350', 'canadian-airlines': 'DC-10', [KEY]: '727',
-  'air-canada-727-87': '727', 'canadian-airlines-737': '737', 'canadian-pacific-737': '737'
+  'air-canada-727-87': '727', 'canadian-airlines-737': '737', 'canadian-pacific-737': '737', 'air-canada-a320-87': 'A320'
 };
-// the cards that came after this one and the 1987 727, on 2026-11-29
-const LATER = ['air-nova-timetable-1987', 'canadian-airlines-737', 'canadian-pacific-737'];
+// the cards that came after this one and the 1987 727, on 2026-11-29 and (the 1987 A320) on 2026-12-26
+const LATER = ['air-nova-timetable-1987', 'canadian-airlines-737', 'canadian-pacific-737', 'air-canada-a320-87'];
 const FIN305 = ['air-canada-747-305-80', 'air-canada-747-305-2017', 'air-canada-747-305-93'];
 const WIDE = new Set(['canadian-airlines', 'air-canada-767', 'air-canada-767-87', 'air-canada-l1011-87', 'air-canada-l1011-93', 'air-canada-a350-1000', ...FIN305]);
 const poolOf = (order, ia) => order.filter((k) => { const mk = byKey[k]; return !mk.gates && (mk.airports === '*CA' || (Array.isArray(mk.airports) && mk.airports.includes(ia))); });
@@ -354,6 +354,7 @@ test('its place: after the A350-1000 and before the 1993 747, the 1965 DC-8 move
   assert.match(flat(NOTE), /2026-11-15 — since the 1987 727 came last in the set the pools were nineteen and seventeen cards/, 'and what the 1987 727 changed');
   assert.match(flat(NOTE), /2026-11-29 — with the Air Nova timetable and the Canadian 737 the pools are twenty-one and eighteen cards/, 'and what the two cards of 2026-11-29 changed');
   assert.match(flat(NOTE), /2026-11-29 — then with the Canadian Pacific 737 of 1986, after the 1980 DC-9, the pools are twenty-two and nineteen cards/, 'and what the Canadian Pacific 737 changed');
+  assert.match(flat(NOTE), /2026-12-26 — then with the 1987 A320, between the 1993 DC-9 and the A350-1000, the pools are twenty-three and twenty cards/, 'and what the 1987 A320 changed');
   assert.match(flat(noteOf('air-canada-dc8')), /2026-11-15 — between the 1980 767 and the Canadian Airlines DC-10 on purpose/, 'and the DC-8 note says it moved');
 });
 
@@ -361,11 +362,12 @@ test('no two cards of one type or one livery meet in either pool, the wrap inclu
   const keys = MARKS.map((k) => k.key);
   for (const k of keys) if (!byKey[k].gates && /^air-canada/.test(k)) assert.ok(LIVERY[k] && TYPE[k], k + ' has a livery and a type here: a new card is placed by these rules too');
   for (const [ia, n, spread, pairs] of [
-    // since the Canadian Pacific 737 (2026-11-29); twenty-one and eighteen before it, 7, 7 and 7 and 6, 6 and 6, with
+    // since the 1987 A320 (2026-12-26); twenty-two and nineteen before it, 8, 7 and 7 and 7, 6 and 6, with the
+    // Canadian Pacific 737 (2026-11-29); twenty-one and eighteen before that, 7, 7 and 7 and 6, 6 and 6, with
     // the Air Nova timetable and the Canadian 737 (2026-11-29); nineteen and seventeen before them, 6, 6 and 7 and
     // 6, 5 and 6, and one pair at YVR; eighteen and sixteen before the 1987 727, 6, 6 and 6 and 6, 5 and 5, and two
-    ['YHZ', 22, [8, 7, 7], []],
-    ['YVR', 19, [7, 6, 6], []]
+    ['YHZ', 23, [8, 8, 7], []],
+    ['YVR', 20, [7, 7, 6], []]
   ]) {
     const pool = poolOf(keys, ia);
     assert.equal(pool.length, n, ia + ': ' + n + ' cards');

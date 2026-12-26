@@ -303,6 +303,30 @@ mirrored. It comes out at 2272 x 742:
 
     python3 scripts/heritage-sky/card-cutout.py Canadian-732.png fids-current/aircraft/heritage/canadian-airlines-737.png 2272 10 5
 
+The Airbus A320 of Air Canada in the 1987 livery (C-FDRH, fin 203) came
+already cut out (11479 x 3675), 9.28 long for its depth (11003 px over the
+1185 px median depth 18 to 30% behind the nose) against 9.07 for the A320
+(37.57 m over 4.14 m), so it is squeezed before the cut-out: the box of the
+drawing with a 24 px margin, scaled to 0.97682 of its width with its height
+kept, in premultiplied colour (Pillow, LANCZOS), 10797 x 3308, 9.07 again.
+Eight clear pixels (opacity 0 to 6) shut in by its soft edge, at the foot of
+two roof antennas and at the front corner of the windscreen, stop the tool,
+so each first takes the opacity and colour of the edge round it (14 to 42);
+the supplied drawing has them too. By the four counts of
+`tests/heritage-727-87-card.test.js` at depths 2, 3, 4, 5 and 6: light pixels
+on the outline of the dark paint 2, 0, 0, 0 and 0; pale pixels 21, 19, 16, 18
+and 18; outline pixels 40 or more brighter than the paint inside them 54, 40,
+36, 32 and 31; belly columns 12 or more brighter than the paint 3 pixels above
+184, 154, 158, 155 and 152. At two a dot of page stays on the outline where
+the lower red band meets the belly, 112 brighter than the paint above it; from
+three on what the last two counts find is drawn (the light top of the fin
+fillet, the tip of the tailplane, the highlight on the nose, the light grey
+edge along the bottom of the belly). The shape holds through the cut-out:
+9.09 long for its depth 14 to 26% behind the nose. It faces nose left, so
+nothing is mirrored. It comes out at 2272 x 689:
+
+    python3 scripts/heritage-sky/card-cutout.py 320RetroAC-squeezed.png fids-current/aircraft/heritage/air-canada-a320-ac87.png 2272 10 3
+
 A corner of the picture that is not clear stops the tool when it is solid or
 has the colour of the page, as page left in would be. A drawing cropped to its
 own edges can put a point of its own paint, partly clear, in a corner: the top

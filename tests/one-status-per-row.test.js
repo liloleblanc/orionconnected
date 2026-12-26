@@ -659,17 +659,19 @@ test('a Studio TV reads each row again at the clock of the proxy on its 20 s dra
 });
 
 // ── 6. ONE BUILD ─────────────────────────────────────────────────────────
-test('the build is v24292 everywhere a page asks for a script', () => {
-  assert.match(CORE, /^var FIDS_BUILD_TAG = 'v24292';$/m);
+// v24292 brought the stamps; every later build keeps them, so the pages are
+// held to the build tag itself, v24292 or later (v24293: new drawings).
+test('the build, v24292 or later, is the same everywhere a page asks for a script', () => {
+  const TAG = (/^var FIDS_BUILD_TAG = 'v(\d+)';$/m.exec(CORE) || [])[1];
+  assert.ok(TAG && Number(TAG) >= 24292, 'the build tag is v24292 or later: ' + TAG);
   for (const page of ['fids.html', 'gids.html', 'bids.html', 'traffic.html', 'app.html', 'studio/player.html']) {
     const html = read('fids-current/' + page);
     const tags = [...html.matchAll(/(?:flight-status|brain-ask)\.js\?v=(\d+)/g)].map((m) => m[1]);
     assert.ok(tags.length >= 2, page);
-    for (const t of tags) assert.equal(t, '24292', page);
+    for (const t of tags) assert.equal(t, TAG, page);
   }
   // the Studio TV player: every file it asks for, scripts and styles (its
   // own studio-data.js and studio-player.js among them), at the build tag
-  const TAG = (/^var FIDS_BUILD_TAG = 'v(\d+)';$/m.exec(CORE) || [])[1];
   const PLAYER = read('fids-current/studio/player.html');
   const asks = [...PLAYER.matchAll(/(?:src|href)="([^"?]+)\?v=([^"]*)"/g)].map((m) => [m[1], m[2]]);
   assert.equal(asks.length, (PLAYER.match(/\?v=/g) || []).length, 'every ?v= of the page is read here');

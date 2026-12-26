@@ -144,9 +144,13 @@ test('its place in the rotation: no two Air Canada widebodies back to back where
   // seventeen cards until then, two with sixteen until the 1987 727 came on
   // 2026-11-15): tests/heritage-747-305-card.test.js holds the pairs. This
   // card is never in one.
+  // 2026-12-26 — the 1987 A320 came in between the 1993 DC-9 and this card
+  // (tests/heritage-a320-87-card.test.js): twenty cards elsewhere, eleven of
+  // them narrowbodies, twenty-three in the Atlantic pool; still no pair.
   const WIDE = ['air-canada-767', 'air-canada-767-87', 'air-canada-l1011-87', 'air-canada-l1011-93', 'air-canada-747-305-2017', 'air-canada-747-305-80', 'air-canada-747-305-93', KEY];
   const keys = MARKS.map((k) => k.key);
-  assert.equal(keys.indexOf(KEY), keys.indexOf('air-canada-dc9-93') + 1, 'after the 1993 DC-9');
+  assert.equal(keys.indexOf(KEY), keys.indexOf('air-canada-a320-87') + 1, 'after the 1987 A320 (straight after the 1993 DC-9 until 2026-12-26)');
+  assert.equal(keys.indexOf('air-canada-a320-87'), keys.indexOf('air-canada-dc9-93') + 1, 'which comes straight after the 1993 DC-9');
   assert.equal(keys.indexOf(KEY) + 1, keys.indexOf('air-canada-727-80'), 'and before the 727 (the 1965 DC-8 until 2026-11-15)');
   assert.deepEqual(keys.slice(-2), ['air-canada-l1011-93', 'air-canada-727-87'], 'the 1993 TriStar last but one, the 1987 727 last (tests/heritage-727-87-card.test.js)');
   const dist = (pool, a, b) => { const gap = Math.abs(pool.indexOf(a) - pool.indexOf(b)); return Math.min(gap, pool.length - gap); };
