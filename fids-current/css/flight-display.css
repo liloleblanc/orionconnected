@@ -2177,6 +2177,26 @@ body[data-fids-airline-style="emblem"] #fidsTable colgroup col.col-airline {
   #fidsTable colgroup col.col-time,
   #fidsTable colgroup col.col-time-rev  { width: max(clamp(124px, 10vw, 178px), calc(clamp(20px, 1.7vw, 28px) * var(--fids-tier-k, 1) * 5.36)) !important; }
 }
+/* v24298 - THE TIME COLUMNS IN THE BOARD FACE. Orion Nord sets its figures
+   tabular, with a full width 1, so 10:25 AM +1 needs 5.9 times the row type
+   (185px at 28px, beside 174.5px in Bricolage Grotesque); AC Heritage 1965,
+   wider still, needs 6.8 (206px), and its flight numbers a wider flight
+   column. Under that face only (data-fids-face on html, set by _fidsMarkFace
+   in fids-core.js) and never on an upright board, whose columns are its own;
+   5.36 stays for every other face. AC Heritage also turns on ss01 in the
+   rows, which gives its braces back (its plain ones draw the roundel and the
+   leaf), beside the features this table always sets. */
+@media (min-width: 1600px) {
+  html[data-fids-face="orion-nord"]:not(.fids-portrait) #fidsTable colgroup col.col-time,
+  html[data-fids-face="orion-nord"]:not(.fids-portrait) #fidsTable colgroup col.col-time-rev  { width: max(clamp(124px, 10vw, 178px), calc(clamp(20px, 1.7vw, 28px) * var(--fids-tier-k, 1) * 5.9)) !important; }
+  html[data-fids-face="ac-heritage"]:not(.fids-portrait) #fidsTable colgroup col.col-time,
+  html[data-fids-face="ac-heritage"]:not(.fids-portrait) #fidsTable colgroup col.col-time-rev { width: max(clamp(124px, 10vw, 178px), calc(clamp(20px, 1.7vw, 28px) * var(--fids-tier-k, 1) * 6.8)) !important; }
+}
+html[data-fids-face="ac-heritage"]:not(.fids-portrait) #fidsTable colgroup col.col-flight { width: clamp(152px, 7.7vw, 165px) !important; }
+html[data-fids-face="ac-heritage"] #fidsTable {
+  font-feature-settings: "kern" 1, "liga" 1, "calt" 1, "ccmp" 1, "mark" 1, "mkmk" 1, "ss01" 1;
+  -webkit-font-feature-settings: "kern" 1, "liga" 1, "calt" 1, "ccmp" 1, "mark" 1, "mkmk" 1, "ss01" 1;
+}
 /* v23986 — THE DESTINATION TAKES WHAT IS LEFT, AS THE BLOCKS ABOVE MEANT.
    It never did. The header cell carries .col-dest too, fids.css gives
    .col-dest a width of 20%, and a fixed-layout table sizes a column whose

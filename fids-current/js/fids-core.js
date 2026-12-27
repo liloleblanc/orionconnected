@@ -3801,6 +3801,15 @@ function _fidsSignChipAway() {
 // a single measurement, and a MutationObserver catches the renders that do not
 // route through render() at all (the gate ad deck swaps its own markup).
 var _fidsPairT = null;
+// v24298 - one gate rail fit shortly after a face has loaded (the Orion Nord
+// weights asked for early, or a private face that lands late)
+function _fidsGateFontRefit() {
+  clearTimeout(window._gateFontRefitT);
+  window._gateFontRefitT = setTimeout(function () {
+    var v = document.getElementById('gateView');
+    if (v && v.isConnected && typeof gateAutofit === 'function') gateAutofit(v);
+  }, 150);
+}
 function _fidsSchedulePairPass() {
   if (_fidsPairT) return;
   // v23962 — names first (fidsFitAll, below), then the pairs: a name that
@@ -5854,6 +5863,9 @@ try {
     // re-key the fits so the next pass measures with the real face.
     if (document.fonts && document.fonts.addEventListener) {
       document.fonts.addEventListener('loadingdone', function () { _fxFontsEpoch++; try { _fidsSchedulePairPass(); } catch (e) {} });
+      // v24298 - the gate rail measures again when a face arrives late
+      // (gateAutofit runs on fonts.ready only, once per rebuild)
+      document.fonts.addEventListener('loadingdone', function () { try { _fidsGateFontRefit(); } catch (e) {} });
     }
     if (document.fonts && document.fonts.ready) {
       document.fonts.ready.then(function () { _fxFontsEpoch++; try { _fidsSchedulePairPass(); } catch (e) {} });

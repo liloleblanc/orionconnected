@@ -27362,6 +27362,32 @@ html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_
    call is made */
 html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .g8-sign.g8-sign-two .g8-sign-status { line-height: calc(min(3.4vh, 6cqw, 6vw) * 1.08) !important; }
 
+/* ══ v24298 — ORION NORD: DISPLAY FOR GATE NUMBERS AND BOARD TITLES ══════════
+   The rule of the face itself: Display for gate numbers and headings, Text
+   for the rows. Only under the Orion Nord face (data-fids-face on html, set
+   by _fidsMarkFace in fids-core.js). The family only: the sizes stay with
+   the fitters. The belt numerals keep their own system face (the carousel
+   number rule above) and the gate list strip its Cabinet Grotesk. */
+html[data-fids-face="orion-nord"] body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) :is(.g8-r1-gate, .fids-board-label) {
+  font-family: 'Orion Nord Display', 'Orion Nord Text', var(--fids-script-fonts, 'Noto Sans JP', 'Noto Sans SC', 'Noto Sans Arabic'), sans-serif !important;
+}
+
+/* ══ v24298 — AC HERITAGE 1965 AS THE FACE OF THE WHOLE BOARD ═════════════════
+   A face drawn for this project, one bold weight, served from private
+   storage on our own site only (elsewhere every stack falls back to Orion
+   Nord). Its plain braces draw the roundel and the maple leaf, so the board
+   turns on ss01, which gives the braces back to any text that holds one;
+   the roundel of the flight line below is drawn with ss01 off. The gate
+   date stays in Orion Nord: its two long lines are a sentence, and the
+   wide letters took it to the floor of its fitter. The two board columns it
+   needs are in flight-display.css. */
+html[data-fids-face="ac-heritage"] body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) {
+  font-feature-settings: "ss01" 1;
+}
+html[data-fids-face="ac-heritage"] body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) :is(.octb-date, .octb-date *) {
+  font-family: 'Orion Nord Text', var(--fids-script-fonts, 'Noto Sans JP', 'Noto Sans SC', 'Noto Sans Arabic'), sans-serif !important;
+}
+
 /* ══ v24298 — THE TITLE LINE OF AN AIR CANADA ARCHIVE CARD, IN THE 1965 FACE ══
    .hcard-ac-host is set on the slot by _renderHeritageCard for a card of
    Air Canada. The kicker (From the archive, in the two languages of the
