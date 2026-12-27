@@ -94,11 +94,11 @@
 /* ── THE BOARD'S ICONS — our own files, not Air Canada's ─────────────────
    v24039. The gate info rows, the BIDS suitcase, the board-title plane, the
    boarding-lane arrows and the hotel ads' two marks were glyphs of Air
-   Canada's own icon font (icomoon). They are now our own SVGs in
-   logos/icons/: the planes, suitcase and boarding pass from a Vecteezy pack
-   and the lane arrow from another (Vecteezy Pro licence); the bell,
-   stopwatch, passengers, ringed plane, plane and house from Google's
-   Material Symbols (Apache 2.0, LICENSE-Apache-2.0.txt beside them).
+   Canada's own icon font (icomoon). v24298 - they are now the symbols of
+   Orion Nord Icons 1.5, drawn for this project, one file each in
+   logos/icons/, cropped square to its ink. The Vecteezy and Material files
+   they replace are gone; LICENSE-Apache-2.0.txt stays for the Material
+   drawings that are inlined elsewhere.
 
    Each is drawn as a MASK on the ::before box, so it takes `color` exactly
    as the font glyph did: white on the badges, an airline's ink where a rule

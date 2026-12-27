@@ -24187,7 +24187,7 @@ function uxgGateHtml(ctx) {
   //   fam     the family (an airline's own family or courtesy call);
   //   all     a group of passengers (the switch to everyone): Material
   //           Symbols 'groups', Apache License 2.0, the same drawing as
-  //           logos/icons/passengers.svg, credited on the credits page; its
+  //           logos/icons/passengers.svg was before v24298, credited on the credits page; its
   //           box cropped to the drawing (the symbol’s own 960-unit square
   //           left it half its height), so it is drawn wide and big;
   //   prio    a passenger and a star (a priority call with no number);

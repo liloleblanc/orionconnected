@@ -5,11 +5,13 @@
 //
 // The gate info rows, the BIDS suitcase, the board-title plane, the boarding
 // lane arrows and the hotel ads' two marks were glyphs of Air Canada's own
-// icon font (icomoon). They are now SVG files in logos/icons/:
-//   · takeoff, landing, suitcase, boarding pass — a Vecteezy pack (Pro
-//     licence); the lane arrow — the Vecteezy airport-signs pack;
-//   · bell, stopwatch, passengers, ringed plane, plane, house — Google's
-//     Material Symbols (Apache 2.0, its text shipped beside them).
+// icon font (icomoon). They are now SVG files in logos/icons/.
+// v24298 — every one of the eleven is a symbol of Orion Nord Icons 1.5,
+// drawn for this project (no third-party licence): departures, arrivals,
+// baggage, boarding-pass, arrow-up-right, alarm, clock, passenger,
+// plane-circle, plane and home, each under the file name it replaced. The
+// Apache text stays beside them for the Material drawings still inlined
+// elsewhere (the lane pictograms, the Algonquin and hotel list cards).
 // Each is drawn as a mask on the ::before box, so it takes `color` exactly as
 // the glyph did. Porter's own illustrations still replace three of them on a
 // Porter gate, and nothing is drawn over them.
@@ -76,17 +78,30 @@ test('the title badge, the lane arrows and the hotel ads use our files too', () 
   assert.match(ads, /\.axr-loc-line \+ \.axr-loc-line \.axr-loc-pin::before\{[^}]*mask-image:url\('\.\.\/logos\/icons\/home\.svg'\)/);
 });
 
-test('every icon file says where it came from, and the Apache text ships beside the Material ones', () => {
-  const files = fs.readdirSync(ICONS).filter((f) => f.endsWith('.svg'));
-  assert.equal(files.length, 11);
-  let material = 0;
+// v24298 — the kit symbol each file now draws
+const KIT = {
+  'takeoff.svg': 'departures', 'landing.svg': 'arrivals', 'suitcase.svg': 'baggage',
+  'boarding-pass.svg': 'boarding-pass', 'arrow-diagonal.svg': 'arrow-up-right', 'bell.svg': 'alarm',
+  'timer.svg': 'clock', 'passengers.svg': 'passenger', 'plane-ring.svg': 'plane-circle',
+  'plane.svg': 'plane', 'home.svg': 'home',
+};
+
+test('every icon file says where it came from: a symbol of Orion Nord Icons 1.5', () => {
+  const files = fs.readdirSync(ICONS).filter((f) => f.endsWith('.svg')).sort();
+  assert.deepEqual(files, Object.keys(KIT).sort());
   for (const f of files) {
     const svg = fs.readFileSync(path.join(ICONS, f), 'utf8');
-    assert.match(svg, /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" viewBox="[-\d. ]+"><!-- (Material Symbols \(Google\), Apache License 2\.0|Vecteezy \d+, used under the Vecteezy Pro licence)/, f);
-    assert.doesNotMatch(svg, /<image|<text|font-family/, f + ' is plain shapes');
-    if (/Material Symbols/.test(svg)) material++;
+    const m = /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" viewBox="([-\d. ]+)"><!-- Orion Nord Icons 1\.5 \(([a-z-]+)\), drawn for this project --><path d="[^"]+"\/><\/svg>$/.exec(svg);
+    assert.ok(m, f);
+    assert.equal(m[2], KIT[f], f + ' draws ' + KIT[f]);
+    // cropped square to its ink: one font-size, one visible size
+    const vb = m[1].split(' ').map(Number);
+    assert.equal(vb.length, 4);
+    assert.equal(vb[2], vb[3], f + ' is square');
+    assert.doesNotMatch(svg, /<image|<text|font-family|fill=/, f + ' is plain shapes, its colour from the mask');
+    assert.doesNotMatch(svg, /Material Symbols|Vecteezy/, f + ' is no longer the file it replaced');
   }
-  assert.equal(material, 6);
+  // the Apache text stays for the Material drawings still inlined elsewhere
   assert.match(fs.readFileSync(path.join(ICONS, 'LICENSE-Apache-2.0.txt'), 'utf8'), /Apache License\s+Version 2\.0, January 2004/);
 });
 
