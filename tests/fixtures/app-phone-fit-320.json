@@ -1,5 +1,5 @@
 {
- "_about": "Measured in headless Chrome at 320 x 700 on 2026-12-19, on the card of v24267: app.html at Moncton (Possibility) and Montreal-Trudeau (Bricolage Grotesque), departures (gate) and arrivals (carousel), every board language. text = the tab word's width, room = the tab's width inside its padding; slotK = the word over a gate (font px, width) and the column of the card it stands in. tests/companion-app.test.js holds every one to fit.",
+ "_about": "Measured in headless Chrome at 320 x 700 on 2026-12-19, on the card of v24267: app.html at Moncton (Possibility) and Montreal-Trudeau (Bricolage Grotesque), departures (gate) and arrivals (carousel), every board language. text = the tab word's width, room = the tab's width inside its padding; slotK = the word over a gate (font px, width) and the column of the card it stands in. tests/companion-app.test.js holds every one to fit. v24298: Montreal-Trudeau draws the board face, Orion Nord Text; its Latin words were measured again in headless Chrome in the CSS above (tabs 14px 750, the word over a gate 12px 650), the same harness giving these Bricolage Grotesque numbers to 0.1 px; room and column are the layout's, and Japanese, Chinese and Arabic are drawn by the same fallback face as before.",
  "runs": {
   "YQM-dep": {
    "w": 320,
@@ -339,113 +339,113 @@
   },
   "YUL-dep": {
    "w": 320,
-   "font": "Bricolage Grotesque",
+   "font": "Orion Nord Text",
    "langs": {
     "en": {
      "dep": {
-      "text": 78.2,
+      "text": 78.3,
       "room": 90,
       "over": false
      },
      "arr": {
-      "text": 53.8,
+      "text": 56.8,
       "room": 90,
       "over": false
      },
      "slotK": {
       "px": 12,
       "word": "Gate",
-      "w": 27.3,
+      "w": 27.1,
       "box": 84
      }
     },
     "fr": {
      "dep": {
-      "text": 55,
+      "text": 55.1,
       "room": 90,
       "over": false
      },
      "arr": {
-      "text": 58.2,
+      "text": 60.4,
       "room": 90,
       "over": false
      },
      "slotK": {
       "px": 12,
       "word": "Porte",
-      "w": 32.1,
+      "w": 31.3,
       "box": 84
      }
     },
     "es": {
      "dep": {
-      "text": 50.2,
+      "text": 51.3,
       "room": 90,
       "over": false
      },
      "arr": {
-      "text": 60.8,
+      "text": 63.1,
       "room": 90,
       "over": false
      },
      "slotK": {
       "px": 12,
       "word": "Puerta",
-      "w": 39.2,
+      "w": 38.6,
       "box": 84
      }
     },
     "de": {
      "dep": {
-      "text": 53.7,
+      "text": 56.3,
       "room": 90,
       "over": false
      },
      "arr": {
-      "text": 64.4,
+      "text": 64.9,
       "room": 90,
       "over": false
      },
      "slotK": {
       "px": 12,
       "word": "Gate",
-      "w": 27.3,
+      "w": 27.1,
       "box": 84
      }
     },
     "it": {
      "dep": {
-      "text": 61.9,
+      "text": 62.3,
       "room": 90,
       "over": false
      },
      "arr": {
-      "text": 38.1,
+      "text": 40,
       "room": 90,
       "over": false
      },
      "slotK": {
       "px": 12,
       "word": "Gate",
-      "w": 27.3,
+      "w": 27.1,
       "box": 84
      }
     },
     "pt": {
      "dep": {
-      "text": 58.1,
+      "text": 58.2,
       "room": 90,
       "over": false
      },
      "arr": {
-      "text": 68.3,
+      "text": 69.7,
       "room": 90,
       "over": false
      },
      "slotK": {
       "px": 12,
       "word": "Portão",
-      "w": 39.4,
+      "w": 38.6,
       "box": 84
      }
     },
@@ -507,113 +507,113 @@
   },
   "YUL-arr": {
    "w": 320,
-   "font": "Bricolage Grotesque",
+   "font": "Orion Nord Text",
    "langs": {
     "en": {
      "dep": {
-      "text": 78.2,
+      "text": 78.3,
       "room": 90,
       "over": false
      },
      "arr": {
-      "text": 53.8,
+      "text": 56.8,
       "room": 90,
       "over": false
      },
      "slotK": {
       "px": 12,
       "word": "Carousel",
-      "w": 51.8,
+      "w": 52.5,
       "box": 84
      }
     },
     "fr": {
      "dep": {
-      "text": 55,
+      "text": 55.1,
       "room": 90,
       "over": false
      },
      "arr": {
-      "text": 58.2,
+      "text": 60.4,
       "room": 90,
       "over": false
      },
      "slotK": {
       "px": 12,
       "word": "Carrousel",
-      "w": 56.9,
+      "w": 57.5,
       "box": 84
      }
     },
     "es": {
      "dep": {
-      "text": 50.2,
+      "text": 51.3,
       "room": 90,
       "over": false
      },
      "arr": {
-      "text": 60.8,
+      "text": 63.1,
       "room": 90,
       "over": false
      },
      "slotK": {
       "px": 12,
       "word": "Carrusel",
-      "w": 49.7,
+      "w": 50.5,
       "box": 84
      }
     },
     "de": {
      "dep": {
-      "text": 53.7,
+      "text": 56.3,
       "room": 90,
       "over": false
      },
      "arr": {
-      "text": 64.4,
+      "text": 64.9,
       "room": 90,
       "over": false
      },
      "slotK": {
       "px": 12,
       "word": "Band",
-      "w": 30.3,
+      "w": 29.6,
       "box": 84
      }
     },
     "it": {
      "dep": {
-      "text": 61.9,
+      "text": 62.3,
       "room": 90,
       "over": false
      },
      "arr": {
-      "text": 38.1,
+      "text": 40,
       "room": 90,
       "over": false
      },
      "slotK": {
       "px": 12,
       "word": "Nastro",
-      "w": 39.9,
+      "w": 39,
       "box": 84
      }
     },
     "pt": {
      "dep": {
-      "text": 58.1,
+      "text": 58.2,
       "room": 90,
       "over": false
      },
      "arr": {
-      "text": 68.3,
+      "text": 69.7,
       "room": 90,
       "over": false
      },
      "slotK": {
       "px": 12,
       "word": "Esteira",
-      "w": 40.9,
+      "w": 40.3,
       "box": 84
      }
     },

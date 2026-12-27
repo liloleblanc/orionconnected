@@ -101,7 +101,7 @@
     paint: Object.freeze(['band', 'rows', 'words']),
     // the typefaces of the boards (studio-render.js CK_FONTS, the Letters page
     // of a board design, the server's BULK_FONT_KEYS)
-    font: Object.freeze(['possibility', 'ac-nord-display', 'ac-nord-text',
+    font: Object.freeze(['orion-nord', 'ac-heritage', 'possibility', 'ac-nord-display', 'ac-nord-text',
       'ac-nord-display-regular', 'ac-nord-display-medium', 'ac-nord-display-bold', 'ac-nord-display-heavy',
       'ac-nord-text-light', 'ac-nord-text-regular', 'ac-nord-text-italic', 'ac-nord-text-medium', 'ac-nord-text-bold', 'ac-nord-text-heavy',
       'bricolage', 'bricolage-semicond', 'bricolage-cond',

@@ -2696,10 +2696,16 @@ function getAirlineBgSlides(airlineCode) {
 // v24038 — the families the site serves (font.css). A name a device still
 // remembers from an older picker (Geist, Inter, Airport…) is no longer
 // served, so changeFont draws the board default instead of the system face.
-var FIDS_SERVED_FONT = /^(Bricolage Grotesque( SemiCond| Cond)?|Cabinet Grotesk( Light| Medium| Bold| Extrabold| Black)?|Possibility|AC Nord (Display|Text)( Light| Regular| Italic| Medium| Bold| Heavy)?)$/;
+// v24298 - THE BOARD DEFAULT, BY ITS KEY. The key of the face every screen
+// draws when its airport names none (FIDS_FONT_STACKS below). css/shared.css
+// names the same face first in --font-primary for the moment before this
+// script runs, and a few stylesheets name it beside that;
+// tests/fonts-orion-nord.test.js holds every one of them to this key.
+var FIDS_DEFAULT_FONT_KEY = 'orion-nord';
+var FIDS_SERVED_FONT = /^(Orion Nord (Text|Display)|AC Heritage 1965 Mixed|Bricolage Grotesque( SemiCond| Cond)?|Cabinet Grotesk( Light| Medium| Bold| Extrabold| Black)?|Possibility|AC Nord (Display|Text)( Light| Regular| Italic| Medium| Bold| Heavy)?)$/;
 
 function changeFont(f) {
-  if (!FIDS_SERVED_FONT.test(String(f || ''))) f = FIDS_FONT_STACKS.bricolage.split("'")[1];
+  if (!FIDS_SERVED_FONT.test(String(f || ''))) f = FIDS_FONT_STACKS[FIDS_DEFAULT_FONT_KEY].split("'")[1];
   // v23970 — with the Japanese, Chinese and Arabic web fonts before the generic.
   const fam = BoardStrings.withScripts("'" + f + "', sans-serif");
   document.body.style.fontFamily = fam;
@@ -2740,11 +2746,60 @@ function changeFont(f) {
   // Without the :not() guards this universal !important nuked those fonts
   //
   s.textContent = `*:where(:not(.axr):not(.axr *):not(.ac-ico)), *:where(:not(.axr):not(.axr *):not(.ac-ico))::before, *:where(:not(.axr):not(.axr *):not(.ac-ico))::after { font-family: ${fam} !important; }`;
+  if (typeof _fidsMarkFace === 'function') _fidsMarkFace(fam);
+}
+
+// v24298 - THE FACE ON THE PAGE (data-fids-face on html). The three writers
+// of the font (changeFont, the ?font= preview of restoreFontChoice and the
+// airport pass) call this with the stack they put on every element. Its
+// first family names the face: orion-nord, ac-heritage or other. The
+// stylesheets put the Display cut of Orion Nord on gate numbers and titles
+// under orion-nord, and widen two board columns and turn on the real braces
+// under ac-heritage. For Orion Nord the five weights the boards draw are
+// asked for at once, so the fitters measure the real face early (a late
+// face refits the gate rail on loadingdone). For AC Heritage the attribute
+// data-fids-ach is set to ready only once the private file has really
+// loaded; the Welcome card draws the flight line of the 1965 face only then.
+var FIDS_ORION_WEIGHTS = ['500 1em \x27Orion Nord Text\x27', '700 1em \x27Orion Nord Text\x27', '800 1em \x27Orion Nord Text\x27', '700 1em \x27Orion Nord Display\x27', '800 1em \x27Orion Nord Display\x27'];
+function _fidsMarkFace(stack) {
+  try {
+    var first = String(stack || '').split(String.fromCharCode(39))[1] || '';
+    var face = /^Orion Nord /.test(first) ? 'orion-nord' : (first === 'AC Heritage 1965 Mixed' ? 'ac-heritage' : 'other');
+    var root = typeof document !== 'undefined' ? document.documentElement : null;
+    if (!root || typeof root.setAttribute !== 'function') return face;
+    root.setAttribute('data-fids-face', face);
+    if (face !== 'ac-heritage') root.removeAttribute('data-fids-ach');
+    var fonts = document.fonts;
+    if (!fonts || typeof fonts.load !== 'function') return face;
+    if (face === 'orion-nord') {
+      for (var i = 0; i < FIDS_ORION_WEIGHTS.length; i++) {
+        try { Promise.resolve(fonts.load(FIDS_ORION_WEIGHTS[i])).catch(function () {}); } catch (eL) {}
+      }
+    } else if (face === 'ac-heritage' && root.getAttribute('data-fids-ach') !== 'ready') {
+      Promise.resolve(fonts.load('700 1em \x27AC Heritage 1965 Mixed\x27', 'A')).then(function () {
+        var ok = false;
+        try {
+          fonts.forEach(function (ff) {
+            if (String(ff.family).replace(/\x22|\x27/g, '') === 'AC Heritage 1965 Mixed' && ff.status === 'loaded') ok = true;
+          });
+        } catch (eF) {}
+        if (ok && root.getAttribute('data-fids-face') === 'ac-heritage') root.setAttribute('data-fids-ach', 'ready');
+      }, function () {});
+    }
+    return face;
+  } catch (e) { return 'other'; }
 }
 
 // Font stacks by key: the keys of the approved fonts (the settings page, Look,
 // Font), and the system face for a ?font= preview.
 var FIDS_FONT_STACKS = {
+  // v24298 - Orion Nord (SIL OFL 1.1), the board default (FIDS_DEFAULT_FONT_KEY).
+  // Text on everything; the Display cut on gate numbers and titles comes from
+  // display-overrides.css under html data-fids-face orion-nord.
+  'orion-nord':  "'Orion Nord Text', -apple-system, BlinkMacSystemFont, sans-serif",
+  // v24298 - AC Heritage 1965 Mixed, private (served on our own hosts only):
+  // where it is a 404 the board is drawn in Orion Nord.
+  'ac-heritage': "'AC Heritage 1965 Mixed', 'Orion Nord Text', -apple-system, BlinkMacSystemFont, sans-serif",
   // v23880 — Cabinet Grotesk (Indian Type Foundry, Fontshare). The variable
   // face carries 100-900 in one file; the named weights below pin a single
   // weight for a pick that should not drift with whatever the element asks
@@ -2772,6 +2827,8 @@ var FIDS_FONT_STACKS = {
 // is here. The system face of FIDS_FONT_STACKS is not an approved font: it is
 // kept for ?font= previews only.
 var FIDS_APPROVED_FONT_STACKS = {
+  'orion-nord':  "'Orion Nord Text', -apple-system, BlinkMacSystemFont, sans-serif",
+  'ac-heritage': "'AC Heritage 1965 Mixed', 'Orion Nord Text', -apple-system, BlinkMacSystemFont, sans-serif",
   'cabinet': "'Cabinet Grotesk', -apple-system, BlinkMacSystemFont, sans-serif",
   'cabinet-light': "'Cabinet Grotesk Light', -apple-system, BlinkMacSystemFont, sans-serif",
   'cabinet-medium': "'Cabinet Grotesk Medium', -apple-system, BlinkMacSystemFont, sans-serif",
@@ -2796,7 +2853,7 @@ var FIDS_APPROVED_FONT_STACKS = {
   'ac-nord-text-heavy':      "'AC Nord Text Heavy', 'AC Nord Text', sans-serif"
 };
 // The font at page load, before the airport record is read: a ?font= preview,
-// else the default of the page, else Bricolage Grotesque. The font of the
+// else the default of the page, else the board default (FIDS_DEFAULT_FONT_KEY). The font of the
 // airport lands with its record (applyAirportConfigToBoard).
 // v24260 — no font of one browser. A pick of Customize (fids_customize_IATA)
 // and one of the old font list (fids_font_choice, which changeFont also wrote
@@ -2820,6 +2877,7 @@ function restoreFontChoice(defaultFont) {
       if (!s) { s = document.createElement('style'); s.id = 'fids-font-override'; document.head.appendChild(s); }
       // .axr exempt — Accor brand ads keep brand typography (see changeFont).
       s.textContent = '*:where(:not(.axr):not(.axr *):not(.ac-ico)), *:where(:not(.axr):not(.axr *):not(.ac-ico))::before, *:where(:not(.axr):not(.axr *):not(.ac-ico))::after { font-family: ' + _stack + " !important; }";
+      if (typeof _fidsMarkFace === 'function') _fidsMarkFace(_stack);
       return;
     }
   } catch (e) {}
@@ -3743,6 +3801,15 @@ function _fidsSignChipAway() {
 // a single measurement, and a MutationObserver catches the renders that do not
 // route through render() at all (the gate ad deck swaps its own markup).
 var _fidsPairT = null;
+// v24298 - one gate rail fit shortly after a face has loaded (the Orion Nord
+// weights asked for early, or a private face that lands late)
+function _fidsGateFontRefit() {
+  clearTimeout(window._gateFontRefitT);
+  window._gateFontRefitT = setTimeout(function () {
+    var v = document.getElementById('gateView');
+    if (v && v.isConnected && typeof gateAutofit === 'function') gateAutofit(v);
+  }, 150);
+}
 function _fidsSchedulePairPass() {
   if (_fidsPairT) return;
   // v23962 — names first (fidsFitAll, below), then the pairs: a name that
@@ -5391,7 +5458,11 @@ function _fidsDestColumn() {
       + '|' + (bd.getAttribute('data-fids-logo-size') || '') + '|' + (bd.getAttribute('data-fids-airline-name') || '') : '')
       // v24289 - and the pieces a Studio design leaves out (board-design.js lookPaint):
       // a column switched off at the same window size is stretched for anew
-      + '|' + (de.getAttribute('data-oc-design-hide') || '');
+      + '|' + (de.getAttribute('data-oc-design-hide') || '')
+      // v24298 - and the face: the time and flight columns of Orion Nord and
+      // AC Heritage are their own widths, and a face changed on a running
+      // board (settings, the airport record) kept the old stretch till reload
+      + '|' + (de.getAttribute('data-fids-face') || '');
     if (cols[0].__destColKey === key) return;
     cols[0].__destColKey = key;
     // v23998 — and the flight number keeps its stretched width too: at the
@@ -5796,6 +5867,9 @@ try {
     // re-key the fits so the next pass measures with the real face.
     if (document.fonts && document.fonts.addEventListener) {
       document.fonts.addEventListener('loadingdone', function () { _fxFontsEpoch++; try { _fidsSchedulePairPass(); } catch (e) {} });
+      // v24298 - the gate rail measures again when a face arrives late
+      // (gateAutofit runs on fonts.ready only, once per rebuild)
+      document.fonts.addEventListener('loadingdone', function () { try { _fidsGateFontRefit(); } catch (e) {} });
     }
     if (document.fonts && document.fonts.ready) {
       document.fonts.ready.then(function () { _fxFontsEpoch++; try { _fidsSchedulePairPass(); } catch (e) {} });
@@ -14888,7 +14962,7 @@ function renderMobileBaggageHtml(ctx) {
       ? '<div class="ffn-inview ffn-inview--phone" role="status" style="text-align:center;padding:48px 20px;color:' + T.ink + ';font-size:15px;">' + _fidsFeedDownInView(iata, 'arr') + '</div>'
       : '<div style="text-align:center;padding:48px 20px;color:' + T.muted + ';font-size:14px;letter-spacing:2px;">' + TL('noAssigned') + '</div>');
 
-  return '<div class="gids-m2"' + _screenLangAttrs() + ' style="width:100%;background:' + T.pageBg + ';color:' + T.ink + ';box-sizing:border-box;font-family:' + BoardStrings.withScripts('\'Bricolage Grotesque\',system-ui,sans-serif') + ';padding-bottom:110px;">'
+  return '<div class="gids-m2"' + _screenLangAttrs() + ' style="width:100%;background:' + T.pageBg + ';color:' + T.ink + ';box-sizing:border-box;font-family:' + BoardStrings.withScripts('\'Orion Nord Text\',system-ui,sans-serif') + ';padding-bottom:110px;">'
     // header: airport + belt
     + '<div style="background:' + T.header + ';padding:16px 18px 14px;border-bottom:1px solid ' + T.line + ';display:flex;justify-content:space-between;align-items:flex-start;gap:12px;">'
     +   '<div style="flex:1;min-width:0;">'
@@ -15290,7 +15364,7 @@ function renderMobileGateHtml(ctx) {
     }
   } catch (e) { _inbBlock = ''; }
 
-  return '<div class="gids-m2"' + _screenLangAttrs() + ' style="width:100%;background:' + T.pageBg + ';color:' + T.ink + ';box-sizing:border-box;font-family:' + BoardStrings.withScripts('\'Bricolage Grotesque\',system-ui,sans-serif') + ';padding-bottom:110px;">'
+  return '<div class="gids-m2"' + _screenLangAttrs() + ' style="width:100%;background:' + T.pageBg + ';color:' + T.ink + ';box-sizing:border-box;font-family:' + BoardStrings.withScripts('\'Orion Nord Text\',system-ui,sans-serif') + ';padding-bottom:110px;">'
 
     // ── HEADER: compact, clears the gear icon, no dead space ──
     + '<div style="background:' + T.header + ';padding:54px 20px 18px;border-bottom:1px solid ' + T.line + ';">'
@@ -24129,7 +24203,7 @@ function uxgGateHtml(ctx) {
   //   fam     the family (an airline's own family or courtesy call);
   //   all     a group of passengers (the switch to everyone): Material
   //           Symbols 'groups', Apache License 2.0, the same drawing as
-  //           logos/icons/passengers.svg, credited on the credits page; its
+  //           logos/icons/passengers.svg was before v24298, credited on the credits page; its
   //           box cropped to the drawing (the symbol’s own 960-unit square
   //           left it half its height), so it is drawn wide and big;
   //   prio    a passenger and a star (a priority call with no number);
@@ -27678,16 +27752,50 @@ function gateAutofit(root) {
           var _CAP = 0.7;
           var _frac = (_logoEl && typeof _opbyLetterH === 'function') ? _opbyLetterH(_logoEl.getAttribute('src')) : 1;
           var _opLblEl = _capEl.querySelector('.v2-rc-acb-opby .v2-rc-opby-lline');
+          // v24298 - THE CAPITALS OF THE FACE IN USE. 0.7 was Bricolage
+          // (capitals 0.66 of its size) and some 6 percent over them, and
+          // that margin is what kept the painted letters of a mark clear of
+          // rule 1 (Linux draws the capitals beside it up to a pixel taller
+          // than the Mac). Orion Nord capitals are 0.70 of its size, so with
+          // 0.7 a portrait gate (1080x1920, every language, Air Canada
+          // Express, PAL and Rouge) drew 10px letters beside 11px capitals.
+          // The capitals of the face in use are measured once: the mark is
+          // asked for them and the same 6 percent (_CAP), and where the row
+          // has no room for that it may come down as far as the capitals
+          // themselves (_CAPfloor) before it is reported under rule 1. Only
+          // under the faces of v24298 (data-fids-face orion-nord or
+          // ac-heritage): an airport on Possibility or AC Nord keeps its
+          // marks as they were.
+          var _CAPfloor = _CAP;
+          try {
+            var _cfFace = document.documentElement.getAttribute('data-fids-face');
+            if (_cfFace !== 'orion-nord' && _cfFace !== 'ac-heritage') throw 0;
+            var _cfEl = _opLblEl || el, _cfS = window.getComputedStyle(_cfEl);
+            var _cfC = document.createElement('canvas').getContext('2d');
+            _cfC.font = _cfS.fontStyle + ' ' + _cfS.fontWeight + ' 100px ' + _cfS.fontFamily;
+            var _cfR = _cfC.measureText('H').actualBoundingBoxAscent / 100;
+            if (_cfR > 0.5 && _cfR < 0.9) {
+              _CAPfloor = Math.max(_CAP, Math.round(_cfR * 1000) / 1000);
+              _CAP = Math.max(_CAP, Math.round(_cfR * 1.06 * 1000) / 1000);
+            }
+          } catch (eCap) {}
           var _opLbl = function () { return _opLblEl ? (parseFloat(window.getComputedStyle(_opLblEl).fontSize) || 0) : 0; };
           var _hold = 0;
           // the height the mark's box is set to for type of `px` beside it
           var _mk = function (px) {
             var ref = Math.max(px, _opLbl()), need = Math.max(ref, _hold);
-            if (_logoEl && _frac < 1) {
+            // v24298 - a mark not in OPBY_MARK_LETTER_H is lettered over 0.7
+            // of its file (Rouge 0.72, Jazz, Porter): the box rule held its
+            // letters at rule 1 while that was 0.7. Asked for more than 0.7
+            // (_CAP, the faces of v24298) it counts as 0.7, so its letters
+            // stand at what is asked (Rouge drew 10.1px letters beside 11px
+            // capitals at 1080x1920).
+            var _fr = (_frac >= 1 && _CAP > 0.7) ? 0.7 : _frac;
+            if (_logoEl && _fr < 1) {
               var cs = window.getComputedStyle(_logoEl);
               var padV = (cs.boxSizing === 'content-box') ? 0
                 : (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0) + (parseFloat(cs.borderTopWidth) || 0) + (parseFloat(cs.borderBottomWidth) || 0);
-              need = Math.max(need, padV + _CAP * ref / _frac);
+              need = Math.max(need, padV + _CAP * ref / _fr);
             }
             return need;
           };
@@ -28023,7 +28131,14 @@ function gateAutofit(root) {
                 if (_cjk.length && !_fits()) _grow();
               }
               if (!_fits() && _logoEl) {
-                var _r1 = _mk(_fs), _min = Math.max(8, _lblPx * 0.75);
+                // v24298 - the floor on the grid of _setLh (1/64 px), as the
+                // mark is: off the grid, _setLh rounds the floor up, the mark
+                // then stays above the floor and the walk never ends (a tall
+                // gate in German and Portuguese, Orion Nord, held the page)
+                var _r1 = _mk(_fs), _min = _up64(Math.max(8, _lblPx * 0.75));
+                // (the report is held against the capitals themselves; the
+                // 6 percent over them is asked for, not owed: see _CAPfloor)
+                if (_CAPfloor < _CAP) { var _capWas = _CAP; _CAP = _CAPfloor; _r1 = _mk(_fs); _CAP = _capWas; }
                 while (_lh > _min && !_fits()) _setLh(Math.max(_min, _lh - 0.5));
                 if (_lh < _r1 - 0.01 && _capEl.setAttribute) {
                   _capEl.setAttribute('data-acb-r1', 'short');
@@ -41002,7 +41117,11 @@ function _cityWordIsCode(whole, m) {
 }
 
 function normalizeDisplayCity(raw, iata) {
-  var s = String(raw || '').replace(/\s+/g, ' ').trim();
+  // v24298 - composed accents (NFC): a decomposed accent from a feed is set
+  // as one letter, which faces without combining marks need
+  var s = String(raw || '');
+  if (typeof s.normalize === 'function') s = s.normalize('NFC');
+  s = s.replace(/\s+/g, ' ').trim();
   if (!s || s === '—') return s;
   // This function runs on its OWN OUTPUT, and everything below — the strip,
   // the dedupe, the code-recovery when no iata was passed — was written for
@@ -43156,7 +43275,7 @@ try { if (typeof window !== 'undefined') { window._gateLbl = _gateLbl; window._G
 
 // On-screen BUILD TAG (bottom-left, faint) — ends the 'which build am I
 // looking at' guessing during preview reviews. Bump with the cache token.
-var FIDS_BUILD_TAG = 'v24297';
+var FIDS_BUILD_TAG = 'v24298';
 // v23333 — THE SECOND STREAM MOVES TO THE AIRPORT TOUR. The stream box loads
 // rotate.html?ap=MIA&stream=2 once and keeps that page for weeks; only the
 // boards inside it reload on a build-tag change (this line). Miami has had
@@ -52017,7 +52136,7 @@ function applyAirportConfigToBoard(iata) {
   } catch (e) {}
 
   // ── FONT (v218.6+) ──
-  // The font of the airport, else the built-in (Bricolage default from CSS).
+  // The font of the airport, else the built-in (the board default, FIDS_DEFAULT_FONT_KEY).
   // The font key maps to a CSS font stack we write to --font-primary, PLUS
   // a *, *::before, *::after { !important } override so the font also
   // applies to hardcoded inline styles and JS-generated content.
@@ -52031,7 +52150,7 @@ function applyAirportConfigToBoard(iata) {
   // the picker offers and the worker accepts). A stored font that is not one
   // of them (an uploaded custom:Name face that lived in one browser, a retired
   // key, the system face) is no font, and the board takes the fall-through
-  // below, the board default (Bricolage Grotesque). An empty value or null is
+  // below, the board default (FIDS_DEFAULT_FONT_KEY). An empty value or null is
   // Default, as before. A ?font= preview key outside the approved table (the
   // system face) is drawn from FIDS_FONT_STACKS as before.
   var _fontStack = null;
@@ -52060,6 +52179,7 @@ function applyAirportConfigToBoard(iata) {
     }
     // .axr exempt — Accor brand ads keep brand typography (see changeFont).
     _ovr.textContent = '*:where(:not(.axr):not(.axr *):not(.ac-ico)), *:where(:not(.axr):not(.axr *):not(.ac-ico))::before, *:where(:not(.axr):not(.axr *):not(.ac-ico))::after { font-family: ' + _stack + " !important; }";
+    if (typeof _fidsMarkFace === 'function') _fidsMarkFace(_stack);
   } else {
     // No font for the airport: the board default.
     // v23985 — AN AIRPORT FONT THAT WAS CLEARED LEAVES THE RUNNING BOARD. This
@@ -54951,9 +55071,9 @@ if (document.readyState === 'loading') {
 }
 
 window.addEventListener('DOMContentLoaded', () => {
-  // RocGrotesk is only the DEFAULT — a font the user picked (and which
-  // changeFont persisted) must never be stomped on reload.
-  try { restoreFontChoice('Bricolage Grotesque'); } catch (e) {} // i18n-ok: code
+  // v24298 - the board default, by its key (FIDS_DEFAULT_FONT_KEY): no face
+  // is named here, so the default is changed in one line.
+  try { restoreFontChoice(FIDS_FONT_STACKS[FIDS_DEFAULT_FONT_KEY].split(String.fromCharCode(39))[1]); } catch (e) {}
   // v24285 — the background of a gate is set on the line of its TV in the
   // Screens list, or by the design it plays; no menu control sets it.
   // If the airline scenes are the background of this TV, kick off rotation.
@@ -68140,7 +68260,13 @@ function renderGateAd(index) {
   // round again.
   // v24277 — in the place of the videos of a deck of nothing else it keeps one
   // key from slot to slot, so it stays up and is not faded into itself
-  var newKey = (_vidAt >= 0 && slot === _vidAt ? 'v' : slot) + '|' + langs.join(',') + '|' + (html ? (html.length + '|' + html.substring(0, 220)) : '');
+  // v24298 - and the flight line of the 1965 face (gwc-fl-mid), which
+  // stands after the first 220 characters: AC8823 to Toronto and AC8825 to
+  // Halifax are lines of one length, and the next flight at the gate kept
+  // the card of the last one
+  var _flAt = html ? html.indexOf('class="gwc-fl-mid"') : -1;
+  var newKey = (_vidAt >= 0 && slot === _vidAt ? 'v' : slot) + '|' + langs.join(',') + '|' + (html ? (html.length + '|' + html.substring(0, 220)) : '')
+    + (_flAt > 0 ? '|' + html.substr(_flAt, 1600) : '');
   // `&& el.firstChild` — the memo says "this slide is already painted", so
   // skipping is only safe while something is actually ON the panel. The
   // bigcraft takeover empties this element under its overlay; when the
@@ -68617,6 +68743,75 @@ function _welcomeCardLines(frFirst) {
   return out.slice(0, 2);
 }
 
+// v24298 - THE FLIGHT LINE OF THE 1965 FACE. Under the AC Heritage face,
+// once that face has loaded (html data-fids-ach ready, _fidsMarkFace), the
+// Welcome card of an Air Canada family gate (_heritageIsAirCanada) carries
+// the two-tone flight line: the roundel (drawn by the stylesheet, never in
+// the text), the airline, the store word for a flight and the number, then
+// the words of flightToCity around the city, one line per language of the
+// greeting. Airline, number and city are red, the store words ink. A
+// language whose flightToCity already holds its word for a flight is not
+// given it twice (Japanese, Arabic). No new words: colFlight and
+// flightToCity are store keys in all nine languages. Any other airline or
+// face: the Welcome card as before.
+function _welcomeFlightCity(f, ia, lang) {
+  var c = '';
+  try { if (ia && typeof airportCityNameSafe_v21877 === 'function') c = airportCityNameSafe_v21877(ia, lang); } catch (e) {}
+  if (!c) {
+    c = String(f.dest || '');
+    try { if (typeof normalizeDisplayCity === 'function') c = normalizeDisplayCity(c, ia); } catch (e2) {}
+  }
+  c = String(c || '').replace(/\s*(\|\s*[A-Za-z0-9]{2,4}|\(\s*[A-Za-z0-9]{2,4}\s*\))\s*$/, '');
+  if (typeof tc === 'function') c = tc(c);
+  if (typeof c.normalize === 'function') c = c.normalize('NFC');
+  return c.trim();
+}
+function _welcomeFlightLines(f, langs) {
+  if (!f || typeof _heritageIsAirCanada !== 'function' || !_heritageIsAirCanada(f)) return [];
+  var fl = String(f.flight || '').trim().toUpperCase();
+  var pre = (/^([A-Z]{2,3})\s*\d/.exec(fl) || [])[1] || '';
+  var num = fl.replace(/^([A-Z]{2,3}|[A-Z]\d|\d[A-Z])\s*/, '');
+  if (!/^\d/.test(num)) return [];
+  var al = String(f.airline || '').trim().toUpperCase();
+  var name = (typeof AIRLINE_NAME !== 'undefined' && (AIRLINE_NAME[pre] || AIRLINE_NAME[al])) || '';
+  var ia = String(f._locIata || '').toUpperCase();
+  if (!name) return [];
+  var out = [];
+  (langs || []).forEach(function (lang) {
+    var tpl = BoardStrings.bs('flightToCity', lang), word = BoardStrings.bs('colFlight', lang);
+    if (!tpl || tpl.indexOf('{FLIGHT}') < 0 || tpl.indexOf('{CITY}') < 0) return;
+    var city = _welcomeFlightCity(f, ia, lang);
+    if (!city) return;
+    var parts = [{ k: 'al', t: name }];
+    if (word && tpl.replace(/\{[A-Z]+\}/g, '').indexOf(word) < 0) parts.push({ k: 'fw', t: word });
+    tpl.split(/(\{FLIGHT\}|\{CITY\})/).forEach(function (p) {
+      if (!p) return;
+      parts.push(p === '{FLIGHT}' ? { k: 'r', t: num } : p === '{CITY}' ? { k: 'r', t: city } : { k: 'w', t: p });
+    });
+    out.push({ lang: lang, parts: parts });
+  });
+  return out;
+}
+function _welcomeFlightLinesNow(code, lines) {
+  try {
+    var root = document.documentElement;
+    if (!root || root.getAttribute('data-fids-ach') !== 'ready') return [];
+    if (String(window._gateCurrentAirline || '').toUpperCase() !== String(code || '').toUpperCase()) return [];
+    return _welcomeFlightLines(window._gateCurrentFlight, (lines || []).map(function (l) { return l && l.lang; }).filter(Boolean));
+  } catch (e) { return []; }
+}
+function _welcomeFlightLineHtml(ln) {
+  var esc = _welcomeCardEsc;
+  var rtl = !!(BoardStrings.META[ln.lang] && BoardStrings.META[ln.lang].dir === 'rtl');
+  var h = '';
+  ln.parts.forEach(function (p) {
+    if (p.k === 'w') { h += '<span class="gwc-fl-w">' + esc(p.t) + '</span>'; return; }
+    var one = '<span class="gwc-fl-' + p.k + '">' + esc(p.t) + '</span>';
+    h += (rtl ? '<bdi>' + one + '</bdi>' : one) + (p.k === 'r' ? '' : ' ');
+  });
+  return '<div class="gwc-fl-ln" lang="' + esc(ln.lang) + '"' + (rtl ? ' dir="rtl"' : '') + '>' + h + '</div>';
+}
+
 /** The Welcome slide's data for a carrier code. */
 function _welcomeCardData(code) {
   code = String(code || '').toUpperCase();
@@ -68625,7 +68820,7 @@ function _welcomeCardData(code) {
   try { frF = (typeof frFirstAirport === 'function') && !!frFirstAirport(window._gateIata || ''); } catch (e) {}
   var emb = _welcomeCardEmblem(code);
   var nm = _welcomeCardName(code);
-  return {
+  var d = {
     adLayout: 'welcome-card',
     code: code,
     // the card's colours are unchanged: the airline's own gradient
@@ -68644,6 +68839,11 @@ function _welcomeCardData(code) {
     lockup: (typeof starLockupSrc === 'function' && !WELCOME_CARD_KEEPS_OWN_MARK[code]) ? starLockupSrc(code, true) : '',
     lockupLetters: (typeof STAR_ALLIANCE_LOCKUP !== 'undefined' && STAR_ALLIANCE_LOCKUP[code]) || 0
   };
+  // v24298 - the flight line of the 1965 face, only where it is drawn
+  // (_welcomeFlightLinesNow); absent otherwise, so the card is as before
+  var fl = (typeof _welcomeFlightLinesNow === 'function') ? _welcomeFlightLinesNow(code, d.lines) : [];
+  if (fl && fl.length) d.flightLines = fl;
+  return d;
 }
 
 function _welcomeCardEsc(s) {
@@ -68671,6 +68871,15 @@ function _welcomeCardHtml(ad) {
     var rtl = !!(l.lang && BoardStrings.META[l.lang] && BoardStrings.META[l.lang].dir === 'rtl');
     return '<div class="gwc-ph gwc-ph-' + pos + '"' + (l.lang ? ' lang="' + esc(l.lang) + '"' : '')
       + (rtl ? ' dir="rtl"' : '') + '>' + esc(l.text) + '</div>';
+  }
+  // v24298 - the flight line card of the 1965 face (_welcomeFlightLines)
+  if (ad && ad.flightLines && ad.flightLines.length) {
+    return '<div style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;overflow:hidden;box-sizing:border-box;">'
+      + '<div class="gwc gwc-fl gwc-pending" data-code="' + esc(ad.code) + '">'
+      + phrase(lines[0], 'top')
+      + '<div class="gwc-fl-mid">' + ad.flightLines.map(_welcomeFlightLineHtml).join('') + '</div>'
+      + phrase(lines[1], 'bottom')
+      + '</div></div>';
   }
   var kind = (ad.emblem && (ad.emblemKind === 'own' || ad.emblemKind === 'tile')) ? ad.emblemKind : 'none';
   // gad-ad-logo is the hook display-overrides.css has always written its
@@ -68798,6 +69007,31 @@ function _welcomeCardFitOne(card) {
   // the stylesheet's size, not an earlier fit's shrink of one phrase
   var phs = card.querySelectorAll('.gwc-ph');
   for (var pi = 0; pi < phs.length; pi++) { phs[pi].style.removeProperty('font-size'); phs[pi].classList.remove('gwc-wrap'); }
+  // v24298 - the flight line card of the 1965 face: the whole card comes
+  // down a step at a time (its base size) until no line is wider than the
+  // card and the card holds every line in its height; the lines wrap
+  // between words, the greeting is held by the phrase fitter
+  if (card.classList.contains('gwc-fl')) {
+    card.style.removeProperty('--gwc-base');
+    var lns = card.querySelectorAll('.gwc-fl-ln');
+    // the base from a line as the stylesheet draws it (0.8 of the base)
+    var base0 = lns[0] ? parseFloat(getComputedStyle(lns[0]).fontSize) / 0.8 : 0;
+    if (!(base0 > 0)) base0 = 78;
+    var tooBig = function () {
+      if (card.scrollHeight > card.clientHeight + 1) return true;
+      for (var li = 0; li < lns.length; li++) if (lns[li].scrollWidth > W + 0.5) return true;
+      return false;
+    };
+    var scale = 1;
+    for (var step = 0; step < 12 && tooBig() && scale > 0.5; step++) {
+      scale *= 0.92;
+      card.style.setProperty('--gwc-base', (base0 * scale).toFixed(1) + 'px');
+    }
+    _welcomeCardFitPhrases(card, W, parseFloat(getComputedStyle(phs[0] || card).fontSize) || 48);
+    card.setAttribute('data-gwc-fit', 'fl ' + Math.round(W) + ' ' + scale.toFixed(2));
+    card.classList.remove('gwc-pending');
+    return true;
+  }
   var first = phs[0];
   var HB = parseFloat(getComputedStyle(first || card).fontSize) || 78;
   var gap = 0.36 * HB;
@@ -70917,6 +71151,10 @@ function _restartGateAdsTimer() {
               if (_oc) { _outCard = _oc.getAttribute('data-gcard') || ''; _outHtml = el3.__gcardHtml || null; }
               else if (el3._lastKey && el3.__gadNode && el3.__gadNode === el3.firstChild) _outKey = el3._lastKey;
             } catch (eOc) {}
+            // v24298 - the copy that fades out keeps the mark of an Air
+            // Canada archive card (hcard-ac-host, on the slot): its title
+            // stays in the 1965 face, at the size it was fitted to
+            try { if (el3.classList && el3.classList.contains('hcard-ac-host')) _old.classList.add('hcard-ac-host'); } catch (eHa) {}
             while (el3.firstChild) _old.appendChild(el3.firstChild);
             // v24275 — but a YouTube frame loads again, at the first video of
             // its playlist, or at the start of the city video that has just
@@ -75627,6 +75865,10 @@ function _renderHeritageCard(el) {
     try { ia = String(window._gateIata || '').toUpperCase(); } catch (e) {}
     var mark = _heritagePick(ia, _hAl);
     if (!mark) return false;                       // nothing true here — skip
+    // v24298 - the title line of an Air Canada card (mark.name) is set in the
+    // 1965 face (display-overrides.css): a class on the slot, so the markup
+    // of the card itself is as before
+    try { if (el.classList) el.classList.toggle('hcard-ac-host', mark.name === 'Air Canada'); } catch (eC) {}
     var frF = false;
     try { frF = (typeof frFirstAirport === 'function') && frFirstAirport(ia); } catch (e2) {}
     var esc = function (s) {

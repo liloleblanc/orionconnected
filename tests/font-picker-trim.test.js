@@ -40,13 +40,13 @@ const picker = () => {
 };
 const GONE = /^(?:tr-tahoma|ginto-nord(?:-[a-z]+)?|abc-(?:areal|ginto-rounded|gravity)[a-z0-9-]*|airport|airport-x)$/;
 
-test('the picker offers Possibility, AC Nord, Bricolage and Cabinet Grotesk only', () => {
+test('the picker offers Orion Nord, AC Heritage, Possibility, AC Nord, Bricolage and Cabinet Grotesk only', () => {
   const keys = picker();
   assert.ok(keys.length > 20, 'the list was read');
   for (const k of keys) {
-    assert.match(k, /^(?:possibility|ac-nord-[a-z-]+|bricolage(?:-[a-z]+)?|cabinet(?:-[a-z]+)?)$/, `${k} is not one of the kept families`);
+    assert.match(k, /^(?:orion-nord|ac-heritage|possibility|ac-nord-[a-z-]+|bricolage(?:-[a-z]+)?|cabinet(?:-[a-z]+)?)$/, `${k} is not one of the kept families`);
   }
-  for (const k of ['possibility', 'ac-nord-display', 'ac-nord-text-heavy', 'bricolage', 'bricolage-cond', 'cabinet-extrabold']) {
+  for (const k of ['orion-nord', 'ac-heritage', 'possibility', 'ac-nord-display', 'ac-nord-text-heavy', 'bricolage', 'bricolage-cond', 'cabinet-extrabold']) {
     assert.ok(keys.includes(k), `${k} must still be offered`);
   }
   // v24236 — only the approved fonts: the uploaded fonts and their group are gone
@@ -80,7 +80,8 @@ test('the stylesheet names only files that exist, and the removed faces and file
   const srcs = [...FONT_CSS.matchAll(/url\('\.\.\/([^']+)'\)/g)].map((m) => decodeURIComponent(m[1]));
   assert.ok(srcs.length >= 20);
   // Possibility is served from private storage (v24027, worker-entry.js privateFont)
-  const PRIVATE = ['fonts/Possibility-Bold-Web.woff2'];
+  // v24298 - and AC Heritage 1965 Mixed, the same way
+  const PRIVATE = ['fonts/Possibility-Bold-Web.woff2', 'fonts/AC-Heritage-1965-Mixed-3.2.woff2'];
   for (const s of new Set(srcs)) {
     if (PRIVATE.includes(s)) continue;
     assert.ok(fs.existsSync(path.join(ROOT, 'fids-current', s)), `declared but missing: ${s}`);

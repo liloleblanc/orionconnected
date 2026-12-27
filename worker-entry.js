@@ -176,7 +176,10 @@ function miaParseFlights(xml) {
 // confirmed in writing (2026-10-11) is one licence. Anywhere else (a
 // preview, another host), or when the bucket cannot answer, it is a 404 and
 // the font stack falls back to Bricolage Grotesque.
-const PRIVATE_FONTS = { '/fonts/Possibility-Bold-Web.woff2': { key: 'fonts/Possibility-Bold-Web.woff2', type: 'font/woff2' } };
+// v24298 - AC HERITAGE 1965 MIXED 3.2, a face drawn for this project, the
+// same way: private storage, our three domains only, never in the
+// repository; elsewhere a 404 and its stacks fall back to Orion Nord.
+const PRIVATE_FONTS = { '/fonts/Possibility-Bold-Web.woff2': { key: 'fonts/Possibility-Bold-Web.woff2', type: 'font/woff2' }, '/fonts/AC-Heritage-1965-Mixed-3.2.woff2': { key: 'fonts/AC-Heritage-1965-Mixed-3.2.woff2', type: 'font/woff2' } };
 const PRIVATE_FONT_DOMAINS = ['orionconnected.com', 'orionconnected.ca', 'orionconnected.app'];
 async function privateFont(url, env) {
   const f = PRIVATE_FONTS[url.pathname];

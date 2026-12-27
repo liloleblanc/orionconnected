@@ -75,6 +75,7 @@ const NBSP = '\u00A0';
 const NOT_SAID = new Set([
   'English', 'Français', 'Español', 'Deutsch', 'Italiano', 'Português',             // each language by its own name
   'Display Studio', 'Bricolage Grotesque', 'Possibility', 'AC Nord Display', 'AC Nord Text', 'Cabinet Grotesk',
+  'Orion Nord', 'AC Heritage 1965',                                                  // v24298 - two more faces, names in every language
   'Toronto', 'Montréal', 'Esc',                                                      // the sample's cities; a key of the keyboard
   'Content-Type', 'Bearer ', 'ArrowDown', 'ArrowUp', 'Enter', 'Tab', 'Escape', 'INPUT', 'TEXTAREA', 'SELECT', 'DELETE', 'PATCH',
   'use strict', 'not here: ', 'noopener noreferrer',

@@ -705,8 +705,10 @@
   });
   const CK_LETTERING_ALONE = 'PD';
   // The fonts an airport may have (FIDS_APPROVED_FONT_STACKS); the board's own
-  // is Bricolage Grotesque. The faces are css/font.css.
+  // is Orion Nord (FIDS_DEFAULT_FONT_KEY, v24298). The faces are css/font.css.
   const CK_FONTS = Object.freeze({
+    'orion-nord': "'Orion Nord Text', -apple-system, BlinkMacSystemFont, sans-serif",
+    'ac-heritage': "'AC Heritage 1965 Mixed', 'Orion Nord Text', -apple-system, BlinkMacSystemFont, sans-serif",
     cabinet: "'Cabinet Grotesk', -apple-system, BlinkMacSystemFont, sans-serif",
     'cabinet-light': "'Cabinet Grotesk Light', -apple-system, BlinkMacSystemFont, sans-serif",
     'cabinet-medium': "'Cabinet Grotesk Medium', -apple-system, BlinkMacSystemFont, sans-serif",
@@ -1156,7 +1158,7 @@
   }
   function ckFont(context) {
     const pick = ckFontKey(context);
-    const stack = Object.prototype.hasOwnProperty.call(CK_FONTS, pick) ? CK_FONTS[pick] : CK_FONTS.bricolage;
+    const stack = Object.prototype.hasOwnProperty.call(CK_FONTS, pick) ? CK_FONTS[pick] : CK_FONTS['orion-nord'];
     return Strings && Strings.withScripts ? Strings.withScripts(stack) : stack;
   }
   // SQUARE CORNERS (v24287): every rounded corner of the screen is drawn as
@@ -1285,10 +1287,11 @@
   // Everything is as large as its place allows, worked out before it is drawn
   // from how wide the words are in the boards' typefaces; fitText then holds
   // what is still too long, as everywhere.
-  // how wide its letters run beside those of Bricolage Grotesque
+  // how wide its letters run beside those of Bricolage Grotesque (v24298:
+  // no pick is now Orion Nord, 1.06 for names and numbers; AC Heritage 1.25)
   function ckFaceWidth(context) {
     const pick = ckFontKey(context);
-    return pick.indexOf('ac-nord') === 0 ? 1.08 : pick.indexOf('cabinet') === 0 ? 1.05 : pick === 'bricolage-semicond' || pick === 'bricolage-cond' ? 0.87 : 1;
+    return pick === '' || pick === 'orion-nord' ? 1.06 : pick === 'ac-heritage' ? 1.25 : pick.indexOf('ac-nord') === 0 ? 1.08 : pick.indexOf('cabinet') === 0 ? 1.05 : pick === 'bricolage-semicond' || pick === 'bricolage-cond' ? 0.87 : 1;
   }
   let ckFace = 1;   // of the part being drawn (ckBox)
   function ckEms(text) {

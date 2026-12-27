@@ -98,7 +98,13 @@ test('the model is twice its label, the operator mark never smaller than the tex
   // being no smaller than the type. tests/gate-caption-render.test.js holds
   // the screen to it, measuring the letters off the drawn file.
   assert.match(CORE, /var _mk = function \(px\) \{\s*var ref = Math\.max\(px, _opLbl\(\)\), need = Math\.max\(ref, _hold\);/);
-  assert.match(CORE, /need = Math\.max\(need, padV \+ _CAP \* ref \/ _frac\);/);
+  assert.match(CORE, /need = Math\.max\(need, padV \+ _CAP \* ref \/ _fr\);/);
+  // v24298 - under the faces of that build the capitals are measured (_CAP
+  // asks 6 percent over them, _CAPfloor is what the report is held to), and
+  // a mark not in the table counts as lettered at 0.7 of its file
+  assert.match(CORE, /var _fr = \(_frac >= 1 && _CAP > 0\.7\) \? 0\.7 : _frac;/);
+  assert.match(CORE, /_CAP = Math\.max\(_CAP, Math\.round\(_cfR \* 1\.06 \* 1000\) \/ 1000\);/);
+  assert.match(CORE, /if \(_cfFace !== 'orion-nord' && _cfFace !== 'ac-heritage'\) throw 0;/);
   assert.match(CORE, /var _CAP = 0\.7;/);
   assert.match(CORE, /var _frac = \(_logoEl && typeof _opbyLetterH === 'function'\) \? _opbyLetterH\(_logoEl\.getAttribute\('src'\)\) : 1;/);
   assert.match(CORE, /_hold = _capEl\.classList\.contains\('is-pending'\) \? _lh0 : 0;/);

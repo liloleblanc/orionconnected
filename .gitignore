@@ -25,3 +25,8 @@ __pycache__/
 # the hotel-list helper's working files (node scripts/hotels/find-candidates.js): the raw
 # OpenStreetMap answer, the worksheet and the skeleton, never published as they are
 scripts/hotels/work/
+
+# v24298 - the private face AC Heritage 1965 Mixed: served from private storage
+# only (worker-entry.js PRIVATE_FONTS), never in this repository
+AC-Heritage-*
+*AC-Heritage-1965*

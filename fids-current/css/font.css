@@ -2,12 +2,15 @@
    FIDS — Font system
    The active font is selected via the --font-primary CSS variable on body,
    which the Customize tab sets through the font-picker. The board default is
-   Bricolage Grotesque.
+   Orion Nord (v24298).
 
    v24038 — ONLY THE APPROVED FAMILIES. Every face here is self-hosted and
    licensed for the boards: Bricolage Grotesque (SIL OFL), Cabinet Grotesk
    (ITF Free Font License), Possibility (bought: Commercial Use and Webfont)
-   and AC Nord. The Google Fonts families that used to be imported here
+   and AC Nord. v24298 - Orion Nord (SIL OFL 1.1, a modified Inter with the
+   upright g of Work Sans; OFL.txt and Work-Sans-OFL.txt beside it) and AC
+   Heritage 1965 Mixed (a face drawn for this project, served from private
+   storage like Possibility). The Google Fonts families that used to be imported here
    (Geist, Inter, Manrope, Space Grotesk, DM Sans, JetBrains Mono) are gone;
    code and figures that used JetBrains Mono take the system's monospace.
    ============================================================================ */
@@ -20,6 +23,33 @@
    Webfont, Matthew Reynolds): the webfont as supplied, on orionconnected.com,
    .ca and .app. Elsewhere the stacks fall back to Bricolage Grotesque. */
 @font-face { font-family:'Possibility'; font-weight:100 900; font-style:normal; font-display:swap; src:url('../fonts/Possibility-Bold-Web.woff2') format('woff2'); }
+
+/* v24298 - ORION NORD, THE BOARD FACE. Text for the rows, Display for gate
+   numbers and titles (display-overrides.css, data-fids-face). Static
+   weights, each declared over a RANGE so every weight the boards ask for
+   (550, 600, 650, 750, 850, 900) lands on a drawn cut and nothing is
+   synthesised: Light 1-349, Regular 350-449, Medium 450-599, Bold 600-749,
+   Heavy 750-1000. No width axis: font-stretch does nothing to it. */
+@font-face { font-family:'Orion Nord Text'; font-weight:1 349;    font-style:normal; font-display:swap; src:url('../fonts/orion-nord/OrionNordText-Light.woff2') format('woff2'); }
+@font-face { font-family:'Orion Nord Text'; font-weight:350 449;  font-style:normal; font-display:swap; src:url('../fonts/orion-nord/OrionNordText-Regular.woff2') format('woff2'); }
+@font-face { font-family:'Orion Nord Text'; font-weight:450 599;  font-style:normal; font-display:swap; src:url('../fonts/orion-nord/OrionNordText-Medium.woff2') format('woff2'); }
+@font-face { font-family:'Orion Nord Text'; font-weight:600 749;  font-style:normal; font-display:swap; src:url('../fonts/orion-nord/OrionNordText-Bold.woff2') format('woff2'); }
+@font-face { font-family:'Orion Nord Text'; font-weight:750 1000; font-style:normal; font-display:swap; src:url('../fonts/orion-nord/OrionNordText-Heavy.woff2') format('woff2'); }
+@font-face { font-family:'Orion Nord Text'; font-weight:1 1000;   font-style:italic; font-display:swap; src:url('../fonts/orion-nord/OrionNordText-Italic.woff2') format('woff2'); }
+@font-face { font-family:'Orion Nord Display'; font-weight:1 449;    font-style:normal; font-display:swap; src:url('../fonts/orion-nord/OrionNordDisplay-Regular.woff2') format('woff2'); }
+@font-face { font-family:'Orion Nord Display'; font-weight:450 599;  font-style:normal; font-display:swap; src:url('../fonts/orion-nord/OrionNordDisplay-Medium.woff2') format('woff2'); }
+@font-face { font-family:'Orion Nord Display'; font-weight:600 749;  font-style:normal; font-display:swap; src:url('../fonts/orion-nord/OrionNordDisplay-Bold.woff2') format('woff2'); }
+@font-face { font-family:'Orion Nord Display'; font-weight:750 1000; font-style:normal; font-display:swap; src:url('../fonts/orion-nord/OrionNordDisplay-Heavy.woff2') format('woff2'); }
+
+/* v24298 - AC HERITAGE 1965 MIXED, a private face drawn for this project
+   (one bold weight). Like Possibility, the file is NOT in the repository:
+   the Worker serves it at this path from private storage on
+   orionconnected.com, .ca and .app only (worker-entry.js PRIVATE_FONTS).
+   Elsewhere it is a 404 and every stack that names it falls back to Orion
+   Nord. Its open brace draws the roundel and its close brace the maple
+   leaf, so where it is the whole board the rule in display-overrides.css
+   turns on ss01, which gives the real braces back. */
+@font-face { font-family:'AC Heritage 1965 Mixed'; font-weight:1 1000; font-style:normal; font-display:swap; src:url('../fonts/AC-Heritage-1965-Mixed-3.2.woff2') format('woff2'); }
 
 /* AC Nord — Air Canada's official brand typeface, bundled locally (woff2, no
    CDN). Two optical families: Display (headlines / gate numbers) and Text
@@ -53,6 +83,8 @@
 :root {
   /* Named font stacks — referenced by --font-primary when user picks one */
   --font-possibility:   'Possibility', 'Bricolage Grotesque', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-orion-nord:   'Orion Nord Text', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-ac-heritage:  'AC Heritage 1965 Mixed', 'Orion Nord Text', -apple-system, BlinkMacSystemFont, sans-serif;
   --font-ac-nord-display: 'AC Nord Display', 'AC Nord Text', -apple-system, BlinkMacSystemFont, sans-serif;
   --font-ac-nord-text:    'AC Nord Text', -apple-system, BlinkMacSystemFont, sans-serif;
   --font-system:        -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
@@ -62,11 +94,11 @@
 /* ── THE BOARD'S ICONS — our own files, not Air Canada's ─────────────────
    v24039. The gate info rows, the BIDS suitcase, the board-title plane, the
    boarding-lane arrows and the hotel ads' two marks were glyphs of Air
-   Canada's own icon font (icomoon). They are now our own SVGs in
-   logos/icons/: the planes, suitcase and boarding pass from a Vecteezy pack
-   and the lane arrow from another (Vecteezy Pro licence); the bell,
-   stopwatch, passengers, ringed plane, plane and house from Google's
-   Material Symbols (Apache 2.0, LICENSE-Apache-2.0.txt beside them).
+   Canada's own icon font (icomoon). v24298 - they are now the symbols of
+   Orion Nord Icons 1.5, drawn for this project, one file each in
+   logos/icons/, cropped square to its ink. The Vecteezy and Material files
+   they replace are gone; LICENSE-Apache-2.0.txt stays for the Material
+   drawings that are inlined elsewhere.
 
    Each is drawn as a MASK on the ::before box, so it takes `color` exactly
    as the font glyph did: white on the badges, an airline's ink where a rule

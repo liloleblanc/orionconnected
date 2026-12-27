@@ -3089,7 +3089,7 @@
     const group = letters.find(function (item) { return item.cuts.some(function (cut) { return cut[0] === look.font; }); });
     const lettersHTML = '<div class="board-letters"><button type="button" data-ck-font="" aria-pressed="' + !group + '">The airport’s</button>' + letters.map(function (item) {
       return '<button type="button" data-ck-font="' + item.cuts[0][0] + '" aria-pressed="' + (item === group) + '" style="font-family:\'' + item.face + '\',sans-serif">' + item.label + '</button>';
-    }).join('') + '</div>' + (group && group.cuts.length > 1 ? '<h3>' + (group === letters[0] ? 'How wide' : 'How heavy') + '</h3><div class="board-cuts">' + group.cuts.map(function (cut) {
+    }).join('') + '</div>' + (group && group.cuts.length > 1 ? '<h3>' + (group.wide ? 'How wide' : 'How heavy') + '</h3><div class="board-cuts">' + group.cuts.map(function (cut) {
       return '<button type="button" data-ck-font="' + cut[0] + '" aria-pressed="' + (cut[0] === look.font) + '" style="font-family:\'' + cut[2] + '\',sans-serif">' + cut[1] + '</button>';
     }).join('') + '</div>' : '');
     const theirs = airlineNow() ? 'The airline’s' : 'The airport’s';

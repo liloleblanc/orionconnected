@@ -80,3 +80,49 @@ test('every stack falls back to Bricolage, and phones use the board font', () =>
   assert.match(rd('fids-current/css/font.css'), /--font-possibility:\s+'Possibility', 'Bricolage Grotesque'/);
   assert.doesNotMatch(rd('fids-current/css/mobile-display.css'), /--font-possibility/);
 });
+
+// v24298 - AC HERITAGE 1965 MIXED 3.2, a face drawn for this project, is
+// served the same way: from the private bucket, on our three domains only,
+// never from the repository. Elsewhere a 404, and its stacks fall back to
+// Orion Nord, the board face.
+test('the Worker serves AC Heritage 1965 Mixed from private storage on our site only', async () => {
+  const ACH = '/fonts/AC-Heritage-1965-Mixed-3.2.woff2';
+  const KEY = 'fonts/AC-Heritage-1965-Mixed-3.2.woff2';
+  const achBucket = (has) => ({ FIDS_PRIVATE: { get: async (k) => (has && k === KEY) ? { body: 'WOFF2', httpEtag: '"e2"' } : null } });
+  for (const host of ['fids.orionconnected.com', 'yqm.orionconnected.com', 'orionconnected.com',
+                      'yhz.orionconnected.ca', 'orionconnected.ca', 'yul.orionconnected.app', 'orionconnected.app']) {
+    const r = await serve(new URL('https://' + host + ACH), achBucket(true));
+    assert.equal(r.status, 200, host);
+    assert.equal(r.headers.get('Content-Type'), 'font/woff2');
+  }
+  for (const host of ['fonts-orion-nord-fids.example.workers.dev', 'localhost', 'evilorionconnected.com', 'orionconnected.ca.example.com']) {
+    const r = await serve(new URL('https://' + host + ACH), achBucket(true));
+    assert.equal(r.status, 404, host + ' is not our site');
+  }
+  assert.equal((await serve(new URL('https://fids.orionconnected.com' + ACH), achBucket(false))).status, 404);
+  assert.equal((await serve(new URL('https://fids.orionconnected.com' + ACH), {})).status, 404);
+  // the file is in no folder of the repository, and git ignores it by name
+  const hits = [];
+  const walk = (dir) => {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (e.name === 'node_modules' || e.name === '.git') continue;
+      const p = path.join(dir, e.name);
+      if (e.isDirectory()) walk(p);
+      else if (/AC-Heritage/i.test(e.name)) hits.push(path.relative(ROOT, p));
+    }
+  };
+  for (const d of ['fids-current', 'settings-site', 'scripts', 'tests', 'workers', 'design', 'docs']) {
+    if (fs.existsSync(path.join(ROOT, d))) walk(path.join(ROOT, d));
+  }
+  assert.deepEqual(hits, [], 'the AC Heritage file is never in the repository');
+  const ignore = rd('.gitignore');
+  assert.match(ignore, /^AC-Heritage-\*$/m);
+  assert.match(ignore, /^\*AC-Heritage-1965\*$/m);
+  // font.css names it at the path the Worker serves, and every stack that
+  // names it has Orion Nord behind it
+  assert.match(rd('fids-current/css/font.css'), /font-family:'AC Heritage 1965 Mixed';[^}]*url\('\.\.\/fonts\/AC-Heritage-1965-Mixed-3\.2\.woff2'\) format\('woff2'\)/);
+  const core = rd('fids-current/js/fids-core.js');
+  for (const m of core.matchAll(/'AC Heritage 1965 Mixed'[^"\n]*/g)) {
+    if (/^'AC Heritage 1965 Mixed', -?/.test(m[0]) || /^'AC Heritage 1965 Mixed',/.test(m[0])) assert.match(m[0], /^'AC Heritage 1965 Mixed', 'Orion Nord Text'/, m[0]);
+  }
+});

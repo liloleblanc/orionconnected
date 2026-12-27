@@ -127,10 +127,14 @@ const COPIES = [
   {
     what: 'Font', field: 'font',
     html: /cuFontSelect|Custom fonts/, js: ['cuFontSelect', '_cuApplyFont', '_cuFontOffered'],
-    values: (page) => {
+    values: (page, here) => {
       const keys = [.../const BULK_FONT_KEYS = new Set\(\[([\s\S]*?)\]\);/.exec(WORKER)[1].matchAll(/"([^"]+)"/g)].map((m) => m[1]);
       const at = page.indexOf('  var FONTS = [');
-      assert.deepEqual([...page.slice(at, page.indexOf('\n  ];', at)).matchAll(/\{ value: '([^']+)'/g)].map((m) => m[1]).sort(), keys.sort(), 'every approved font');
+      const offered = [...page.slice(at, page.indexOf('\n  ];', at)).matchAll(/\{ value: '([^']+)'/g)].map((m) => m[1]).sort();
+      if (here) assert.deepEqual(offered, keys.sort(), 'every approved font');
+      // v24298 - the page online until it is put up by hand offers no Orion
+      // Nord or AC Heritage yet: every font it offers is still kept
+      else for (const k of offered) assert.ok(keys.includes(k), k + ' is still an approved font');
     },
     card: [/fontMenu\('font', font, !canHere\(\), function \(v\) \{ pickLook\('font', v, 'font'\); \}\)/],
     // v24285 — two lists: the font, then its width or weight
@@ -230,7 +234,7 @@ const OLD = {
   hideAirlinePrefix: true, hideWeather: true, airlineStyle: 'emblem', displayMode: 'light', savedAt: Date.now() + 1e9
 };
 /** The font changeFont draws for a name, by its own first line: one it does not know, or none, is the board default. */
-const drawnFont = new Function('f', 'FIDS_FONT_STACKS', /var FIDS_SERVED_FONT = .+;/.exec(CORE)[0] + /function changeFont\(f\) \{\n(.+;)\n/.exec(CORE)[1] + ' return f;');
+const drawnFont = new Function('f', 'FIDS_FONT_STACKS', /var FIDS_DEFAULT_FONT_KEY = .+;/.exec(CORE)[0] + /var FIDS_SERVED_FONT = .+;/.exec(CORE)[0] + /function changeFont\(f\) \{\n(.+;)\n/.exec(CORE)[1] + ' return f;');
 /** The board (fids-core.js) with one airport record and one browser: what it stamps on the page. */
 function stamped({ cfg, store, role, page }) {
   const B = A.loadBoard(FC);
@@ -283,7 +287,7 @@ test('and the airport look is what it draws', () => {
   const cols = stamped({ cfg: RECORDS['an airport with its own colours'], role: 'operator', store: HELD });
   assert.ok(Object.values(cols.vars).includes('#202020') && !Object.values(cols.vars).includes('#666666'), 'the rows of the airport, not the ones kept here');
   const none = stamped({ cfg: RECORDS['an airport that chose nothing'], role: 'admin', store: HELD });
-  assert.deepEqual(none.changed, ['Bricolage Grotesque'], 'the board default, not the old pick of the font list');
+  assert.deepEqual(none.changed, ['Orion Nord Text'], 'the board default (v24298), not the old pick of the font list');
   // no board file reads the stores of the older menus; menu.js reads the sets to offer them
   for (const f of ['js/fids-core.js', 'js/fids-v2.js', 'js/menubar.js', 'js/ui-options.js']) {
     assert.doesNotMatch(noComments(read('fids-current', f)), /fids_font_choice|['"]fids_font['"]|fids_active_preset|fids_presets|fids_user_presets/, f);
