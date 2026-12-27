@@ -1321,7 +1321,7 @@ test('what a visitor does changes this screen and its address only: no request t
       // the board around them, which draws: out of this test
       'function render() { renders++; } function updateFilterCount() {} function updateSubScreens() {}',
       'function stopGateAds() {} function startGateAds() {} function _applyScreenChrome() {} function scheduleGateControlsAutoHide() {}',
-      ...['changeScreenType', 'changeSubScreen', 'onSearch', 'clearSearch', '_fidsOwnsScreenState', '_fidsSyncUrl', '_fidsSafeSub', '_restoreApLangs',
+      ...['_fidsScreenId', '_fidsScreenPageFor', 'changeScreenType', 'changeSubScreen', 'onSearch', 'clearSearch', '_fidsOwnsScreenState', '_fidsSyncUrl', '_fidsSafeSub', '_restoreApLangs',
         'fidsBarLang', 'fidsBarSubName', 'fidsBarFilterWord', 'fidsBarResult', 'fidsBarNoMatch', 'fidsBarNotYet']
         .map((n) => lift(CORE, n, 'fids-core.js')),
       // the escape of the board (its quote regexes are past what lift() reads)
@@ -1331,14 +1331,24 @@ test('what a visitor does changes this screen and its address only: no request t
         'menuSearchFlight', '_searchFlightNow', 'menuSearchPickFirst', 'menuSearchPick', '_navigateToFlight', '_menuBoardUrl', '_flightToast']
         .map((n) => lift(MENU, n, 'menu.js'))
     ].join('\n'));
-    // 1 and 2: the screen type, the gate or belt
-    S.changeScreenType('gate');
-    S.changeSubScreen('4');
-    assert.deepEqual([S.screenType, S.subScreenVal], ['gate', '4'], file + ': a gate screen, gate 4');
-    S.changeScreenType('baggage');
-    S.changeSubScreen('2');
-    assert.deepEqual([S.screenType, S.subScreenVal], ['baggage', '2'], file + ': the baggage hall, belt 2');
+    // 1 and 2: the screen type, the gate or belt. gids.html and bids.html
+    // keep their own screen and open the page of another (v24299): an address
+    // of this site, never a request
+    const own = { 'gids.html': 'gate', 'bids.html': 'baggage' }[file];
+    for (const [type, sub, pg] of [['gate', '4', 'gids'], ['baggage', '2', 'bids']]) {
+      const was = S.screenType;
+      S.changeScreenType(type);
+      if (own && own !== type) {
+        assert.equal(S.screenType, was, file + ': ' + type + ' is not drawn here');
+        assert.match(went.pop(), new RegExp('^' + pg + '\\.html\\?ap=YQM&mode=live$'), file + ': it opens ' + pg + '.html');
+        continue;
+      }
+      S.changeSubScreen(sub);
+      assert.deepEqual([S.screenType, S.subScreenVal], [type, sub], file + ': ' + type + ' ' + sub);
+    }
     S.changeScreenType('main');
+    if (own) assert.match(went.pop(), /^fids\.html\?ap=YQM&mode=live&screen=main$/, file + ': the departures page, told the main board');
+    assert.deepEqual(went, [], file + ': nothing else opened');
     // 3: the search box, and Find a Flight (the flights already loaded, then the gate or belt page)
     S.onSearch('AC');
     assert.equal(S.searchQuery, 'ac');

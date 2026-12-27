@@ -471,7 +471,8 @@ function boardBar(file, langs) {
     'var screenType = ' + (p.dom.body.getAttribute('data-page') === 'traffic' ? '"traffic"' : '"main"') + ', subScreenVal = "", _gateAdTimer = null;',
     'function _fidsOwnsScreenState() { return false; } function _restoreApLangs() {} function stopGateAds() {} function startGateAds() {}',
     'function render() {} function updateSubScreens() {} function _applyScreenChrome() {} function scheduleGateControlsAutoHide() {} function _fidsSyncUrl() {}',
-    lift(CORE, 'changeScreenType')
+    "function _fidsScreenId() { return ''; }",
+    lift(CORE, '_fidsScreenPageFor'), lift(CORE, 'changeScreenType')
   ].join('\n'));
   const d = p.dom.document;
   const hidden = (el) => { for (let n = el; n; n = n.parentNode) if (n.style && n.style.display === 'none') return true; return false; };
@@ -494,8 +495,11 @@ test('the search box of the bar shows on the departures and arrivals board and n
   const gids = boardBar('gids.html');
   gids.p.ctx.changeScreenType('gate');
   assert.equal(gids.hidden(gids.box()), true, 'gids.html once its gate is up');
+  // v24299: the main board is a page of its own; the gate page opens it
+  // (the departures page shows the box, as above) and draws no main board here
   gids.p.ctx.changeScreenType('main');
-  assert.equal(gids.hidden(gids.box()), false, 'gids.html turned to the main board');
+  assert.equal(gids.hidden(gids.box()), true, 'gids.html stays its gate');
+  assert.match(String(gids.p.ctx.location.href), /^fids\.html\?ap=[A-Z]{3}&mode=(live|demo)&screen=main$/, 'and opens the departures page');
   const bids = boardBar('bids.html');
   bids.p.ctx.changeScreenType('baggage');
   assert.equal(bids.hidden(bids.box()), true, 'bids.html once its belts are up');

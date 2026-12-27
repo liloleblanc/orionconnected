@@ -6366,9 +6366,20 @@ function _fidsScreenPageFor(val) {
     if (!target) return '';
     var ap = String((document.getElementById('apSel') || {}).value || '').toUpperCase() || 'YQM';
     var params = { mode: (typeof LIVE_MODE !== 'undefined' && LIVE_MODE) ? 'live' : 'demo' };
+    var sid = typeof _fidsScreenId === 'function' ? _fidsScreenId() : '';
+    // a paired TV keeps its registry id (screen=), or it stops following the
+    // screen it was given; any other departures page is told the main board,
+    // or it restores a gate or a belt this browser kept
+    if (sid) params.screen = sid;
+    else if (target === 'fids') params.screen = 'main';
     try {
       var q = new URLSearchParams(window.location.search || '');
-      ['font', 'langs'].forEach(function (k) { var v = q.get(k); if (v) params[k] = v; });
+      // the face and the languages the address asked for (lang is the short
+      // form of langs), and the keys of a stream screen
+      ['font', 'langs', 'lang'].forEach(function (k) { var v = q.get(k); if (v) params[k] = v; });
+      // the three keys of the stream layout (KIOSK_KEYS of host-airport.js)
+      var keys = ['stream', 'yt', 'compact'];
+      for (var i = 0; i < keys.length; i++) { var kv = q.get(keys[i]); if (kv !== null && !(keys[i] in params)) params[keys[i]] = kv || '1'; }
     } catch (eQ) {}
     if (typeof _menuBoardUrl === 'function') return _menuBoardUrl(ap, target, params);
     if (typeof window.fidsBoardUrl === 'function') return window.fidsBoardUrl(ap, target, params);
@@ -7684,7 +7695,7 @@ function submitTestFlight() {
   // (AC, then 1234), and the worker takes the flight whole (AC1234): a number
   // typed alone is the flight of the airline beside it. Every test flight
   // typed that way was refused with The flight number is not one.
-  if (/^[0-9]{1,5}[A-Z]?$/.test(t.flight)) t.flight = alShown + t.flight;
+  if (/^[0-9]{1,5}[A-Z]?$/.test(t.flight) && t.airline) t.flight = t.airline + t.flight;
   if (!alNamed || !placeNamed) {
     _fidsOpsToast('Test flight not added: the board does not know ' + (!alNamed ? 'the airline ' + t.airline : 'the destination ' + t.dest) + ' and would show a bare code', true);
     return Promise.resolve(null);

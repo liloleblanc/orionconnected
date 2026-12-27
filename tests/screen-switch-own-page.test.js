@@ -63,7 +63,16 @@ test('on the gate page the belts and the departures open their pages; with no me
   P.ctx.changeScreenType('baggage');
   assert.equal(P.ctx.location.href, 'bids.html?ap=YQM&mode=demo');
   P.ctx.changeScreenType('main');
-  assert.equal(P.ctx.location.href, 'fids.html?ap=YQM&mode=demo');
+  assert.equal(P.ctx.location.href, 'fids.html?ap=YQM&mode=demo&screen=main', 'told the main board, or it restores a gate this browser kept');
+});
+
+test('a paired TV keeps its registry id, a stream screen its keys, and lang= its languages, on the page it opens', () => {
+  const P = page('bids', '?ap=YQM&belt=2&screen=ABC234&compact=1&lang=fr', { shown: 'baggage' });
+  P.ctx._fidsScreenId = () => 'ABC234';
+  P.ctx.changeScreenType('gate');
+  assert.equal(P.ctx.location.href, 'gids.html?ap=YQM&mode=live&screen=ABC234&lang=fr&compact=1');
+  P.ctx.changeScreenType('main');
+  assert.equal(P.ctx.location.href, 'fids.html?ap=YQM&mode=live&screen=ABC234&lang=fr&compact=1', 'its id, not screen=main: the registry gives it its screen');
 });
 
 test('each page asking for its own screen, and the departures page, switch in place as before', () => {
