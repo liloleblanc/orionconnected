@@ -28093,7 +28093,11 @@ function gateAutofit(root) {
                 if (_cjk.length && !_fits()) _grow();
               }
               if (!_fits() && _logoEl) {
-                var _r1 = _mk(_fs), _min = Math.max(8, _lblPx * 0.75);
+                // v24298 - the floor on the grid of _setLh (1/64 px), as the
+                // mark is: off the grid, _setLh rounds the floor up, the mark
+                // then stays above the floor and the walk never ends (a tall
+                // gate in German and Portuguese, Orion Nord, held the page)
+                var _r1 = _mk(_fs), _min = _up64(Math.max(8, _lblPx * 0.75));
                 while (_lh > _min && !_fits()) _setLh(Math.max(_min, _lh - 0.5));
                 if (_lh < _r1 - 0.01 && _capEl.setAttribute) {
                   _capEl.setAttribute('data-acb-r1', 'short');
