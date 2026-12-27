@@ -27362,6 +27362,61 @@ html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_
    call is made */
 html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .g8-sign.g8-sign-two .g8-sign-status { line-height: calc(min(3.4vh, 6cqw, 6vw) * 1.08) !important; }
 
+/* ══ v24298 — THE TITLE LINE OF AN AIR CANADA ARCHIVE CARD, IN THE 1965 FACE ══
+   .hcard-ac-host is set on the slot by _renderHeritageCard for a card of
+   Air Canada. The kicker (From the archive, in the two languages of the
+   board) is set in AC Heritage 1965 Mixed on every board face; where that
+   private file is a 404 it is Orion Nord. Japanese, Chinese and Arabic
+   keep their faces. Its own line height (the face stands 1.42 high) and a
+   lighter tracking, as the wide letters need no more. */
+html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .hcard-ac-host .hcard-wrap .hcard-kicker,
+html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .hcard-ac-host .hcard-wrap .hcard-kicker * {
+  font-family: 'AC Heritage 1965 Mixed', 'Orion Nord Text', var(--fids-script-fonts, 'Noto Sans JP', 'Noto Sans SC', 'Noto Sans Arabic'), sans-serif !important;
+  letter-spacing: .06em !important;
+  line-height: 1.1 !important;
+}
+
+/* ══ v24298 — THE FLIGHT LINE OF THE 1965 FACE (_welcomeFlightLines) ═══════════
+   Only on an Air Canada family gate whose board face is AC Heritage 1965
+   Mixed, once that face has loaded. Paper ground, as the archive cards;
+   the airline, the number and the city red, the store words black; the
+   roundel is the open brace glyph of the face, drawn here and never in the
+   text. English lowers its word for a flight (flight 668), the store word
+   only cased; French keeps its capital (Vol 408). */
+html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .gwc.gwc-fl {
+  background: linear-gradient(180deg, #F6F3EC 0%, #EFEAE0 100%) !important;
+  color: #000000 !important;
+  gap: calc(var(--gwc-base) * 0.3) !important;
+}
+html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .gwc.gwc-fl .gwc-ph {
+  color: #000000 !important;
+  font-size: calc(var(--gwc-base) * 0.62) !important;
+}
+html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .gwc.gwc-fl .gwc-fl-mid {
+  display: flex !important; flex-direction: column !important; align-items: center !important;
+  gap: calc(var(--gwc-base) * 0.22) !important; max-width: 100% !important;
+}
+html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .gwc.gwc-fl .gwc-fl-ln {
+  font-size: calc(var(--gwc-base) * 0.8) !important; font-weight: 700 !important;
+  line-height: 1.12 !important; letter-spacing: 0 !important; color: #000000 !important;
+  max-width: 100% !important; text-wrap: balance !important; overflow-wrap: normal !important;
+}
+html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .gwc.gwc-fl .gwc-fl-al,
+html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .gwc.gwc-fl .gwc-fl-r {
+  color: #E2311B !important;
+}
+html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .gwc.gwc-fl .gwc-fl-al {
+  text-transform: uppercase !important;
+}
+html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .gwc.gwc-fl .gwc-fl-ln:lang(en) .gwc-fl-fw {
+  text-transform: lowercase !important;
+}
+html[data-fids-ach="ready"] body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .gwc.gwc-fl .gwc-fl-ln::before {
+  content: '\7B' !important; color: #E2311B !important; margin-inline-end: .3em !important;
+  font-family: 'AC Heritage 1965 Mixed' !important;
+  font-feature-settings: normal !important; font-variant-alternates: normal !important;
+}
+
 /* ══ EARTH, NOW — THE PLANET UNDER THE DEPARTURES AND ARRIVALS ══════════════
    js/fids-earth.js draws the space under the flight rows as the Earth from
    orbit, this minute (NASA pictures, our own copy under /earth/v1/). This

@@ -41060,7 +41060,11 @@ function _cityWordIsCode(whole, m) {
 }
 
 function normalizeDisplayCity(raw, iata) {
-  var s = String(raw || '').replace(/\s+/g, ' ').trim();
+  // v24298 - composed accents (NFC): a decomposed accent from a feed is set
+  // as one letter, which faces without combining marks need
+  var s = String(raw || '');
+  if (typeof s.normalize === 'function') s = s.normalize('NFC');
+  s = s.replace(/\s+/g, ' ').trim();
   if (!s || s === '—') return s;
   // This function runs on its OWN OUTPUT, and everything below — the strip,
   // the dedupe, the code-recovery when no iata was passed — was written for
@@ -68676,6 +68680,75 @@ function _welcomeCardLines(frFirst) {
   return out.slice(0, 2);
 }
 
+// v24298 - THE FLIGHT LINE OF THE 1965 FACE. Under the AC Heritage face,
+// once that face has loaded (html data-fids-ach ready, _fidsMarkFace), the
+// Welcome card of an Air Canada family gate (_heritageIsAirCanada) carries
+// the two-tone flight line: the roundel (drawn by the stylesheet, never in
+// the text), the airline, the store word for a flight and the number, then
+// the words of flightToCity around the city, one line per language of the
+// greeting. Airline, number and city are red, the store words ink. A
+// language whose flightToCity already holds its word for a flight is not
+// given it twice (Japanese, Arabic). No new words: colFlight and
+// flightToCity are store keys in all nine languages. Any other airline or
+// face: the Welcome card as before.
+function _welcomeFlightCity(f, ia, lang) {
+  var c = '';
+  try { if (ia && typeof airportCityNameSafe_v21877 === 'function') c = airportCityNameSafe_v21877(ia, lang); } catch (e) {}
+  if (!c) {
+    c = String(f.dest || '');
+    try { if (typeof normalizeDisplayCity === 'function') c = normalizeDisplayCity(c, ia); } catch (e2) {}
+  }
+  c = String(c || '').replace(/\s*(\|\s*[A-Za-z0-9]{2,4}|\(\s*[A-Za-z0-9]{2,4}\s*\))\s*$/, '');
+  if (typeof tc === 'function') c = tc(c);
+  if (typeof c.normalize === 'function') c = c.normalize('NFC');
+  return c.trim();
+}
+function _welcomeFlightLines(f, langs) {
+  if (!f || typeof _heritageIsAirCanada !== 'function' || !_heritageIsAirCanada(f)) return [];
+  var fl = String(f.flight || '').trim().toUpperCase();
+  var pre = (/^([A-Z]{2,3})\s*\d/.exec(fl) || [])[1] || '';
+  var num = fl.replace(/^([A-Z]{2,3}|[A-Z]\d|\d[A-Z])\s*/, '');
+  if (!/^\d/.test(num)) return [];
+  var al = String(f.airline || '').trim().toUpperCase();
+  var name = (typeof AIRLINE_NAME !== 'undefined' && (AIRLINE_NAME[pre] || AIRLINE_NAME[al])) || '';
+  var ia = String(f._locIata || '').toUpperCase();
+  if (!name) return [];
+  var out = [];
+  (langs || []).forEach(function (lang) {
+    var tpl = BoardStrings.bs('flightToCity', lang), word = BoardStrings.bs('colFlight', lang);
+    if (!tpl || tpl.indexOf('{FLIGHT}') < 0 || tpl.indexOf('{CITY}') < 0) return;
+    var city = _welcomeFlightCity(f, ia, lang);
+    if (!city) return;
+    var parts = [{ k: 'al', t: name }];
+    if (word && tpl.replace(/\{[A-Z]+\}/g, '').indexOf(word) < 0) parts.push({ k: 'fw', t: word });
+    tpl.split(/(\{FLIGHT\}|\{CITY\})/).forEach(function (p) {
+      if (!p) return;
+      parts.push(p === '{FLIGHT}' ? { k: 'r', t: num } : p === '{CITY}' ? { k: 'r', t: city } : { k: 'w', t: p });
+    });
+    out.push({ lang: lang, parts: parts });
+  });
+  return out;
+}
+function _welcomeFlightLinesNow(code, lines) {
+  try {
+    var root = document.documentElement;
+    if (!root || root.getAttribute('data-fids-ach') !== 'ready') return [];
+    if (String(window._gateCurrentAirline || '').toUpperCase() !== String(code || '').toUpperCase()) return [];
+    return _welcomeFlightLines(window._gateCurrentFlight, (lines || []).map(function (l) { return l && l.lang; }).filter(Boolean));
+  } catch (e) { return []; }
+}
+function _welcomeFlightLineHtml(ln) {
+  var esc = _welcomeCardEsc;
+  var rtl = !!(BoardStrings.META[ln.lang] && BoardStrings.META[ln.lang].dir === 'rtl');
+  var h = '';
+  ln.parts.forEach(function (p) {
+    if (p.k === 'w') { h += '<span class="gwc-fl-w">' + esc(p.t) + '</span>'; return; }
+    var one = '<span class="gwc-fl-' + p.k + '">' + esc(p.t) + '</span>';
+    h += (rtl ? '<bdi>' + one + '</bdi>' : one) + (p.k === 'r' ? '' : ' ');
+  });
+  return '<div class="gwc-fl-ln" lang="' + esc(ln.lang) + '"' + (rtl ? ' dir="rtl"' : '') + '>' + h + '</div>';
+}
+
 /** The Welcome slide's data for a carrier code. */
 function _welcomeCardData(code) {
   code = String(code || '').toUpperCase();
@@ -68684,7 +68757,7 @@ function _welcomeCardData(code) {
   try { frF = (typeof frFirstAirport === 'function') && !!frFirstAirport(window._gateIata || ''); } catch (e) {}
   var emb = _welcomeCardEmblem(code);
   var nm = _welcomeCardName(code);
-  return {
+  var d = {
     adLayout: 'welcome-card',
     code: code,
     // the card's colours are unchanged: the airline's own gradient
@@ -68703,6 +68776,11 @@ function _welcomeCardData(code) {
     lockup: (typeof starLockupSrc === 'function' && !WELCOME_CARD_KEEPS_OWN_MARK[code]) ? starLockupSrc(code, true) : '',
     lockupLetters: (typeof STAR_ALLIANCE_LOCKUP !== 'undefined' && STAR_ALLIANCE_LOCKUP[code]) || 0
   };
+  // v24298 - the flight line of the 1965 face, only where it is drawn
+  // (_welcomeFlightLinesNow); absent otherwise, so the card is as before
+  var fl = (typeof _welcomeFlightLinesNow === 'function') ? _welcomeFlightLinesNow(code, d.lines) : [];
+  if (fl && fl.length) d.flightLines = fl;
+  return d;
 }
 
 function _welcomeCardEsc(s) {
@@ -68730,6 +68808,15 @@ function _welcomeCardHtml(ad) {
     var rtl = !!(l.lang && BoardStrings.META[l.lang] && BoardStrings.META[l.lang].dir === 'rtl');
     return '<div class="gwc-ph gwc-ph-' + pos + '"' + (l.lang ? ' lang="' + esc(l.lang) + '"' : '')
       + (rtl ? ' dir="rtl"' : '') + '>' + esc(l.text) + '</div>';
+  }
+  // v24298 - the flight line card of the 1965 face (_welcomeFlightLines)
+  if (ad && ad.flightLines && ad.flightLines.length) {
+    return '<div style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;overflow:hidden;box-sizing:border-box;">'
+      + '<div class="gwc gwc-fl gwc-pending" data-code="' + esc(ad.code) + '">'
+      + phrase(lines[0], 'top')
+      + '<div class="gwc-fl-mid">' + ad.flightLines.map(_welcomeFlightLineHtml).join('') + '</div>'
+      + phrase(lines[1], 'bottom')
+      + '</div></div>';
   }
   var kind = (ad.emblem && (ad.emblemKind === 'own' || ad.emblemKind === 'tile')) ? ad.emblemKind : 'none';
   // gad-ad-logo is the hook display-overrides.css has always written its
@@ -68857,6 +68944,31 @@ function _welcomeCardFitOne(card) {
   // the stylesheet's size, not an earlier fit's shrink of one phrase
   var phs = card.querySelectorAll('.gwc-ph');
   for (var pi = 0; pi < phs.length; pi++) { phs[pi].style.removeProperty('font-size'); phs[pi].classList.remove('gwc-wrap'); }
+  // v24298 - the flight line card of the 1965 face: the whole card comes
+  // down a step at a time (its base size) until no line is wider than the
+  // card and the card holds every line in its height; the lines wrap
+  // between words, the greeting is held by the phrase fitter
+  if (card.classList.contains('gwc-fl')) {
+    card.style.removeProperty('--gwc-base');
+    var lns = card.querySelectorAll('.gwc-fl-ln');
+    // the base from a line as the stylesheet draws it (0.8 of the base)
+    var base0 = lns[0] ? parseFloat(getComputedStyle(lns[0]).fontSize) / 0.8 : 0;
+    if (!(base0 > 0)) base0 = 78;
+    var tooBig = function () {
+      if (card.scrollHeight > card.clientHeight + 1) return true;
+      for (var li = 0; li < lns.length; li++) if (lns[li].scrollWidth > W + 0.5) return true;
+      return false;
+    };
+    var scale = 1;
+    for (var step = 0; step < 12 && tooBig() && scale > 0.5; step++) {
+      scale *= 0.92;
+      card.style.setProperty('--gwc-base', (base0 * scale).toFixed(1) + 'px');
+    }
+    _welcomeCardFitPhrases(card, W, parseFloat(getComputedStyle(phs[0] || card).fontSize) || 48);
+    card.setAttribute('data-gwc-fit', 'fl ' + Math.round(W) + ' ' + scale.toFixed(2));
+    card.classList.remove('gwc-pending');
+    return true;
+  }
   var first = phs[0];
   var HB = parseFloat(getComputedStyle(first || card).fontSize) || 78;
   var gap = 0.36 * HB;
@@ -75686,6 +75798,10 @@ function _renderHeritageCard(el) {
     try { ia = String(window._gateIata || '').toUpperCase(); } catch (e) {}
     var mark = _heritagePick(ia, _hAl);
     if (!mark) return false;                       // nothing true here — skip
+    // v24298 - the title line of an Air Canada card (mark.name) is set in the
+    // 1965 face (display-overrides.css): a class on the slot, so the markup
+    // of the card itself is as before
+    try { if (el.classList) el.classList.toggle('hcard-ac-host', mark.name === 'Air Canada'); } catch (eC) {}
     var frF = false;
     try { frF = (typeof frFirstAirport === 'function') && frFirstAirport(ia); } catch (e2) {}
     var esc = function (s) {
