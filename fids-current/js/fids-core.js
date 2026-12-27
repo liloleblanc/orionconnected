@@ -5458,7 +5458,11 @@ function _fidsDestColumn() {
       + '|' + (bd.getAttribute('data-fids-logo-size') || '') + '|' + (bd.getAttribute('data-fids-airline-name') || '') : '')
       // v24289 - and the pieces a Studio design leaves out (board-design.js lookPaint):
       // a column switched off at the same window size is stretched for anew
-      + '|' + (de.getAttribute('data-oc-design-hide') || '');
+      + '|' + (de.getAttribute('data-oc-design-hide') || '')
+      // v24298 - and the face: the time and flight columns of Orion Nord and
+      // AC Heritage are their own widths, and a face changed on a running
+      // board (settings, the airport record) kept the old stretch till reload
+      + '|' + (de.getAttribute('data-fids-face') || '');
     if (cols[0].__destColKey === key) return;
     cols[0].__destColKey = key;
     // v23998 — and the flight number keeps its stretched width too: at the
@@ -27748,16 +27752,50 @@ function gateAutofit(root) {
           var _CAP = 0.7;
           var _frac = (_logoEl && typeof _opbyLetterH === 'function') ? _opbyLetterH(_logoEl.getAttribute('src')) : 1;
           var _opLblEl = _capEl.querySelector('.v2-rc-acb-opby .v2-rc-opby-lline');
+          // v24298 - THE CAPITALS OF THE FACE IN USE. 0.7 was Bricolage
+          // (capitals 0.66 of its size) and some 6 percent over them, and
+          // that margin is what kept the painted letters of a mark clear of
+          // rule 1 (Linux draws the capitals beside it up to a pixel taller
+          // than the Mac). Orion Nord capitals are 0.70 of its size, so with
+          // 0.7 a portrait gate (1080x1920, every language, Air Canada
+          // Express, PAL and Rouge) drew 10px letters beside 11px capitals.
+          // The capitals of the face in use are measured once: the mark is
+          // asked for them and the same 6 percent (_CAP), and where the row
+          // has no room for that it may come down as far as the capitals
+          // themselves (_CAPfloor) before it is reported under rule 1. Only
+          // under the faces of v24298 (data-fids-face orion-nord or
+          // ac-heritage): an airport on Possibility or AC Nord keeps its
+          // marks as they were.
+          var _CAPfloor = _CAP;
+          try {
+            var _cfFace = document.documentElement.getAttribute('data-fids-face');
+            if (_cfFace !== 'orion-nord' && _cfFace !== 'ac-heritage') throw 0;
+            var _cfEl = _opLblEl || el, _cfS = window.getComputedStyle(_cfEl);
+            var _cfC = document.createElement('canvas').getContext('2d');
+            _cfC.font = _cfS.fontStyle + ' ' + _cfS.fontWeight + ' 100px ' + _cfS.fontFamily;
+            var _cfR = _cfC.measureText('H').actualBoundingBoxAscent / 100;
+            if (_cfR > 0.5 && _cfR < 0.9) {
+              _CAPfloor = Math.max(_CAP, Math.round(_cfR * 1000) / 1000);
+              _CAP = Math.max(_CAP, Math.round(_cfR * 1.06 * 1000) / 1000);
+            }
+          } catch (eCap) {}
           var _opLbl = function () { return _opLblEl ? (parseFloat(window.getComputedStyle(_opLblEl).fontSize) || 0) : 0; };
           var _hold = 0;
           // the height the mark's box is set to for type of `px` beside it
           var _mk = function (px) {
             var ref = Math.max(px, _opLbl()), need = Math.max(ref, _hold);
-            if (_logoEl && _frac < 1) {
+            // v24298 - a mark not in OPBY_MARK_LETTER_H is lettered over 0.7
+            // of its file (Rouge 0.72, Jazz, Porter): the box rule held its
+            // letters at rule 1 while that was 0.7. Asked for more than 0.7
+            // (_CAP, the faces of v24298) it counts as 0.7, so its letters
+            // stand at what is asked (Rouge drew 10.1px letters beside 11px
+            // capitals at 1080x1920).
+            var _fr = (_frac >= 1 && _CAP > 0.7) ? 0.7 : _frac;
+            if (_logoEl && _fr < 1) {
               var cs = window.getComputedStyle(_logoEl);
               var padV = (cs.boxSizing === 'content-box') ? 0
                 : (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0) + (parseFloat(cs.borderTopWidth) || 0) + (parseFloat(cs.borderBottomWidth) || 0);
-              need = Math.max(need, padV + _CAP * ref / _frac);
+              need = Math.max(need, padV + _CAP * ref / _fr);
             }
             return need;
           };
@@ -28098,6 +28136,9 @@ function gateAutofit(root) {
                 // then stays above the floor and the walk never ends (a tall
                 // gate in German and Portuguese, Orion Nord, held the page)
                 var _r1 = _mk(_fs), _min = _up64(Math.max(8, _lblPx * 0.75));
+                // (the report is held against the capitals themselves; the
+                // 6 percent over them is asked for, not owed: see _CAPfloor)
+                if (_CAPfloor < _CAP) { var _capWas = _CAP; _CAP = _CAPfloor; _r1 = _mk(_fs); _CAP = _capWas; }
                 while (_lh > _min && !_fits()) _setLh(Math.max(_min, _lh - 0.5));
                 if (_lh < _r1 - 0.01 && _capEl.setAttribute) {
                   _capEl.setAttribute('data-acb-r1', 'short');
@@ -68219,7 +68260,13 @@ function renderGateAd(index) {
   // round again.
   // v24277 — in the place of the videos of a deck of nothing else it keeps one
   // key from slot to slot, so it stays up and is not faded into itself
-  var newKey = (_vidAt >= 0 && slot === _vidAt ? 'v' : slot) + '|' + langs.join(',') + '|' + (html ? (html.length + '|' + html.substring(0, 220)) : '');
+  // v24298 - and the flight line of the 1965 face (gwc-fl-mid), which
+  // stands after the first 220 characters: AC8823 to Toronto and AC8825 to
+  // Halifax are lines of one length, and the next flight at the gate kept
+  // the card of the last one
+  var _flAt = html ? html.indexOf('class="gwc-fl-mid"') : -1;
+  var newKey = (_vidAt >= 0 && slot === _vidAt ? 'v' : slot) + '|' + langs.join(',') + '|' + (html ? (html.length + '|' + html.substring(0, 220)) : '')
+    + (_flAt > 0 ? '|' + html.substr(_flAt, 1600) : '');
   // `&& el.firstChild` — the memo says "this slide is already painted", so
   // skipping is only safe while something is actually ON the panel. The
   // bigcraft takeover empties this element under its overlay; when the
@@ -71104,6 +71151,10 @@ function _restartGateAdsTimer() {
               if (_oc) { _outCard = _oc.getAttribute('data-gcard') || ''; _outHtml = el3.__gcardHtml || null; }
               else if (el3._lastKey && el3.__gadNode && el3.__gadNode === el3.firstChild) _outKey = el3._lastKey;
             } catch (eOc) {}
+            // v24298 - the copy that fades out keeps the mark of an Air
+            // Canada archive card (hcard-ac-host, on the slot): its title
+            // stays in the 1965 face, at the size it was fitted to
+            try { if (el3.classList && el3.classList.contains('hcard-ac-host')) _old.classList.add('hcard-ac-host'); } catch (eHa) {}
             while (el3.firstChild) _old.appendChild(el3.firstChild);
             // v24275 — but a YouTube frame loads again, at the first video of
             // its playlist, or at the start of the city video that has just

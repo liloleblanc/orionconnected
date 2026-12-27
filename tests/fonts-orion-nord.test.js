@@ -327,3 +327,19 @@ test('the archive card of Air Canada sets its line in the 1965 face; the stylesh
   // a late face refits the gate rail
   assert.match(CORE, /function _fidsGateFontRefit\(\) \{/);
 });
+
+test('a face changed on a running board, and the pieces that keep their own letters', () => {
+  // the stretch of the board columns is worked out again for a new face
+  assert.match(CORE, /\+ '\|' \+ \(de\.getAttribute\('data-fids-face'\) \|\| ''\);\n    if \(cols\[0\]\.__destColKey === key\) return;/);
+  // the next flight at the gate gets its own Welcome card in the 1965 face
+  assert.match(CORE, /var _flAt = html \? html\.indexOf\('class="gwc-fl-mid"'\) : -1;/);
+  assert.match(CORE, /\+ \(_flAt > 0 \? '\|' \+ html\.substr\(_flAt, 1600\) : ''\);/);
+  // an Air Canada archive card fading out keeps its title in the 1965 face
+  assert.match(CORE, /if \(el3\.classList && el3\.classList\.contains\('hcard-ac-host'\)\) _old\.classList\.add\('hcard-ac-host'\);/);
+  // ss01 of AC Heritage stays off the Fairmont ads and the gate list strip
+  assert.match(OVR, /html\[data-fids-face="ac-heritage"\] body(:not\(#_\)){16} :is\(\.axr, \.gl-strip\) \{\n  font-feature-settings: normal;\n\}/);
+  // the narrow step of the gate caption closes up the letters under both faces
+  assert.match(OVR, /:is\(html\[data-fids-face="orion-nord"\], html\[data-fids-face="ac-heritage"\]\) body(:not\(#_\))+(:not\(\._\))+ \.g8-wrap \.gad-map-col-v2 \.v2-rc-shelf-illus \.v2-rc-acb-cap\.acb-narrow :is\(div, span, b\):not\(:lang\(ja\)\):not\(:lang\(zh\)\):not\(:lang\(ar\)\) \{\n  letter-spacing: -0\.06em !important;/);
+  // and a light wordmark in that row gives up its side padding
+  assert.match(OVR, /\.v2-rc-acb-cap\.acb-narrow img\.v2-rc-opby-logo\[data-op\]\[src="\/logos\/airlines\/canadian-regional\/aircanada-express-wordmark-light\.svg"\][^{]*\{\n  padding-left: 0 !important;\n  padding-right: 0 !important;\n\}/);
+});
