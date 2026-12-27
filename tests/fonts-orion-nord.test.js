@@ -337,7 +337,7 @@ test('a face changed on a running board, and the pieces that keep their own lett
   // an Air Canada archive card fading out keeps its title in the 1965 face
   assert.match(CORE, /if \(el3\.classList && el3\.classList\.contains\('hcard-ac-host'\)\) _old\.classList\.add\('hcard-ac-host'\);/);
   // ss01 of AC Heritage stays off the Fairmont ads and the gate list strip
-  assert.match(OVR, /html\[data-fids-face="ac-heritage"\] body(:not\(#_\)){16} :is\(\.axr, \.gl-strip\) \{\n  font-feature-settings: normal;\n\}/);
+  assert.match(OVR, /\n:root\[data-fids-face="ac-heritage"\] :is\(\.axr, \.gl-strip, \.gl-solo-apname\) \{\n  font-feature-settings: normal;\n\}/);
   // the narrow step of the gate caption closes up the letters under both faces
   assert.match(OVR, /:is\(html\[data-fids-face="orion-nord"\], html\[data-fids-face="ac-heritage"\]\) body(:not\(#_\))+(:not\(\._\))+ \.g8-wrap \.gad-map-col-v2 \.v2-rc-shelf-illus \.v2-rc-acb-cap\.acb-narrow :is\(div, span, b\):not\(:lang\(ja\)\):not\(:lang\(zh\)\):not\(:lang\(ar\)\) \{\n  letter-spacing: -0\.06em !important;/);
   // and a light wordmark in that row gives up its side padding

@@ -27417,9 +27417,14 @@ html[data-fids-face="ac-heritage"] body:not(#_):not(#_):not(#_):not(#_):not(#_):
 }
 /* (v24298) ss01 is inherited, and the faces that keep their own letters
    under any board face have one of their own: the Fairmont ads (.axr, the
-   brand book's Montserrat and The Seasons) and the gate list strip
-   (.gl-strip, Cabinet Grotesk) would take their alternate letters. */
-html[data-fids-face="ac-heritage"] body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) :is(.axr, .gl-strip) {
+   brand book's Montserrat and The Seasons), the gate list strip (.gl-strip)
+   and the airport name of the solo gate-change screen (.gl-solo-apname),
+   both Cabinet Grotesk, would take their alternate letters. A value set on
+   the element itself beats the inherited one, so no weight is needed; the
+   rule opens with :root, not html, so the Later-at-this-gate block, which
+   ends at its last rule opening with html and naming a .gl- class, ends
+   where it did. */
+:root[data-fids-face="ac-heritage"] :is(.axr, .gl-strip, .gl-solo-apname) {
   font-feature-settings: normal;
 }
 html[data-fids-face="ac-heritage"] body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) :is(.octb-date, .octb-date *) {
