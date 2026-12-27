@@ -6349,7 +6349,42 @@ function _restoreApLangs() {
     }
   } catch (e) {}
 }
+// v24299 - A PAGE OF ITS OWN KEEPS ITS OWN SCREEN. gids.html and bids.html
+// are each built for one screen (bids.html carries the belt stylesheet), and
+// the Display menu of the bar (screenTypeSel, moved there by menubar.js)
+// swapped the screen in place: a gate or the departures drawn under the belt
+// stylesheet, at an address that still read bids belt 2, on every browser.
+// Another screen type opens its own page, as menuChangeDisplay does, with the
+// airport, the mode, and the face and languages the address asked for. The
+// boot of each page asks for its own type and stays.
+function _fidsScreenPageFor(val) {
+  try {
+    var pg = document.body && document.body.getAttribute ? document.body.getAttribute('data-page') : '';
+    var own = { gids: 'gate', bids: 'baggage' }[pg || ''];
+    if (!own || !val || val === own) return '';
+    var target = { main: 'fids', gate: 'gids', baggage: 'bids', traffic: 'traffic' }[val];
+    if (!target) return '';
+    var ap = String((document.getElementById('apSel') || {}).value || '').toUpperCase() || 'YQM';
+    var params = { mode: (typeof LIVE_MODE !== 'undefined' && LIVE_MODE) ? 'live' : 'demo' };
+    try {
+      var q = new URLSearchParams(window.location.search || '');
+      ['font', 'langs'].forEach(function (k) { var v = q.get(k); if (v) params[k] = v; });
+    } catch (eQ) {}
+    if (typeof _menuBoardUrl === 'function') return _menuBoardUrl(ap, target, params);
+    if (typeof window.fidsBoardUrl === 'function') return window.fidsBoardUrl(ap, target, params);
+    var qs = 'ap=' + encodeURIComponent(ap);
+    for (var k in params) if (params[k]) qs += '&' + encodeURIComponent(k) + '=' + encodeURIComponent(params[k]);
+    return target + '.html?' + qs;
+  } catch (e) { return ''; }
+}
 function changeScreenType(val) {
+  var _ownPage = _fidsScreenPageFor(val);
+  if (_ownPage) {
+    // the select shows this page again until the next one has loaded
+    try { var _stBack = document.getElementById('screenTypeSel'); if (_stBack) _stBack.value = screenType; } catch (eB) {}
+    window.location.href = _ownPage;
+    return;
+  }
   screenType = val;
   try { _restoreApLangs(); } catch (e) {}
   // v22814: the SCREEN TYPE dropdown always mirrors reality. The gids boot
@@ -7645,6 +7680,11 @@ function submitTestFlight() {
   try { alNamed = typeof AIRLINE_NAME !== 'undefined' && !!AIRLINE_NAME[alShown]; } catch (e) { alNamed = false; }
   // (the place as the row names it: the city table of the board, _fidsOpsTestRow)
   try { placeNamed = typeof CITY !== 'undefined' && !!CITY[t.dest]; } catch (e) { placeNamed = false; }
+  // v24299 - the form has the airline and the number in boxes of their own
+  // (AC, then 1234), and the worker takes the flight whole (AC1234): a number
+  // typed alone is the flight of the airline beside it. Every test flight
+  // typed that way was refused with The flight number is not one.
+  if (/^[0-9]{1,5}[A-Z]?$/.test(t.flight)) t.flight = alShown + t.flight;
   if (!alNamed || !placeNamed) {
     _fidsOpsToast('Test flight not added: the board does not know ' + (!alNamed ? 'the airline ' + t.airline : 'the destination ' + t.dest) + ' and would show a bare code', true);
     return Promise.resolve(null);

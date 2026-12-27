@@ -930,3 +930,21 @@ test('the stream screens are told apart: rotate.html and tour.html frame every b
   // and the test flights are left out of what such a screen shows
   assert.match(CORE, /var tests = fidsOpsTestsShown\(ops, now, !fidsTestFlightsSeenHere\(\)\);/);
 });
+
+test('(v24299) a test flight typed as its number alone, beside its airline, is that flight of that airline', async () => {
+  const w = await world();
+  const t = await w.token('admin');
+  // the worker: a board of an earlier build sends the number as typed
+  const r = await w.call('POST', '/api/airport-ops/YQM/tests', testBody({ flight: '1234' }), t);
+  assert.equal(r.status, 200, 'saved');
+  assert.equal(r.json.ops.tests.find((x) => x.flight === 'AC1234').airline, 'AC', 'as AC1234');
+  assert.equal((await w.call('POST', '/api/airport-ops/YQM/tests', testBody({ flight: '1234', airline: '' }), t)).status, 400, 'a number with no airline is still refused');
+  assert.equal((await w.call('POST', '/api/airport-ops/YQM/tests', testBody({ flight: 'Flight 1234' }), t)).status, 400, 'and words are');
+  // the form: AC in the airline box, 7754 in the flight box
+  const A = board(w, { token: await w.token('admin') });
+  A.ctx.openTestFlight();
+  for (const [id, v] of Object.entries({ tfGate: '4', tfAirline: 'ac', tfFlight: ' 7754 ', tfDestIata: 'yyz', tfStatus: 'ontime', tfOperator: '', tfMinutes: '30' })) A.d.document.getElementById(id).value = v;
+  const r2 = await A.ctx.submitTestFlight();
+  assert.equal(r2.status, 200, 'the form saves it');
+  assert.ok(r2.json.ops.tests.some((x) => x.flight === 'AC7754' && x.gate === '4'), 'as AC7754 at gate 4');
+});

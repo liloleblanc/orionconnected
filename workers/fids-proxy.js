@@ -1668,9 +1668,13 @@ __name(opsFixFrom, "opsFixFrom");
 // the boards name the place from their own tables, in every language, so no
 // typed word reaches a screen.
 function opsTestFrom(body, tz, now) {
-  const flight = opsCode(body.flight);
-  if (!flight || !OPS_FLIGHT_RE.test(flight)) return opsBad("The flight number is not one (two or three letters and its number, like AC1234)");
+  let flight = opsCode(body.flight);
   const airline = opsCode(body.airline);
+  // v24299 - a number alone (1234) is the flight of the airline sent with it
+  // (AC1234): the form on the boards has the two in boxes of their own, and a
+  // board of an earlier build sends the number as typed
+  if (flight && /^[0-9]{1,5}[A-Z]?$/.test(flight) && airline && OPS_AIRLINE_RE.test(airline)) flight = airline + flight;
+  if (!flight || !OPS_FLIGHT_RE.test(flight)) return opsBad("The flight number is not one (two or three letters and its number, like AC1234)");
   if (!airline || !OPS_AIRLINE_RE.test(airline)) return opsBad("The airline is its two-letter or three-letter code, like AC or JZA");
   const gate = opsCode(body.gate);
   if (!gate || !OPS_GATE_RE.test(gate)) return opsBad("A gate is a short code with a digit, like 4, 15B or C-3, or one letter");
