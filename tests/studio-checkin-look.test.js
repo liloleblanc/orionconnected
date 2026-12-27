@@ -332,7 +332,8 @@ test('the typefaces are the approved ones of the boards, with the fonts of Japan
   assert.deepEqual(plain(T.fonts), plain(table('\nvar FIDS_APPROVED_FONT_STACKS = {')));
   assert.ok(CSS.indexOf('@import url("font.css");') !== -1 && CSS.indexOf('@import') < CSS.indexOf('{'), 'an @import stands before every rule');
   const html = screen().parts['airline-brand'].html;
-  assert.ok(html.includes(Render.escapeHTML(Strings.withScripts(T.fonts.bricolage))), 'the face of a board with no choice of its own');
+  // v24298 - the board face, Orion Nord
+  assert.ok(html.includes(Render.escapeHTML(Strings.withScripts(T.fonts['orion-nord']))), 'the face of a board with no choice of its own');
 });
 
 test('the rows in their status are those of the departures list', () => {
@@ -595,9 +596,13 @@ test('the countdown of 31 December and the turn of the year, by the clock of the
   }
   // a long date gives way to the year, in every pair of languages and shape:
   // the block has room for its digits (nothing is drawn under 11em)
-  for (const size of [{ width: 1920, height: 1080 }, { width: 1920, height: 1200 }, { width: 1080, height: 1920 }]) for (const desks of [{}, { counterFrom: 5, counterTo: 8 }]) for (const a of Strings.LANGS) for (const b of Strings.LANGS) {
-    const html = screen({ 'counter-status': desks }, { language: a, change: (doc) => Object.assign(doc.canvas, size), context: { languages: a === b ? [a] : [a, b], nowMs: Date.parse('2026-12-31T21:20:05Z') } }).parts['airline-brand'].html;
-    assert.ok(Number(/width:([\d.]+)em/.exec(place(html))[1]) > 12, [size.width, size.height, a, b, place(html)].join(' '));
+  // v24298 - in Bricolage Grotesque (as chosen) with a margin of an em; in the
+  // board face, Orion Nord, 6% wider, the longest pairs (English, Portuguese
+  // and Chinese together on a 1920x1200 screen, no counters) leave 11.4em: the
+  // year is still drawn, above its cut
+  for (const face of [{ font: 'bricolage' }, {}]) for (const size of [{ width: 1920, height: 1080 }, { width: 1920, height: 1200 }, { width: 1080, height: 1920 }]) for (const desks of [{}, { counterFrom: 5, counterTo: 8 }]) for (const a of Strings.LANGS) for (const b of Strings.LANGS) {
+    const html = screen({ 'counter-status': desks }, { language: a, change: (doc) => Object.assign(doc.canvas, size, face), context: { languages: a === b ? [a] : [a, b], nowMs: Date.parse('2026-12-31T21:20:05Z') } }).parts['airline-brand'].html;
+    assert.ok(Number(/width:([\d.]+)em/.exec(place(html))[1]) > (face.font ? 12 : 11.25), [face.font || 'orion-nord', size.width, size.height, a, b, place(html)].join(' '));
     assert.ok(Number(/--ck-date:([\d.]+)em/.exec(html)[1]) >= 1.7);
   }
   assert.match(CSS, /@container \(max-width:11em\)\{\.ck-ny-in\{display:none\}\}/);
@@ -654,7 +659,7 @@ test('words and a clock added to a check-in screen speak its two languages toget
   assert.doesNotMatch(own({ color: 'red;x:url(evil)' }, 'clock', pair(['en', 'fr'])), /evil/);
   const size = (made) => Number(/font-size:([\d.]+)em/.exec(made)[1]);
   assert.ok(size(own({ size: 1.5 }, 'clock', pair(['en', 'fr']))) < size(html), 'a size set in an older design makes it smaller');
-  assert.match(own({ text: bags }, 'text', pair(['en', 'fr'])), /class="fx-text"[^>]*font-family:[^>]*Bricolage/, 'words too');
+  assert.match(own({ text: bags }, 'text', pair(['en', 'fr'])), /class="fx-text"[^>]*font-family:[^>]*Orion Nord/, 'words too');
   assert.match(own({ text: bags }, 'text', { context: { languages: ['ar', 'en'], direction: 'rtl' }, language: 'ar' }), /justify-content:flex-end;text-align:right/, 'from the right where the screen is read from there');
   assert.doesNotMatch(own({ showDate: false }, 'clock', pair(['en', 'fr'])), /December|décembre/);
 });
@@ -1007,8 +1012,12 @@ test('v24287: a check-in design that chose none of it is drawn exactly as before
   // canvasHTML of 240 check-in screens at v24286 (two airports, all airlines
   // and three of them, parts made, hidden and deleted, one flight, upright,
   // the snow, New Year's Eve and August, English and Arabic, on a TV and in
-  // the editor), by airport and airline
-  const BEFORE = { 'YQM all': 'e35065b20ff32ef5', 'YQM AC': '16f7f530fe28dd21', 'YQM WS': '1f989ca4702440f3', 'YQM LH': 'a89362d69e2c6014', 'YHZ all': 'ea5dcd65882c3ab9', 'YHZ AC': '1b4cd6f7e38081be', 'YHZ WS': 'e965871683cc1737', 'YHZ LH': '0d1a99d9e94211a8' };
+  // the editor), by airport and airline.
+  // v24298 - the same screens in the board face, Orion Nord (a screen that
+  // chose no face is drawn in it, measured 1.06 as wide). With the face of
+  // v24286 put back as the default, the v24298 code gave the hashes of v24286
+  // (e35065b2..., ea5dcd65...): the face is the only change.
+  const BEFORE = { 'YQM all': '9ff3f1ad8043432e', 'YQM AC': 'aef92380d9e78ee5', 'YQM WS': '38f007b8c5161307', 'YQM LH': '7430cc351f52f059', 'YHZ all': '1809c268f55416c7', 'YHZ AC': 'ba0131e3c18ef8e2', 'YHZ WS': '75481aed4cbf8777', 'YHZ LH': '6f2ae23046279327' };
   const YHZ = { id: 'yhz', iata: 'YHZ', name: 'Halifax Stanfield International Airport', timezone: 'America/Halifax' };
   const rows = [['AC 8657', 'Montréal (YUL)', '4', '1:45 PM', 'Final call'], ['PD 2254', 'Ottawa (YOW)', '3', '2:15 PM', 'On time'], ['AC 8661', 'Montréal (YUL)', '2', '5:30 PM', 'Delayed'], ['AC 651', 'Toronto (YYZ)', '—', '6:05 PM', 'Cancelled'], ['WS 300', 'Calgary (YYC)', '1', '7:10 PM', 'Boarding']];
   const days = { dec20: Date.parse('2026-12-20T17:20:05Z'), dec31: Date.parse('2026-12-31T23:20:05Z'), aug5: Date.parse('2026-08-05T15:00:00Z') };

@@ -296,8 +296,8 @@ test('a stored airport font that is not an approved key draws the board default'
       assert.equal(b1.style.props['--font-primary'], undefined, JSON.stringify(stored) + ': nothing drawn from the stored name');
     }
   }
-  // the stylesheet default is Bricolage Grotesque
-  assert.match(read('fids-current', 'css', 'shared.css'), /--font-primary: 'Bricolage Grotesque',/);
+  // the stylesheet default is the board face, Orion Nord (v24298)
+  assert.match(read('fids-current', 'css', 'shared.css'), /--font-primary: 'Orion Nord Text',/);
   // every approved key still draws, with the script faces
   for (const k of APPROVED) {
     const b = fakeBoard('Bricolage Grotesque');
@@ -336,7 +336,7 @@ test('the boot draws the board default, or a ?font= preview, and nothing one bro
   assert.doesNotMatch(noComments(body), /custom:|fids_custom_fonts|fids_font_choice|fidsDeviceLook|localStorage/);
   // the boot writes nothing either: it used to keep the default as if it had been picked
   assert.doesNotMatch(noComments(lift(CORE, 'changeFont')), /localStorage/);
-  const drawnFont = new Function('f', 'FIDS_FONT_STACKS', /var FIDS_SERVED_FONT = .+;/.exec(CORE)[0] + /function changeFont\(f\) \{\n(.+;)\n/.exec(CORE)[1] + ' return f;');
+  const drawnFont = new Function('f', 'FIDS_FONT_STACKS', /var FIDS_DEFAULT_FONT_KEY = .+;/.exec(CORE)[0] + /var FIDS_SERVED_FONT = .+;/.exec(CORE)[0] + /function changeFont\(f\) \{\n(.+;)\n/.exec(CORE)[1] + ' return f;');
   const changed = [];
   const styles = [];
   const ctx = {
@@ -358,7 +358,7 @@ test('the boot draws the board default, or a ?font= preview, and nothing one bro
   vm.runInContext(body + ';this.restore = restoreFontChoice;', ctx);
   ctx.restore();
   assert.deepEqual(styles, []);
-  assert.deepEqual(changed, ['Bricolage Grotesque'], 'the board default');
+  assert.deepEqual(changed, ['Orion Nord Text'], 'the board default (v24298)');
   changed.length = 0;
   ctx.restore('AC Nord Display Heavy');
   assert.deepEqual(changed, ['AC Nord Display Heavy'], 'a page with a default of its own');

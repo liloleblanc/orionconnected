@@ -37,6 +37,10 @@ test('the public directory contains no development or source-package debris', ()
   // six of the board's icons (logos/icons/) are those files.
   const licensedText = new Set([
     path.join(staticRoot, 'fonts', 'bricolage', 'OFL.txt'),
+    // v24298 - Orion Nord, the board face: a modified Inter (OFL 1.1) with
+    // the upright g of Work Sans (OFL 1.1), so both texts travel with it
+    path.join(staticRoot, 'fonts', 'orion-nord', 'OFL.txt'),
+    path.join(staticRoot, 'fonts', 'orion-nord', 'Work-Sans-OFL.txt'),
     // the two faces of the Algonquin Resort page
     path.join(staticRoot, 'fonts', 'alegreya', 'OFL.txt'),
     path.join(staticRoot, 'fonts', 'libre-caslon-text', 'OFL.txt'),

@@ -26,7 +26,7 @@
   'Second row, fourth row and so on': 'Deuxième ligne, quatrième ligne et ainsi de suite',
   'Words in the rows': 'Texte des lignes',
   'Column titles': 'Titres des colonnes',
-  'Bricolage Grotesque (the usual)': 'Bricolage Grotesque (l’habituelle)',
+  'Orion Nord (the usual)': 'Orion Nord (l’habituelle)',
   'Bricolage, a little narrower': 'Bricolage, un peu plus étroite',
   'Bricolage, narrow': 'Bricolage, étroite',
   'AC Nord Display, regular': 'AC Nord Display, normale',

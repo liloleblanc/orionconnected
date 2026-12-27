@@ -147,6 +147,9 @@ test('every word of the app is in the store, in all nine languages', () => {
 test('the boards\' font from this site, the frame dark in dark mode, loading says loading', () => {
   assert.doesNotMatch(APP, /fonts\.googleapis\.com|'Inter'/);
   assert.match(APP, /font-family:'Bricolage Grotesque';[^}]*src:url\('fonts\/bricolage\/BricolageGrotesque-latin\.woff2'\)/);
+  // v24298 - the board face, Orion Nord, from this site too, and the app is set in it
+  assert.match(APP, /font-family:'Orion Nord Text';[^}]*src:url\('fonts\/orion-nord\/OrionNordText-Bold\.woff2'\)/);
+  assert.match(APP, /--app-font:'Orion Nord Text',/);
   // v24043 — the tab bar is gone (see "nothing on screen leads nowhere"); the
   // header and the band carry the theme instead, from the same palette
   assert.match(APP, /\.topbar\{[^}]*background:var\(--head\);/);
@@ -901,7 +904,7 @@ test('at 320 px both tabs and every word over a gate fit, in all nine languages 
   const fit = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures/app-phone-fit-320.json'), 'utf8'));
   const runs = Object.entries(fit.runs);
   assert.deepEqual(runs.map(([k]) => k).sort(), ['YQM-arr', 'YQM-dep', 'YUL-arr', 'YUL-dep']);
-  assert.deepEqual([...new Set(runs.map(([, r]) => r.font))].sort(), ['Bricolage Grotesque', 'Possibility']);
+  assert.deepEqual([...new Set(runs.map(([, r]) => r.font))].sort(), ['Orion Nord Text', 'Possibility']);
   for (const [k, r] of runs) {
     assert.equal(r.w, 320, k);
     assert.deepEqual(Object.keys(r.langs).sort(), [...BS.LANGS].sort(), k + ': every language measured');

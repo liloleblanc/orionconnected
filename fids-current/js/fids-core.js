@@ -2696,10 +2696,16 @@ function getAirlineBgSlides(airlineCode) {
 // v24038 — the families the site serves (font.css). A name a device still
 // remembers from an older picker (Geist, Inter, Airport…) is no longer
 // served, so changeFont draws the board default instead of the system face.
-var FIDS_SERVED_FONT = /^(Bricolage Grotesque( SemiCond| Cond)?|Cabinet Grotesk( Light| Medium| Bold| Extrabold| Black)?|Possibility|AC Nord (Display|Text)( Light| Regular| Italic| Medium| Bold| Heavy)?)$/;
+// v24298 - THE BOARD DEFAULT, BY ITS KEY. The key of the face every screen
+// draws when its airport names none (FIDS_FONT_STACKS below). css/shared.css
+// names the same face first in --font-primary for the moment before this
+// script runs, and a few stylesheets name it beside that;
+// tests/fonts-orion-nord.test.js holds every one of them to this key.
+var FIDS_DEFAULT_FONT_KEY = 'orion-nord';
+var FIDS_SERVED_FONT = /^(Orion Nord (Text|Display)|AC Heritage 1965 Mixed|Bricolage Grotesque( SemiCond| Cond)?|Cabinet Grotesk( Light| Medium| Bold| Extrabold| Black)?|Possibility|AC Nord (Display|Text)( Light| Regular| Italic| Medium| Bold| Heavy)?)$/;
 
 function changeFont(f) {
-  if (!FIDS_SERVED_FONT.test(String(f || ''))) f = FIDS_FONT_STACKS.bricolage.split("'")[1];
+  if (!FIDS_SERVED_FONT.test(String(f || ''))) f = FIDS_FONT_STACKS[FIDS_DEFAULT_FONT_KEY].split("'")[1];
   // v23970 — with the Japanese, Chinese and Arabic web fonts before the generic.
   const fam = BoardStrings.withScripts("'" + f + "', sans-serif");
   document.body.style.fontFamily = fam;
@@ -2740,11 +2746,60 @@ function changeFont(f) {
   // Without the :not() guards this universal !important nuked those fonts
   //
   s.textContent = `*:where(:not(.axr):not(.axr *):not(.ac-ico)), *:where(:not(.axr):not(.axr *):not(.ac-ico))::before, *:where(:not(.axr):not(.axr *):not(.ac-ico))::after { font-family: ${fam} !important; }`;
+  if (typeof _fidsMarkFace === 'function') _fidsMarkFace(fam);
+}
+
+// v24298 - THE FACE ON THE PAGE (data-fids-face on html). The three writers
+// of the font (changeFont, the ?font= preview of restoreFontChoice and the
+// airport pass) call this with the stack they put on every element. Its
+// first family names the face: orion-nord, ac-heritage or other. The
+// stylesheets put the Display cut of Orion Nord on gate numbers and titles
+// under orion-nord, and widen two board columns and turn on the real braces
+// under ac-heritage. For Orion Nord the five weights the boards draw are
+// asked for at once, so the fitters measure the real face early (a late
+// face refits the gate rail on loadingdone). For AC Heritage the attribute
+// data-fids-ach is set to ready only once the private file has really
+// loaded; the Welcome card draws the flight line of the 1965 face only then.
+var FIDS_ORION_WEIGHTS = ['500 1em \x27Orion Nord Text\x27', '700 1em \x27Orion Nord Text\x27', '800 1em \x27Orion Nord Text\x27', '700 1em \x27Orion Nord Display\x27', '800 1em \x27Orion Nord Display\x27'];
+function _fidsMarkFace(stack) {
+  try {
+    var first = String(stack || '').split(String.fromCharCode(39))[1] || '';
+    var face = /^Orion Nord /.test(first) ? 'orion-nord' : (first === 'AC Heritage 1965 Mixed' ? 'ac-heritage' : 'other');
+    var root = typeof document !== 'undefined' ? document.documentElement : null;
+    if (!root || typeof root.setAttribute !== 'function') return face;
+    root.setAttribute('data-fids-face', face);
+    if (face !== 'ac-heritage') root.removeAttribute('data-fids-ach');
+    var fonts = document.fonts;
+    if (!fonts || typeof fonts.load !== 'function') return face;
+    if (face === 'orion-nord') {
+      for (var i = 0; i < FIDS_ORION_WEIGHTS.length; i++) {
+        try { Promise.resolve(fonts.load(FIDS_ORION_WEIGHTS[i])).catch(function () {}); } catch (eL) {}
+      }
+    } else if (face === 'ac-heritage' && root.getAttribute('data-fids-ach') !== 'ready') {
+      Promise.resolve(fonts.load('700 1em \x27AC Heritage 1965 Mixed\x27', 'A')).then(function () {
+        var ok = false;
+        try {
+          fonts.forEach(function (ff) {
+            if (String(ff.family).replace(/\x22|\x27/g, '') === 'AC Heritage 1965 Mixed' && ff.status === 'loaded') ok = true;
+          });
+        } catch (eF) {}
+        if (ok && root.getAttribute('data-fids-face') === 'ac-heritage') root.setAttribute('data-fids-ach', 'ready');
+      }, function () {});
+    }
+    return face;
+  } catch (e) { return 'other'; }
 }
 
 // Font stacks by key: the keys of the approved fonts (the settings page, Look,
 // Font), and the system face for a ?font= preview.
 var FIDS_FONT_STACKS = {
+  // v24298 - Orion Nord (SIL OFL 1.1), the board default (FIDS_DEFAULT_FONT_KEY).
+  // Text on everything; the Display cut on gate numbers and titles comes from
+  // display-overrides.css under html data-fids-face orion-nord.
+  'orion-nord':  "'Orion Nord Text', -apple-system, BlinkMacSystemFont, sans-serif",
+  // v24298 - AC Heritage 1965 Mixed, private (served on our own hosts only):
+  // where it is a 404 the board is drawn in Orion Nord.
+  'ac-heritage': "'AC Heritage 1965 Mixed', 'Orion Nord Text', -apple-system, BlinkMacSystemFont, sans-serif",
   // v23880 — Cabinet Grotesk (Indian Type Foundry, Fontshare). The variable
   // face carries 100-900 in one file; the named weights below pin a single
   // weight for a pick that should not drift with whatever the element asks
@@ -2772,6 +2827,8 @@ var FIDS_FONT_STACKS = {
 // is here. The system face of FIDS_FONT_STACKS is not an approved font: it is
 // kept for ?font= previews only.
 var FIDS_APPROVED_FONT_STACKS = {
+  'orion-nord':  "'Orion Nord Text', -apple-system, BlinkMacSystemFont, sans-serif",
+  'ac-heritage': "'AC Heritage 1965 Mixed', 'Orion Nord Text', -apple-system, BlinkMacSystemFont, sans-serif",
   'cabinet': "'Cabinet Grotesk', -apple-system, BlinkMacSystemFont, sans-serif",
   'cabinet-light': "'Cabinet Grotesk Light', -apple-system, BlinkMacSystemFont, sans-serif",
   'cabinet-medium': "'Cabinet Grotesk Medium', -apple-system, BlinkMacSystemFont, sans-serif",
@@ -2796,7 +2853,7 @@ var FIDS_APPROVED_FONT_STACKS = {
   'ac-nord-text-heavy':      "'AC Nord Text Heavy', 'AC Nord Text', sans-serif"
 };
 // The font at page load, before the airport record is read: a ?font= preview,
-// else the default of the page, else Bricolage Grotesque. The font of the
+// else the default of the page, else the board default (FIDS_DEFAULT_FONT_KEY). The font of the
 // airport lands with its record (applyAirportConfigToBoard).
 // v24260 — no font of one browser. A pick of Customize (fids_customize_IATA)
 // and one of the old font list (fids_font_choice, which changeFont also wrote
@@ -2820,6 +2877,7 @@ function restoreFontChoice(defaultFont) {
       if (!s) { s = document.createElement('style'); s.id = 'fids-font-override'; document.head.appendChild(s); }
       // .axr exempt — Accor brand ads keep brand typography (see changeFont).
       s.textContent = '*:where(:not(.axr):not(.axr *):not(.ac-ico)), *:where(:not(.axr):not(.axr *):not(.ac-ico))::before, *:where(:not(.axr):not(.axr *):not(.ac-ico))::after { font-family: ' + _stack + " !important; }";
+      if (typeof _fidsMarkFace === 'function') _fidsMarkFace(_stack);
       return;
     }
   } catch (e) {}
@@ -14888,7 +14946,7 @@ function renderMobileBaggageHtml(ctx) {
       ? '<div class="ffn-inview ffn-inview--phone" role="status" style="text-align:center;padding:48px 20px;color:' + T.ink + ';font-size:15px;">' + _fidsFeedDownInView(iata, 'arr') + '</div>'
       : '<div style="text-align:center;padding:48px 20px;color:' + T.muted + ';font-size:14px;letter-spacing:2px;">' + TL('noAssigned') + '</div>');
 
-  return '<div class="gids-m2"' + _screenLangAttrs() + ' style="width:100%;background:' + T.pageBg + ';color:' + T.ink + ';box-sizing:border-box;font-family:' + BoardStrings.withScripts('\'Bricolage Grotesque\',system-ui,sans-serif') + ';padding-bottom:110px;">'
+  return '<div class="gids-m2"' + _screenLangAttrs() + ' style="width:100%;background:' + T.pageBg + ';color:' + T.ink + ';box-sizing:border-box;font-family:' + BoardStrings.withScripts('\'Orion Nord Text\',system-ui,sans-serif') + ';padding-bottom:110px;">'
     // header: airport + belt
     + '<div style="background:' + T.header + ';padding:16px 18px 14px;border-bottom:1px solid ' + T.line + ';display:flex;justify-content:space-between;align-items:flex-start;gap:12px;">'
     +   '<div style="flex:1;min-width:0;">'
@@ -15290,7 +15348,7 @@ function renderMobileGateHtml(ctx) {
     }
   } catch (e) { _inbBlock = ''; }
 
-  return '<div class="gids-m2"' + _screenLangAttrs() + ' style="width:100%;background:' + T.pageBg + ';color:' + T.ink + ';box-sizing:border-box;font-family:' + BoardStrings.withScripts('\'Bricolage Grotesque\',system-ui,sans-serif') + ';padding-bottom:110px;">'
+  return '<div class="gids-m2"' + _screenLangAttrs() + ' style="width:100%;background:' + T.pageBg + ';color:' + T.ink + ';box-sizing:border-box;font-family:' + BoardStrings.withScripts('\'Orion Nord Text\',system-ui,sans-serif') + ';padding-bottom:110px;">'
 
     // ── HEADER: compact, clears the gear icon, no dead space ──
     + '<div style="background:' + T.header + ';padding:54px 20px 18px;border-bottom:1px solid ' + T.line + ';">'
@@ -52017,7 +52075,7 @@ function applyAirportConfigToBoard(iata) {
   } catch (e) {}
 
   // ── FONT (v218.6+) ──
-  // The font of the airport, else the built-in (Bricolage default from CSS).
+  // The font of the airport, else the built-in (the board default, FIDS_DEFAULT_FONT_KEY).
   // The font key maps to a CSS font stack we write to --font-primary, PLUS
   // a *, *::before, *::after { !important } override so the font also
   // applies to hardcoded inline styles and JS-generated content.
@@ -52031,7 +52089,7 @@ function applyAirportConfigToBoard(iata) {
   // the picker offers and the worker accepts). A stored font that is not one
   // of them (an uploaded custom:Name face that lived in one browser, a retired
   // key, the system face) is no font, and the board takes the fall-through
-  // below, the board default (Bricolage Grotesque). An empty value or null is
+  // below, the board default (FIDS_DEFAULT_FONT_KEY). An empty value or null is
   // Default, as before. A ?font= preview key outside the approved table (the
   // system face) is drawn from FIDS_FONT_STACKS as before.
   var _fontStack = null;
@@ -52060,6 +52118,7 @@ function applyAirportConfigToBoard(iata) {
     }
     // .axr exempt — Accor brand ads keep brand typography (see changeFont).
     _ovr.textContent = '*:where(:not(.axr):not(.axr *):not(.ac-ico)), *:where(:not(.axr):not(.axr *):not(.ac-ico))::before, *:where(:not(.axr):not(.axr *):not(.ac-ico))::after { font-family: ' + _stack + " !important; }";
+    if (typeof _fidsMarkFace === 'function') _fidsMarkFace(_stack);
   } else {
     // No font for the airport: the board default.
     // v23985 — AN AIRPORT FONT THAT WAS CLEARED LEAVES THE RUNNING BOARD. This
@@ -54951,9 +55010,9 @@ if (document.readyState === 'loading') {
 }
 
 window.addEventListener('DOMContentLoaded', () => {
-  // RocGrotesk is only the DEFAULT — a font the user picked (and which
-  // changeFont persisted) must never be stomped on reload.
-  try { restoreFontChoice('Bricolage Grotesque'); } catch (e) {} // i18n-ok: code
+  // v24298 - the board default, by its key (FIDS_DEFAULT_FONT_KEY): no face
+  // is named here, so the default is changed in one line.
+  try { restoreFontChoice(FIDS_FONT_STACKS[FIDS_DEFAULT_FONT_KEY].split(String.fromCharCode(39))[1]); } catch (e) {}
   // v24285 — the background of a gate is set on the line of its TV in the
   // Screens list, or by the design it plays; no menu control sets it.
   // If the airline scenes are the background of this TV, kick off rotation.

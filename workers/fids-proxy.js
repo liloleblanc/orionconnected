@@ -1775,7 +1775,8 @@ __name(handleAirportOps, "handleAirportOps");
 //
 // Font keys are the approved fonts (FIDS_APPROVED_FONT_STACKS in fids-core.js,
 // the list the settings page offers). "" is Default: it clears the airport's
-// font, and the board falls back to Bricolage Grotesque.
+// font, and the board falls back to its default (FIDS_DEFAULT_FONT_KEY in
+// fids-core.js, Orion Nord since v24298).
 // A device-uploaded "custom:" face is refused: its file lives in one
 // browser's storage, so no other screen could draw it.
 //
@@ -1784,7 +1785,7 @@ __name(handleAirportOps, "handleAirportOps");
 // the last bulk change is kept. Undo restores an airport only while it still
 // shows the bulk font; one that was changed since is left alone and reported.
 const BULK_FONT_KEYS = new Set([
-  "possibility", "ac-nord-display", "ac-nord-text",
+  "orion-nord", "ac-heritage", "possibility", "ac-nord-display", "ac-nord-text",
   "ac-nord-display-regular", "ac-nord-display-medium",
   "ac-nord-display-bold", "ac-nord-display-heavy", "ac-nord-text-light",
   "ac-nord-text-regular", "ac-nord-text-italic", "ac-nord-text-medium",

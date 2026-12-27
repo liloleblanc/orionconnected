@@ -11,7 +11,7 @@
   height: 100%;
   display: flex;
   flex-direction: column;
-  font-family: 'Bricolage Grotesque', -apple-system, BlinkMacSystemFont, sans-serif;
+  font-family: 'Orion Nord Text', -apple-system, BlinkMacSystemFont, sans-serif;
   color: #ffffff;
   background: var(--fids-bg, #0a1628) !important;
   overflow: hidden;
@@ -717,7 +717,7 @@ body.fids-light-board .bidsv2-empty { color: #3A4E66 !important; }
   position: relative; flex: 1 1 auto; width: 100%; height: 100%; min-height: 0; overflow: hidden;
   display: grid; grid-template-rows: calc(176 * var(--u)) minmax(0, 1fr);
   background: var(--b5-ground); color: var(--b5-ink);
-  font-family: 'Bricolage Grotesque', var(--font-primary);
+  font-family: var(--font-primary);
   -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility;
 }
 html.fids-day #baggageView .b5 {

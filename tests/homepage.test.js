@@ -570,6 +570,8 @@ test('the next page speaks the same language, even when the choice cannot be sav
   for (const x of [s, c]) for (const b of x.$$('[data-boards-link]')) assert.equal(b.href, 'https://fids.orionconnected.com/picker?lang=' + x.html.getAttribute('lang'));
   assert.deepEqual(pageLinks(c).map((a) => a.getAttribute('href')), ['/?lang=pt', '/credits?lang=pt']);
   for (const h of ['/logos/icons/LICENSE-Apache-2.0.txt', '/logos/weather/animated/LICENSE-MIT.txt', '/fonts/bricolage/OFL.txt', '#main',
+    // v24298 - Orion Nord, the board face: Inter and Work Sans, and their two licence texts
+    'https://github.com/rsms/inter', 'https://github.com/weiweihuanghuang/Work-Sans', '/fonts/orion-nord/OFL.txt', '/fonts/orion-nord/Work-Sans-OFL.txt',
     'mailto:contact@orionconnected.com', 'https://epcotfont.com', 'https://orionconnected.app']) {
     assert.ok(c.$(`a[href="${h}"]`), h + ' is still there, as written');
   }

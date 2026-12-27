@@ -170,8 +170,11 @@
 
   // BULK_FONT_KEYS in the server; the families are _fontStacks in fids-core.js.
   var FONTS = [
-    { group: 'Bricolage Grotesque', items: [
-      { value: 'bricolage', label: 'Bricolage Grotesque (the usual)', step: 'The usual width', family: "'Bricolage Grotesque'" },
+    // v24298 - Orion Nord is the usual face (FIDS_DEFAULT_FONT_KEY in fids-core.js)
+    { group: 'Orion Nord', items: [
+      { value: 'orion-nord', label: 'Orion Nord (the usual)', family: "'Orion Nord Text'" }] },
+    { group: 'Bricolage Grotesque', wide: true, items: [
+      { value: 'bricolage', label: 'Bricolage Grotesque', step: 'The usual width', family: "'Bricolage Grotesque'" },
       { value: 'bricolage-semicond', label: 'Bricolage, a little narrower', step: 'A little narrower', family: "'Bricolage Grotesque SemiCond'" },
       { value: 'bricolage-cond', label: 'Bricolage, narrow', step: 'Narrow', family: "'Bricolage Grotesque Cond'" }] },
     { group: 'Possibility', items: [
@@ -547,7 +550,7 @@
   }
   function sayLabel(list, value) { return say(labelOf(list, value)); }
   function fontLabel(key) {
-    if (!key) return sayLabel(FONTS[0].items, 'bricolage');
+    if (!key) return sayLabel(FONTS[0].items, 'orion-nord');
     for (var i = 0; i < FONTS.length; i++) {
       var l = sayLabel(FONTS[i].items, key);
       if (l) return l;
@@ -1618,7 +1621,7 @@
   var LOOK = {
     // v24280 — a finished set of row colours, or null
     rowColours: function (cfg) { return COLOURS.kept(cfg.rowColours); },
-    font: function (cfg) { return cfg.font ? String(cfg.font) : 'bricolage'; },
+    font: function (cfg) { return cfg.font ? String(cfg.font) : 'orion-nord'; },
     logoSize: function (cfg) { return pick(ROW_SIZES, cfg.logoSize || ''); },
     hideAirlinePrefix: function (cfg) { return cfg.hideAirlinePrefix === true; },
     airlineStyle: function (cfg) { return pick(AIRLINE_COLUMN, cfg.airlineStyle); },
@@ -2265,7 +2268,7 @@
     for (var i = 0; i < FONTS.length; i++) if (FONTS[i].items.some(function (f) { return f.value === key; })) return FONTS[i];
     return null;
   }
-  /** v24285 — the typeface first, then its weight (or, for Bricolage, its width). */
+  /** v24285 — the typeface first, then its weight (or, for Bricolage, its width: group.wide). */
   function fontCard() {
     var font = now('font'), group = fontGroup(font), may = canHere();
     var face = el('select', { id: 'font-face', class: 'field', disabled: !may, 'aria-label': say('Typeface'), on: { change: function (e) {
@@ -2274,13 +2277,13 @@
     } } }, group ? null : el('option', { value: '' }, say('Another font (kept until you pick one here)')),
       FONTS.map(function (g) { return el('option', { value: g.group }, say(g.group)); }));
     face.value = group ? group.group : '';
-    var step = group && group.items.length > 1 ? el('select', { id: 'font', class: 'field', disabled: !may, 'aria-label': say(group.group === FONTS[0].group ? 'Width' : 'Weight'), on: { change: function (e) { pickLook('font', e.target.value, 'font'); } } },
+    var step = group && group.items.length > 1 ? el('select', { id: 'font', class: 'field', disabled: !may, 'aria-label': say(group.wide ? 'Width' : 'Weight'), on: { change: function (e) { pickLook('font', e.target.value, 'font'); } } },
       group.items.map(function (f) { return el('option', { value: f.value }, say(f.step)); })) : null;
     if (step) step.value = font;
     return card('Font', 'every board (departures, arrivals, gates and baggage)', [
       el('div', { class: 'pair' },
         el('div', { class: 'ask' }, el('label', { for: 'font-face' }, say('Typeface')), face),
-        step ? el('div', { class: 'ask' }, el('label', { for: 'font' }, say(group.group === FONTS[0].group ? 'Width' : 'Weight')), step) : null),
+        step ? el('div', { class: 'ask' }, el('label', { for: 'font' }, say(group.wide ? 'Width' : 'Weight')), step) : null),
       saveBar('font', ['font'], function () { saveLook('font', ['font'], 'every screen'); }),
       isAdmin() ? el('div', { class: 'actions left' }, button('The same font at other airports', { id: 'many-fonts', on: { click: openFonts } })) : null
     ], 'card-font');
@@ -2289,7 +2292,7 @@
   /** One font for many airports, with the way back. */
   function openFonts() {
     var chosen = {}, font = now('font');
-    if (!fontItem(font)) font = 'bricolage';
+    if (!fontItem(font)) font = 'orion-nord';
     chosen[state.airport] = true;
     state.lines.many = null;
     loadFonts(true);

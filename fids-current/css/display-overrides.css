@@ -25528,7 +25528,7 @@ html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_
   border-radius: inherit !important;
   background: var(--gc-frame, #151a22) !important; color: #ffffff !important;
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .13), inset 0 1px 0 rgba(255, 255, 255, .22) !important;
-  font-family: 'Bricolage Grotesque', -apple-system, BlinkMacSystemFont, var(--fids-script-fonts, 'Noto Sans JP', 'Noto Sans SC', 'Noto Sans Arabic'), sans-serif !important;
+  font-family: 'Orion Nord Text', -apple-system, BlinkMacSystemFont, var(--fids-script-fonts, 'Noto Sans JP', 'Noto Sans SC', 'Noto Sans Arabic'), sans-serif !important;
   font-weight: 700 !important; line-height: 1.1 !important; letter-spacing: 0 !important;
   text-align: left !important; text-transform: none !important; text-shadow: none !important;
 }

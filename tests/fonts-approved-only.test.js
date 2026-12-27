@@ -71,7 +71,8 @@ test('the trial cuts are gone: Airport / Airport X and their stylesheet, Season 
   for (const f of fs.readdirSync(path.join(SITE, 'fonts'))) assert.doesNotMatch(f, /season\.otf$|season-medium\.otf$|trial/i, f);
   const tour = rd('fids-current/tour.html');
   assert.match(tour, /<link rel="stylesheet" href="css\/font\.css\?v=\d+">/, 'the tour card loads the board faces');
-  assert.match(tour, /font-family: 'Bricolage Grotesque', 'AC Nord Text', system-ui/);
+  // v24298 - the board face, Orion Nord, first
+  assert.match(tour, /font-family: 'Orion Nord Text', 'AC Nord Text', system-ui/);
 });
 
 test('the font tables offer only served families', () => {
@@ -92,11 +93,16 @@ test('a family a device remembers from an older picker draws the board default, 
   const m = core.match(/var FIDS_SERVED_FONT = (\/.+\/);/);
   assert.ok(m, 'FIDS_SERVED_FONT must exist');
   const served = new Function('return ' + m[1])();
-  for (const ok of ['Bricolage Grotesque', 'Bricolage Grotesque Cond', 'Cabinet Grotesk Bold', 'Possibility', 'AC Nord Display', 'AC Nord Text Heavy']) assert.ok(served.test(ok), ok);
-  for (const gone of RETIRED.concat(['', 'Roboto', 'Bricolage'])) assert.ok(!served.test(gone), gone);
-  assert.match(core, /function changeFont\(f\) \{\n  if \(!FIDS_SERVED_FONT\.test\(String\(f \|\| ''\)\)\) f = FIDS_FONT_STACKS\.bricolage\.split\("'"\)\[1\];/);
-  const stacks = core.match(/'bricolage': "([^"]+)"/)[1];
-  assert.equal(stacks.split("'")[1], 'Bricolage Grotesque');
+  for (const ok of ['Orion Nord Text', 'Orion Nord Display', 'AC Heritage 1965 Mixed', 'Bricolage Grotesque', 'Bricolage Grotesque Cond', 'Cabinet Grotesk Bold', 'Possibility', 'AC Nord Display', 'AC Nord Text Heavy']) assert.ok(served.test(ok), ok);
+  for (const gone of RETIRED.concat(['', 'Roboto', 'Bricolage', 'Orion Nord', 'AC Heritage'])) assert.ok(!served.test(gone), gone);
+  // v24298 - the board default, by its key (FIDS_DEFAULT_FONT_KEY, Orion Nord)
+  assert.match(core, /function changeFont\(f\) \{\n  if \(!FIDS_SERVED_FONT\.test\(String\(f \|\| ''\)\)\) f = FIDS_FONT_STACKS\[FIDS_DEFAULT_FONT_KEY\]\.split\("'"\)\[1\];/);
+  const key = core.match(/^var FIDS_DEFAULT_FONT_KEY = '([a-z-]+)';$/m)[1];
+  assert.equal(key, 'orion-nord');
+  const stacks = core.match(new RegExp("'" + key + "': +\"([^\"]+)\""))[1];
+  assert.equal(stacks.split("'")[1], 'Orion Nord Text');
+  // Bricolage Grotesque stays one of the faces
+  assert.equal(core.match(/'bricolage': "([^"]+)"/)[1].split("'")[1], 'Bricolage Grotesque');
   for (const pg of ['fids', 'gids', 'bids']) {
     assert.match(rd(`fids-current/${pg}.html`), /else changeFont\(''\); \} catch\(e\) \{\}/, pg + '.html falls back through changeFont');
   }

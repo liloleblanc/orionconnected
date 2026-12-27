@@ -203,8 +203,11 @@
   const COLOUR_ORDER = ['rowOdd', 'rowEven', 'text', 'hdrText', 'hdr', 'bg'];
   // The letters, by family, and the cuts each one has: every font key of the
   // settings page is one press of a name and one of a cut.
+  // v24298 - Orion Nord first: the usual face (FIDS_DEFAULT_FONT_KEY in
+  // fids-core.js). AC Heritage 1965 is private: drawn on our own site only.
   const LETTERS = [
-    { label: 'Bricolage', face: 'Bricolage Grotesque', cuts: [['bricolage', 'Normal', 'Bricolage Grotesque'], ['bricolage-semicond', 'Narrow', 'Bricolage Grotesque SemiCond'], ['bricolage-cond', 'Narrowest', 'Bricolage Grotesque Cond']] },
+    { label: 'Orion Nord', face: 'Orion Nord Text', cuts: [['orion-nord', 'Normal', 'Orion Nord Text']] },
+    { label: 'Bricolage', face: 'Bricolage Grotesque', wide: true, cuts: [['bricolage', 'Normal', 'Bricolage Grotesque'], ['bricolage-semicond', 'Narrow', 'Bricolage Grotesque SemiCond'], ['bricolage-cond', 'Narrowest', 'Bricolage Grotesque Cond']] },
     { label: 'Possibility', face: 'Possibility', cuts: [['possibility', 'Normal', 'Possibility']] },
     { label: 'AC Nord Display', face: 'AC Nord Display', cuts: [['ac-nord-display', 'Mixed', 'AC Nord Display'], ['ac-nord-display-regular', 'Regular', 'AC Nord Display Regular'], ['ac-nord-display-medium', 'Medium', 'AC Nord Display Medium'], ['ac-nord-display-bold', 'Bold', 'AC Nord Display Bold'], ['ac-nord-display-heavy', 'Heavy', 'AC Nord Display Heavy']] },
     { label: 'AC Nord Text', face: 'AC Nord Text', cuts: [['ac-nord-text', 'Mixed', 'AC Nord Text'], ['ac-nord-text-light', 'Light', 'AC Nord Text Light'], ['ac-nord-text-regular', 'Regular', 'AC Nord Text Regular'], ['ac-nord-text-italic', 'Slanted', 'AC Nord Text Italic'], ['ac-nord-text-medium', 'Medium', 'AC Nord Text Medium'], ['ac-nord-text-bold', 'Bold', 'AC Nord Text Bold'], ['ac-nord-text-heavy', 'Heavy', 'AC Nord Text Heavy']] },
@@ -305,7 +308,7 @@
     if (strings.isFrFirst(iata)) list.sort(function (a, b) { return (b === 'fr') - (a === 'fr'); });
     const gate = plain(cfg.gateBg) ? cfg.gateBg.mode : plain(cfg.screenBg) && plain(cfg.screenBg.gids) ? cfg.screenBg.gids.mode : '';
     return {
-      theme: fromLogo ? '' : cfg.theme === 'custom' ? 'custom' : look.value, paint: family === 'bids' ? BELT_USUAL : paint, listPaint: paint, langs: list, font: LETTERS.some(function (group) { return group.cuts.some(function (cut) { return cut[0] === cfg.font; }); }) ? cfg.font : 'bricolage',
+      theme: fromLogo ? '' : cfg.theme === 'custom' ? 'custom' : look.value, paint: family === 'bids' ? BELT_USUAL : paint, listPaint: paint, langs: list, font: LETTERS.some(function (group) { return group.cuts.some(function (cut) { return cut[0] === cfg.font; }); }) ? cfg.font : 'orion-nord',
       rowSize: SIZES.indexOf(cfg.logoSize) !== -1 ? cfg.logoSize : 'small', logo: plain(cfg.logo) && typeof cfg.logo.url === 'string' ? cfg.logo.url : '', logoSize: plain(cfg.logo) && SIZES.indexOf(cfg.logo.size) !== -1 ? cfg.logo.size : 'large',
       hideWeather: cfg.hideWeather === true, floor: cfg.floor === 'classic' ? 'classic' : 'earth',
       messages: MESSAGES.map(function (item) { return item[0]; }).filter(function (id) { return Array.isArray(cfg.tickerMessages) && cfg.tickerMessages.indexOf(id) !== -1; }),
@@ -988,7 +991,7 @@
         const font = doc().changes.font || facts().font, group = lettersOf(font);
         return head('Letters') + '<div class="board-letters">' + LETTERS.map(function (item) {
           return '<button type="button" data-act="font" data-value="' + item.cuts[0][0] + '" aria-pressed="' + (item === group) + '" style="font-family:\'' + item.face + '\',sans-serif">' + item.label + '</button>';
-        }).join('') + '</div>' + (group.cuts.length > 1 ? '<h3>' + (group === LETTERS[0] ? 'How wide' : 'How heavy') + '</h3><div class="board-cuts">' + group.cuts.map(function (cut) {
+        }).join('') + '</div>' + (group.cuts.length > 1 ? '<h3>' + (group.wide ? 'How wide' : 'How heavy') + '</h3><div class="board-cuts">' + group.cuts.map(function (cut) {
           return '<button type="button" data-act="font" data-value="' + cut[0] + '" aria-pressed="' + (cut[0] === font) + '" style="font-family:\'' + cut[2] + '\',sans-serif">' + cut[1] + '</button>';
         }).join('') + '</div>' : '') + usualButton('letters');
       },
