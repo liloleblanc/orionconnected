@@ -708,6 +708,7 @@
   // is Orion Nord (FIDS_DEFAULT_FONT_KEY, v24298). The faces are css/font.css.
   const CK_FONTS = Object.freeze({
     'orion-nord': "'Orion Nord Text', -apple-system, BlinkMacSystemFont, sans-serif",
+    'ac-heritage': "'AC Heritage 1965 Mixed', 'Orion Nord Text', -apple-system, BlinkMacSystemFont, sans-serif",
     cabinet: "'Cabinet Grotesk', -apple-system, BlinkMacSystemFont, sans-serif",
     'cabinet-light': "'Cabinet Grotesk Light', -apple-system, BlinkMacSystemFont, sans-serif",
     'cabinet-medium': "'Cabinet Grotesk Medium', -apple-system, BlinkMacSystemFont, sans-serif",

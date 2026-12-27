@@ -11,7 +11,12 @@ const assetExtension = '(?:css|gif|glb|html|ico|jpeg|jpg|js|json|mov|mp4|otf|png
 const dynamicRoutes = ['/demtiles/', '/mapcdn/', '/maptiles/', '/tiles/'];
 // v24027 — licensed files the Worker serves from private storage, never in
 // the repository (worker-entry.js PRIVATE_FONTS, tests/private-font.test.js)
-const privateFiles = [path.join(staticRoot, 'fonts', 'Possibility-Bold-Web.woff2')];
+const privateFiles = [
+  path.join(staticRoot, 'fonts', 'Possibility-Bold-Web.woff2'),
+  // v24298 - AC Heritage 1965 Mixed, a face drawn for this project, served
+  // the same way (never committed: .gitignore)
+  path.join(staticRoot, 'fonts', 'AC-Heritage-1965-Mixed-3.2.woff2')
+];
 
 function walk(dir) {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {

@@ -179,6 +179,10 @@
       { value: 'bricolage-cond', label: 'Bricolage, narrow', step: 'Narrow', family: "'Bricolage Grotesque Cond'" }] },
     { group: 'Possibility', items: [
       { value: 'possibility', label: 'Possibility', family: "'Bricolage Grotesque'", notDrawn: true }] },
+    // v24298 - a face drawn for this project, served from private storage on
+    // the boards' own site only, so this page cannot draw it
+    { group: 'AC Heritage 1965', items: [
+      { value: 'ac-heritage', label: 'AC Heritage 1965', family: "'Orion Nord Text'", notDrawn: true }] },
     { group: 'AC Nord Display', items: [
       { value: 'ac-nord-display', label: 'AC Nord Display', step: 'The usual weights', family: "'AC Nord Display'" },
       { value: 'ac-nord-display-regular', label: 'AC Nord Display, regular', step: 'Regular', family: "'AC Nord Display Regular'" },
