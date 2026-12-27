@@ -430,3 +430,14 @@ test('the art ends on the band\'s real top, so a taller band never covers it', (
   // the art does not follow.)
   assert.ok(fs.existsSync(path.join(__dirname, 'gate-caption-render.test.js')));
 });
+
+test('(v24299) the narrow step frees its room at once: the box around the mark is set again each time the step is taken', () => {
+  // _markRoom holds the box around the mark at the width of the mark and its
+  // side padding; the narrow step drops that padding for a light wordmark
+  // (v24298), so every place that takes the step sets the box again before
+  // the next measure, or the row is grown and stacked for room it already had
+  // the step, then the lines up to the next statement (a comment may sit between)
+  const adds = CORE.match(/_capEl\.classList\.add\('acb-narrow'\)[^\n]*(?:\n\s*\/\/[^\n]*)*\n[^\n]*/g) || [];
+  assert.equal(adds.length, 3, 'three places take the narrow step');
+  for (const a of adds) assert.match(a, /_markRoom\(\)/, 'and each sets the box again: ' + a.split('\n')[0].trim());
+});

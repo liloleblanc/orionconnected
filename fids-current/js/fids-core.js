@@ -27993,6 +27993,12 @@ function gateAutofit(root) {
                 while (_lh > _up64(_mk(_fs)) && !_fits()) _setLh(Math.max(_mk(_fs), _lh - 0.5));
               }
               if (_pending && !_fits()) _capEl.classList.add('acb-narrow');
+              // v24299 - the narrow step drops the side padding of a light
+              // wordmark (display-overrides.css, the faces of v24298), and the
+              // box around the mark is held at the width _markRoom gave it:
+              // set again at once, so the next measure sees the room it freed
+              // (it was seen only at the last step, after the band had grown)
+              if (_capEl.classList.contains('acb-narrow')) _markRoom();
               // 6. The last resort of the sizes, so nothing is ever cut: a
               // model that still does not fit at the row's floor comes down to
               // the label's own size, and the mark and the name with it, never
@@ -28062,6 +28068,7 @@ function gateAutofit(root) {
               // S2.
               if (!_pending && !_fits()) {
                 _capEl.classList.add('acb-narrow');
+                _markRoom();
                 // S3. 'De Havilland' over 'Dash 8-400', 'Boeing 737' over
                 // 'MAX 8': the shared fitter's rule, but only between the
                 // maker and the type. The model is written as those parts
@@ -28132,7 +28139,7 @@ function gateAutofit(root) {
               if (_pending && _fits()) {
                 if (_capEl.classList.contains('acb-narrow')) {
                   _capEl.classList.remove('acb-narrow');
-                  if (!_same()) _capEl.classList.add('acb-narrow');
+                  if (!_same()) { _capEl.classList.add('acb-narrow'); _markRoom(); }
                 }
                 _giveFs(_fsStart);
                 _regrow();
