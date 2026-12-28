@@ -382,6 +382,7 @@
   'Another font (kept until you pick one here)': 'Une autre police (gardée tant que vous n’en choisissez pas une ici)',
   'every board (departures, arrivals, gates and baggage)': 'tous les tableaux (départs, arrivées, portes et bagages)',
   'every screen': 'tous les écrans',
+  'A board here shows a Studio design with a font of its own. Save puts the font above on that board too.': 'Un tableau d’ici montre un design du Studio qui a sa propre police. Enregistrer met aussi la police ci-dessus sur ce tableau.',
   'The same font at other airports': 'La même police dans d’autres aéroports',
   'The same font at many airports': 'La même police dans plusieurs aéroports',
   'the fonts of the airports': 'les polices des aéroports',

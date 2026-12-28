@@ -1347,6 +1347,51 @@ test('one font at many airports: a part done is told as a part, and only the res
   assert.ok(!ui.has('retry-fonts'));
 });
 
+test('a Studio design with a font of its own on a board here: the font shown can be saved again, and is on that board then', async () => {
+  const WORDS = /A board here shows a Studio design with a font of its own\. Save puts the font above on that board too\./;
+  const pinned = (font, own) => (put) => {
+    put('airport:YQM', { displayName: 'Moncton', ...(font ? { font } : {}), boardDesigns: { fids: 'flight-list' } });
+    put('studio:live:YQM:flight-list', { version: 1, publishedAt: 5, document: { id: 'flight-list', name: 'List', family: 'fids', base: 'board', changes: { v: 1, band: '#a52a2a', ...(own ? { font: own } : {}) }, modules: [] } });
+  };
+  const drawnOver = (ui) => ui.api.kept('studio:live:YQM:flight-list').document.changes.font;
+  // chosen before, and none in the record (the page shows the usual one)
+  for (const [font, sent] of [['cabinet-bold', 'cabinet-bold'], ['', 'orion-nord']]) {
+    const ui = await open({ more: pinned(font, 'ac-nord-display-bold') });
+    await ui.until(() => ui.has('save-font'), 'Save on the Font card');
+    assert.match(ui.text('card-font'), WORDS);
+    assert.ok(!ui.has('back-font'), 'nothing to put back'); assert.doesNotMatch(ui.text('card-font'), /Not saved yet/);
+    // another one, and back to the one shown: Save is still there
+    const pick = (id, v) => { const f = ui.$(id); f.value = v; send(f, 'change'); };
+    pick('font-face', 'Possibility'); assert.ok(ui.has('back-font')); ui.click('back-font');
+    assert.ok(ui.has('save-font')); assert.deepEqual(ui.api.writes(), []);
+    // the store does not take the design: it is still offered
+    const kv = ui.api.env.FIDS_USERS, put = kv.put, quiet = console.warn;
+    kv.put = async (k, v) => { if (k.startsWith('studio:live:')) throw new Error('store full'); return put(k, v); }; console.warn = () => {};
+    try { ui.click('save-font'); await ui.line('font', /^Saved/); } finally { kv.put = put; console.warn = quiet; }
+    assert.equal(drawnOver(ui), 'ac-nord-display-bold'); assert.match(ui.text('card-font'), WORDS);
+    ui.click('save-font');
+    await ui.until(() => !ui.has('save-font'), 'Save to go');
+    assert.deepEqual(ui.api.writes().map((x) => x.body), [{ font: sent }, { font: sent }]);
+    assert.equal(ui.api.kept('airport:YQM').font, sent); assert.equal(drawnOver(ui), undefined);
+    assert.doesNotMatch(ui.text('card-font'), WORDS); assert.match(ui.text('line-font'), /^Saved for every screen at Moncton/);
+  }
+  // many airports, and the way back
+  let ui = await open({ more: pinned('cabinet-bold', 'ac-nord-display-bold') });
+  await ui.until(() => ui.has('save-font'), 'Save on the Font card');
+  ui.click('many-fonts'); await ui.until(() => ui.has('put-fonts'), 'the airports');
+  ui.click('put-fonts'); ui.click('answer-yes'); await ui.line('many', /^Saved/);
+  assert.equal(drawnOver(ui), undefined); assert.ok(!ui.has('save-font'));
+  ui.click('undo-fonts'); ui.click('answer-yes'); await ui.line('many', /^Undone/);
+  assert.equal(drawnOver(ui), 'ac-nord-display-bold'); assert.ok(ui.has('save-font'), 'its own font is back');
+  // a design with no font of its own; and a person who may only look
+  for (const how of [{ more: pinned('cabinet-bold', '') }, { who: 'lobby', more: pinned('cabinet-bold', 'ac-nord-display-bold') }]) {
+    ui = await open(how);
+    await ui.settled();
+    assert.ok(!ui.has('save-font')); assert.doesNotMatch(ui.text('card-font'), WORDS);
+  }
+  assert.ok(!ui.api.sent.some((x) => x.path.startsWith('/api/studio/live/')), 'not asked for by who may only look');
+});
+
 // ═══ WHO SEES WHAT ════════════════════════════════════════════════════════
 
 test('signed out, there is the sign-in box and nothing else; a wrong password says so', async () => {

@@ -1383,12 +1383,14 @@ async function handlePutAirport(request, env, payload, origin, code) {
   if (body && typeof body === "object" && body.font !== undefined && body.font !== null && body.font !== "" && !(typeof body.font === "string" && BULK_FONT_KEYS.has(body.font))) {
     return jsonResponse({ error: "Unknown font: only the approved fonts may be chosen", font: String(body.font).slice(0, 80) }, 400, origin);
   }
-  // ANOTHER FONT CHOSEN HERE IS ON EVERY BOARD of the airport: the designs
-  // that are its boards lose a font of their own (boardDesignFonts), after
-  // every check above and before the record is written. A save with the same
-  // font, or with none, leaves the designs alone.
+  // THE FONT CHOSEN HERE IS ON EVERY BOARD of the airport: the designs that
+  // are its boards lose a font of their own (boardDesignFonts), after every
+  // check above and before the record is written. The settings page sends a
+  // font only when one was chosen, so the one the record has already is a
+  // choice too: it may never have reached a board with letters of its own. A
+  // save with no font in it leaves the designs alone.
   let designFonts = null;
-  if (cfg && cfg.boardDesigns && body && body.font !== undefined && _bfFont(body.font) !== _bfFont(cfg.font)) {
+  if (cfg && cfg.boardDesigns && body && body.font !== undefined) {
     designFonts = await boardDesignFonts(env, norm, cfg.boardDesigns, payload.sub);
     if (designFonts) {
       // that took a moment: the record as it is now, so that what somebody

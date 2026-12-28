@@ -811,7 +811,7 @@
       screens: {}, dock: {}, library: {}, ads: {}, people: {}, fonts: {}, logos: {},
       rows: freshRows(), logoRead: null,
       allSets: false, filter: { kind: 'ads', words: '', shown: 24 }, airline: '', adModes: {}, adOpen: {}, overrides: {},
-      designs: {},
+      designs: {}, pins: {},
       resend: null, fontRetry: null
     };
   }
@@ -976,7 +976,22 @@
     });
   }
   function fresher(data) { return { ready: true, data: data, at: Date.now() }; }
-  function loadConfig(again) { var c = state.airport; load(state.config, c, function () { return readAirport(c); }, again); }
+  function loadConfig(again) { var c = state.airport; load(state.config, c, function () { return readAirport(c).then(function (d) { delete state.pins[c]; return d; }); }, again); }
+  // A board of the airport can be a Studio design (boardDesigns) with a font of
+  // its own, drawn over the font chosen here. state.pins: is there one now?
+  // After a change here, the answer of the server says it (takePins).
+  function loadPins(code) {
+    var on = plainObject(stored().boardDesigns);
+    load(state.pins, code, function () {
+      return Promise.all(Object.keys(on).map(function (k) { return ask('GET', '/api/studio/live/' + code + '/' + encodeURIComponent(on[k])); })).then(function (all) {
+        return all.some(function (a) { return !!plainObject(plainObject(plainObject(a.data).document).changes).font; });
+      });
+    });
+  }
+  function takePins(code, designs) {
+    var d = plainObject(designs);
+    state.pins[code] = fresher([].concat(d.restored || [], d.failed || []).length > 0);
+  }
   function loadDock(again) {
     load(state, 'dock', function () {
       return read('/api/dry-dock').then(function (d) { if (!Array.isArray(d.docked)) throw new Trouble(500); return d; });
@@ -1675,19 +1690,22 @@
     var done = change.done;
     change.done = function (a) {
       done(a);
+      if ('font' in body) takePins(code, a.designFonts);
       if (state.airport !== code) return;
       // A newer pick made while this one was being sent stays a draft.
       fields.forEach(function (f) { if (f in state.drafts && sameThing(state.drafts[f], LOOK[f](stored()))) delete state.drafts[f]; });
     };
     return save(change);
   }
-  /** Save and Put it back, only while there is something to save. `back`: what else goes back. */
-  function saveBar(key, fields, press, back) {
+  /** Save and Put it back, only while there is something to save. `back`: what
+   *  else goes back. `again`: what is stored can be saved again (Save alone). */
+  function saveBar(key, fields, press, back, again) {
+    var draft = isDraft(fields);
     return el('div', { class: 'save' },
-      canHere() && isDraft(fields) ? el('div', { class: 'actions left' },
+      canHere() && (draft || again) ? el('div', { class: 'actions left' },
         button('Save', { id: 'save-' + key, on: { click: press } }, 'primary'),
-        button('Put it back', { id: 'back-' + key, on: { click: function () { dropDraft(fields); state.lines[key] = null; if (back) back(); draw(); } } }),
-        el('span', { class: 'not-yet' }, say('Not saved yet'))) : null,
+        draft ? button('Put it back', { id: 'back-' + key, on: { click: function () { dropDraft(fields); state.lines[key] = null; if (back) back(); draw(); } } }) : null,
+        draft ? el('span', { class: 'not-yet' }, say('Not saved yet')) : null) : null,
       line(key));
   }
   /** One choice on a card: title, boards, ask, hint and where are our words. */
@@ -2274,7 +2292,10 @@
   }
   /** v24285 — the typeface first, then its weight (or, for Bricolage, its width: group.wide). */
   function fontCard() {
-    var font = now('font'), group = fontGroup(font), may = canHere();
+    var font = now('font'), group = fontGroup(font), may = canHere(), code = state.airport;
+    if (may && stored().boardDesigns && !state.pins[code]) loadPins(code);
+    // a board here has a font of its own: Save is there for the font shown too
+    var own = may && !!group && !!state.pins[code] && state.pins[code].data === true;
     var face = el('select', { id: 'font-face', class: 'field', disabled: !may, 'aria-label': say('Typeface'), on: { change: function (e) {
       var g = FONTS.filter(function (x) { return x.group === e.target.value; })[0];
       if (g) pickLook('font', g.items[0].value, 'font');
@@ -2288,7 +2309,8 @@
       el('div', { class: 'pair' },
         el('div', { class: 'ask' }, el('label', { for: 'font-face' }, say('Typeface')), face),
         step ? el('div', { class: 'ask' }, el('label', { for: 'font' }, say(group.wide ? 'Width' : 'Weight')), step) : null),
-      saveBar('font', ['font'], function () { saveLook('font', ['font'], 'every screen'); }),
+      own ? el('p', { class: 'hint' }, say('A board here shows a Studio design with a font of its own. Save puts the font above on that board too.')) : null,
+      saveBar('font', ['font'], function () { saveLook('font', ['font'], 'every screen', { font: font }); }, null, own),
       isAdmin() ? el('div', { class: 'actions left' }, button('The same font at other airports', { id: 'many-fonts', on: { click: openFonts } })) : null
     ], 'card-font');
   }
@@ -2358,6 +2380,7 @@
           kept: function (a) { return Array.isArray(a.results) && a.results.length > 0; },
           done: function (a) {
             var r = fontResults(a, font, codes), u = plainObject(a.undo);
+            a.results.forEach(function (x) { if (x && (x.ok || x.designs)) takePins(x.code, x.designs); });
             if (r.changed.length) takeFonts(r.changed.map(function (c) { return [c, font]; }), u.id ? { id: u.id, at: u.at, count: u.count, font: font } : null);
             // only the ones that failed may go again: sending the whole set
             // again would write over the undo of the ones that changed
@@ -2388,6 +2411,7 @@
           kept: function (a) { return a.success === true && !Number(a.failed); },
           done: function (a) {
             var back = (Array.isArray(a.results) ? a.results : []).filter(function (r) { return r && r.status === 'restored'; });
+            back.forEach(function (r) { if (r.designs) takePins(r.code, r.designs); });
             takeFonts(back.map(function (r) { return [r.code, r.to]; }), { id: last.id, at: last.at, count: last.count, font: last.font, undone: true });
           }
         }).then(function (ok) { if (!ok) loadFonts(true); });

@@ -7,15 +7,15 @@
 // js/board-design.js: a font chosen on the settings page then changed every
 // screen but that one, and nobody was told. The latest choice wins now:
 //
-//   the save     of one airport (PUT /api/airport-config/{AP}) with another
-//                font, and the same font at many airports (POST
-//                /api/bulk-font), take the font out of the designs that are
-//                boards of the airport: a new version of each, the saved copy
-//                too, and nothing else of them
+//   the save     of one airport (PUT /api/airport-config/{AP}) with a font,
+//                also the one its record has already, and the same font at
+//                many airports (POST /api/bulk-font), take the font out of
+//                the designs that are boards of the airport: a new version of
+//                each, the saved copy too, and nothing else of them
 //   afterwards   letters published in the Studio win again, and so does an
 //                earlier version, until the next choice on the settings page
-//   not touched  a design that only a TV has on its line; any design when the
-//                font did not change
+//   not touched  a design that only a TV has on its line; any design by a
+//                save with no font in it
 //   a failure    never keeps the font from being saved, and is told
 //   the undo     of the change of many airports gives the designs their font
 //                back, while nobody chose or published anything since
@@ -214,18 +214,38 @@ test('every kind of board, and the Default font as well; a choice again finds no
   assert.deepEqual(w.kv.writes, ['airport:YQM']);
 });
 
-test('a save that does not change the font does not touch the design; nor does one that is refused', async () => {
+test('a font the record has already is a choice as well: chosen before, by default, or before letters sent from the Studio', async () => {
+  // as an airport was left: the font was saved while the design kept its own
+  const w = await moncton();
+  w.kv.m.set('airport:YQM', JSON.stringify({ ...w.record(), font: 'orion-nord' }));
+  assert.equal((await drawn(w, 'fids')).font, PINNED, 'the fault');
+  let r = await w.save({ font: 'orion-nord' }, 'yqm');
+  assert.deepEqual(r.json.designFonts, { cleared: [{ board: 'fids', id: 'flight-list', font: PINNED, version: 2 }], failed: [] });
+  assert.equal((await drawn(w, 'fids')).font, 'orion-nord');
+  assert.equal(w.kept('live', 'flight-list').document.changes.band, LIST.changes.band, 'nothing else of it');
+  // letters sent from the Studio since, and the font shown in the settings again
+  await w.publish(LIST);
+  assert.equal((await drawn(w, 'fids')).font, PINNED);
+  await w.save({ font: 'orion-nord' });
+  assert.equal((await drawn(w, 'fids')).font, 'orion-nord');
+  // no font in the record: the usual one, by its name or as none
+  for (const [id, font] of [['one', 'orion-nord'], ['two', ''], ['three', null]]) {
+    w.kv.m.delete('airport:YHZ');
+    await w.publish(DOC(id, 'fids', { font: PINNED }), 'YHZ'); await w.board(id, 'YHZ');
+    r = await w.save({ font }, 'admin', 'YHZ');
+    assert.equal(r.json.designFonts.cleared.length, 1, id);
+    assert.equal((await drawn(w, 'fids', 'YHZ')).font, font || '', id);
+  }
+});
+
+test('a save with no font in it does not touch the design; nor does one that is refused', async () => {
   const w = await moncton();
   const all = () => [...w.kv.m].filter(([k]) => /^studio:\w+:YQM/.test(k)).map(String).join('\n'), before = all();
   const same = () => assert.ok(all() === before, 'the design is as it was');
-  for (const body of [{ font: 'bricolage' }, { font: 'bricolage', theme: 'tus-teal' }, { theme: 'mist' }, { displayName: 'YQM' }]) {
+  for (const body of [{ theme: 'tus-teal' }, { theme: 'mist', logoSize: 'large' }, { displayName: 'YQM' }]) {
     const r = await w.save(body);
     assert.equal(r.status, 200); assert.equal(r.json.designFonts, undefined, JSON.stringify(body)); same();
   }
-  // no font and the Default font are the same to a board
-  await w.publish(DOC('hfx', 'fids', { font: PINNED }), 'YHZ'); await w.board('hfx', 'YHZ');
-  assert.equal((await w.save({ font: '' }, 'admin', 'YHZ')).json.designFonts, undefined);
-  assert.equal(w.kept('live', 'hfx', 'YHZ').document.changes.font, PINNED);
   // refused: nothing at all is written
   w.kv.writes.length = 0;
   assert.equal((await w.save({ font: 'comic-sans' })).status, 400);
