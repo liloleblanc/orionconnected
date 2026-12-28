@@ -20,8 +20,9 @@
 //   7. the archive card line and the rules of the stylesheets;
 //   8. v24300, ORION NORD HORIZON 1.8: every file is 1.8 inside, under names of
 //      its own; numbers that are read have their natural widths, numbers that
-//      change while watched one width and a little air; nothing pulls its
-//      letters together; and no other face of the picker is touched.
+//      change while watched one width and a little air, the gate clock among
+//      them, so that nothing beside it moves; nothing pulls its letters
+//      together; and no other face of the picker is touched.
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -458,19 +459,82 @@ test('numbers that are read have their natural widths; numbers that change have 
   assert.ok(natural >= 0 && live > natural && air > live, 'the rule for the few after the rule for all');
   assert.equal(LAYER.filter(([, b]) => /tabular-nums/.test(b)).length, 1, 'one place asks for equal widths');
   // speed, height, distance and the minutes left (data-gtelem and its like),
-  // the New Year countdown, the loading figure, and the class for the rest
-  const CHANGING = ['[data-gtelem]', '.ny-num', '.trf-alt', '.ocb-pct span', '#gateArrEta', '.v2-inbound-time', '.num-live'];
+  // the New Year countdown, the loading figure, the clock of the gate band
+  // (measured in the next test), and the class for the rest
+  const CHANGING = ['[data-gtelem]', '.ny-num', '.trf-alt', '.ocb-pct span', '#gateArrEta', '.v2-inbound-time', '.v2-fi-clock-val', '.num-live'];
   for (const k of CHANGING) assert.ok(LAYER[live][0].includes(k), k + ' keeps one width');
   for (const k of CHANGING.filter((x) => x !== '.ny-num')) assert.ok(LAYER[air][0].includes(k), k + ' has the air the equal-width 0 needs');
   assert.match(LAYER[air][0], /:not\(:lang\(ar\)\)$/, 'Arabic letters stay joined');
   // .ny-num has more than that of its own already
   assert.match(OVR + read('fids-current', 'css', 'gate-display.css') + CORE + BAGS_AND_MORE, /\.ny-num\s*\{[^}]*letter-spacing:\s*\.0[3-9]/);
   // what a passenger reads is on neither list
-  for (const k of ['.fids-cell-time', '.td-time', '.td-flight', '.fids-cell-flight', '.td-gate', '.fids-banner-time', '.b5-clock', '.b5-t', '.v2-fi-value', '.v2-fi-time', '.octb-clock', '.wxc-pt-temp', '.gc-bigt']) {
+  for (const k of ['.fids-cell-time', '.td-time', '.td-flight', '.fids-cell-flight', '.td-gate', '.fids-banner-time', '.b5-clock', '.b5-t', '.v2-fi-value', '.v2-fi-time', '.wxc-pt-temp', '.gc-bigt']) {
     assert.ok(!LAYER[live][0].includes(k) && !LAYER[air][0].includes(k), k + ' is read, not watched');
   }
   // the phone's gate card marks its minutes
   assert.equal((CORE.match(/class="num-live"|class="gate-inbound-eta num-live"/g) || []).length, 2);
+});
+
+// The clock of the gate band ends at the gate number, with the bar and the
+// airport mark (or the code in letters) before it: a clock that changes its
+// width at a new minute steps both sideways. Measured in a browser: the band
+// as fids-core writes it, the stylesheets of gids.html, the font files.
+test('at a new minute the airport mark and the bar beside the gate clock stay where they are', { timeout: 120000 }, async (t) => {
+  // both bands, the silk one and the classic one, have their clock in the class
+  assert.deepEqual(CORE.match(/<span class="[^"]*\bv2-fi-clock-val\b[^"]*"/g), ['<span class="v2-fi-clock-val octb-clock"', '<span class="v2-fi-clock-val"']);
+  const { serve, browser, CHROME } = await import('./render/words.mjs');
+  if (!CHROME) { t.skip('no Chrome or Chromium installed'); return; }
+  const sheets = [...read('fids-current', 'gids.html').matchAll(/<link rel="stylesheet" href="(css\/[^"?]+)/g)].map((m) => m[1]);
+  assert.ok(sheets.includes('css/font.css') && sheets.includes('css/display-overrides.css'));
+  const band = (iata, inner) => `<div class="g8-wrap" style="position:relative;width:1680px;height:136px"><div class="g8-ap-${iata}"><div class="g8-r1 g8-r1-bg g8-r1-silk" style="position:relative;width:1680px;height:136px">${inner}</div></div></div>`;
+  const silk = (iata, mark) => band(iata, '<div class="g8-r1-timebox g8-r1-timebox-silk octb-wrap octb-attached" style="position:absolute;top:0;right:var(--gate-rcw, 23%);bottom:0;box-sizing:border-box;display:flex;align-items:stretch;z-index:4;">'
+    + `<div class="octb octb-tab octb-stack"><span class="octb-clockrow">${mark}<span class="octb-apsep" data-bar>|</span><span class="v2-fi-clock-val octb-clock">9:09PM</span></span><div class="octb-date">Sunday, December 27</div></div></div>`);
+  const page = '<!DOCTYPE html><html lang="en" data-fids-face="orion-nord"><head><base href="/css/">' + sheets.map((h) => `<style>${read('fids-current', h)}</style>`).join('') + '</head><body>'
+    + silk('YQM', '<span class="octb-apmark" data-mark></span>') + silk('YHZ', '<span class="octb-ap" data-mark>YHZ</span>')
+    + band('YHZ', '<div class="g8-r1-timebox" style="position:absolute;top:0;right:360px;bottom:0;width:440px;display:flex;align-items:center;justify-content:center;"><span style="display:flex;align-items:baseline;gap:.34em;">'
+      + '<span style="font-size:30px" data-mark>YHZ</span><span style="font-size:26px" data-bar>|</span><span class="v2-fi-clock-val" style="font-size:63px;font-weight:900;white-space:nowrap;">9:09PM</span></span></div>')
+    + '</body></html>';
+  const READ_AT = `(async () => {
+    await Promise.all(['700', '900'].map((w) => document.fonts.load(w + " 57px 'Orion Nord Text'")));
+    const left = (e) => e.getBoundingClientRect().left;
+    const at = (times, natural) => [...document.querySelectorAll('.g8-wrap')].map((b) => times.map((time) => {
+      const c = b.querySelector('.v2-fi-clock-val');
+      c.style.cssText = c.style.cssText.replace(/font-variant-numeric[^;]*;?/, '');
+      if (natural) c.style.setProperty('font-variant-numeric', 'normal', 'important');
+      c.textContent = time;
+      return [left(b.querySelector('[data-mark]')), left(b.querySelector('[data-bar]')), c.getBoundingClientRect().width];
+    }));
+    return { size: getComputedStyle(document.querySelector('.octb-clock')).fontSize, face: document.fonts.check("900 57px 'Orion Nord Text'"), one: at(['9:09PM', '9:10PM', '9:11PM', '9:47PM', '1:00PM']), two: at(['10:00PM', '10:11PM', '11:11PM', '12:44PM']), natural: at(['9:09PM', '9:11PM'], true) };
+  })()`;
+  const server = await serve();
+  let got;
+  try {
+    const port = server.address().port, b = await browser(60);
+    try {
+      const { targetInfos } = await b.send('Target.getTargets');
+      const { sessionId } = await b.send('Target.attachToTarget', { targetId: targetInfos.find((x) => x.type === 'page').targetId, flatten: true });
+      const S = (m, p) => b.send(m, p, sessionId);
+      await S('Emulation.setDeviceMetricsOverride', { width: 1680, height: 1050, deviceScaleFactor: 1, mobile: false });
+      await S('Page.enable');
+      // a plain text page of the checkout, for its origin: the fonts come from it
+      const { frameId } = await S('Page.navigate', { url: `http://127.0.0.1:${port}/css/font.css` });
+      await S('Page.setDocumentContent', { frameId, html: page });
+      const r = await S('Runtime.evaluate', { expression: READ_AT, awaitPromise: true, returnByValue: true });
+      assert.ok(!r.exceptionDetails, JSON.stringify(r.exceptionDetails || '').slice(0, 300));
+      got = r.result.value;
+    } finally { b.close(); }
+  } finally { server.close(); }
+  assert.equal(got.face, true, 'drawn in Orion Nord');
+  assert.equal(got.size, '57.12px', 'the stylesheets of the gate are on: 3.4vw');
+  assert.equal(got.one.length, 3, 'the mark, the code, the classic band');
+  const spread = (rows, i) => Math.max(...rows.map((r) => r[i])) - Math.min(...rows.map((r) => r[i]));
+  ['the mark of YQM', 'the code of YHZ', 'the classic band'].forEach((what, k) => {
+    for (const rows of [got.one[k], got.two[k]]) {
+      assert.ok(spread(rows, 0) < 0.1 && spread(rows, 1) < 0.1, what + ' moves with the minute: ' + JSON.stringify(rows));
+    }
+    // and the page would show it: with a width for each digit they do move
+    assert.ok(spread(got.natural[k], 0) > 8 && spread(got.natural[k], 1) > 8, what + ': the measure sees the step ' + JSON.stringify(got.natural[k]));
+  });
 });
 
 // The stylesheets of the boards, the ones with a page and a face of their own

@@ -62,18 +62,23 @@
    the length of the selector there. So a few short rules here reach the
    whole board, and a script that writes a style with priority still wins.
 
-   1. NUMBERS THAT ARE READ (times, flights, gates, belts, dates, the clock,
-      temperatures) keep the width each digit is drawn with. The boards ask
-      for tabular-nums in some seventy places; that did nothing in 1.5, whose
-      digits were all of one width, and in 1.8 it opens a gap on each side
-      of a 1 and closes two zeros on each other. The pieces listed are drawn
-      in faces of their own and keep what they had.
+   1. NUMBERS THAT ARE READ (times, flights, gates, belts, dates, the clock of
+      the lists and of the belt screen, temperatures) keep the width each digit
+      is drawn with. The boards ask for tabular-nums in some seventy places;
+      that did nothing in 1.5, whose digits were all of one width, and in 1.8
+      it opens a gap on each side of a 1 and closes two zeros on each other.
+      The pieces listed are drawn in faces of their own and keep what they had.
    2. NUMBERS THAT CHANGE WHILE SOMEBODY WATCHES (speed, height, distance,
       the minutes left, a countdown, the loading figure) keep one width for
       every digit, so nothing beside them moves, with the 0.0225em the font
       asks for between them: its equal-width 0 is a hair wider than its
       cell. Arabic keeps the spacing that joins its letters. .num-live is
       the class for a number of this kind with no name of its own.
+      The clock of the gate band (.v2-fi-clock-val) is one of them: it ends at
+      the gate number, with the bar and the airport mark (or its code) before
+      it, and with a width for each digit both stepped sideways at a new
+      minute, 25px from 9:09 to 9:11. They move only when the hour gains or
+      loses a digit and between AM and PM, as they always have.
    3. NO SQUEEZE. The rules that pull big type together were made for faces
       with an open spacing. In 1.8 the spacing is in the letters, and pulled
       again they touch; the fitters size the text to its box as before.
@@ -119,12 +124,12 @@
   }
 
   html[data-fids-face="orion-nord"] body :is(
-    [data-gtelem], .ny-num, .trf-alt, .ocb-pct span, #gateArrEta, .v2-inbound-time, .num-live) {
+    [data-gtelem], .ny-num, .trf-alt, .ocb-pct span, #gateArrEta, .v2-inbound-time, .v2-fi-clock-val, .num-live) {
     font-variant-numeric: tabular-nums !important;
     font-kerning: none !important;
   }
   html[data-fids-face="orion-nord"] body :is(
-    [data-gtelem], .trf-alt, .ocb-pct span, #gateArrEta, .v2-inbound-time, .num-live):not(:lang(ar)) {
+    [data-gtelem], .trf-alt, .ocb-pct span, #gateArrEta, .v2-inbound-time, .v2-fi-clock-val, .num-live):not(:lang(ar)) {
     letter-spacing: 0.0225em !important;
   }
 
