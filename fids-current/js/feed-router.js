@@ -665,17 +665,17 @@ function yqmToAdbFlight(f, direction) {
     if (kept) {
       const kk = number + '|' + f.localTimestamp, nowMs = Date.now();
       if (ld) {
-        // Merged with what the page kept, never replaced by a weaker note: the
-        // same touchdown keeps its stand once seen (a lost KV write can hand
-        // back st 0), and of two touchdowns the earlier stays, whole, as the
-        // worker's liveMoveMerge keeps it. v24302 - the landing our receiver
-        // heard and the one a screen followed are the same landing told a
-        // little apart: within 15 minutes the stand goes to the one kept.
+        // Merged with what the page kept, never replaced by a weaker note: of
+        // two touchdowns the earlier stays, as the worker's liveMoveMerge
+        // keeps it, and the same landing keeps its stand once seen (a lost KV
+        // write can hand back st 0). v24302 - within 15 minutes it is the same
+        // landing, told a little apart by our receiver and by a screen that
+        // followed it, whichever came first.
         const was = (okNote(kept[kk]) && nowMs - Number(kept[kk].t) * 1000 <= 30 * 3600000) ? kept[kk] : null;
-        if (was && Number(was.t) === Number(ld.t)) {
-          ld = Object.assign({}, ld, { st: (Number(was.st) > 0 || Number(ld.st) > 0) ? 1 : 0 });
-        } else if (was && Number(was.t) < Number(ld.t)) {
-          ld = (Number(ld.st) > 0 && Number(ld.t) - Number(was.t) < 900) ? Object.assign({}, was, { st: 1 }) : was;
+        if (was) {
+          const near = Math.abs(Number(was.t) - Number(ld.t)) < 900;
+          const first = Number(was.t) < Number(ld.t) ? was : ld;
+          ld = Object.assign({}, first, { st: (near ? (Number(was.st) > 0 || Number(ld.st) > 0) : Number(first.st) > 0) ? 1 : 0 });
         }
         kept[kk] = ld;
         for (const k in kept) {

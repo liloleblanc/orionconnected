@@ -117,10 +117,10 @@ async function px() {
   return prox;
 }
 const snap = (aircraft, nowMs) => ({ now: S(nowMs === undefined ? Date.now() : nowMs), receiver: 'on', heard: aircraft.length, aircraft });
-async function push(env, ctx, aircraft) {
+async function push(env, ctx, aircraft, over) {
   const m = await hp();
   const r = await withStandIn(() => m.homePlanes(new Request('https://fids.example.workers.dev/rx/push', {
-    method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: AUTH }, body: JSON.stringify(snap(aircraft)),
+    method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: AUTH }, body: JSON.stringify(Object.assign(snap(aircraft), over || {})),
   }), env, ctx));
   assert.ok(r.status < 300, 'the push is taken');
 }
@@ -156,7 +156,7 @@ test('the evening of AC7754: heard to 3.8 km, silent, and 100 s after its touchd
   await onClock(T(26, 18, 18, 0), async () => {
     await flyIn(env, ctx);
     const doc = bucket.json('rx/takeoffs.json');
-    assert.deepEqual(doc.downs, [{ cs: 'PVL7754', from: 'YOW', t: S(T(26, 18, 21, 0)), alt: 475, dn: DOWN }], 'the newest fix of the final, and its touchdown');
+    assert.deepEqual(doc.downs, [{ cs: 'PVL7754', from: 'YOW', t: S(T(26, 18, 21, 0)), alt: 475, d: 3.8, dn: DOWN }], 'the newest fix of the final, and its touchdown');
     await quietPush(env, ctx, 18, 22, 30);
     assert.deepEqual((await notes(env, ctx)).landings, [], '53 s after the touchdown: not yet');
     await quietPush(env, ctx, 18, 23, 20);
@@ -178,6 +178,64 @@ test('a receiver gone quiet says nothing: no push since the touchdown, no landin
     await quietPush(env, ctx, 18, 41, 0);
     assert.deepEqual((await notes(env, ctx)).landings.map((n) => n.cs), ['PVL7754']);
   });
+});
+
+test('nor does a receiver that is off while its PC still pushes, or a PC whose clock is wrong', async () => {
+  for (const [label, over] of [['off', () => ({ receiver: 'off' })], ['a clock 90 s ahead', () => ({ now: S(Date.now()) + 90 })]]) {
+    const { env, ctx } = setup();
+    await onClock(T(26, 18, 18, 0), async () => {
+      await flyIn(env, ctx);
+      for (const [m, s] of [[21, 30], [22, 0], [22, 30], [23, 0], [23, 20]]) { CLOCK.t = T(26, 18, m, s); await push(env, ctx, [], over()); }
+      CLOCK.t = T(26, 18, 23, 30);
+      assert.deepEqual((await notes(env, ctx)).landings, [], label);
+      await quietPush(env, ctx, 18, 24, 10);
+      assert.equal((await notes(env, ctx)).landings.length, 1, label + ': back on, and the plane is not in the air');
+    });
+  }
+});
+
+// A circuit flown low with the board route on it: a downwind leg 4.5 km abeam
+// of the field, base 15 km out, then the final. [minute, second, km, bearing,
+// ft, track, rate] of what the receiver hears.
+test('a low downwind leg is no landing: marked or not, a plane heard flying on is not down; its real final is', async () => {
+  const legs = [
+    [0, 0, 8.6, 250, 1900, 43, -120], [0, 30, 6.4, 265, 1900, 43, 0], [1, 0, 4.9, 290, 1900, 43, 0], [1, 30, 4.6, 320, 1900, 43, -100],
+    [2, 0, 5.8, 345, 1900, 43, -100], [2, 30, 7.7, 0, 1900, 43, -100], [3, 0, 9.7, 8, 1900, 43, 0], [3, 30, 11.8, 14, 1900, 43, 0],
+    [4, 0, 14, 18, 1900, 43, 0], [4, 30, 15.5, 25, 1900, 133, 0], [5, 0, 15.1, 35, 1900, 178, -300], [5, 30, 13, 42, 1900, 223, -300],
+    [6, 0, 10.6, 43, 1700, 223, -600], [6, 30, 8.4, 43, 1350, 223, -600], [7, 0, 6.2, 43, 1000, 223, -600], [7, 30, 4, 43, 650, 223, -600],
+  ];
+  const { env, ctx } = setup();
+  await onClock(T(26, 18, 0, 0), async () => {
+    for (const [m, s, km, brg, ft, track, vs] of legs) {
+      CLOCK.t = T(26, 18, m, s);
+      await push(env, ctx, [pal(km, ft, Object.assign({ track, baro_rate: vs, gs: 150 }, at(km, brg)))]);
+      assert.deepEqual((await notes(env, ctx)).landings, [], `${m}:${s} in the air`);
+    }
+    for (const [m, s] of [[8, 0], [8, 30], [9, 0], [9, 30], [10, 0], [10, 30]]) await quietPush(env, ctx, 18, m, s);
+    const l = (await notes(env, ctx)).landings;
+    assert.equal(l.length, 1);
+    assert.ok(l[0].dn > S(T(26, 18, 7, 45)) && l[0].dn < S(T(26, 18, 8, 45)), 'the landing of its final');
+  });
+});
+
+test('a mark is dropped by the next fix that is not a final, with or without a route: level, farther out, or late in the air', async () => {
+  const m = await hp();
+  const t0 = T(26, 18, 21, 0);
+  const one = (list) => {
+    let doc = null;
+    for (const [dt, p] of list) doc = m.rxTakeoffJudge(snap([p], t0 + dt * 1000), t0 + dt * 1000, doc, 'YQM').doc;
+    return doc.downs.length;
+  };
+  const mark = [0, pal(6, 1000)];
+  assert.equal(one([mark]), 1, 'the control');
+  assert.equal(one([mark, [30, pal(4, 650, { rt: undefined })]]), 1, 'the route gone on the final: still coming down');
+  for (const [label, dt, p] of [
+    ['level', 30, pal(4.5, 1000, { baro_rate: 0 })],
+    ['farther out', 30, pal(7.5, 1000, { rt: undefined })],
+    ['past 9 km, level, no route', 60, pal(11, 1100, { rt: undefined, baro_rate: 0 })],
+    ['still flying a minute after its touchdown', 160, pal(5, 900, { rt: undefined })],
+  ]) assert.equal(one([mark, [dt, p]]), 0, label);
+  assert.equal(one([[0, pal(6, 1000, { track: 43 })]]), 0, 'sinking, but flying away from the field: never marked');
 });
 
 test('a go-around never lands: heard climbing, or higher than its mark, the mark goes; its next approach makes the note', async () => {
@@ -258,12 +316,49 @@ test('the row refuses: another city, another number, too early or late, cancelle
     ['four hours late', ROW(), note({ dn: DOWN + 4 * 3600 })],
     ['cancelled', ROW({ status: 'Cancelled' }), note()],
     ['remembered', ROW({ remembered: true }), note()],
-    ['its own touchdown', ROW({ liveDown: { w: 1, t: 1, st: 1, by: 'fr24' } }), note()],
+    ['a touchdown of another landing', ROW({ liveDown: { w: DOWN - 4 * 3600 - 3600, t: DOWN - 3600, up: null, st: 1, by: 'fr24' } }), note()],
+    ['the same one, seen earlier by a screen', ROW({ liveDown: { w: DOWN - 4 * 3600 - 20, t: DOWN - 20, up: null, st: 1, by: 'fr24' } }), note()],
     ['not a note', ROW(), { cs: 'PVL7754', dn: DOWN }],
   ]) assert.equal(one(r, n), r, label);
   // tomorrow's flight of the same number is another row: the landing goes to today's only
   const two = W.yqmFoldLandings([ROW(), ROW({ localTimestamp: WALL(18, 39) + 86400 })], [note()]);
   assert.ok(two[0].liveDown); assert.equal(two[1].liveDown, undefined);
+});
+
+test('one landing, one time: a followed touchdown that came later takes the earlier minute and keeps its stand', async () => {
+  const W = await px();
+  const wall = (t) => t - 4 * 3600;
+  const ld = { w: wall(DOWN + 153), t: DOWN + 153, up: wall(DOWN + 100), st: 1, by: 'fr24' };
+  const rows = [ROW({ liveDown: ld }), ROW({ localTimestamp: WALL(18, 39) - 3600 })];
+  const out = W.yqmFoldLandings(rows, [{ cs: 'PVL7754', from: 'YOW', dn: DOWN }]);
+  assert.deepEqual(out[0].liveDown, { w: wall(DOWN), t: DOWN, up: null, st: 1, by: 'fr24' });
+  assert.equal(out[1].liveDown, undefined, 'and the landing is not free for another row');
+});
+
+test('the brain: old landings it could not read at its start are not news; a new one is', async () => {
+  const W = await px();
+  const real = globalThis.fetch;
+  const now = Date.now(), wall = W.yqmMonctonWallS(now), min = 60;
+  const clock = (s) => { const d = new Date(s * 1000), h = d.getUTCHours(); return (h % 12 || 12) + ':' + String(d.getUTCMinutes()).padStart(2, '0') + (h >= 12 ? ' PM' : ' AM'); };
+  const at = (ago, n, o) => { const t = wall - ago * min; return ROW(Object.assign({ flightId: 'AC' + n, flightNumber: String(n), localTimestamp: t - (t % 60), scheduledTime: clock(t), status: 'Arrived', actualTime: clock(t) }, o || {})); };
+  const rows = [at(120, 7754), at(60, 7756), at(0, 7758, { status: 'OnTime' })];
+  const old = [{ cs: 'PVL7754', from: 'YOW', dn: Math.round(now / 1000) - 120 * min }, { cs: 'PVL7756', from: 'YOW', dn: Math.round(now / 1000) - 60 * min }];
+  const env = { FIDS_LIVE_FLIGHTS: { async get() { return null; }, async put() {}, async delete() {} } };
+  const doc = { p: JSON.stringify(rows) };
+  for (const [label, firstBad] of [['a good first read', false], ['a first read that failed', true]]) {
+    W.yqmServeReset(); W.liveMoveReset();
+    let asked = 0, list = old;
+    globalThis.fetch = async () => { asked++; return firstBad && asked === 1 ? new Response('down', { status: 503 }) : new Response(JSON.stringify({ ap: 'YQM', takeoffs: [], landings: list }), { status: 200 }); };
+    try {
+      const marks = [];
+      for (let i = 0; i < 10; i++) marks.push(await W.yqmBrainFoldMark(env, [null, doc], now + i * 30000));
+      assert.deepEqual([...new Set(marks)], [0], label + ': nothing told: ' + marks.join(' '));
+      list = old.concat([{ cs: 'PVL7758', from: 'YOW', dn: Math.round(now / 1000) + 200 }]);
+      const after = [];
+      for (let i = 10; i < 20; i++) after.push(await W.yqmBrainFoldMark(env, [null, doc], now + i * 30000));
+      assert.equal(after[after.length - 1], 1, label + ': the new landing is told once: ' + after.join(' '));
+    } finally { globalThis.fetch = real; }
+  }
 });
 
 test('the arrivals route folds it before the stamp; without the notes the list is as the airport sent it', async () => {
@@ -318,6 +413,11 @@ test('the page: a stand seen by a followed touchdown goes to the landing it alre
     assert.deepEqual(read(ld(now - 600, 0, 'rx')), { t: (now - 600) * 1000, st: false }, file);
     assert.deepEqual(read(ld(now - 570, 1, 'fr24')), { t: (now - 600) * 1000, st: true }, file + ': the earlier touchdown, on its stand');
     assert.deepEqual(read(undefined), { t: (now - 600) * 1000, st: true }, file + ': kept');
+    for (const k of Object.keys(kept)) delete kept[k];
+    // the other way round: the followed one kept, then an answer with only ours
+    assert.deepEqual(read(ld(now - 450, 1, 'fr24')), { t: (now - 450) * 1000, st: true }, file);
+    assert.deepEqual(read(ld(now - 600, 0, 'rx')), { t: (now - 600) * 1000, st: true }, file + ': the stand it had stays');
+    assert.deepEqual(read(undefined), { t: (now - 600) * 1000, st: true }, file);
     for (const k of Object.keys(kept)) delete kept[k];
     read(ld(now - 3600, 0, 'rx'));
     assert.deepEqual(read(ld(now - 600, 1, 'fr24')), { t: (now - 3600) * 1000, st: false }, file + ': 50 minutes apart is another landing');

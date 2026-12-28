@@ -1035,17 +1035,20 @@ async function rxTrafficId(key, day, hex) {
 // loses every arrival low on its final (nine days of its log, Dec 8 to 17
 // 2026: every airline arrival was last heard 1.5 to 8 km out, at most 1,550
 // ft, still coming down, and none was heard again in the air). So an arrival
-// of the board (its board route ends here) heard near and low and not
-// climbing keeps a mark (downs: callsign, where from, the fix, its height and
-// the touchdown worked out from its distance and speed), rewritten at most
-// every 8 s while it comes in. Heard climbing, or higher than its mark, up to
-// 10 minutes after that touchdown, it went around: the mark is dropped, and
-// the next approach makes a new one. The route hands out a mark as a landing
-// {cs, from, dn} only 100 s after the touchdown (a go-around from the runway
-// is heard again well before), and only when the receiver has pushed since:
-// a receiver that went quiet says nothing. The board matches it to its row
-// (yqmFoldLandings in workers/fids-proxy.js). Kept and served like the
-// takeoffs; no position in the answer.
+// of the board (its board route ends here) heard near, low, sinking and
+// pointing at the field keeps a mark (downs: callsign, where from, the fix,
+// its height and distance, and the touchdown worked out from its distance and
+// speed), rewritten at most every 8 s while it comes in. Any later fix in the
+// air that is not such a final drops the mark, whatever its route says then:
+// climbing, level, farther out, or simply still flying 30 s past that
+// touchdown (a go-around, a circuit, a downwind leg flown low). The next final
+// makes a new one. The route hands out a mark as a landing {cs, from, dn} only
+// 100 s after the touchdown, and only on a list pushed 60 s after it or later
+// by a receiver that is on: one that stopped, or a PC that went quiet, says
+// nothing. Not covered: a stick that hangs while the receiver still answers
+// "on" with an empty list. The board matches it to its row (yqmFoldLandings in
+// workers/fids-proxy.js). Kept and served like the takeoffs; no position in
+// the answer.
 //
 // Known gap, accepted: the PC gives a departure its board route only from an
 // hour before to 20 minutes after the row's (revised) time, so a flight that
@@ -1078,10 +1081,17 @@ const RX_TO_MAX = 200;
 const RX_TO_CACHE_MS = 30 * 1000;
 const RX_LD_KM = 9;
 const RX_LD_FT = 2000;
-const RX_LD_UP_FPM = 300;         // climbing: a go-around, never a final
+const RX_LD_SINK_FPM = 60;        // coming down at least this much
+const RX_LD_POINT_DEG = 75;       // its track within this of the course to the field,
+const RX_LD_NEAR_KM = 3;          // unless this near (the field is then abeam of the runway end)
+const RX_LD_UP_FPM = 300;         // climbing
 const RX_LD_UP_FT = 300;          // or this much higher than its mark
+const RX_LD_BACK_KM = 1;          // or this much farther out
+const RX_LD_LATE_S = 30;          // or still in the air this long after its touchdown: not down
+const RX_LD_SEEN_KM = 40;         // the fixes that may say so
+const RX_LD_SEEN_FT = 10000;
 const RX_LD_EVERY_S = 8;
-const RX_LD_AGAIN_S = 10 * 60;    // heard climbing this soon after its touchdown: it went around
+const RX_LD_AGAIN_S = 10 * 60;    // a fix this near its touchdown is about the same landing
 const RX_LD_SURE_S = 100;
 const RX_LD_HEARD_S = 60;         // the receiver has pushed this long after it, too
 const RX_LD_RUNWAY_KM = 1.3;      // the touchdown zones, from the airport reference point
@@ -1099,7 +1109,7 @@ let rxTakeoffsSeen = {};
 
 // One plane of a push: null, or what it tells about a takeoff from this
 // airport ({ cs, tf, d, low, gone, arr, to }).
-function rxTakeoffFix(p, nowS, iata, ref) {
+function rxFixBase(p, nowS, ref) {
   if (!p || typeof p !== 'object') return null;
   const cs = rxAirlineCs(p);
   if (!cs) return null;
@@ -1114,6 +1124,11 @@ function rxTakeoffFix(p, nowS, iata, ref) {
   // on alt_baro, never alt_qnh (that is shown only: rxShownAlt)
   const alt = p.alt_baro;
   const vs = rxNum(p.baro_rate) ? p.baro_rate : rxNum(p.geom_rate) ? p.geom_rate : 0;
+  return { p, cs, tf, d, alt, vs };
+}
+function rxTakeoffFix(b, iata, ref) {
+  if (!b) return null;
+  const { p, cs, tf, d, alt, vs } = b;
   const low = d <= RX_TO_LOW_KM && alt > 0 && alt <= RX_TO_LOW_FT && vs >= RX_TO_CLIMB_FPM;
   const rt = p.rt;
   const routed = Array.isArray(rt) && rt[0] === iata && typeof rt[1] === 'string' && /^[A-Z]{3}$/.test(rt[1])
@@ -1124,23 +1139,21 @@ function rxTakeoffFix(p, nowS, iata, ref) {
   const arr = d <= RX_TO_ARR_KM && alt < RX_TO_ARR_FT
     && (vs <= -RX_TO_CLIMB_FPM || (Array.isArray(rt) && rt[1] === iata));
   if (!low && !gone && !arr) return null;
-  return { cs, tf, d, low, gone, arr, to: gone ? rt[1] : null, land: rxLandingFix(p, d, alt, vs, tf, iata) };
+  return { cs, tf, d, low, gone, arr, to: gone ? rt[1] : null };
 }
 
-// v24302 - what the same fix says about a landing here: null for a plane the
-// board does not expect (its board route does not end here); else whether it
-// is on its final, near and low and not climbing, and then the touchdown its
+// v24302 - the landing a fix looks like: null unless the board expects the
+// plane here (its board route ends here) and it is near, low, sinking and
+// pointing at the field; else where it comes from and the touchdown its
 // distance and speed give (UTC seconds).
-function rxLandingFix(p, d, alt, vs, tf, iata) {
+function rxFinal(b, iata, ref) {
+  const { p, d, alt, vs, tf } = b;
   const rt = p.rt;
   if (!(Array.isArray(rt) && rt[1] === iata && rt[2] === 'b' && typeof rt[0] === 'string' && /^[A-Z]{3}$/.test(rt[0]) && rt[0] !== iata)) return null;
-  const up = vs >= RX_LD_UP_FPM;
+  if (!(d <= RX_LD_KM && alt <= RX_LD_FT && vs <= -RX_LD_SINK_FPM)) return null;
+  if (d > RX_LD_NEAR_KM && !(rxNum(p.track) && rxAngle(p.track, rxBearing(p.lat, p.lon, ref.lat, ref.lon)) <= RX_LD_POINT_DEG)) return null;
   const kt = rxNum(p.gs) && p.gs >= 70 && p.gs <= 220 ? p.gs : RX_LD_KT;
-  return {
-    from: rt[0], alt, up,
-    final: !up && d <= RX_LD_KM && alt <= RX_LD_FT,
-    dn: tf + Math.max(0, d - RX_LD_RUNWAY_KM) * 1000 / (kt * 0.514444),
-  };
+  return { from: rt[0], dn: tf + Math.max(0, d - RX_LD_RUNWAY_KM) * 1000 / (kt * 0.514444) };
 }
 
 // The notes file as read, cleaned: candidates at most 30 minutes old,
@@ -1166,34 +1179,35 @@ function rxTakeoffClean(doc, nowS, iata) {
     .map((n) => ({ cs: n.cs, to: n.to, up: n.up, at: rxNum(n.at) ? n.at : n.up }));
   const downs = (Array.isArray(src.downs) ? src.downs : []).filter((n) => n && typeof n === 'object'
     && RX_TO_CS.test(n.cs) && typeof n.from === 'string' && /^[A-Z]{3}$/.test(n.from)
-    && rxNum(n.t) && rxNum(n.alt) && rxNum(n.dn) && n.dn >= n.t && nowS - n.dn <= RX_TO_KEEP_S && n.t <= nowS + RX_TO_SKEW_S)
-    .map((n) => ({ cs: n.cs, from: n.from, t: n.t, alt: n.alt, dn: n.dn }));
+    && rxNum(n.t) && rxNum(n.alt) && rxNum(n.d) && rxNum(n.dn) && n.dn >= n.t && nowS - n.dn <= RX_TO_KEEP_S && n.t <= nowS + RX_TO_SKEW_S)
+    .map((n) => ({ cs: n.cs, from: n.from, t: n.t, alt: n.alt, d: n.d, dn: n.dn }));
   return { ap: iata, cand, arr, takeoffs, downs };
 }
 
-// v24302 - one fix against the landing marks (THE LANDINGS, above). Returns
-// whether the marks changed. The mark of an earlier flight of the callsign (a
-// through flight that landed, stood and took off again) is left alone.
-function rxLandingMark(downs, f) {
-  const l = f.land;
+// v24302 - one fix in the air against the landing marks (THE LANDINGS, above).
+// Returns whether the marks changed. The mark of an earlier flight of the
+// callsign (a through flight that landed, stood and took off again) is left
+// alone.
+function rxLandingMark(downs, b, iata, ref) {
   let at = -1;
   for (let i = 0; i < downs.length; i++) {
-    if (downs[i].cs === f.cs && Math.abs(f.tf - downs[i].dn) <= RX_LD_AGAIN_S) at = i;
+    if (downs[i].cs === b.cs && Math.abs(b.tf - downs[i].dn) <= RX_LD_AGAIN_S) at = i;
   }
   const was = at >= 0 ? downs[at] : null;
-  if (was && f.tf <= was.t) return false;
-  // up again: whatever its route says now, it did not land then
-  if (was && ((l ? l.up : f.low) || (l && l.alt > was.alt + RX_LD_UP_FT))) {
+  if (was && b.tf <= was.t) return false;
+  const l = rxFinal(b, iata, ref);
+  if (l) {
+    if (was && b.tf - was.t < RX_LD_EVERY_S) return false;
+    const mark = { cs: b.cs, from: l.from, t: Math.round(b.tf), alt: Math.round(b.alt), d: Math.round(b.d * 100) / 100, dn: Math.round(Math.max(l.dn, b.tf)) };
+    if (was) downs[at] = mark; else downs.push(mark);
+    return true;
+  }
+  if (was && (b.vs >= RX_LD_UP_FPM || b.d > RX_LD_KM || b.alt > RX_LD_FT || b.alt > was.alt + RX_LD_UP_FT
+    || b.d > was.d + RX_LD_BACK_KM || b.tf > was.dn + RX_LD_LATE_S || (b.vs > -RX_LD_SINK_FPM && b.d > RX_LD_NEAR_KM))) {
     downs.splice(at, 1);
     return true;
   }
-  if (!l || !l.final) return false;
-  const mark = { cs: f.cs, from: l.from, t: Math.round(f.tf), alt: Math.round(l.alt), dn: Math.round(Math.max(l.dn, f.tf)) };
-  if (was) {
-    if (f.tf - was.t < RX_LD_EVERY_S) return false;
-    downs[at] = mark;
-  } else downs.push(mark);
-  return true;
+  return false;
 }
 
 // Does any plane of this push count (and is its clock right)? Read before the
@@ -1202,7 +1216,11 @@ function rxTakeoffAny(snap, nowMs, iata) {
   const ref = RX_TRAFFIC[iata];
   const nowS = nowMs / 1000;
   if (!ref || !snap || !rxNum(snap.now) || Math.abs(snap.now - nowS) > RX_TO_SKEW_S || !Array.isArray(snap.aircraft)) return false;
-  return snap.aircraft.some((p) => !!rxTakeoffFix(p, nowS, iata, ref));
+  return snap.aircraft.some((p) => {
+    const b = rxFixBase(p, nowS, ref);
+    // v24302 - or one that may say a landing mark is wrong
+    return !!b && ((b.d <= RX_LD_SEEN_KM && b.alt <= RX_LD_SEEN_FT) || !!rxTakeoffFix(b, iata, ref));
+  });
 }
 
 // THE RULE (see the top of this part): the notes file after this push, and
@@ -1226,9 +1244,10 @@ export function rxTakeoffJudge(snap, nowMs, doc, iata) {
     return a.length ? Math.max(...a) : null;
   };
   for (const p of snap.aircraft) {
-    const f = rxTakeoffFix(p, nowS, ap, ref);
+    const b = rxFixBase(p, nowS, ref);
+    if (b && rxLandingMark(out.downs, b, ap, ref)) changed = true;
+    const f = rxTakeoffFix(b, ap, ref);
     if (!f) continue;
-    if (rxLandingMark(out.downs, f)) changed = true;
     if (f.arr) {
       if (!(rxNum(arrSeen[f.cs]) && arrSeen[f.cs] >= f.tf)) arrSeen[f.cs] = f.tf;
       const was = out.arr[f.cs];
@@ -1333,16 +1352,17 @@ async function rxTakeoffs(request, env, iata) {
     const nowS = nowMs / 1000;
     const clean = rxTakeoffClean(doc, nowS, iata);
     const takeoffs = clean.takeoffs.filter((n) => nowS - n.up <= RX_TO_SERVE_S).map((n) => ({ cs: n.cs, to: n.to, up: n.up }));
-    // v24302 - the landings: 100 s after the touchdown, once the receiver has
-    // pushed since (its list is stored at every push); the push is looked at
-    // only while there is a landing to hand out
+    // v24302 - the landings: 100 s after the touchdown, on the word of a
+    // receiver that is on and pushed 60 s after it or later, by a PC whose
+    // clock is right; the list is read only while there is one to hand out
     let landings = clean.downs.filter((n) => nowS - n.dn >= RX_LD_SURE_S && nowS - n.dn <= RX_TO_SERVE_S);
     if (landings.length) {
       let heard = 0;
       try {
         const last = await bucket.get(RX_NOW_KEY);
-        heard = last && last.uploaded ? new Date(last.uploaded).getTime() / 1000 : 0;
-        if (last && last.body && typeof last.body.cancel === 'function') await last.body.cancel();
+        const snap = last ? JSON.parse(typeof last.text === 'function' ? await last.text() : await new Response(last.body).text()) : null;
+        const up = last && last.uploaded ? new Date(last.uploaded).getTime() / 1000 : 0;
+        if (snap && snap.receiver === 'on' && rxNum(snap.now) && Math.abs(up - snap.now) <= RX_TO_SKEW_S) heard = Math.min(up, snap.now);
       } catch (e) {
         heard = 0;
       }
