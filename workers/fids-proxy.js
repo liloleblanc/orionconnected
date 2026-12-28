@@ -1350,11 +1350,6 @@ async function handlePutAirport(request, env, payload, origin, code) {
   }
   const existing = await env.FIDS_USERS.get(`airport:${norm}`);
   let cfg = existing ? JSON.parse(existing) : {};
-  // v24283 — the design of the board of the airport on the website
-  // (boardDesigns) is set by the Studio alone (handleStudioMain): what is
-  // stored is kept, whatever this save sends, so a settings page open since
-  // before never takes it off and a request never names one of its own.
-  const keptBoardDesigns = cfg && typeof cfg === "object" ? cfg.boardDesigns : undefined;
   // The logo, for everyone (v24227 review): a picture of ours (the media
   // library, or one uploaded for this airport), or the one the airport has
   // now when its address is a plain one (its size changed), or none. An
@@ -1388,6 +1383,27 @@ async function handlePutAirport(request, env, payload, origin, code) {
   if (body && typeof body === "object" && body.font !== undefined && body.font !== null && body.font !== "" && !(typeof body.font === "string" && BULK_FONT_KEYS.has(body.font))) {
     return jsonResponse({ error: "Unknown font: only the approved fonts may be chosen", font: String(body.font).slice(0, 80) }, 400, origin);
   }
+  // THE FONT CHOSEN HERE IS ON EVERY BOARD of the airport: the designs that
+  // are its boards lose a font of their own (boardDesignFonts), after every
+  // check above and before the record is written. The settings page sends a
+  // font only when one was chosen, so the one the record has already is a
+  // choice too: it may never have reached a board with letters of its own. A
+  // save with no font in it leaves the designs alone.
+  let designFonts = null;
+  if (cfg && cfg.boardDesigns && body && body.font !== undefined) {
+    designFonts = await boardDesignFonts(env, norm, cfg.boardDesigns, payload.sub);
+    if (designFonts) {
+      // that took a moment: the record as it is now, so that what somebody
+      // else saved in it meanwhile is not written over
+      const now = await env.FIDS_USERS.get(`airport:${norm}`);
+      if (now) cfg = JSON.parse(now);
+    }
+  }
+  // v24283 — the design of the board of the airport on the website
+  // (boardDesigns) is set by the Studio alone (handleStudioMain): what is
+  // stored is kept, whatever this save sends, so a settings page open since
+  // before never takes it off and a request never names one of its own.
+  const keptBoardDesigns = cfg && typeof cfg === "object" ? cfg.boardDesigns : undefined;
   // v23174 additions — the rest of the customise surface. This list matches
   // the worker deployed by hand on 2026-08-18 (read back from the dashboard);
   // dropping any of these silently loses operator customizations on save.
@@ -1447,8 +1463,9 @@ async function handlePutAirport(request, env, payload, origin, code) {
   cfg.updatedBy = payload.sub;
   await env.FIDS_USERS.put(`airport:${norm}`, JSON.stringify(cfg));
   await brainPoke(env, [norm], "config");   // v24290 — its screens read it within seconds
-  // a Manager is not told who else changed it (withoutNames)
-  return jsonResponse({ success: true, config: admin ? cfg : withoutNames(cfg) }, 200, origin);
+  // a Manager is not told who else changed it (withoutNames); a design that
+  // could not be changed is said, and the settings are saved all the same
+  return jsonResponse({ success: true, config: admin ? cfg : withoutNames(cfg), ...(designFonts ? { designFonts } : {}), ...(designFonts && designFonts.failed.length ? { warning: BOARD_FONT_LEFT } : {}) }, 200, origin);
 }
 __name(handlePutAirport, "handlePutAirport");
 
@@ -1776,6 +1793,11 @@ __name(handleAirportOps, "handleAirportOps");
 //    rule covers the whole look, so a theme a device saved while signed out
 //    is superseded at the same moment, exactly as any per-airport cloud save
 //    already does.
+//  - ON EVERY BOARD. A design of the Studio that is a board of the airport
+//    loses a font of its own (boardDesignFonts), also when the record had the
+//    chosen font already. When that fails the font is saved all the same, and
+//    the airport is answered ok: false, saved: true, with the reason, so the
+//    settings page names it and offers it again.
 //
 // Font keys are the approved fonts (FIDS_APPROVED_FONT_STACKS in fids-core.js,
 // the list the settings page offers). "" is Default: it clears the airport's
@@ -1788,6 +1810,10 @@ __name(handleAirportOps, "handleAirportOps");
 // airport is touched, so a run that dies half way can still be undone. Only
 // the last bulk change is kept. Undo restores an airport only while it still
 // shows the bulk font; one that was changed since is left alone and reported.
+// A design the change took a font from gets it back with its airport, as a new
+// version, while the version the change made is still the one its boards show
+// (fontOut, studioDesignFont); published since, or no longer a board of the
+// airport, it stays as it is.
 const BULK_FONT_KEYS = new Set([
   "orion-nord", "ac-heritage", "possibility", "ac-nord-display", "ac-nord-text",
   "ac-nord-display-regular", "ac-nord-display-medium",
@@ -1944,22 +1970,35 @@ async function handlePostBulkFont(request, env, payload, origin) {
       return jsonResponse({ error: "Could not record the undo — nothing was changed" }, 500, origin);
     }
   }
-  const results = await _bfEach(reads, async (r) => {
-    if (r.error) return { code: r.code, ok: false, error: r.error };
-    const cfg = r.cfg;
-    const from = _bfFont(cfg.font);
-    cfg.font = font;
-    cfg.updatedAt = _bfStamp(cfg.updatedAt, now);
-    cfg.updatedBy = by;
-    try {
-      await env.FIDS_USERS.put(`airport:${r.code}`, JSON.stringify(cfg));
-      return { code: r.code, ok: true, from, to: font, created: !r.existed, updatedAt: cfg.updatedAt };
-    } catch (e) {
-      return { code: r.code, ok: false, error: "Write failed: " + (e && e.message || e) };
+  const results = await _bfEach(reads, async (first) => {
+    if (first.error) return { code: first.code, ok: false, error: first.error };
+    // the designs first: the one write of the record below then tells the
+    // boards of both
+    const designs = await boardDesignFonts(env, first.code, first.cfg.boardDesigns, by, id);
+    const said = designs ? { designs } : {};
+    for (let again = false; ; again = true) {
+      // time has passed since the record was read: what somebody else saved in
+      // it meanwhile is not written over
+      const r = designs || again ? await _bfReadAirport(env, first.code) : first;
+      if (r.error) return { code: r.code, ok: false, error: r.error, ...said };
+      const cfg = r.cfg;
+      const from = _bfFont(cfg.font);
+      cfg.font = font;
+      cfg.updatedAt = _bfStamp(cfg.updatedAt, now);
+      cfg.updatedBy = by;
+      try {
+        await env.FIDS_USERS.put(`airport:${r.code}`, JSON.stringify(cfg));
+        const left = designs && designs.failed.length ? { saved: true, error: BOARD_FONT_LEFT } : {};
+        return { code: r.code, ok: !left.error, ...left, from, to: font, created: !r.existed, updatedAt: cfg.updatedAt, ...said };
+      } catch (e) {
+        // refused as too soon: somebody has just saved this airport
+        if (again || !studioTooSoon(e)) return { code: r.code, ok: false, error: "Write failed: " + (e && e.message || e), ...said };
+        await studioPause();
+      }
     }
   });
   const failed = results.filter((x) => !x.ok).length;
-  await brainPoke(env, results.filter((x) => x.ok).map((x) => x.code), "config");   // v24290
+  await brainPoke(env, results.filter((x) => x.ok || x.saved).map((x) => x.code), "config");   // v24290
   return jsonResponse({
     success: failed === 0,
     font,
@@ -1990,12 +2029,23 @@ async function handleUndoBulkFont(request, env, payload, origin) {
   const results = await _bfEach(doc.changes, async (ch) => {
     const code = String(ch && ch.code || "").toUpperCase();
     if (!/^[A-Z0-9]{3,4}$/.test(code)) return { code, ok: false, status: "failed", error: "Bad code in the undo record" };
-    const r = await _bfReadAirport(env, code);
+    let r = await _bfReadAirport(env, code);
     if (r.error) return { code, ok: false, status: "failed", error: r.error };
-    const cur = _bfFont(r.cfg.font);
+    let cur = _bfFont(r.cfg.font);
     const prev = _bfFont(ch.prev);
-    if (cur === prev) return { code, ok: true, status: "unchanged", font: cur };
-    if (cur !== bulkFont) {
+    // The designs the change took a font from, while no font was chosen since:
+    // the airport still shows the bulk font, or its record was not written
+    // since before the change (its write had failed). One that fails leaves
+    // the record as it is, so that the undo can be run again for both
+    const designs = cur === bulkFont || !(+r.cfg.updatedAt >= doc.at) ? await boardDesignFonts(env, code, r.cfg.boardDesigns, by, doc.id, true) : null;
+    if (designs) {
+      if (designs.failed.length) return { code, ok: false, status: "failed", error: "A Studio design could not get its font back", designs };
+      r = await _bfReadAirport(env, code);
+      if (r.error) return { code, ok: false, status: "failed", error: r.error, designs };
+      cur = _bfFont(r.cfg.font);
+    }
+    if (cur === prev && !designs) return { code, ok: true, status: "unchanged", font: cur };
+    if (cur !== bulkFont && cur !== prev) {
       // Someone chose another font for this airport after the bulk change.
       // Their choice is newer than both, so it stays.
       return { code, ok: true, status: "kept", font: cur };
@@ -2009,7 +2059,7 @@ async function handleUndoBulkFont(request, env, payload, origin) {
     r.cfg.updatedBy = by;
     try {
       await env.FIDS_USERS.put(`airport:${code}`, JSON.stringify(r.cfg));
-      return { code, ok: true, status: "restored", from: cur, to: prev };
+      return { code, ok: true, status: "restored", from: cur, to: prev, ...(designs ? { designs } : {}) };
     } catch (e) {
       return { code, ok: false, status: "failed", error: "Write failed: " + (e && e.message || e) };
     }
@@ -4000,6 +4050,25 @@ async function handleStudioSave(request, env, payload, origin, code, id) {
 }
 __name(handleStudioSave, "handleStudioSave");
 
+// The kept versions of a design with a new one first. `before`, the version it
+// takes the place of, is kept even when the list had lost it.
+async function studioVersions(env, ap, id, live, before) {
+  const hist = await studioRead(env, "studio:hist:" + ap + ":" + id);
+  const versions = (hist && Array.isArray(hist.versions) ? hist.versions : []).filter((v) => v && v.version !== live.version);
+  if (before && !versions.some((v) => v.version === before.version)) versions.unshift(before);
+  versions.unshift(live);
+  return { versions: versions.slice(0, STUDIO_HISTORY_KEEP) };
+}
+__name(studioVersions, "studioVersions");
+// The number of the next version of a design: after the one in the list of
+// designs (entry), and after the one that is live, which is ahead of the list
+// when the list could not be written after it. A board asks with the number it
+// plays, so a number is never given twice.
+function studioNextVersion(entry, live) {
+  return Math.max(entry && entry.published && entry.published.version || 0, live && live.version || 0) + 1;
+}
+__name(studioNextVersion, "studioNextVersion");
+
 // Writes live, the kept versions and the index, each once. The working copy
 // (doc), when given, is written first: the one place a publish saves. The
 // design and its version have one time: a later one in the list says that the
@@ -4007,12 +4076,10 @@ __name(handleStudioSave, "handleStudioSave");
 async function studioPutLive(env, ap, id, index, doc, version, by, working) {
   const publishedAt = Date.now();
   const live = { version, publishedAt, document: { ...doc, status: "published" } };
-  const hist = await studioRead(env, "studio:hist:" + ap + ":" + id);
-  const versions = (hist && Array.isArray(hist.versions) ? hist.versions : []).filter((v) => v && v.version !== version);
-  versions.unshift(live);
+  const hist = await studioVersions(env, ap, id, live);
   if (working) await studioPut(env, "studio:doc:" + ap + ":" + id, JSON.stringify(working));
   await studioPut(env, "studio:live:" + ap + ":" + id, JSON.stringify(live));
-  await studioPut(env, "studio:hist:" + ap + ":" + id, JSON.stringify({ versions: versions.slice(0, STUDIO_HISTORY_KEEP) }));
+  await studioPut(env, "studio:hist:" + ap + ":" + id, JSON.stringify(hist));
   index.docs[id] = { ...(index.docs[id] || { id }), name: doc.name, family: doc.family, ...(doc.base ? { base: doc.base } : {}), published: { version, publishedAt }, updatedAt: publishedAt, updatedBy: by || "" };
   index.v = 1;
   await studioPut(env, "studio:index:" + ap, JSON.stringify(index));
@@ -4047,7 +4114,7 @@ async function handleStudioPublish(request, env, payload, origin, code, id) {
       await studioPut(env, "studio:index:" + ap, JSON.stringify(index));
       return missingRefusal(missing, index.docs[id].updatedAt);
     }
-    const live = await studioPutLive(env, ap, id, index, doc, (was && was.published && was.published.version || 0) + 1, payload.sub, doc);
+    const live = await studioPutLive(env, ap, id, index, doc, studioNextVersion(index.docs[id], await studioRead(env, "studio:live:" + ap + ":" + id)), payload.sub, doc);
     await boardDesignPublished(env, ap, id, payload.sub);
     return jsonResponse({ success: true, id, airport: ap, version: live.version, publishedAt: live.publishedAt, updatedAt: index.docs[id].updatedAt, document: doc, missing: [] }, 200, origin);
   }
@@ -4062,8 +4129,7 @@ async function handleStudioPublish(request, env, payload, origin, code, id) {
   if (noPic) return noPic;
   const index = await studioIndex(env, ap);
   if (!index) return jsonResponse({ error: "The list of designs is unreadable, refusing to overwrite it" }, 500, origin);
-  const was = index.docs[id] && index.docs[id].published;
-  const live = await studioPutLive(env, ap, id, index, clean, (was && was.version || 0) + 1, payload.sub);
+  const live = await studioPutLive(env, ap, id, index, clean, studioNextVersion(index.docs[id], await studioRead(env, "studio:live:" + ap + ":" + id)), payload.sub);
   await boardDesignPublished(env, ap, id, payload.sub);
   return jsonResponse({ success: true, id, airport: ap, version: live.version, publishedAt: live.publishedAt }, 200, origin);
 }
@@ -4083,9 +4149,8 @@ async function handleStudioRollback(request, env, payload, origin, code, id) {
   if (!old || !old.document) return jsonResponse({ error: "Version " + want + " is not one of the last " + STUDIO_HISTORY_KEEP + " published" }, 404, origin);
   const index = await studioIndex(env, ap);
   if (!index) return jsonResponse({ error: "The list of designs is unreadable, refusing to overwrite it" }, 500, origin);
-  const now = index.docs[id] && index.docs[id].published;
   // the working copy follows, so the next save starts from what is on the TVs
-  const live = await studioPutLive(env, ap, id, index, old.document, (now && now.version || want) + 1, payload.sub, { ...old.document, status: "draft", updatedAt: new Date().toISOString() });
+  const live = await studioPutLive(env, ap, id, index, old.document, Math.max(studioNextVersion(index.docs[id], await studioRead(env, "studio:live:" + ap + ":" + id)), want + 1), payload.sub, { ...old.document, status: "draft", updatedAt: new Date().toISOString() });
   await boardDesignPublished(env, ap, id, payload.sub);
   return jsonResponse({ success: true, id, airport: ap, version: live.version, from: want, updatedAt: index.docs[id].updatedAt, document: { ...old.document, status: "draft" } }, 200, origin);
 }
@@ -4169,6 +4234,146 @@ async function boardDesignPublished(env, ap, id, by) {
   }
 }
 __name(boardDesignPublished, "boardDesignPublished");
+
+// ── A FONT CHOSEN ON THE SETTINGS PAGE IS ON EVERY BOARD ──────────────────
+// A design that is a board of its airport is laid over the settings of the
+// airport (js/board-design.js cfg), its own font too. So a font chosen on the
+// settings page changed every screen but that board, and nobody was told. The
+// latest choice wins: when the font of an airport is chosen there
+// (handlePutAirport, handlePostBulkFont), the designs its record names
+// (boardDesigns) lose a font of their own, as "Back to the usual" and then
+// "Update the website" do by hand in the Studio. Letters picked in the Studio
+// and published after that are the font of that board again, until the next
+// choice on the settings page. A design that is only on the line of a TV is
+// not one of the boards of the airport and is not looked at.
+//
+//   what is live   a new version without the font, everything else as it was,
+//                  kept in the list of versions: "Earlier versions" brings the
+//                  one before back
+//   what is saved  the working copy loses its font too, and nothing else. What
+//                  was changed in it and not sent yet stays, and is still said
+//                  to be not sent (updatedAt after publishedAt, changedSince
+//                  in studio.js)
+//   when           before the record of the airport is written: that one write
+//                  then moves updatedAt, by which its boards read the design
+//                  again (recordIn), and no key is written twice in a request
+//   failure        is told, design by design, and never keeps the font from
+//                  being saved
+//   two at once    a write of the design refused as too soon says somebody has
+//                  just saved it: it is read again and changed as it is then,
+//                  never written over (studioPut would)
+// For one airport it is one read or write at a time, so BULK_FONT_PARALLEL
+// stays the number in flight.
+
+// Told when a design kept its font (the settings page shows 60 letters of it)
+const BOARD_FONT_LEFT = "the font is saved, but a Studio design keeps its own";
+
+function designFontOf(doc) {
+  const c = doc && typeof doc === "object" ? doc.changes : null;
+  return c && typeof c === "object" && typeof c.font === "string" ? c.font : "";
+}
+__name(designFontOf, "designFontOf");
+// The same design with this font, or with none of its own (""). The other
+// changes stay as they are; a font goes where the Studio keeps it, in the
+// order of the list (studioChanges).
+function designWithFont(doc, font) {
+  const order = STUDIO_CHANGE_KEYS[doc.family] || [];
+  const changes = Object.entries({ ...doc.changes, font }).filter(([k]) => k !== "font" || font);
+  if (font) changes.sort((a, b) => order.indexOf(a[0]) - order.indexOf(b[0]));
+  return { ...doc, changes: Object.fromEntries(changes), updatedAt: new Date().toISOString() };
+}
+__name(designWithFont, "designWithFont");
+
+// Takes the font out of one design, the live version and the saved copy, or
+// (back) gives back what the change `change` took. null when there is nothing
+// to do; else { id, font, version }, the version null when only the saved copy
+// had a font. The live version a change of many airports makes says so
+// (fontOut), which no board is told: its undo finds it there, and only while
+// nothing was published since.
+async function studioDesignFont(env, ap, id, change, back) {
+  const key = (kind) => "studio:" + kind + ":" + ap + ":" + id;
+  let draft = "";   // the font taken out of the saved copy
+  for (let again = false; ; again = true) {
+    const live = await studioRead(env, key("live")), saved = await studioRead(env, key("doc"));
+    const had = designFontOf(live && live.document), own = designFontOf(saved), out = live && live.fontOut;
+    const due = back ? !had && !!out && out.change === change : !!had;
+    const copy = !back ? (own ? designWithFont(saved, "") : null) : due && saved && !own && out.draft ? designWithFont(saved, out.draft) : null;
+    if (!due && !copy) return draft ? { id, font: draft, version: null } : null;
+    // read before anything is written: what cannot be listed is not changed
+    const index = await studioIndex(env, ap);
+    if (!index) throw new Error("The list of designs is unreadable");
+    let next = null, versions = null;
+    if (due) {
+      next = { version: studioNextVersion(index.docs[id], live), publishedAt: Date.now(), document: designWithFont(live.document, back ? out.font : "") };
+      if (change && !back) next.fontOut = { change, font: had, draft: own || draft };
+      versions = await studioVersions(env, ap, id, next, live);
+    }
+    try {
+      if (copy) { await env.FIDS_USERS.put(key("doc"), JSON.stringify(copy)); draft = own; }
+      if (next) await env.FIDS_USERS.put(key("live"), JSON.stringify(next));
+    } catch (e) {
+      if (again || !studioTooSoon(e)) throw e;
+      await studioPause();
+      continue;
+    }
+    if (!next) return { id, font: own, version: null };
+    // live from here on: what fails after this is only not listed
+    const done = { id, font: back ? out.font : had, version: next.version, publishedAt: next.publishedAt };
+    try { await studioPut(env, key("hist"), JSON.stringify(versions)); }
+    catch (e) { done.incomplete = true; console.warn("[studio] version not listed", String(e && e.message || e).slice(0, 200)); }
+    return done;
+  }
+}
+__name(studioDesignFont, "studioDesignFont");
+
+// The designs just changed, in the list of the airport. Every save of any of
+// its designs writes that list, so a write refused as too soon reads it again
+// and changes only these entries. One deleted meanwhile is not put back.
+async function studioListFonts(env, ap, done, by) {
+  for (let again = false; ; again = true) {
+    const index = await studioIndex(env, ap);
+    if (!index) throw new Error("The list of designs is unreadable");
+    for (const d of done) {
+      const e = index.docs[d.id];
+      if (!e) continue;
+      const was = Number(e.updatedAt) || 0, sent = e.published && e.published.publishedAt || 0;
+      index.docs[d.id] = { ...e, ...(d.version ? { published: { version: d.version, publishedAt: d.publishedAt } } : {}),
+        updatedAt: d.version && was <= sent ? d.publishedAt : Math.max(d.publishedAt || Date.now(), was) + 1, updatedBy: by || "" };
+    }
+    index.v = 1;
+    try { await env.FIDS_USERS.put("studio:index:" + ap, JSON.stringify(index)); return; }
+    catch (e) { if (again || !studioTooSoon(e)) throw e; }
+    await studioPause();
+  }
+}
+__name(studioListFonts, "studioListFonts");
+
+// All the boards of an airport (designs: the boardDesigns of its record).
+// `change` is the id of a change of many airports; `back` undoes it. Never
+// throws. null when no design had anything to change, else
+//   { cleared (or restored): [{ board, id, font, version }], failed: [{ board, id, error }] }
+async function boardDesignFonts(env, ap, designs, by, change, back) {
+  const on = boardDesignsOf(designs), done = [], failed = [];
+  for (const board of Object.keys(on || {})) {
+    try {
+      const d = await studioDesignFont(env, ap, on[board], change, back);
+      if (d) done.push({ board, ...d });
+    } catch (e) {
+      console.warn("[studio] font of a board design", ap, String(e && e.message || e).slice(0, 200));
+      failed.push({ board, id: on[board], error: String(e && e.message || e).slice(0, 120) });
+    }
+  }
+  if (!done.length && !failed.length) return null;
+  if (done.length) {
+    try { await studioListFonts(env, ap, done, by); }
+    catch (e) {
+      for (const d of done) d.incomplete = true;
+      console.warn("[studio] designs not listed", ap, String(e && e.message || e).slice(0, 200));
+    }
+  }
+  return { [back ? "restored" : "cleared"]: done.map(({ publishedAt, ...d }) => d), failed };
+}
+__name(boardDesignFonts, "boardDesignFonts");
 
 // POST /api/studio/designs/{AP}/{id}/main { on: true | false } — this design
 // is the board of the airport on the website (on), or is not any more.
