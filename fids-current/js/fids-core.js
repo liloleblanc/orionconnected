@@ -28276,7 +28276,11 @@ function gateAutofit(root) {
                 // (the report is held against the capitals themselves; the
                 // 6 percent over them is asked for, not owed: see _CAPfloor)
                 if (_CAPfloor < _CAP) { var _capWas = _CAP; _CAP = _CAPfloor; _r1 = _mk(_fs); _CAP = _capWas; }
-                while (_lh > _min && !_fits()) _setLh(Math.max(_min, _lh - 0.5));
+                // v24300 - the half pixel steps stop AT rule 1 on their way
+                // down: a step could pass from a size a little too wide to one
+                // a little under the rule, when the rule itself fitted
+                var _r1g = _up64(_r1);
+                while (_lh > _min && !_fits()) _setLh(Math.max(_min, _lh > _r1g + 0.001 ? Math.max(_r1g, _lh - 0.5) : _lh - 0.5));
                 if (_lh < _r1 - 0.01 && _capEl.setAttribute) {
                   _capEl.setAttribute('data-acb-r1', 'short');
                   try { console.warn('[fit] operator mark under rule 1 (no room at the readable floor):', _logoEl.getAttribute('src'), _lh.toFixed(2) + 'px of ' + _r1.toFixed(2)); } catch (e8) {}
