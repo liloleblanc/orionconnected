@@ -148,7 +148,7 @@ test('the boards\' font from this site, the frame dark in dark mode, loading say
   assert.doesNotMatch(APP, /fonts\.googleapis\.com|'Inter'/);
   assert.match(APP, /font-family:'Bricolage Grotesque';[^}]*src:url\('fonts\/bricolage\/BricolageGrotesque-latin\.woff2'\)/);
   // v24298 - the board face, Orion Nord, from this site too, and the app is set in it
-  assert.match(APP, /font-family:'Orion Nord Text';[^}]*src:url\('fonts\/orion-nord\/OrionNordText-Bold\.woff2'\)/);
+  assert.match(APP, /font-family:'Orion Nord Text';[^}]*src:url\('fonts\/orion-nord\/OrionNordHorizon18Text-Bold\.woff2'\)/);
   assert.match(APP, /--app-font:'Orion Nord Text',/);
   // v24043 — the tab bar is gone (see "nothing on screen leads nowhere"); the
   // header and the band carry the theme instead, from the same palette

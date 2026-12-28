@@ -985,6 +985,10 @@ html.fids-day #baggageView .b5 .b5-wm .b5-wm-n { opacity: 0; }
 #baggageView .b5 .b5-mico svg { width: 100%; height: 100%; }
 #baggageView .b5 .b5-mico .b5-cut { fill: var(--b5-floor-ctx); }
 #baggageView .b5 .b5-mtx { white-space: nowrap; min-width: 0; }
+/* v24300 - one language of a hall label in its own place, over or under the
+   belt (at2 in _B5_HALL_PLANS): it may take two even lines */
+#baggageView .b5 .b5-mtx2 { min-width: 0; text-wrap: balance; }
+#baggageView .b5 .b5-mtx2 .fx-unit { white-space: inherit !important; }
 #baggageView .b5 .b5-disc { position: absolute; width: 10.4cqw; height: 10.4cqw; transform: translate(-50%, -50%); border-radius: 50%;
   display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 6.4cqw; line-height: 1; letter-spacing: -.03em;
   background: var(--b5-disc-off); color: var(--b5-disc-off-ink); box-shadow: 0 0 0 .6cqw var(--b5-halo); }

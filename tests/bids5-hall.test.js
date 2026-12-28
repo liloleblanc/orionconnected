@@ -323,6 +323,39 @@ test('the Moncton map draws its two real belts by the hall\'s labels, and lights
   assert.doesNotMatch(S._b5PlanHtml(cx), /class="b5-disc b5-lit"/);
 });
 
+test('no word of a hall runs under the number of its belt: the two languages of belt 2 stand over it and under it', () => {
+  // v24300. The label of belt 2 was one block: four lines in English and French,
+  // the third and the fourth under the round 2 and on the belt.
+  const S = sandbox(['en', 'fr']);
+  const P = S._B5_HALL_PLANS.YQM;
+  const labelsOf = (html) => [...html.slice(0, html.indexOf('class="b5-disc')).matchAll(/<div class="b5-mlbl[^"]*" style="left:([\d.]+)%;top:([\d.]+)%;width:([\d.]+)%">(.*?)<\/div>/g)]
+    .map((m) => ({ x: P.box[0] + Number(m[1]) / 100 * (P.box[2] - P.box[0]), y: P.box[1] + Number(m[2]) / 100 * (P.box[3] - P.box[1]), w: Number(m[3]) / 100 * (P.box[2] - P.box[0]), html: m[4], words: m[4].replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim() }));
+  const LANGS = ['en', 'fr', 'es', 'de', 'it', 'pt', 'ja', 'zh', 'ar'];
+  for (const [i, a] of LANGS.entries()) {
+    const b = LANGS[(i + 1) % LANGS.length];
+    const S2 = sandbox([a, b]);
+    const on = labelsOf(S2._b5PlanHtml(ctxFor(S2, { L: [a, b] })));
+    const [over, under] = [a, b].map((l) => on.filter((x) => x.words === S2._b5Word('intlAndDomFlights')(l)));
+    assert.equal(over.length, 1, a + ' has a place of its own, alone');
+    assert.equal(under.length, 1, b + ' too');
+    // the plan's own units: the type of a label is 27 (3.3cqw), two lines of it
+    // 58; the disc is 42 to its edge, 55 to the end of the ring of a lit one
+    const disc = P.belts[1].disc, lines = 58, ring = 55;
+    assert.ok(over[0].y + lines <= disc[1] - ring, a + ' ends above the ring of the 2');
+    assert.ok(under[0].y >= disc[1] + ring, b + ' starts under it');
+    assert.ok(under[0].y + lines < 446, b + ' ends above the first dot of the way out');
+    for (const l of [over[0], under[0]]) assert.ok(l.x >= 265 && l.x + l.w <= 578, 'clear of the belt on the left, inside the wall on the right');
+  }
+  // every other label keeps one place with both languages in it
+  const both = labelsOf(S._b5PlanHtml(ctxFor(S, {})));
+  assert.equal(both.length, 6);
+  assert.equal(both.filter((x) => /fx-brk/.test(x.html)).length, 4);
+  // one language, or a word the two share: the first place alone
+  assert.equal(labelsOf(S._b5PlanHtml(ctxFor(S, { L: ['en'] }))).length, 5);
+  // two lines at the size of the other labels, never one line made smaller
+  assert.match(SRC, /\{ sel: '\.b5 \.b5-mtx2', box: '\.b5-mlbl', lines: 2, keep: 1 \},/);
+});
+
 test('the colours: amber, red and green only on status words; the carousel is the hall-sign blue', () => {
   const S = sandbox(['en', 'fr']);
   assert.equal(S._b5Tone('delayed'), 'amber');
