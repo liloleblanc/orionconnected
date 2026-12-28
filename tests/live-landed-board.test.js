@@ -355,11 +355,15 @@ test('the adapter merges the notes it is given: a weaker later one never steps t
   const later = at(Object.assign({}, DOWN, { w: DOWN.w + 60, t: DOWN.t + 60, st: 0 }), T(4, 0, 7));
   assert.deepEqual(later._liveDown, { t: T(3, 23, 57), st: true });
   assert.equal(later.arrival.revisedTime.local, '2026-12-03 23:57:00-04:00');
-  // An earlier one replaces it whole, with its own stand flag.
+  // An earlier one of the same landing gives its time, and the stand already
+  // seen stays (v24302, as the worker keeps it: liveMoveMerge). Another
+  // landing, an hour earlier, replaces it whole, with its own stand flag.
   const earlier = at(Object.assign({}, DOWN, { w: DOWN.w - 60, t: DOWN.t - 60, st: 0 }), T(4, 0, 9));
-  assert.deepEqual(earlier._liveDown, { t: T(3, 23, 56), st: false });
+  assert.deepEqual(earlier._liveDown, { t: T(3, 23, 56), st: true });
   assert.equal(earlier.arrival.revisedTime.local, '2026-12-03 23:56:00-04:00');
   assert.equal(R.kept()['AC1986|' + DUE].t, DOWN.t - 60);
+  const other = at(Object.assign({}, DOWN, { w: DOWN.w - 3600, t: DOWN.t - 3600, st: 0 }), T(4, 0, 10));
+  assert.deepEqual(other._liveDown, { t: T(3, 22, 57), st: false });
 });
 
 test('Moncton belt pass: a frozen AC1986 stays frozen when the next list is the kept Landed row', () => {

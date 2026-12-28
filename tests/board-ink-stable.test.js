@@ -700,7 +700,7 @@ async function boardPass(t, chrome, palette) {
           && document.body.getAttribute('data-fids-theme') === 'custom'`);
       } catch (e) { loaded = false; }
     }
-    if (loaded) await cdp.eval("clearInterval(pageTimer); mode = 'dep'; currentPage = 0; _slideIdx = 0; lang = langs[0]; tempUnit = 'C'; render(); 1");
+    if (loaded) await cdp.eval("clearInterval(pageTimer); startPaging = function () {}; mode = 'dep'; currentPage = 0; _slideIdx = 0; lang = langs[0]; tempUnit = 'C'; render(); 1");
     const lightWanted = palette === 'light';
     let ready = false;
     for (let i = 0; i < 40 && !ready; i++) {
