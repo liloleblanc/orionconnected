@@ -454,7 +454,13 @@ test('no cut words: the type steps down to a floor, then the lines may wrap betw
   // fitter then sets each line at that size, its airport's name where it has
   // room, else its code
   const fit = fnSrc('_gateLaterFit');
-  assert.match(fit, /setForm\(false\);\s*if \(!_gateLaterFitBox\(st, '--gl-k', slots, \[\], 0\.72, _gateLaterSlotOver\)\) \{\s*setForm\(true\);\s*_gateLaterFitBox\(st, '--gl-k', slots, \[\], 0\.5, _gateLaterSlotOver\);\s*\}\s*for \(var lj = 0; lj < lns\.length; lj\+\+\) _fxUnfit\(lns\[lj\]\);\s*fidsFitAll\(st\);/);
+  assert.match(fit, /setForm\(false\);\s*if \(!_gateLaterFitBox\(st, '--gl-k', slots, \[\], 0\.72, _gateLaterSlotOver\)\) \{\s*setForm\(true\);\s*_gateLaterFitBox\(st, '--gl-k', slots, \[\], 0\.5, _gateLaterSlotOver\);/);
+  assert.match(fit, /\}\s*for \(var lj = 0; lj < lns\.length; lj\+\+\) _fxUnfit\(lns\[lj\]\);\s*fidsFitAll\(st\);/);
+  // v24301 — at the foot of the scale the day goes under its time in the faces
+  // that ask for it (.gl-low), if the slot has the height; else all is as it was
+  assert.match(fit, /st\.classList\.remove\('gl-low'\);\s*setForm\(false\);/, 'each pass begins without it');
+  assert.match(fit, /if \(parseFloat\(st\.style\.getPropertyValue\('--gl-k'\)\) <= 0\.5\) \{\s*st\.classList\.add\('gl-low'\);/);
+  assert.match(fit, /getComputedStyle\(clk\)\.flexDirection !== 'column'\s*\|\| !\(_gateLaterFitBox\([^)]*_gateLaterSlotOver\) \|\| _gateLaterFitBox\([^)]*_gateLaterRowOver\)\)\) \{\s*st\.classList\.remove\('gl-low'\);\s*st\.style\.setProperty\('--gl-k', '0\.50'\);/);
   assert.match(fit, /_fxApForm\(aps\[ai\], aps\[ai\]\.querySelector\('\.ap-code'\) \? -2 : -1\);/);
   assert.doesNotMatch(fit, /gl-wrap/);
   // The rail's title fitters leave the notice's headline alone.
