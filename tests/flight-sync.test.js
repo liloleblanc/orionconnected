@@ -61,6 +61,7 @@ test('an Air Canada Express flight is asked under the Jazz name, the short form 
   assert.deepEqual(_operatorCallsigns('QK', 'AC7992'), ['JZA7992', 'JZA992'], 'a 7000 number whole first (seen as JZA7992)');
   assert.deepEqual(_operatorCallsigns('PB', 'AC7754'), ['PVL7754'], 'no short form for another operator');
   assert.deepEqual(_operatorCallsigns('AC', 'AC8806'), [], 'the seller itself adds nothing');
+  assert.deepEqual(_operatorCallsigns('ACEX', 'AC7754'), ['PVL7754', 'JZA7754'], 'v24302: the shared brand of the 7700 block asks both its operators, PAL first');
   assert.deepEqual(_operatorCallsigns('', 'AC8806'), []);
   assert.deepEqual(_operatorCallsigns('QK', 'AC8056'), ['JZA8056'], 'never a short form with a leading zero (JZA056)');
 });

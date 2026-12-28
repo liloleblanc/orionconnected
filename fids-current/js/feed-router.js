@@ -668,12 +668,14 @@ function yqmToAdbFlight(f, direction) {
         // Merged with what the page kept, never replaced by a weaker note: the
         // same touchdown keeps its stand once seen (a lost KV write can hand
         // back st 0), and of two touchdowns the earlier stays, whole, as the
-        // worker's liveMoveMerge keeps it.
+        // worker's liveMoveMerge keeps it. v24302 - the landing our receiver
+        // heard and the one a screen followed are the same landing told a
+        // little apart: within 15 minutes the stand goes to the one kept.
         const was = (okNote(kept[kk]) && nowMs - Number(kept[kk].t) * 1000 <= 30 * 3600000) ? kept[kk] : null;
         if (was && Number(was.t) === Number(ld.t)) {
           ld = Object.assign({}, ld, { st: (Number(was.st) > 0 || Number(ld.st) > 0) ? 1 : 0 });
         } else if (was && Number(was.t) < Number(ld.t)) {
-          ld = was;
+          ld = (Number(ld.st) > 0 && Number(ld.t) - Number(was.t) < 900) ? Object.assign({}, was, { st: 1 }) : was;
         }
         kept[kk] = ld;
         for (const k in kept) {

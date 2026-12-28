@@ -151,7 +151,7 @@ test('the day\'s replay: JZA7995 heard climbing at 11:36 is a candidate only; go
     assert.deepEqual(first.takeoffs, []);
     r = await takeoffs(env, ctx);
     assert.equal(r.status, 200);
-    assert.deepEqual(await r.json(), { ap: 'YQM', now: S(T(13, 11, 36, 40)), takeoffs: [] }, 'a candidate is never served');
+    assert.deepEqual(await r.json(), { ap: 'YQM', now: S(T(13, 11, 36, 40)), takeoffs: [], landings: [] }, 'a candidate is never served');
 
     CLOCK.t = T(13, 11, 39, 0);
     r = await push(env, ctx, snap([GONE()]));
@@ -161,7 +161,7 @@ test('the day\'s replay: JZA7995 heard climbing at 11:36 is a candidate only; go
     assert.deepEqual(doc.takeoffs, [{ cs: 'JZA7995', to: 'YUL', up, at: S(T(13, 11, 39, 0)) }], 'the takeoff is the first climbing fix');
     assert.deepEqual(doc.cand, {}, 'the candidate is spent');
     r = await takeoffs(env, ctx);
-    assert.deepEqual(await r.json(), { ap: 'YQM', now: S(T(13, 11, 39, 0)), takeoffs: [{ cs: 'JZA7995', to: 'YUL', up }] });
+    assert.deepEqual(await r.json(), { ap: 'YQM', now: S(T(13, 11, 39, 0)), takeoffs: [{ cs: 'JZA7995', to: 'YUL', up }], landings: [] });
 
     // What is kept and served: a callsign, a code and times. Never the
     // address, a position, a height, the registration, the type or who owns the aircraft.
@@ -172,10 +172,10 @@ test('the day\'s replay: JZA7995 heard climbing at 11:36 is a candidate only; go
         assert.ok(!text.includes(bad), label + ' holds ' + bad);
       }
     }
-    assert.deepEqual(Object.keys(doc).sort(), ['ap', 'arr', 'cand', 'takeoffs']);
+    assert.deepEqual(Object.keys(doc).sort(), ['ap', 'arr', 'cand', 'downs', 'takeoffs']);
     assert.deepEqual(doc.arr, {}, 'nothing heard arriving');
     assert.deepEqual(Object.keys(doc.takeoffs[0]).sort(), ['at', 'cs', 'to', 'up']);
-    assert.deepEqual(Object.keys(JSON.parse(served)).sort(), ['ap', 'now', 'takeoffs']);
+    assert.deepEqual(Object.keys(JSON.parse(served)).sort(), ['ap', 'landings', 'now', 'takeoffs']);
     assert.deepEqual(Object.keys(JSON.parse(served).takeoffs[0]).sort(), ['cs', 'to', 'up']);
     // rx/now.json is still the list as sent, for the map
     assert.equal(JSON.parse(bucket.text('rx/now.json')).aircraft[0].hex, HEX);
@@ -339,7 +339,7 @@ test('the route: /traffic/YQM/takeoffs on the boards\' hosts only; 404 for anoth
     assert.equal(r.headers.get('Content-Type'), 'application/json');
     assert.equal(r.headers.get('Cache-Control'), 'public, max-age=30');
     assert.match(r.headers.get('X-Robots-Tag'), /noindex/);
-    assert.deepEqual(await r.json(), { ap: 'YQM', now, takeoffs: [{ cs: 'JZA7995', to: 'YUL', up: S(T(13, 11, 36, 40)) }] },
+    assert.deepEqual(await r.json(), { ap: 'YQM', now, takeoffs: [{ cs: 'JZA7995', to: 'YUL', up: S(T(13, 11, 36, 40)) }], landings: [] },
       'the 5-hour-old note, one in the future, a bad callsign and the candidate are not served');
     const head = await takeoffs(env, ctx, { method: 'HEAD' });
     assert.equal(head.status, 200);
@@ -437,7 +437,7 @@ test('arrival marks: a plane coming in to land is marked to the second, rewritte
     await (await push(env, ctx, snap([pvl(15, 50, { alt_baro: 4000, track: 230, baro_rate: -800 })]))).text();
     assert.deepEqual(bucket.json('rx/takeoffs.json').arr, { PVL923: Math.round(S(t1) - 0.4) });
     const served = await (await takeoffs(env, ctx)).text();
-    assert.deepEqual(JSON.parse(served), { ap: 'YQM', now: S(t1), takeoffs: [] });
+    assert.deepEqual(JSON.parse(served), { ap: 'YQM', now: S(t1), takeoffs: [], landings: [] });
     assert.ok(!served.includes('PVL923') && !served.includes('arr'), 'the marks are not served');
     const kept = bucket.text('rx/takeoffs.json');
     for (const bad of [PVL_HEX, '"lat"', '"lon"', '"alt', 'C-GABC', 'owner', 'track', String(at(15, 50).lat)]) {
@@ -540,7 +540,7 @@ test('the takedown (DELETE /rx/page) deletes the takeoff notes too, and the rout
     assert.equal(bucket.store.has('rx/takeoffs.json'), false, 'the notes file is deleted');
     assert.equal(bucket.store.has('rx/now.json'), false, 'with the list');
     CLOCK.t += 1000;
-    assert.deepEqual(await (await takeoffs(env, ctx)).json(), { ap: 'YQM', now: S(CLOCK.t), takeoffs: [] }, 'within the 30 s copy: none');
+    assert.deepEqual(await (await takeoffs(env, ctx)).json(), { ap: 'YQM', now: S(CLOCK.t), takeoffs: [], landings: [] }, 'within the 30 s copy: none');
   });
   // a wrong key deletes nothing
   await onClock(T(13, 12, 39, 0), async () => {
