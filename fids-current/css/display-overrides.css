@@ -18670,6 +18670,10 @@ html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_
    the badge at every board size rather than needing its own clamp. Three
    characters is the whole design space here — every IATA code is exactly
    three — so it can be set tight and centred without a fitter.
+
+   v24303 - in the face of the board. It named AC Nord, so the code beside a
+   city set in Orion Nord or AC Heritage was in another face. A wide face is
+   brought inside the badge by the fitter (fids-core.js, '.v2-fi-orbcode').
    ═════════════════════════════════════════════════════════════════════════ */
 html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .g8-wrap .v2-fi-iconcol .v2-fi-orbcode {
   display: flex !important;
@@ -18677,10 +18681,10 @@ html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_
   justify-content: center !important;
   width: 100% !important;
   height: 100% !important;
-  font-family: 'AC Nord Display', 'AC Nord Text', system-ui, var(--fids-script-fonts, 'Noto Sans JP', 'Noto Sans SC', 'Noto Sans Arabic'), sans-serif !important;
+  font-family: var(--font-primary) !important;
   font-size: clamp(15px, 3.0vh, 34px) !important;
   font-weight: 700 !important;
-  letter-spacing: 0.5px !important;
+  letter-spacing: 0 !important;
   line-height: 1 !important;
   white-space: nowrap !important;
 }

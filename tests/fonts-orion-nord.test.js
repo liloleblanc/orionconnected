@@ -563,7 +563,7 @@ test('no letter is pulled together under Orion Nord: every squeeze of the boards
   // taken away above, or drawn by no page, or named here with the reason it stays.
   const STAYS = {
     'gl-time': 'taken away by the rule of the strip (the test after this one)', 'gl-gc-flight': 'Cabinet Grotesk', 'gl-solo-clock': 'Cabinet Grotesk',
-    'v2-fi-orb-code': 'the code in the round mark: AC Nord', 'v2-fi-orbcode': 'the code in the round mark: AC Nord',
+    'v2-fi-orb-code': 'the letters of a carrier in the round mark of a notice',
     'hlc-title': 'the hotel list: a face of its own', 'bidsv2-carousel-number': 'the old belt screen: a face of its own',
     'wxc-hi': 'the thin weather figures: a face of their own', 'wxc-ht': 'as wxc-hi', 'wxc-lo': 'as wxc-hi',
     'g8-r1-gate': 'a later rule opens it by a pixel', 'g8-city-code': 'a later rule opens it', 'g8-iata': 'a later rule opens it'
@@ -585,6 +585,16 @@ test('no letter is pulled together under Orion Nord: every squeeze of the boards
     }
   }
   assert.deepEqual([...new Set(left)], []);
+});
+
+// v24303 - the airport code in the round badge (YYZ beside Toronto) named AC Nord whatever the board was drawn in.
+test('the airport code in the round badge is drawn in the face of the board, and the fitter keeps it inside', () => {
+  const rules = BOARD_CSS.flatMap((f) => rulesOf(read('fids-current', 'css', f))).filter(([sel]) => /\.v2-fi-orbcode(?![\w-])/.test(sel));
+  const faces = rules.filter(([, body]) => /font-family:/.test(body));
+  assert.equal(faces.length, 1, 'one rule names its face');
+  assert.match(faces[0][1], /font-family: var\(--font-primary\) !important;/);
+  assert.match(faces[0][1], /letter-spacing: 0 !important;/);
+  assert.match(CORE, /\{ sel: '\.v2-fi-orbcode', box: '\.v2-fi-icon-badge', lines: 1 \}/);
 });
 
 // v24301 - LATER AT THIS GATE IN THE FACE OF THE BOARD, AND THE EDGE OF THE
