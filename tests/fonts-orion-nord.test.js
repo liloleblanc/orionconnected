@@ -758,3 +758,12 @@ test('a line beside the aircraft is not left on two lines, broken inside its pla
   // measured with the name of the airport off, as the pass sizes its lines
   assert.ok(CORE.indexOf('_apSubOff(sb, true); sb.style.removeProperty') < CORE.indexOf('A SECOND LINE IS NOT KEPT FOR NOTHING'));
 });
+
+test('the tails of g, j, p, q and y are drawn on the destination card of a gate', () => {
+  // AC Heritage needs no rule: its letter boxes are tall, and its tails end inside the line box
+  const css = fs.readFileSync(path.join(__dirname, '..', 'fids-current', 'css', 'font.css'), 'utf8');
+  const rule = 'html[data-fids-face="orion-nord"] body :is(.gad-aircraft-col, .g8-board-info-row) .v2-fi-textcol .v2-fi-value.v2-fi-dest {';
+  const at = css.indexOf(rule);
+  assert.ok(at > 0 && /^\s*overflow: visible !important;/.test(css.slice(at + rule.length)),
+    'the destination clips at its own line box, and Calgary loses its tails');
+});

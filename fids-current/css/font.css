@@ -132,6 +132,11 @@
   html[data-fids-face="orion-nord"] body :is(.gad-aircraft-col, .g8-board-info-row) .v2-fi-textcol .v2-fi-value {
     max-width: calc(100% - clamp(9px, .8vw, 15px)) !important;
   }
+  /* the tails of g, j, p, q and y hang under the line box, and the destination is the one value that
+     clips at its own box: like the flight and the times it is clipped by its column instead */
+  html[data-fids-face="orion-nord"] body :is(.gad-aircraft-col, .g8-board-info-row) .v2-fi-textcol .v2-fi-value.v2-fi-dest {
+    overflow: visible !important;
+  }
 
   html[data-fids-face="orion-nord"] body .gl-strip :is(.gl-time, .gl-day-w, .gl-sub) {
     font-family: var(--font-primary) !important;
