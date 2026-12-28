@@ -22,13 +22,13 @@ function topFn(header) {
 }
 
 /** setGateBg run with made-up photo sources; returns what it asked for, in order. */
-async function paint({ cached = null, unsplash = null, openverse = null, airline = null, loads = () => true }) {
+async function paint({ own = '', cached = null, unsplash = null, openverse = null, airline = null, loads = () => true }) {
   const asked = [], bgDiv = { className: '', style: {}, dataset: {}, classList: { add() {}, remove() {} } };
   const g = {
     window: {}, document: { documentElement: {}, getElementById: () => null, querySelector: () => null },
     console: { log() {}, warn() {} }, fetch: (u) => { asked.push('fetch ' + u); throw new Error('no request is allowed'); },
     getSmartFallbackGradient: () => 'gradient', _gateBgCredit() {}, BG_PHOTO_CREDIT: {}, BG_PHOTO_CACHE: {}, setBgCache() {},
-    getCachedBgUrl: () => cached, getUnsplashFallbackUrl: () => unsplash,
+    _gateCityPic: () => own, _wxPicCredit: () => null, getCachedBgUrl: () => cached, getUnsplashFallbackUrl: () => unsplash,
     fetchOpenversePhoto: async (c) => { asked.push('openverse ' + c); return openverse; },
     getAirlineBackground: () => airline, CITY: { YQM: 'Moncton' }, _cityForIata: () => '',
     tryLoadImage: async (el, u) => { asked.push(u); return loads(u); },
@@ -41,14 +41,15 @@ async function paint({ cached = null, unsplash = null, openverse = null, airline
   return { asked, bgDiv };
 }
 
-test('the gate goes straight to a real photo: the saved one, Unsplash, Openverse, then the airline', async () => {
+test('the gate goes straight to a real photo: our own, the saved one, Unsplash, Openverse, then the airline', async () => {
   const none = () => false;
-  const all = await paint({ cached: 'saved.jpg', unsplash: 'unsplash.jpg', openverse: { url: 'openverse.jpg', credit: null }, airline: 'airline.jpg', loads: none });
-  assert.deepEqual(all.asked, ['saved.jpg', 'unsplash.jpg', 'openverse Moncton', 'openverse.jpg', 'airline.jpg']);
+  const all = await paint({ own: 'own.jpg', cached: 'saved.jpg', unsplash: 'unsplash.jpg', openverse: { url: 'openverse.jpg', credit: null }, airline: 'airline.jpg', loads: none });
+  assert.deepEqual(all.asked, ['own.jpg', 'saved.jpg', 'unsplash.jpg', 'openverse Moncton', 'openverse.jpg', 'airline.jpg']);
   assert.equal(all.bgDiv.style.background, 'gradient', 'the colour fade stays under it when no photo loads');
   const first = await paint({ unsplash: 'unsplash.jpg' });
   assert.deepEqual(first.asked, ['unsplash.jpg'], 'nothing is asked before the first real photo');
   assert.equal(first.bgDiv._hasPhoto, true);
+  assert.deepEqual((await paint({ own: 'own.jpg', cached: 'saved.jpg', unsplash: 'unsplash.jpg' })).asked, ['own.jpg'], 'a city with a picture of ours asks nobody else');
 });
 
 test('no page, script or worker asks an AI model for a picture', () => {

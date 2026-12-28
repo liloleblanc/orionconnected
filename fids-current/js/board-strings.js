@@ -1446,9 +1446,10 @@
       $src: { en: 'house', fr: 'careful', es: 'careful', de: 'careful', it: 'careful', pt: 'careful', ja: 'careful', zh: 'careful', ar: 'careful' } },
     // v24037 — the credit an Openverse CC BY photo carries on the empty-gate
     // screen (fids-core.js _gateBgCredit). {WHO} is the photographer as
-    // Openverse gives it, {VER} the licence version (4.0) — both as
-    // published; CC BY is the licence's own mark, written so everywhere.
-    photoCredit: { en: 'Photo: {WHO} · CC BY {VER}', fr: 'Crédit : {WHO} · CC BY {VER}', es: 'Foto: {WHO} · CC BY {VER}', de: 'Bild: {WHO} · CC BY {VER}', it: 'Foto di {WHO} · CC BY {VER}', pt: 'Fotografia: {WHO} · CC BY {VER}', ja: '写真：{WHO} · CC BY {VER}', zh: '照片：{WHO} · CC BY {VER}', ar: 'صورة: {WHO} · CC BY {VER}',
+    // Openverse gives it, {LIC} the licence (BY, or BY-SA for a picture the
+    // boards keep, v24304) and {VER} its version (4.0) — all as published;
+    // CC BY is the licence's own mark, written so everywhere.
+    photoCredit: { en: 'Photo: {WHO} · CC {LIC} {VER}', fr: 'Crédit : {WHO} · CC {LIC} {VER}', es: 'Foto: {WHO} · CC {LIC} {VER}', de: 'Bild: {WHO} · CC {LIC} {VER}', it: 'Foto di {WHO} · CC {LIC} {VER}', pt: 'Fotografia: {WHO} · CC {LIC} {VER}', ja: '写真：{WHO} · CC {LIC} {VER}', zh: '照片：{WHO} · CC {LIC} {VER}', ar: 'صورة: {WHO} · CC {LIC} {VER}',
       $src: { en: 'house', fr: 'careful', es: 'careful', de: 'careful', it: 'careful', pt: 'careful', ja: 'careful', zh: 'careful', ar: 'careful' } },
     // v24031 — the credit line Moncton's aerial photo map carries (fids-core.js
     // _gatePhotoCredit). English and French are the licence's own wording, the

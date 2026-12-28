@@ -3,8 +3,8 @@
 // ═══════════════════════════════════════════════════════════════════════════
 // v24037 — A CITY PHOTO ON THE EMPTY-GATE SCREEN CARRIES THE CREDIT IT OWES.
 //
-// The gate's city backdrop comes from, in order: a fixed Unsplash photo (no
-// credit asked), or Openverse, which hands back CC0 and
+// The gate's city backdrop comes from, in order: the city picture the boards
+// keep (v24304), a fixed Unsplash photo (no credit asked), or Openverse, which hands back CC0 and
 // CC BY photos. CC BY asks for the photographer and the licence, so a CC BY
 // photo now shows "Photo: name · CC BY 4.0" in the board's pair of
 // languages, in small white lettering in the photo's own corner. A CC BY
@@ -35,7 +35,7 @@ test('the credit line is in the store in all nine languages, naming the photogra
   for (const l of ['en', 'fr', 'es', 'de', 'it', 'pt', 'ja', 'zh', 'ar']) {
     const v = m[1].match(new RegExp('\\b' + l + ": '([^']+)'"));
     assert.ok(v, l + ' is missing');
-    assert.match(v[1], /\{WHO\} · CC BY \{VER\}$/, l);
+    assert.match(v[1], /\{WHO\} · CC \{LIC\} \{VER\}$/, l);
   }
 });
 
@@ -88,6 +88,8 @@ test('the credit is one small line on the gate screen, in the board\'s two langu
   assert.match(el.innerHTML, /Crédit : Jane Doe · CC BY 4\.0/);
   g.credit(g.bgDiv, { who: 'Ann Lee', ver: '2.0' });
   assert.equal(g.host.kids.length, 1, 'one line, replaced, never stacked');
+  g.credit(g.bgDiv, { who: 'Keith Pomakis', lic: 'BY-SA', ver: '2.5' });
+  assert.match(g.host.kids[0].innerHTML, /Photo: Keith Pomakis · CC BY-SA 2\.5/, 'the licence of the picture, not always CC BY');
   g.credit(g.bgDiv, null);
   assert.equal(g.host.kids.length, 0);
 });
@@ -119,7 +121,7 @@ test('every step that paints a backdrop says what credit it owes, and a cached p
   assert.doesNotMatch(fn, /aiUrl/, 'no AI-made picture is painted any more (v24258)');
   assert.match(fn, /setBgCache\(locIata, unsplashUrl, null\)/);
   assert.match(fn, /setBgCache\(locIata, ov\.url, ov\.credit\);[\s\S]{0,80}_gateBgCredit\(bgDiv, ov\.credit\);/);
-  assert.match(CORE, /const _BG_LS_KEY = 'fids_bg_cache_v2';/, 'photos cached before credits existed are not reused');
+  assert.match(CORE, /const _BG_LS_KEY = 'fids_bg_cache_v3';/, 'photos cached before credits existed, or from the list nobody had looked at, are not reused');
   assert.doesNotMatch(CORE, /function fetchWikiImage\(|WIKI_IMG_CACHE/, 'Wikipedia page images had no author or licence to credit');
 });
 
