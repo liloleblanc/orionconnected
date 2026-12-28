@@ -43416,7 +43416,7 @@ try { if (typeof window !== 'undefined') { window._gateLbl = _gateLbl; window._G
 
 // On-screen BUILD TAG (bottom-left, faint) — ends the 'which build am I
 // looking at' guessing during preview reviews. Bump with the cache token.
-var FIDS_BUILD_TAG = 'v24301';
+var FIDS_BUILD_TAG = 'v24302';
 // v23333 — THE SECOND STREAM MOVES TO THE AIRPORT TOUR. The stream box loads
 // rotate.html?ap=MIA&stream=2 once and keeps that page for weeks; only the
 // boards inside it reload on a build-tag change (this line). Miami has had
@@ -49614,6 +49614,13 @@ function _icaoCallsign(s) {
 // Jazz aeroplane landing at Sea-Tac on 2026-11-04. The short form only for an
 // operator other than the seller, so it is never read as flight 806 of the
 // seller.
+// v24302 - THE SHARED BRAND HAS TWO RADIO NAMES. The 7700 block of Air Canada
+// is flown by PAL and by Jazz, so its operator is the brand (ACEX), which is
+// nobody on the radio: once Flightradar24 was quiet on the number, neither
+// name was asked. AC7754 flew into Moncton as PVL7754 on 2026-12-26 and 27
+// and the second evening no look-up found it. Both are asked now, PAL first
+// (the one heard), whole numbers only, under the same hold as every operator
+// name: once in 10 minutes for a leg after a quiet answer.
 var _OP_SHORT_CS = { JZA: 1 };
 function _operatorCallsigns(opCode, flightNo) {
   var out = [];
@@ -49622,6 +49629,8 @@ function _operatorCallsigns(opCode, flightNo) {
     var fn = String(flightNo || '').trim().toUpperCase().replace(/[\s-]+/g, '');
     var m = fn.match(/^([A-Z]{2}|[A-Z]\d|\d[A-Z])(\d{1,4})$/);
     if (!op || !m) return out;
+    var both = { ACEX: ['PVL', 'JZA'] }[op];
+    if (both) return both.map(function (c) { return c + m[2]; });
     var icao = /^[A-Z]{3}$/.test(op) ? op : (_IATA_TO_CALLSIGN[op] || '');
     var seller = _IATA_TO_CALLSIGN[m[1]] || '';
     if (!icao || icao === seller) return out;
