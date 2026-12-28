@@ -92,6 +92,8 @@
       Nord has no width axis; its Medium weight is some 4 percent narrower
       than Bold and Heavy, and is the step here (a portrait gate in German and
       Portuguese with no aircraft yet). In 1.5 the letters were closed up.
+      There the two halves also stand closer to the line between them: Linux
+      draws the capitals a hair taller, and the mark had no pixel to spare.
    ───────────────────────────────────────────────────────────────────────── */
 @layer orion-nord {
   html[data-fids-face="orion-nord"] body,
@@ -135,6 +137,12 @@
 
   html[data-fids-face="orion-nord"] body .v2-rc-acb-cap.acb-narrow :is(div, span, b):not(:lang(ja)):not(:lang(zh)):not(:lang(ar)) {
     font-weight: 500 !important;
+  }
+  html[data-fids-face="orion-nord"] body .v2-rc-acb-cap.is-pending.acb-narrow {
+    column-gap: calc(var(--acb-h) * 0.1) !important;
+  }
+  html[data-fids-face="orion-nord"] body .v2-rc-acb-cap.is-pending.acb-narrow .v2-rc-acb-opby {
+    padding-left: calc(var(--acb-h) * 0.1) !important;
   }
 }
 

@@ -287,7 +287,7 @@ select.field { padding-right: 8px; }
 .thin i { flex: 1; background: var(--c); }
 .flight { --c0: 7.7em; --c1: 4em; --c2: 4.4em; --c4: 2.5em; --c5: 4.9em; display: grid; grid-template-columns: var(--c0) var(--c1) var(--c2) minmax(0, 1fr) var(--c4) var(--c5); align-items: center; gap: .5em; height: var(--row); padding: 0 .9em; font-size: var(--text); border-bottom: 1px solid rgba(9, 17, 28, .5); }
 /* In French the status is the long word (Dernier appel) and the weather title the short one. */
-.board:lang(fr) .flight { --c2: 3.1em; --c4: 3em; --c5: 6.6em; }
+.board:lang(fr) .flight { --c2: 3.2em; --c4: 3em; --c5: 6.6em; }
 .board.logos .flight { --c0: 4em; }
 .board.logos:lang(fr) .flight { --c0: 5.8em; }
 .no-weather .flight { grid-template-columns: var(--c0) var(--c1) minmax(0, 1fr) var(--c4) var(--c5); }
