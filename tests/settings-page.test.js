@@ -2765,8 +2765,10 @@ test('nothing on the page is under 14 pixels, and every font file it names is th
   const there = fs.readdirSync(path.join(PUBLIC, 'fonts'));
   assert.deepEqual([...named].sort(), there.filter((f) => f.endsWith('.woff2')).sort());
   assert.ok(there.includes('BricolageGrotesque-OFL.txt'), 'its licence asks to travel with it');
-  // v24298 - Orion Nord, the board face, and the two licences of its letters
-  for (const f of ['OrionNordText-Regular.woff2', 'OrionNordText-Medium.woff2', 'OrionNordText-Bold.woff2', 'OrionNordText-Heavy.woff2', 'OrionNord-OFL.txt', 'WorkSans-OFL.txt']) assert.ok(there.includes(f), f);
+  // v24298 - Orion Nord, the board face (Horizon 1.8 since v24300: a new
+  // version has new file names, a browser may keep a file here for a day), and
+  // the two licences of its letters
+  for (const f of ['OrionNordHorizon18Text-Regular.woff2', 'OrionNordHorizon18Text-Medium.woff2', 'OrionNordHorizon18Text-Bold.woff2', 'OrionNordHorizon18Text-Heavy.woff2', 'OrionNord-OFL.txt', 'WorkSans-OFL.txt']) assert.ok(there.includes(f), f);
   assert.ok(!there.some((f) => /heritage/i.test(f)), 'AC Heritage 1965 is kept private: never in a public folder');
   assert.ok(!there.some((f) => /possibility/i.test(f)), 'its licence does not allow passing it on');
 });

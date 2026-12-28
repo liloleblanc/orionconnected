@@ -8,7 +8,8 @@
    licensed for the boards: Bricolage Grotesque (SIL OFL), Cabinet Grotesk
    (ITF Free Font License), Possibility (bought: Commercial Use and Webfont)
    and AC Nord. v24298 - Orion Nord (SIL OFL 1.1, a modified Inter with the
-   upright g of Work Sans; OFL.txt and Work-Sans-OFL.txt beside it) and AC
+   upright g of Work Sans; OFL.txt and Work-Sans-OFL.txt beside it; the cut
+   is Orion Nord Horizon 1.8 since v24300) and AC
    Heritage 1965 Mixed (a face drawn for this project, served from private
    storage like Possibility). The Google Fonts families that used to be imported here
    (Geist, Inter, Manrope, Space Grotesk, DM Sans, JetBrains Mono) are gone;
@@ -29,17 +30,121 @@
    weights, each declared over a RANGE so every weight the boards ask for
    (550, 600, 650, 750, 850, 900) lands on a drawn cut and nothing is
    synthesised: Light 1-349, Regular 350-449, Medium 450-599, Bold 600-749,
-   Heavy 750-1000. No width axis: font-stretch does nothing to it. */
-@font-face { font-family:'Orion Nord Text'; font-weight:1 349;    font-style:normal; font-display:swap; src:url('../fonts/orion-nord/OrionNordText-Light.woff2') format('woff2'); }
-@font-face { font-family:'Orion Nord Text'; font-weight:350 449;  font-style:normal; font-display:swap; src:url('../fonts/orion-nord/OrionNordText-Regular.woff2') format('woff2'); }
-@font-face { font-family:'Orion Nord Text'; font-weight:450 599;  font-style:normal; font-display:swap; src:url('../fonts/orion-nord/OrionNordText-Medium.woff2') format('woff2'); }
-@font-face { font-family:'Orion Nord Text'; font-weight:600 749;  font-style:normal; font-display:swap; src:url('../fonts/orion-nord/OrionNordText-Bold.woff2') format('woff2'); }
-@font-face { font-family:'Orion Nord Text'; font-weight:750 1000; font-style:normal; font-display:swap; src:url('../fonts/orion-nord/OrionNordText-Heavy.woff2') format('woff2'); }
-@font-face { font-family:'Orion Nord Text'; font-weight:1 1000;   font-style:italic; font-display:swap; src:url('../fonts/orion-nord/OrionNordText-Italic.woff2') format('woff2'); }
-@font-face { font-family:'Orion Nord Display'; font-weight:1 449;    font-style:normal; font-display:swap; src:url('../fonts/orion-nord/OrionNordDisplay-Regular.woff2') format('woff2'); }
-@font-face { font-family:'Orion Nord Display'; font-weight:450 599;  font-style:normal; font-display:swap; src:url('../fonts/orion-nord/OrionNordDisplay-Medium.woff2') format('woff2'); }
-@font-face { font-family:'Orion Nord Display'; font-weight:600 749;  font-style:normal; font-display:swap; src:url('../fonts/orion-nord/OrionNordDisplay-Bold.woff2') format('woff2'); }
-@font-face { font-family:'Orion Nord Display'; font-weight:750 1000; font-style:normal; font-display:swap; src:url('../fonts/orion-nord/OrionNordDisplay-Heavy.woff2') format('woff2'); }
+   Heavy 750-1000. No width axis: font-stretch does nothing to it.
+
+   v24300 - the files are ORION NORD HORIZON 1.8 (they were 1.5): the same
+   1,359 characters, wider round letters, a tighter spacing drawn into the
+   font, and numbers that each have their own width. The family names stay
+   'Orion Nord Text' and 'Orion Nord Display', so nothing an airport saved
+   changes; the FILE names carry the version, so a screen holds either the
+   whole of 1.5 or the whole of 1.8, never a kept file of one beside the
+   other. What the boards ask of the font is below the faces
+   (@layer orion-nord). */
+@font-face { font-family:'Orion Nord Text'; font-weight:1 349;    font-style:normal; font-display:swap; src:url('../fonts/orion-nord/OrionNordHorizon18Text-Light.woff2') format('woff2'); }
+@font-face { font-family:'Orion Nord Text'; font-weight:350 449;  font-style:normal; font-display:swap; src:url('../fonts/orion-nord/OrionNordHorizon18Text-Regular.woff2') format('woff2'); }
+@font-face { font-family:'Orion Nord Text'; font-weight:450 599;  font-style:normal; font-display:swap; src:url('../fonts/orion-nord/OrionNordHorizon18Text-Medium.woff2') format('woff2'); }
+@font-face { font-family:'Orion Nord Text'; font-weight:600 749;  font-style:normal; font-display:swap; src:url('../fonts/orion-nord/OrionNordHorizon18Text-Bold.woff2') format('woff2'); }
+@font-face { font-family:'Orion Nord Text'; font-weight:750 1000; font-style:normal; font-display:swap; src:url('../fonts/orion-nord/OrionNordHorizon18Text-Heavy.woff2') format('woff2'); }
+@font-face { font-family:'Orion Nord Text'; font-weight:1 1000;   font-style:italic; font-display:swap; src:url('../fonts/orion-nord/OrionNordHorizon18Text-Italic.woff2') format('woff2'); }
+@font-face { font-family:'Orion Nord Display'; font-weight:1 449;    font-style:normal; font-display:swap; src:url('../fonts/orion-nord/OrionNordHorizon18Display-Regular.woff2') format('woff2'); }
+@font-face { font-family:'Orion Nord Display'; font-weight:450 599;  font-style:normal; font-display:swap; src:url('../fonts/orion-nord/OrionNordHorizon18Display-Medium.woff2') format('woff2'); }
+@font-face { font-family:'Orion Nord Display'; font-weight:600 749;  font-style:normal; font-display:swap; src:url('../fonts/orion-nord/OrionNordHorizon18Display-Bold.woff2') format('woff2'); }
+@font-face { font-family:'Orion Nord Display'; font-weight:750 1000; font-style:normal; font-display:swap; src:url('../fonts/orion-nord/OrionNordHorizon18Display-Heavy.woff2') format('woff2'); }
+
+/* ── WHAT THE BOARDS ASK OF ORION NORD 1.8 ────────────────────────────────
+   v24300. Only while the board face is Orion Nord (data-fids-face on html:
+   _fidsMarkFace in fids-core.js, and app.html, which has its own copy of
+   these rules). Every other face of the picker keeps the numbers and the
+   spacing its own rules give it.
+
+   They stand in a cascade layer on purpose: an !important declaration inside
+   a layer comes before every !important declaration outside one, whatever
+   the length of the selector there. So a few short rules here reach the
+   whole board, and a script that writes a style with priority still wins.
+
+   1. NUMBERS THAT ARE READ (times, flights, gates, belts, dates, the clock of
+      the lists and of the belt screen, temperatures) keep the width each digit
+      is drawn with. The boards ask for tabular-nums in some seventy places;
+      that did nothing in 1.5, whose digits were all of one width, and in 1.8
+      it opens a gap on each side of a 1 and closes two zeros on each other.
+      The pieces listed are drawn in faces of their own and keep what they had.
+   2. NUMBERS THAT CHANGE WHILE SOMEBODY WATCHES (speed, height, distance,
+      the minutes left, a countdown, the loading figure) keep one width for
+      every digit, so nothing beside them moves, with the 0.0225em the font
+      asks for between them: its equal-width 0 is a hair wider than its
+      cell. Arabic keeps the spacing that joins its letters. .num-live is
+      the class for a number of this kind with no name of its own.
+      The clock of the gate band (.v2-fi-clock-val) is one of them: it ends at
+      the gate number, with the bar and the airport mark (or its code) before
+      it, and with a width for each digit both stepped sideways at a new
+      minute, 25px from 9:09 to 9:11. They move only when the hour gains or
+      loses a digit and between AM and PM, as they always have.
+   3. NO SQUEEZE. The rules that pull big type together were made for faces
+      with an open spacing. In 1.8 the spacing is in the letters, and pulled
+      again they touch; the fitters size the text to its box as before.
+      Last in the list: a negative spacing written into a style attribute.
+   4. A CLEAR EDGE ON THE GATE TILES. The fitter of the left rail, and of the
+      row of tiles over a boarding sign, lets a value grow to the last pixel
+      of its tile (PB923, Mont-Joli): the values stop short of the edge by the
+      margin the column was drawn with.
+   5. THE NARROW STEP OF THE AIRCRAFT CAPTION (.acb-narrow, set by the fitter
+      when the row does not fit) asks for a narrower width of the face. Orion
+      Nord has no width axis; its Medium weight is some 4 percent narrower
+      than Bold and Heavy, and is the step here (a portrait gate in German and
+      Portuguese with no aircraft yet). In 1.5 the letters were closed up.
+      There the two halves also stand closer to the line between them: Linux
+      draws the capitals a hair taller, and the mark had no pixel to spare.
+   ───────────────────────────────────────────────────────────────────────── */
+@layer orion-nord {
+  html[data-fids-face="orion-nord"] body,
+  html[data-fids-face="orion-nord"] body :where(:not(
+    .axr, .axr *, .hlc, .hlc *, .alq, .alq *,
+    .gl-strip, .gl-strip *, .gl-gc, .gl-gc *, .gl-solo-clock,
+    .bidsv2-carousel-number, .wxc-hi, .wxc-ht, .wxc-lo, .wxc-hero-2up *)) {
+    font-variant-numeric: normal !important;
+  }
+  html[data-fids-face="orion-nord"] body :is(
+    .octb, .octb *, .v2-fi-clock-val, .v2-fi-value, .v2-rc-fi-tval,
+    .g8-r1-time, .g8-r1-time *, .g8-bir-val, .fids-cell-flight, .td-flight) {
+    font-feature-settings: normal !important;
+  }
+
+  html[data-fids-face="orion-nord"] body :is(
+    .fids-board-label, .fids-airport-iata, .fids-banner-time, .ocb-hero, .ocb-login-title,
+    .v2-fi-value, .v2-fi-flight-number, .v2-fi-title,
+    .v2-rc-fi-tlbl, .v2-rc-fi-tval, .v2-rc-map-life-code, .v2-rc-aircraft-type-top, .v2-rc-aircraft-shelf-val,
+    .g8-r1-dest, .g8-r1-flightnum, .g8-bw-clk-lbl, .g8-lanes-pd .g8-pd-cabin, .g8-sign-value:not(.g8-grp-txt), .gc-bigt,
+    .wxcard-wrap :is(.wxc-mon-when, .wxc-mon-city, .wxc-mon-temp, .wxc-sc-city, .wxc-pt-time, .wxc-pt-temp, .wxc-dhi),
+    .b5-welcome, .b5-clock, .b5-chip, .b5-disc,
+    .cc-time-main, .cc-city, .cc-gate b, .oc-d-time,
+    .mobile-gate-dest, .mobile-gids-dest, .gate-mobile-dest, .mgate-dest, [data-mobile-destination],
+    [style*="letter-spacing:-"], [style*="letter-spacing: -"]):not(.axr, .axr *, .hlc *, .alq *, .gl-strip *, .gl-gc *) {
+    letter-spacing: 0 !important;
+  }
+  html[data-fids-face="orion-nord"] body :is(.gad-aircraft-col, .g8-board-info-row) .v2-fi-textcol .v2-fi-value {
+    max-width: calc(100% - clamp(9px, .8vw, 15px)) !important;
+  }
+
+  html[data-fids-face="orion-nord"] body :is(
+    [data-gtelem], .ny-num, .trf-alt, .ocb-pct span, #gateArrEta, .v2-inbound-time, .v2-fi-clock-val, .num-live) {
+    font-variant-numeric: tabular-nums !important;
+    font-kerning: none !important;
+  }
+  html[data-fids-face="orion-nord"] body :is(
+    [data-gtelem], .trf-alt, .ocb-pct span, #gateArrEta, .v2-inbound-time, .v2-fi-clock-val, .num-live):not(:lang(ar)) {
+    letter-spacing: 0.0225em !important;
+  }
+
+  html[data-fids-face="orion-nord"] body .v2-rc-acb-cap.acb-narrow :is(div, span, b):not(:lang(ja)):not(:lang(zh)):not(:lang(ar)) {
+    font-weight: 500 !important;
+  }
+  html[data-fids-face="orion-nord"] body .v2-rc-acb-cap.is-pending.acb-narrow {
+    column-gap: calc(var(--acb-h) * 0.1) !important;
+  }
+  html[data-fids-face="orion-nord"] body .v2-rc-acb-cap.is-pending.acb-narrow .v2-rc-acb-opby {
+    padding-left: calc(var(--acb-h) * 0.1) !important;
+  }
+}
 
 /* v24298 - AC HERITAGE 1965 MIXED, a private face drawn for this project
    (one bold weight). Like Possibility, the file is NOT in the repository:

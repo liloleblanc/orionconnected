@@ -1,12 +1,12 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-fids-face="orion-nord">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <!-- v24145 — host-airport.js first: the desktop request below builds its
      board link with fidsBoardUrl, and the note above the title says why the
      app loads this file at all. -->
-<script src="js/host-airport.js?v=24299"></script>
+<script src="js/host-airport.js?v=24300"></script>
 <script>
 /* v24139 — A PHONE THAT ASKS ITS BROWSER FOR THE DESKTOP SITE GETS THE BOARD.
    Request desktop site on the app only reloaded the app: the browser asks
@@ -52,17 +52,19 @@
      before the app resolves its airport, hence the head. -->
 <title>Airport Companion</title>
 <!-- the two faces of the hotel lists (Playfair Display, Montserrat: SIL OFL), shared with the cards of the gates -->
-<link rel="stylesheet" href="css/hotel-list-card.css?v=24299">
+<link rel="stylesheet" href="css/hotel-list-card.css?v=24300">
 <style>
   /* v24030 — the boards' own face, from this site's own files (the boards'
      font.css faces), not a face from Google. v24298 - the board face is now
      Orion Nord (SIL OFL, its texts beside the files in fonts/orion-nord);
-     Bricolage Grotesque stays behind Possibility, as on the boards. */
-  @font-face{font-family:'Orion Nord Text';font-weight:1 349;font-style:normal;font-display:swap;src:url('fonts/orion-nord/OrionNordText-Light.woff2') format('woff2');}
-  @font-face{font-family:'Orion Nord Text';font-weight:350 449;font-style:normal;font-display:swap;src:url('fonts/orion-nord/OrionNordText-Regular.woff2') format('woff2');}
-  @font-face{font-family:'Orion Nord Text';font-weight:450 599;font-style:normal;font-display:swap;src:url('fonts/orion-nord/OrionNordText-Medium.woff2') format('woff2');}
-  @font-face{font-family:'Orion Nord Text';font-weight:600 749;font-style:normal;font-display:swap;src:url('fonts/orion-nord/OrionNordText-Bold.woff2') format('woff2');}
-  @font-face{font-family:'Orion Nord Text';font-weight:750 1000;font-style:normal;font-display:swap;src:url('fonts/orion-nord/OrionNordText-Heavy.woff2') format('woff2');}
+     Bricolage Grotesque stays behind Possibility, as on the boards. v24300 -
+     the files are Orion Nord Horizon 1.8 under the same family name; what
+     the page asks of it stands in @layer orion-nord below. */
+  @font-face{font-family:'Orion Nord Text';font-weight:1 349;font-style:normal;font-display:swap;src:url('fonts/orion-nord/OrionNordHorizon18Text-Light.woff2') format('woff2');}
+  @font-face{font-family:'Orion Nord Text';font-weight:350 449;font-style:normal;font-display:swap;src:url('fonts/orion-nord/OrionNordHorizon18Text-Regular.woff2') format('woff2');}
+  @font-face{font-family:'Orion Nord Text';font-weight:450 599;font-style:normal;font-display:swap;src:url('fonts/orion-nord/OrionNordHorizon18Text-Medium.woff2') format('woff2');}
+  @font-face{font-family:'Orion Nord Text';font-weight:600 749;font-style:normal;font-display:swap;src:url('fonts/orion-nord/OrionNordHorizon18Text-Bold.woff2') format('woff2');}
+  @font-face{font-family:'Orion Nord Text';font-weight:750 1000;font-style:normal;font-display:swap;src:url('fonts/orion-nord/OrionNordHorizon18Text-Heavy.woff2') format('woff2');}
   @font-face{font-family:'Bricolage Grotesque';font-weight:200 800;font-stretch:75% 100%;font-style:normal;font-display:swap;src:url('fonts/bricolage/BricolageGrotesque-latin.woff2') format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;}
   @font-face{font-family:'Bricolage Grotesque';font-weight:200 800;font-stretch:75% 100%;font-style:normal;font-display:swap;src:url('fonts/bricolage/BricolageGrotesque-latin-ext.woff2') format('woff2');unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF;}
   /* v24043 — an airport whose boards are set in Possibility (Moncton: its
@@ -72,6 +74,23 @@
      bold weight for every weight asked, Bricolage behind it for what it does
      not cover. Loaded only when an airport asks for it (--app-font). */
   @font-face{font-family:'Possibility';font-weight:100 900;font-style:normal;font-display:swap;src:url('fonts/Possibility-Bold-Web.woff2') format('woff2');}
+  /* v24300 - WHAT THE PAGE ASKS OF ORION NORD 1.8, the rules of css/font.css
+     for this page's own names, and only while it is in that face
+     (data-fids-face on html, applyBrand). Numbers that are read keep the
+     width of each digit; the minutes left and the age of the position, which
+     change while somebody watches, keep one width for every digit with the
+     space the font asks for between them; and big type is not pulled
+     together, the spacing being drawn into the letters. An !important in a
+     layer comes before every rule below, so nothing there is repeated. */
+  @layer orion-nord{
+    html[data-fids-face="orion-nord"] body,html[data-fids-face="orion-nord"] body *{font-variant-numeric:normal !important;}
+    html[data-fids-face="orion-nord"] body :is(.brand .logo,.clock .t,.wm-txt,
+      .fcard .hh,.fcard .fno,.fcard .city,.gt .v,.slot .v,.dt-hero .flt,.dt-cx,.dt-cell .v,
+      .trk-steps .tm,.trk-steps .big,.pl-what .w,.pl-num,.pl-h,.pl-city,.pl-city .pl-q > span,.pl-when .hh,
+      .plr .hh,.plr .city,.plr .fno,.pl-mk .fno,.pl-none .h,.ad-full .t){letter-spacing:0 !important;}
+    html[data-fids-face="orion-nord"] body :is(.trk-steps .big bdi,.trk-map .foot .cap bdi){
+      font-variant-numeric:tabular-nums !important;font-kerning:none !important;letter-spacing:.0225em !important;}
+  }
   /* v24043 — THE BOARD IN YOUR POCKET.
      The app takes the phone board's own frame (css/phone.css, v24029): the
      airport's logo and clock on the page's surface, then the board's navy band
@@ -929,17 +948,17 @@
 </div>
 
 <!-- v24030 — the boards' store: the clock rule (boardTime) and their words -->
-<script src="js/board-strings.js?v=24299"></script>
-<script src="js/shared-names.js?v=24299"></script>
+<script src="js/board-strings.js?v=24300"></script>
+<script src="js/shared-names.js?v=24300"></script>
 <!-- the names of the places, anywhere, that the shared names do not have (placeOf) -->
-<script src="js/earth-places.js?v=24299"></script>
-<script src="data/airline-colors.js?v=24299"></script>
-<script src="js/feed-router.js?v=24299"></script>
-<script src="js/brain-ask.js?v=24299"></script>
-<script src="js/flight-status.js?v=24299"></script>
+<script src="js/earth-places.js?v=24300"></script>
+<script src="data/airline-colors.js?v=24300"></script>
+<script src="js/feed-router.js?v=24300"></script>
+<script src="js/brain-ask.js?v=24300"></script>
+<script src="js/flight-status.js?v=24300"></script>
 <!-- the hotel lists: the lists of a city and their rules (season, areas), shared with the
      cards of the gates -->
-<script src="js/hotel-list-card.js?v=24299"></script>
+<script src="js/hotel-list-card.js?v=24300"></script>
 <script>
 const PROXY='https://fids-proxy.n-leblanc1984.workers.dev';
 const SVG={
@@ -2383,7 +2402,7 @@ function wxHtml(code){if(!WX_ON||!code)return '';const t=wxTemp(code);return '<s
 function _coords(){
   if(window.AIRPORT_COORDS)return Promise.resolve(window.AIRPORT_COORDS);
   if(!_coordsP)_coordsP=new Promise(function(ok){
-    const sc=document.createElement('script');sc.src='js/airport-coords.js?v=24299';
+    const sc=document.createElement('script');sc.src='js/airport-coords.js?v=24300';
     sc.onload=function(){ok(window.AIRPORT_COORDS||{});};sc.onerror=function(){_coordsP=null;ok({});};
     document.head.appendChild(sc);
   });
@@ -4236,6 +4255,7 @@ function applyBrand(code,b,remembered){
   root.style.setProperty('--band',(b&&b.band)||'');
   const fs=b&&FONT_STACK[b.font];
   root.style.setProperty('--app-font',fs||'');
+  root.setAttribute('data-fids-face',fs?'other':'orion-nord');
   if(fs){try{document.fonts.load("700 16px 'Possibility'").then(function(){measureHeader();});}catch(e){}}
   WX_ON=!(b&&b.hw); root.classList.toggle('no-wx',!WX_ON);
   const el=document.getElementById('apLogo');

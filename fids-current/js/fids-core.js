@@ -5240,6 +5240,9 @@ var FIDS_FIT_RULES = [
   { sel: '.b5 .b5-wxc', box: '.b5-wxw', lines: 2, units: true },
   { sel: '.b5 .b5-feels', box: '.b5-wxw', lines: 1 },
   { sel: '.b5 .b5-mtx', box: '.b5-mlbl', lines: 2, units: true },
+  // v24300 - a hall label of one language in a place of its own (at2): two
+  // lines at the size of the other labels, never one line made smaller
+  { sel: '.b5 .b5-mtx2', box: '.b5-mlbl', lines: 2, keep: 1 },
   { sel: '.b5 .b5-htag', box: '.b5-plan', lines: 2, units: true },
   { sel: '.b5 .b5-krule', box: '.b5-kbody', lines: 2, units: true },
   { sel: '.b5 .b5-knone', box: '.b5-kbody', lines: 2, units: true },
@@ -8930,7 +8933,12 @@ var _B5_HALL_PLANS = {
     ],
     labels: [
       { key: 'domesticFlights', at: [598, 160], w: 300 },
-      { key: 'intlAndDomFlights', at: [262, 196], w: 300 },
+      // v24300 - this hall is as wide as one line of its longest words and the
+      // disc stands in the middle of it: in one block the four lines of the two
+      // languages ran under the 2. The first language stands over the belt and
+      // the second under it (at2), each clear of the ring of the lit disc, of
+      // the belt and of the route.
+      { key: 'intlAndDomFlights', at: [276, 188], at2: [276, 374], w: 294 },
       { key: 'hallCustoms', at: [214, 676], w: 250, icon: 'shield', sub: true },
       { key: 'arr', at: [700, 556], w: 290 },
       { key: 'hallExit', at: [700, 690], w: 290, icon: 'exit', sub: true }
@@ -9190,8 +9198,14 @@ function _b5PlanHtml(c) {
   var lit = _b5Lit(c, P.belts.map(function (b) { return b.id; }));
   var out = '<div class="b5-mapbox fids-dn-fade"><div class="b5-plan" dir="ltr">' + _b5PlanSvg(P, lit);
   P.labels.forEach(function (lb) {
-    out += '<div class="b5-mlbl' + (lb.sub ? ' b5-mlbl-sub' : '') + '" style="left:' + X(lb.at[0]) + ';top:' + Y(lb.at[1]) + ';width:' + (lb.w / bw * 100).toFixed(2) + '%">'
-      + (lb.icon ? '<span class="b5-mico">' + _B5_ICON[lb.icon] + '</span>' : '') + '<span class="b5-mtx">' + _b5Pair(_b5Word(lb.key), c.L, lb.key) + '</span></div>';
+    // a label of two places (at2) has one language in each; a board of one
+    // language, or a word both share, has the first place alone
+    var parts = [[lb.at, c.L]];
+    if (lb.at2 && c.L.length > 1 && _b5Pair(_b5Word(lb.key), c.L).indexOf('fx-brk') > 0) parts = [[lb.at, [c.L[0]]], [lb.at2, c.L.slice(1)]];
+    parts.forEach(function (pt) {
+      out += '<div class="b5-mlbl' + (lb.sub ? ' b5-mlbl-sub' : '') + '" style="left:' + X(pt[0][0]) + ';top:' + Y(pt[0][1]) + ';width:' + (lb.w / bw * 100).toFixed(2) + '%">'
+        + (lb.icon ? '<span class="b5-mico">' + _B5_ICON[lb.icon] + '</span>' : '') + '<span class="' + (parts.length > 1 ? 'b5-mtx2' : 'b5-mtx') + '">' + _b5Pair(_b5Word(lb.key), pt[1], lb.key) + '</span></div>';
+    });
   });
   P.belts.forEach(function (b) {
     out += '<div class="b5-disc' + (lit[b.id].on ? ' b5-lit' : '') + '" data-lit="' + lit[b.id].pages + '" style="left:' + X(b.disc[0]) + ';top:' + Y(b.disc[1]) + '">' + fidsEscHtml(b.id) + '</div>';
@@ -15407,7 +15421,7 @@ function renderMobileGateHtml(ctx) {
         +   '<div style="' + FS.value + 'color:' + T.ink + ';">' + TL('from') + ' ' + _cityUnit(_fromDisplay) + '</div>'
         +   '<div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin-top:6px;">'
         +     '<span style="' + FS.body + 'color:' + T.muted2 + ';">' + (_inb.flight || '') + '</span>'
-        +     (_etaStr ? '<span style="' + FS.body + 'color:' + (_inbDown ? (_lt ? '#0e7c4a' : '#1bbf74') : T.accent) + ';">' + _etaStr + '</span>' : '')
+        +     (_etaStr ? '<span class="num-live" style="' + FS.body + 'color:' + (_inbDown ? (_lt ? '#0e7c4a' : '#1bbf74') : T.accent) + ';">' + _etaStr + '</span>' : '')
         +   '</div>'
         +   _mTelem
         +   '<div class="g8-inb-map" id="gateMapBox" style="height:220px;margin-top:12px;border-radius:10px;overflow:hidden;"></div>'
@@ -28197,7 +28211,11 @@ function gateAutofit(root) {
                 // (the report is held against the capitals themselves; the
                 // 6 percent over them is asked for, not owed: see _CAPfloor)
                 if (_CAPfloor < _CAP) { var _capWas = _CAP; _CAP = _CAPfloor; _r1 = _mk(_fs); _CAP = _capWas; }
-                while (_lh > _min && !_fits()) _setLh(Math.max(_min, _lh - 0.5));
+                // v24300 - the half pixel steps stop AT rule 1 on their way
+                // down: a step could pass from a size a little too wide to one
+                // a little under the rule, when the rule itself fitted
+                var _r1g = _up64(_r1);
+                while (_lh > _min && !_fits()) _setLh(Math.max(_min, _lh > _r1g + 0.001 ? Math.max(_r1g, _lh - 0.5) : _lh - 0.5));
                 if (_lh < _r1 - 0.01 && _capEl.setAttribute) {
                   _capEl.setAttribute('data-acb-r1', 'short');
                   try { console.warn('[fit] operator mark under rule 1 (no room at the readable floor):', _logoEl.getAttribute('src'), _lh.toFixed(2) + 'px of ' + _r1.toFixed(2)); } catch (e8) {}
@@ -32973,7 +32991,7 @@ const gView = document.getElementById('gateView');
           <div class="gate-inbound-label">${fromLbl}</div>
           <div class="gate-inbound-city">${inCity}</div>
           <div class="gate-inbound-detail">${inFlight} &bull; ${TL('schedAbbr')} ${inTime} &bull; ${inStEn}</div>
-          ${etaStr ? `<div class="gate-inbound-eta">${etaStr}</div>` : ''}
+          ${etaStr ? `<div class="gate-inbound-eta num-live">${etaStr}</div>` : ''}
         </div>`;
       }
 
@@ -43333,7 +43351,7 @@ try { if (typeof window !== 'undefined') { window._gateLbl = _gateLbl; window._G
 
 // On-screen BUILD TAG (bottom-left, faint) — ends the 'which build am I
 // looking at' guessing during preview reviews. Bump with the cache token.
-var FIDS_BUILD_TAG = 'v24299';
+var FIDS_BUILD_TAG = 'v24300';
 // v23333 — THE SECOND STREAM MOVES TO THE AIRPORT TOUR. The stream box loads
 // rotate.html?ap=MIA&stream=2 once and keeps that page for weeks; only the
 // boards inside it reload on a build-tag change (this line). Miami has had

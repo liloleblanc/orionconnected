@@ -1165,7 +1165,7 @@
       brought = true;
       const link = document.createElement('link');
       link.rel = 'stylesheet';
-      link.href = '../css/font.css?v=336';
+      link.href = '../css/font.css?v=337';
       document.head.appendChild(link);
     }
 
