@@ -94,6 +94,14 @@
       Portuguese with no aircraft yet). In 1.5 the letters were closed up.
       There the two halves also stand closer to the line between them: Linux
       draws the capitals a hair taller, and the mark had no pixel to spare.
+   6. LATER AT THIS GATE (v24301). The time, the day and the line under them
+      in the strip of the gate screens named Cabinet Grotesk whatever the
+      board was drawn in, so one strip held two faces. They take the face of
+      the board here and under AC Heritage (the layer below); the fitter of
+      the strip sizes them to their thirds as before. Where its scale comes to
+      its foot (.gl-low: an upright gate, three flights of another day) the
+      day goes under its time, for it no longer fits beside it. The label and
+      the gate of a flight that has moved away keep Cabinet Grotesk.
    ───────────────────────────────────────────────────────────────────────── */
 @layer orion-nord {
   html[data-fids-face="orion-nord"] body,
@@ -123,6 +131,24 @@
   }
   html[data-fids-face="orion-nord"] body :is(.gad-aircraft-col, .g8-board-info-row) .v2-fi-textcol .v2-fi-value {
     max-width: calc(100% - clamp(9px, .8vw, 15px)) !important;
+  }
+  /* the tails of g, j, p, q and y hang under the line box, and the destination is the one value that
+     clips at its own box: like the flight and the times it is clipped by its column instead */
+  html[data-fids-face="orion-nord"] body :is(.gad-aircraft-col, .g8-board-info-row) .v2-fi-textcol .v2-fi-value.v2-fi-dest {
+    overflow: visible !important;
+  }
+
+  html[data-fids-face="orion-nord"] body .gl-strip :is(.gl-time, .gl-day-w, .gl-sub) {
+    font-family: var(--font-primary) !important;
+    font-variant-numeric: normal !important;
+    letter-spacing: 0 !important;
+  }
+  html[data-fids-face="orion-nord"] body .gl-strip.gl-low .gl-slot:not(.gl-moved) .gl-top {
+    flex-direction: column !important;
+    align-items: flex-start !important;
+  }
+  html[data-fids-face="orion-nord"] body .gl-strip.gl-low .gl-day {
+    margin-left: 0 !important;
   }
 
   html[data-fids-face="orion-nord"] body :is(
@@ -155,6 +181,44 @@
    leaf, so where it is the whole board the rule in display-overrides.css
    turns on ss01, which gives the real braces back. */
 @font-face { font-family:'AC Heritage 1965 Mixed'; font-weight:1 1000; font-style:normal; font-display:swap; src:url('../fonts/AC-Heritage-1965-Mixed-3.2.woff2') format('woff2'); }
+
+/* ── WHAT THE GATE SCREENS ASK OF AC HERITAGE ────────────────────────────
+   v24301. In a layer of its own, for the reason given over the one of Orion
+   Nord above. A wide face:
+   1. the values of the left rail, and of the row of tiles over a boarding
+      sign, stop short of the edge of their tile by the same margin;
+   2. the strip Later at this gate is drawn in it (6 above). A time is closed
+      up by a fiftieth of its size: clear air stays between two zeros, and
+      the .03 made for Cabinet Grotesk nearly took it. ss01 as on the rest of
+      the board (display-overrides.css): it gives the real braces back;
+   3. a time and its day fill their third at a smaller size in these letters,
+      and one scale sizes the whole strip (--gl-k, _gateLaterFit): the line
+      under them, the flight and the place, comes down with it no further
+      than .2 of --gl-v, about what it has (.27) at .72, where the strip may
+      begin to wrap. */
+@layer ac-heritage {
+  html[data-fids-face="ac-heritage"] body :is(.gad-aircraft-col, .g8-board-info-row) .v2-fi-textcol .v2-fi-value {
+    max-width: calc(100% - clamp(9px, .8vw, 15px)) !important;
+  }
+  html[data-fids-face="ac-heritage"] body .gl-strip :is(.gl-time, .gl-day-w, .gl-sub) {
+    font-family: var(--font-primary) !important;
+    font-feature-settings: "ss01" 1 !important;
+    letter-spacing: 0 !important;
+  }
+  html[data-fids-face="ac-heritage"] body .gl-strip .gl-time {
+    letter-spacing: -0.02em !important;
+  }
+  html[data-fids-face="ac-heritage"] body .gl-strip .gl-sub {
+    font-size: max(var(--fx-floor, 12px), calc(var(--gl-v) * .27 * var(--gl-k)), calc(var(--gl-v) * .2)) !important;
+  }
+  html[data-fids-face="ac-heritage"] body .gl-strip.gl-low .gl-slot:not(.gl-moved) .gl-top {
+    flex-direction: column !important;
+    align-items: flex-start !important;
+  }
+  html[data-fids-face="ac-heritage"] body .gl-strip.gl-low .gl-day {
+    margin-left: 0 !important;
+  }
+}
 
 /* AC Nord — Air Canada's official brand typeface, bundled locally (woff2, no
    CDN). Two optical families: Display (headlines / gate numbers) and Text

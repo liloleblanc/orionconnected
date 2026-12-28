@@ -27367,7 +27367,8 @@ html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_
    for the rows. Only under the Orion Nord face (data-fids-face on html, set
    by _fidsMarkFace in fids-core.js). The family only: the sizes stay with
    the fitters. The belt numerals keep their own system face (the carousel
-   number rule above) and the gate list strip its Cabinet Grotesk. */
+   number rule above). (v24301: the gate list strip takes the Text cut, by a
+   rule in font.css.) */
 html[data-fids-face="orion-nord"] body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) :is(.g8-r1-gate, .fids-board-label) {
   font-family: 'Orion Nord Display', 'Orion Nord Text', var(--fids-script-fonts, 'Noto Sans JP', 'Noto Sans SC', 'Noto Sans Arabic'), sans-serif !important;
 }
@@ -27422,7 +27423,10 @@ html[data-fids-face="ac-heritage"] body:not(#_):not(#_):not(#_):not(#_):not(#_):
    under any board face have one of their own: the Fairmont ads (.axr, the
    brand book's Montserrat and The Seasons), the gate list strip (.gl-strip)
    and the airport name of the solo gate-change screen (.gl-solo-apname),
-   both Cabinet Grotesk, would take their alternate letters. A value set on
+   both Cabinet Grotesk, would take their alternate letters. (v24301: the
+   times, the days and the lines of the strip are drawn in the board face now
+   and have ss01 back, font.css; the label and the gate of a flight moved
+   away are the Cabinet Grotesk left in it.) A value set on
    the element itself beats the inherited one, so no weight is needed; the
    rule opens with :root, not html, so the Later-at-this-gate block, which
    ends at its last rule opening with html and naming a .gl- class, ends
