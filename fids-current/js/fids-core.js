@@ -26990,11 +26990,25 @@ function gateAutofit(root) {
     } else { lo = hi; }
     var _finPx = Math.max(_flo, lo - 1);
     if (_wrapOk) {
+      // v24301 - A NAME TOO WIDE FOR ONE LINE AT THE FLOOR TAKES TWO. The
+      // search above ends at the floor without asking whether the name fits
+      // there, and on an upright gate in a wide face the box then cut its last
+      // letters. Its lines are counted by where they start: at this line height
+      // the line boxes of a tall face lie over each other, and _fxMeasure
+      // counts two of them as one.
+      var _oneCut = lo <= _flo && !fits(_flo);
+      var _lines = function (px, m) {
+        if (!_oneCut) return m.lines;
+        var n = 0, at = -Infinity;
+        _fxRects(el, el).map(function (r) { return r.top; }).sort(function (a, b) { return a - b; })
+          .forEach(function (t) { if (t > at + px * 0.5) { n++; at = t; } });
+        return n;
+      };
       var _hasSub = false;
       var _wFits = function (px) {
         el.style.setProperty('font-size', px + 'px', 'important');
         var m = _fxMeasure(el, el, skipH ? 0 : availH);
-        if (!m.ok || m.lines > 2) return false;
+        if (!m.ok || _lines(px, m) > 2) return false;
         if (colR && el.getBoundingClientRect().right > colR) return false;
         return true;
       };
@@ -27019,10 +27033,10 @@ function gateAutofit(root) {
       // are measured at it.
       var _twoAt = function (px) {
         el.style.setProperty('font-size', px + 'px', 'important');
-        return _fxMeasure(el, el, 0).lines >= 2;
+        return _lines(px, _fxMeasure(el, el, 0)) >= 2;
       };
       var _cityTwo = false;
-      if (_wPx && (_hasSub ? _wPx > _finPx : _wPx > _finPx * 1.25) && _twoAt(_wPx)) {
+      if (_wPx && (_oneCut || (_hasSub ? _wPx > _finPx : _wPx > _finPx * 1.25)) && _twoAt(_wPx)) {
         _finPx = _wPx;
         _cityTwo = true;
         el.style.setProperty('font-size', _finPx + 'px', 'important');

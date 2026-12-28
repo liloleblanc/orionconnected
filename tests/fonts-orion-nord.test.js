@@ -691,6 +691,65 @@ test('the strip Later at this gate is drawn in the face of the board, its digits
   assert.notEqual(got.other.edge, got['ac-heritage'].edge);
 });
 
+test('an upright gate: a destination too long for one line at the smallest size takes two, whole, inside the margin of its tile', { timeout: 120000 }, async (t) => {
+  // v24301. The margin (above) took 9px from a name that was already at the
+  // floor on one line, and its box cut the last letter: "Îles-de-la-Madelein".
+  // The fitter kept one line because it counts the lines by their glyph boxes,
+  // and in a tall face at the line height of a name two of those overlap.
+  const { serve, browser, CHROME } = await import('./render/words.mjs');
+  if (!CHROME) { t.skip('no Chrome or Chromium installed'); return; }
+  const sheets = [...read('fids-current', 'gids.html').matchAll(/<link rel="stylesheet" href="(css\/[^"?]+)/g)].map((m) => m[1]);
+  // the 1965 face is not in the repository: a repository face with its width
+  // and with letter boxes as tall as its own (1.4 of the size)
+  const face = '@font-face{font-family:"Tall Test";src:url("/fonts/orion-nord/OrionNordHorizon18Text-Bold.woff2") format("woff2");font-weight:1 1000;size-adjust:104%;ascent-override:100%;descent-override:35%;line-gap-override:0%}';
+  const page = '<!DOCTYPE html><html lang="en" data-fids-face="ac-heritage"><head><base href="/css/">' + sheets.map((h) => `<style>${read('fids-current', h)}</style>`).join('') + `<style>${face}</style></head><body style="--font-primary:'Tall Test'">`
+    + '<div class="g8-wrap"><div class="gad-aircraft-col" style="width:240px"><div class="v2-flightinfo-block"><div class="v2-fi-row" style="height:291px"><div class="v2-fi-textcol" style="display:block!important;width:154px!important;min-width:0!important;max-width:none!important;flex:none!important;padding:0!important"><div class="v2-fi-value v2-fi-dest" style="font-family:\'Tall Test\' !important"></div></div></div></div></div></div></body></html>';
+  const LONG = ['Îles-de-la-Madeleine', 'Manley Hot Springs', 'Santiago del Estero', 'Santiago de Compostela', 'King Khaled Military City', 'Klagenfurt am Wörthersee'];
+  const ONE = ['Toronto', 'Charlottetown'];
+  const FIT = ['fidsFitFloor', '_fxRects', '_fxClip', '_fxInner', '_fxMeasure', '_fxSearch', '_fxBrkClear', '_fxBreakSeps', '_apSubOff'].map(fnTop).join('\n')
+    + (/^var _FX_EPS = [\d.]+;$/m.exec(CORE) || [''])[0] + '\n'
+    + CORE.slice(CORE.indexOf('  function _textOverflowsFractionally(el) {'), CORE.indexOf('  function _plateInset('));
+  const READ_IT = `(async () => {
+    ${FIT}
+    await document.fonts.load('900 20px "Tall Test"'); await document.fonts.ready;
+    const el = document.querySelector('.v2-fi-dest'), tc = el.parentElement, out = { floor: Math.ceil(fidsFitFloor()), names: {} };
+    for (const name of ${JSON.stringify(LONG.concat(ONE))}) {
+      el.textContent = name;
+      _boxAssign(el, tc.clientWidth, 220, Infinity);
+      const g = document.createRange(); g.selectNodeContents(el);
+      const rs = [...g.getClientRects()], px = parseFloat(getComputedStyle(el).fontSize), box = el.getBoundingClientRect();
+      out.names[name] = { px, lines: new Set(rs.map((r) => Math.round(r.top))).size, over: Math.max(...rs.map((r) => r.right)) - box.right, edge: tc.getBoundingClientRect().right - box.right, tall: rs[0].height / px };
+    }
+    return out;
+  })()`;
+  const server = await serve();
+  let got;
+  try {
+    const port = server.address().port, b = await browser(61);
+    try {
+      const { targetInfos } = await b.send('Target.getTargets');
+      const { sessionId } = await b.send('Target.attachToTarget', { targetId: targetInfos.find((x) => x.type === 'page').targetId, flatten: true });
+      const S = (m, p) => b.send(m, p, sessionId);
+      await S('Emulation.setDeviceMetricsOverride', { width: 1080, height: 1920, deviceScaleFactor: 1, mobile: false });
+      await S('Page.enable');
+      const { frameId } = await S('Page.navigate', { url: `http://127.0.0.1:${port}/css/font.css` });
+      await S('Page.setDocumentContent', { frameId, html: page });
+      const r = await S('Runtime.evaluate', { expression: READ_IT, returnByValue: true, awaitPromise: true });
+      assert.ok(!r.exceptionDetails, JSON.stringify(r.exceptionDetails || '').slice(0, 300));
+      got = r.result.value;
+    } finally { b.close(); }
+  } finally { server.close(); }
+  assert.equal(got.floor, 15);
+  for (const [name, n] of Object.entries(got.names)) {
+    const say = name + ' ' + JSON.stringify(n);
+    assert.ok(n.tall > 1.3, 'the test face is the one drawn, with tall letter boxes: ' + say);
+    assert.ok(n.edge > 8.9, 'the margin of the tile: ' + say);
+    assert.ok(n.over <= 0.5, 'no letter cut: ' + say);
+    assert.equal(n.lines, LONG.includes(name) ? 2 : 1, say);
+    assert.ok(n.px >= got.floor, 'never under the floor: ' + say);
+  }
+});
+
 test('a line beside the aircraft is not left on two lines, broken inside its place, when a slightly smaller size holds it', () => {
   const fit = CORE.slice(CORE.indexOf('A SECOND LINE IS NOT KEPT FOR NOTHING'), CORE.indexOf('A LONE PAIR TAKES TWO LINES WHEN'));
   assert.match(fit, /if \(!ln\.classList\.contains\('fx-wrap'\)\) return;/, 'only a line its guard has wrapped');
