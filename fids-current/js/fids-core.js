@@ -8939,7 +8939,11 @@ var _B5_HALL_PLANS = {
       // the second under it (at2), each clear of the ring of the lit disc, of
       // the belt and of the route.
       { key: 'intlAndDomFlights', at: [276, 188], at2: [276, 374], w: 294 },
-      { key: 'hallCustoms', at: [214, 676], w: 250, icon: 'shield', sub: true },
+      // v24301 - up: a label of two lines grows upward from the foot of its one
+      // line. Under the dotted route this room has the height of two lines and
+      // a little more: from the top down (AC Heritage, a wide face) the second
+      // line stood on the wall. A label of one line stands where it stood.
+      { key: 'hallCustoms', at: [214, 676], w: 250, icon: 'shield', sub: true, up: true },
       { key: 'arr', at: [700, 556], w: 290 },
       { key: 'hallExit', at: [700, 690], w: 290, icon: 'exit', sub: true }
     ],
@@ -9203,7 +9207,9 @@ function _b5PlanHtml(c) {
     var parts = [[lb.at, c.L]];
     if (lb.at2 && c.L.length > 1 && _b5Pair(_b5Word(lb.key), c.L).indexOf('fx-brk') > 0) parts = [[lb.at, [c.L[0]]], [lb.at2, c.L.slice(1)]];
     parts.forEach(function (pt) {
-      out += '<div class="b5-mlbl' + (lb.sub ? ' b5-mlbl-sub' : '') + '" style="left:' + X(pt[0][0]) + ';top:' + Y(pt[0][1]) + ';width:' + (lb.w / bw * 100).toFixed(2) + '%">'
+      // (3.6cqw is the height of one line of it: its icon, .b5-mico)
+      var place = lb.up ? 'bottom:calc(100% - ' + Y(pt[0][1]) + ' - 3.6cqw)' : 'top:' + Y(pt[0][1]);
+      out += '<div class="b5-mlbl' + (lb.sub ? ' b5-mlbl-sub' : '') + '" style="left:' + X(pt[0][0]) + ';' + place + ';width:' + (lb.w / bw * 100).toFixed(2) + '%">'
         + (lb.icon ? '<span class="b5-mico">' + _B5_ICON[lb.icon] + '</span>' : '') + '<span class="' + (parts.length > 1 ? 'b5-mtx2' : 'b5-mtx') + '">' + _b5Pair(_b5Word(lb.key), pt[1], lb.key) + '</span></div>';
     });
   });
@@ -16459,6 +16465,11 @@ function _gateLaterSlotOver(sl) {
   var mt = parseFloat(getComputedStyle(u).marginTop) || 0;
   return t.offsetHeight + mt + u.offsetHeight > sl.clientHeight + 2;
 }
+// v24301 - the same for the clock row alone: its own ink, and the height.
+function _gateLaterRowOver(sl) {
+  var t = sl.querySelector('.gl-top'), u = sl.querySelector('.gl-sub');
+  return !!t && (_gateLaterInkOver(t) || t.offsetHeight + (u ? u.offsetHeight : 0) > sl.clientHeight);
+}
 function _gateLaterFit(root) {
   var doc = root || (typeof document !== 'undefined' ? document : null);
   if (!doc || !doc.querySelector) return;
@@ -16507,10 +16518,28 @@ function _gateLaterFit(root) {
       // took 3px from every slot at 1280x720 and the names came down for it)
       var tts = st.querySelectorAll('.gl-title');
       for (var ti = 0; ti < tts.length; ti++) _fxUnfit(tts[ti]);
+      //   4. v24301 - at the foot of the scale (an upright gate, three flights
+      //      of another day) the day has its smallest size, and in the wider
+      //      letters of a board face it ran out of the slot beside its time.
+      //      In the faces that ask for it (.gl-low, css/font.css) the day then
+      //      goes under the time and the scale is found again: with the lines,
+      //      or for the clock rows alone where a place is too long at any
+      //      scale. Where that asks for more height than the slot has, all
+      //      stays as it was.
+      st.classList.remove('gl-low');
       setForm(false);
       if (!_gateLaterFitBox(st, '--gl-k', slots, [], 0.72, _gateLaterSlotOver)) {
         setForm(true);
         _gateLaterFitBox(st, '--gl-k', slots, [], 0.5, _gateLaterSlotOver);
+        if (parseFloat(st.style.getPropertyValue('--gl-k')) <= 0.5) {
+          st.classList.add('gl-low');
+          var clk = st.querySelector('.gl-slot:not(.gl-moved) .gl-top');
+          if (!clk || getComputedStyle(clk).flexDirection !== 'column'
+            || !(_gateLaterFitBox(st, '--gl-k', slots, [], 0.5, _gateLaterSlotOver) || _gateLaterFitBox(st, '--gl-k', slots, [], 0.5, _gateLaterRowOver))) {
+            st.classList.remove('gl-low');
+            st.style.setProperty('--gl-k', '0.50');
+          }
+        }
       }
       for (var lj = 0; lj < lns.length; lj++) _fxUnfit(lns[lj]);
       fidsFitAll(st);
@@ -26961,11 +26990,25 @@ function gateAutofit(root) {
     } else { lo = hi; }
     var _finPx = Math.max(_flo, lo - 1);
     if (_wrapOk) {
+      // v24301 - A NAME TOO WIDE FOR ONE LINE AT THE FLOOR TAKES TWO. The
+      // search above ends at the floor without asking whether the name fits
+      // there, and on an upright gate in a wide face the box then cut its last
+      // letters. Its lines are counted by where they start: at this line height
+      // the line boxes of a tall face lie over each other, and _fxMeasure
+      // counts two of them as one.
+      var _oneCut = lo <= _flo && !fits(_flo);
+      var _lines = function (px, m) {
+        if (!_oneCut) return m.lines;
+        var n = 0, at = -Infinity;
+        _fxRects(el, el).map(function (r) { return r.top; }).sort(function (a, b) { return a - b; })
+          .forEach(function (t) { if (t > at + px * 0.5) { n++; at = t; } });
+        return n;
+      };
       var _hasSub = false;
       var _wFits = function (px) {
         el.style.setProperty('font-size', px + 'px', 'important');
         var m = _fxMeasure(el, el, skipH ? 0 : availH);
-        if (!m.ok || m.lines > 2) return false;
+        if (!m.ok || _lines(px, m) > 2) return false;
         if (colR && el.getBoundingClientRect().right > colR) return false;
         return true;
       };
@@ -26990,10 +27033,10 @@ function gateAutofit(root) {
       // are measured at it.
       var _twoAt = function (px) {
         el.style.setProperty('font-size', px + 'px', 'important');
-        return _fxMeasure(el, el, 0).lines >= 2;
+        return _lines(px, _fxMeasure(el, el, 0)) >= 2;
       };
       var _cityTwo = false;
-      if (_wPx && (_hasSub ? _wPx > _finPx : _wPx > _finPx * 1.25) && _twoAt(_wPx)) {
+      if (_wPx && (_oneCut || (_hasSub ? _wPx > _finPx : _wPx > _finPx * 1.25)) && _twoAt(_wPx)) {
         _finPx = _wPx;
         _cityTwo = true;
         el.style.setProperty('font-size', _finPx + 'px', 'important');
@@ -27378,6 +27421,28 @@ function gateAutofit(root) {
           return (w && isFinite(w)) ? w : ln.scrollWidth;
         } catch (e) { return ln.scrollWidth; }
       };
+      // v24301 - A SECOND LINE IS NOT KEPT FOR NOTHING. A line that ran out of
+      // the card before this pass had sized it (a face that lands late) was
+      // wrapped by its guard (FIDS_FIT_RULES), and a wrapped line measures
+      // narrow at any size: it stayed on two lines, broken inside its place
+      // (from | de Toronto, then Pearson | YYZ). It is put on one line again
+      // where that asks for no more than a slightly smaller size, over the
+      // readable floor. A longer one keeps its two lines.
+      lines.forEach(function (ln) {
+        if (!ln.classList.contains('fx-wrap')) return;
+        var ws = ln.style.getPropertyValue('white-space');
+        ln.classList.remove('fx-wrap');
+        ln.style.removeProperty('white-space');
+        var px = parseFloat(getComputedStyle(ln).fontSize) || 0;
+        if (px * availW / Math.max(1, _lnW(ln)) >= Math.max(fidsFitFloor(), px * 0.8)) {
+          _fxBrkClear(ln);
+          ln.style.removeProperty('overflow-wrap'); ln.style.removeProperty('word-break');
+          ln.__fxGuardWrap = false; ln.__fxKey = null;
+          return;
+        }
+        ln.classList.add('fx-wrap');
+        ln.style.setProperty('white-space', ws || 'normal', 'important');
+      });
       var row2 = val.closest('.v2-fi-row');
       var title2 = row2 ? row2.querySelector('.v2-fi-title') : null;
       var availH = row2 ? (row2.clientHeight - (title2 ? title2.offsetHeight : 0) - 8) : 0;
@@ -43351,7 +43416,7 @@ try { if (typeof window !== 'undefined') { window._gateLbl = _gateLbl; window._G
 
 // On-screen BUILD TAG (bottom-left, faint) — ends the 'which build am I
 // looking at' guessing during preview reviews. Bump with the cache token.
-var FIDS_BUILD_TAG = 'v24300';
+var FIDS_BUILD_TAG = 'v24301';
 // v23333 — THE SECOND STREAM MOVES TO THE AIRPORT TOUR. The stream box loads
 // rotate.html?ap=MIA&stream=2 once and keeps that page for weeks; only the
 // boards inside it reload on a build-tag change (this line). Miami has had

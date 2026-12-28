@@ -328,7 +328,8 @@ test('no word of a hall runs under the number of its belt: the two languages of 
   // the third and the fourth under the round 2 and on the belt.
   const S = sandbox(['en', 'fr']);
   const P = S._B5_HALL_PLANS.YQM;
-  const labelsOf = (html) => [...html.slice(0, html.indexOf('class="b5-disc')).matchAll(/<div class="b5-mlbl[^"]*" style="left:([\d.]+)%;top:([\d.]+)%;width:([\d.]+)%">(.*?)<\/div>/g)]
+  // (top, or the foot of a label that grows upward: the same height of the plan)
+  const labelsOf = (html) => [...html.slice(0, html.indexOf('class="b5-disc')).matchAll(/<div class="b5-mlbl[^"]*" style="left:([\d.]+)%;(?:top:|bottom:calc\(100% - )([\d.]+)%(?: - 3\.6cqw\))?;width:([\d.]+)%">(.*?)<\/div>/g)]
     .map((m) => ({ x: P.box[0] + Number(m[1]) / 100 * (P.box[2] - P.box[0]), y: P.box[1] + Number(m[2]) / 100 * (P.box[3] - P.box[1]), w: Number(m[3]) / 100 * (P.box[2] - P.box[0]), html: m[4], words: m[4].replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim() }));
   const LANGS = ['en', 'fr', 'es', 'de', 'it', 'pt', 'ja', 'zh', 'ar'];
   for (const [i, a] of LANGS.entries()) {
@@ -354,6 +355,38 @@ test('no word of a hall runs under the number of its belt: the two languages of 
   assert.equal(labelsOf(S._b5PlanHtml(ctxFor(S, { L: ['en'] }))).length, 5);
   // two lines at the size of the other labels, never one line made smaller
   assert.match(SRC, /\{ sel: '\.b5 \.b5-mtx2', box: '\.b5-mlbl', lines: 2, keep: 1 \},/);
+});
+
+test('the customs label has clear room in its room on one line and on two', () => {
+  // v24301. In a wide face (AC Heritage 1965) "Customs | Douanes" takes two
+  // lines, and from the top down the second stood on the bottom wall. The label
+  // grows upward from the foot of its one line, so one line never moved.
+  const S = sandbox(['en', 'fr']);
+  const P = S._B5_HALL_PLANS.YQM, unit = (P.box[2] - P.box[0]) / 100;       // 1cqw, in units of the plan
+  const lb = P.labels.find((l) => l.key === 'hallCustoms');
+  assert.equal(P.labels.filter((l) => l.up).map((l) => l.key).join(), 'hallCustoms', 'the one label that grows upward');
+  // the sizes the numbers below are worked out from: one line of it is as high
+  // as its icon, two lines are two of its words
+  assert.match(CSS, /\.b5-mlbl \{[^}]*line-height: 1\.08;/);
+  assert.match(CSS, /\.b5-mlbl-sub \{[^}]*align-items: center;[^}]*font-size: 3cqw; \}/);
+  assert.match(CSS, /\.b5-mico \{ width: 1\.2em; height: 1\.2em;/);
+  const one = 3 * 1.2 * unit, two = 2 * 3 * 1.08 * unit;
+  assert.ok(3 * 1.08 * unit < one, 'the icon is the taller of the two');
+  // the room, and the dotted way out that crosses it
+  const svg = S._b5PlanSvg(P, { 1: { on: false, pages: ' ' }, 2: { on: false, pages: ' ' } });
+  assert.match(svg, /class="b5-f-ctx" d="M200,480 L476,480 L476,722 L200,722 Z"/);
+  assert.match(svg, /M330,446 L330,600 Q330,632 362,632 L530,632/);
+  const foot = lb.at[1] + one;
+  assert.ok(722 - foot >= 14, 'clear of the bottom wall, one line or two');
+  assert.ok(foot - two - 632 >= 14, 'two lines are clear of the way out over them');
+  assert.ok(lb.at[0] - 200 >= 12 && 476 - (lb.at[0] + lb.w) >= 12, 'and clear of both sides');
+  // drawn from that foot, in every pair of languages; the others from their top
+  const y = ((lb.at[1] - P.box[1]) / (P.box[3] - P.box[1]) * 100).toFixed(2);
+  for (const L of [['en', 'fr'], ['fr', 'en'], ['de', 'pt'], ['es', 'it'], ['ja', 'ar'], ['zh']]) {
+    const html = S._b5PlanHtml(ctxFor(S, { L }));
+    assert.ok(html.includes(';bottom:calc(100% - ' + y + '% - 3.6cqw);width:'), L.join());
+    assert.equal((html.match(/bottom:calc/g) || []).length, 1, L.join());
+  }
 });
 
 test('the colours: amber, red and green only on status words; the carousel is the hall-sign blue', () => {

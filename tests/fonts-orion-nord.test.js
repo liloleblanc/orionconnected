@@ -342,7 +342,8 @@ test('a face changed on a running board, and the pieces that keep their own lett
   assert.match(CORE, /\+ \(_flAt > 0 \? '\|' \+ html\.substr\(_flAt, 1600\) : ''\);/);
   // an Air Canada archive card fading out keeps its title in the 1965 face
   assert.match(CORE, /if \(el3\.classList && el3\.classList\.contains\('hcard-ac-host'\)\) _old\.classList\.add\('hcard-ac-host'\);/);
-  // ss01 of AC Heritage stays off the Fairmont ads and the gate list strip
+  // ss01 of AC Heritage stays off the Fairmont ads and what the gate list strip
+  // still has in Cabinet Grotesk (its times, days and lines have it back: 8)
   assert.match(OVR, /\n:root\[data-fids-face="ac-heritage"\] :is\(\.axr, \.gl-strip, \.gl-solo-apname\) \{\n  font-feature-settings: normal;\n\}/);
   // the narrow step of the gate caption closes up the letters of AC Heritage
   // alone: Orion Nord 1.8 has its spacing in the letters (v24300)
@@ -422,10 +423,11 @@ function rulesOf(css) {
   return out;
 }
 // The @layer block of a file, and nothing around it.
-function layerOf(src, where) {
-  const at = src.search(/@layer orion-nord\s*\{/);
+function layerOf(src, where, name = 'orion-nord') {
+  const head = new RegExp('@layer ' + name + '\\s*\\{', 'g');
+  const at = src.search(head);
   assert.ok(at > 0, where + ' has the layer');
-  assert.equal((src.match(/@layer orion-nord\s*\{/g) || []).length, 1, where + ': one place');
+  assert.equal((src.match(head) || []).length, 1, where + ': one place');
   return rulesOf(braceFrom(src.slice(at).replace(/\/\*[\s\S]*?\*\//g, ''), 0, where).replace(/^[^{]*\{/, '').replace(/\}$/, ''));
 }
 const LAYER = layerOf(FONT_CSS, 'font.css');
@@ -560,7 +562,7 @@ test('no letter is pulled together under Orion Nord: every squeeze of the boards
   // THE COMPLETE LIST. Every rule of the boards with a negative spacing is
   // taken away above, or drawn by no page, or named here with the reason it stays.
   const STAYS = {
-    'gl-time': 'Cabinet Grotesk', 'gl-gc-flight': 'Cabinet Grotesk', 'gl-solo-clock': 'Cabinet Grotesk',
+    'gl-time': 'taken away by the rule of the strip (the test after this one)', 'gl-gc-flight': 'Cabinet Grotesk', 'gl-solo-clock': 'Cabinet Grotesk',
     'v2-fi-orb-code': 'the code in the round mark: AC Nord', 'v2-fi-orbcode': 'the code in the round mark: AC Nord',
     'hlc-title': 'the hotel list: a face of its own', 'bidsv2-carousel-number': 'the old belt screen: a face of its own',
     'wxc-hi': 'the thin weather figures: a face of their own', 'wxc-ht': 'as wxc-hi', 'wxc-lo': 'as wxc-hi',
@@ -583,4 +585,185 @@ test('no letter is pulled together under Orion Nord: every squeeze of the boards
     }
   }
   assert.deepEqual([...new Set(left)], []);
+});
+
+// v24301 - LATER AT THIS GATE IN THE FACE OF THE BOARD, AND THE EDGE OF THE
+// GATE TILES. The strip named Cabinet Grotesk for its times, its days and the
+// line under them whatever the board was drawn in. Measured in a browser: the
+// markup as fids-core writes it, the stylesheets of gids.html, each face.
+const HERITAGE = layerOf(FONT_CSS, 'font.css', 'ac-heritage');
+const STRIP = '.gl-strip :is(.gl-time, .gl-day-w, .gl-sub)';
+
+test('the rules for AC Heritage ask for AC Heritage on <html>, and the rail has the margin it has under Orion Nord', () => {
+  for (const [sel, body] of HERITAGE) {
+    assert.match(sel, /^html\[data-fids-face="ac-heritage"\] body\b/);
+    assert.doesNotMatch(sel, /:has\(|\], |,\s*html/);
+    for (const d of body.split(';').map((x) => x.trim()).filter(Boolean)) assert.match(d, /!important$/, d);
+  }
+  const edge = (rules) => rules.find(([sel]) => /:is\(\.gad-aircraft-col, \.g8-board-info-row\) \.v2-fi-textcol \.v2-fi-value$/.test(sel));
+  assert.ok(edge(HERITAGE));
+  assert.equal(edge(HERITAGE)[1], edge(LAYER)[1], 'one margin for both faces');
+  // the strip: the board's own stack (its script faces with it), in both faces
+  const strip = (rules) => rules.find(([sel]) => sel.endsWith(' body ' + STRIP));
+  assert.match(strip(LAYER)[1], /font-family: var\(--font-primary\) !important;/);
+  assert.match(strip(LAYER)[1], /font-variant-numeric: normal !important;/);
+  assert.match(strip(HERITAGE)[1], /font-family: var\(--font-primary\) !important;/);
+  assert.match(strip(HERITAGE)[1], /font-feature-settings: "ss01" 1 !important;/);
+});
+
+test('the strip Later at this gate is drawn in the face of the board, its digits apart; other faces keep what they had', { timeout: 120000 }, async (t) => {
+  const { serve, browser, CHROME } = await import('./render/words.mjs');
+  if (!CHROME) { t.skip('no Chrome or Chromium installed'); return; }
+  const sheets = [...read('fids-current', 'gids.html').matchAll(/<link rel="stylesheet" href="(css\/[^"?]+)/g)].map((m) => m[1]);
+  // the markup is the one of _gateLaterSlotHtml
+  for (const k of ['<span class="gl-time">', '<span class="gl-day" data-day-offset="', '<span class="gl-day-w">', '<div class="gl-sub">', '<span class="gl-fl">']) assert.ok(fn('_gateLaterSlotHtml').includes(k), k);
+  const page = '<!DOCTYPE html><html lang="en"><head><base href="/css/">' + sheets.map((h) => `<style>${read('fids-current', h)}</style>`).join('') + '</head><body>'
+    + '<div class="g8-wrap" style="position:relative;width:1680px;height:1050px"><div class="gad-media-col gl-on" style="position:absolute;left:390px;top:140px;width:900px;height:900px"><div class="gl-strip" style="--gl-v:84px"><div class="gl-card"><div class="gl-body"><div class="gl-list"><div class="gl-slot">'
+    + '<div class="gl-top"><span class="gl-time">12:00pm</span><span class="gl-day"><span class="gl-day-w" lang="en">Tomorrow</span></span></div><div class="gl-sub"><span class="gl-fl">AC7993</span></div></div></div></div></div></div></div>'
+    + '<div class="gad-aircraft-col" style="width:300px"><div class="v2-fi-row"><div class="v2-fi-textcol" style="width:266px"><div class="v2-fi-value">AC1983</div></div></div></div></div></body></html>';
+  const FS = stacks('var FIDS_FONT_STACKS = {');
+  const READ_IT = `(() => {
+    const stacks = ${JSON.stringify({ 'orion-nord': FS['orion-nord'], 'ac-heritage': FS['ac-heritage'], other: FS.possibility })}, out = {};
+    for (const [face, stack] of Object.entries(stacks)) {
+      document.documentElement.setAttribute('data-fids-face', face);
+      document.body.style.setProperty('--font-primary', stack);
+      out[face] = {};
+      for (const k of ['.gl-time', '.gl-day-w', '.gl-sub']) {
+        const c = getComputedStyle(document.querySelector(k)), px = parseFloat(c.fontSize);
+        out[face][k] = [c.fontFamily.split(',')[0].replace(/"/g, ''), Math.round((parseFloat(c.letterSpacing) || 0) / px * 1000) / 1000, c.fontVariantNumeric];
+      }
+      document.querySelector('.gl-strip').style.setProperty('--gl-k', '.6', 'important');
+      out[face].line = parseFloat(getComputedStyle(document.querySelector('.gl-sub')).fontSize);
+      document.querySelector('.gl-strip').style.removeProperty('--gl-k');
+      out[face].edge = getComputedStyle(document.querySelector('.v2-fi-value')).maxWidth;
+      // at the foot of the scale of the strip: the day under its time
+      document.querySelector('.gl-strip').classList.add('gl-low');
+      const box = (k) => document.querySelector(k).getBoundingClientRect();
+      out[face].low = box('.gl-day').top >= box('.gl-time').bottom - 1 && Math.abs(box('.gl-day').left - box('.gl-time').left) < 1;
+      document.querySelector('.gl-slot').classList.add('gl-moved');
+      out[face].moved = getComputedStyle(document.querySelector('.gl-top')).flexDirection;
+      document.querySelector('.gl-slot').classList.remove('gl-moved');
+      document.querySelector('.gl-strip').classList.remove('gl-low');
+      out[face].beside = box('.gl-day').left > box('.gl-time').right;
+    }
+    return out;
+  })()`;
+  const server = await serve();
+  let got;
+  try {
+    const port = server.address().port, b = await browser(61);
+    try {
+      const { targetInfos } = await b.send('Target.getTargets');
+      const { sessionId } = await b.send('Target.attachToTarget', { targetId: targetInfos.find((x) => x.type === 'page').targetId, flatten: true });
+      const S = (m, p) => b.send(m, p, sessionId);
+      await S('Emulation.setDeviceMetricsOverride', { width: 1680, height: 1050, deviceScaleFactor: 1, mobile: false });
+      await S('Page.enable');
+      const { frameId } = await S('Page.navigate', { url: `http://127.0.0.1:${port}/css/font.css` });
+      await S('Page.setDocumentContent', { frameId, html: page });
+      const r = await S('Runtime.evaluate', { expression: READ_IT, returnByValue: true });
+      assert.ok(!r.exceptionDetails, JSON.stringify(r.exceptionDetails || '').slice(0, 300));
+      got = r.result.value;
+    } finally { b.close(); }
+  } finally { server.close(); }
+  const ON = 'Orion Nord Text', AH = 'AC Heritage 1965 Mixed', CG = 'Cabinet Grotesk Bold';
+  assert.deepEqual(got['orion-nord']['.gl-time'], [ON, 0, 'normal'], 'natural widths, nothing pulled together');
+  assert.deepEqual(got['orion-nord']['.gl-day-w'], [ON, 0, 'normal']);
+  assert.deepEqual(got['orion-nord']['.gl-sub'], [ON, 0, 'normal']);
+  assert.deepEqual(got['ac-heritage']['.gl-time'], [AH, -0.02, 'normal'], 'two zeros stay apart');
+  assert.deepEqual(got['ac-heritage']['.gl-day-w'], [AH, 0, 'normal']);
+  assert.deepEqual(got['ac-heritage']['.gl-sub'], [AH, 0, 'normal']);
+  assert.deepEqual(got.other['.gl-time'], [CG, -0.03, 'normal'], 'the other faces as before');
+  assert.deepEqual(got.other['.gl-day-w'], [CG, 0, 'normal']);
+  assert.deepEqual(got.other['.gl-sub'], [CG, 0, 'normal']);
+  // the wide face: the line under a time does not come down all the way with it
+  assert.ok(got['ac-heritage'].line >= 16.7 && got['ac-heritage'].line <= 16.9, String(got['ac-heritage'].line));
+  assert.ok(got['orion-nord'].line < 14 && got.other.line < 14, 'the scale of the strip, as before');
+  // an upright gate: the day under its time in these two faces, and only at the
+  // foot of the scale; the new gate of a flight that moved stays on its row
+  for (const [face, low] of [['orion-nord', true], ['ac-heritage', true], ['other', false]]) {
+    assert.equal(got[face].low, low, face);
+    assert.equal(got[face].moved, 'row', face);
+    assert.equal(got[face].beside, true, face);
+  }
+  // and the tiles of the rail
+  assert.equal(got['ac-heritage'].edge, got['orion-nord'].edge);
+  assert.match(got['ac-heritage'].edge, /^calc\(100% - 13\.44px\)$/);
+  assert.notEqual(got.other.edge, got['ac-heritage'].edge);
+});
+
+test('an upright gate: a destination too long for one line at the smallest size takes two, whole, inside the margin of its tile', { timeout: 120000 }, async (t) => {
+  // v24301. The margin (above) took 9px from a name that was already at the
+  // floor on one line, and its box cut the last letter: "Îles-de-la-Madelein".
+  // The fitter kept one line because it counts the lines by their glyph boxes,
+  // and in a tall face at the line height of a name two of those overlap.
+  const { serve, browser, CHROME } = await import('./render/words.mjs');
+  if (!CHROME) { t.skip('no Chrome or Chromium installed'); return; }
+  const sheets = [...read('fids-current', 'gids.html').matchAll(/<link rel="stylesheet" href="(css\/[^"?]+)/g)].map((m) => m[1]);
+  // the 1965 face is not in the repository: a repository face with its width
+  // and with letter boxes as tall as its own (1.4 of the size)
+  const face = '@font-face{font-family:"Tall Test";src:url("/fonts/orion-nord/OrionNordHorizon18Text-Bold.woff2") format("woff2");font-weight:1 1000;size-adjust:104%;ascent-override:100%;descent-override:35%;line-gap-override:0%}';
+  const page = '<!DOCTYPE html><html lang="en" data-fids-face="ac-heritage"><head><base href="/css/">' + sheets.map((h) => `<style>${read('fids-current', h)}</style>`).join('') + `<style>${face}</style></head><body style="--font-primary:'Tall Test'">`
+    + '<div class="g8-wrap"><div class="gad-aircraft-col" style="width:240px"><div class="v2-flightinfo-block"><div class="v2-fi-row" style="height:291px"><div class="v2-fi-textcol" style="display:block!important;width:154px!important;min-width:0!important;max-width:none!important;flex:none!important;padding:0!important"><div class="v2-fi-value v2-fi-dest" style="font-family:\'Tall Test\' !important"></div></div></div></div></div></div></body></html>';
+  const LONG = ['Îles-de-la-Madeleine', 'Manley Hot Springs', 'Santiago del Estero', 'Santiago de Compostela', 'King Khaled Military City', 'Klagenfurt am Wörthersee'];
+  const ONE = ['Toronto', 'Charlottetown'];
+  const FIT = ['fidsFitFloor', '_fxRects', '_fxClip', '_fxInner', '_fxMeasure', '_fxSearch', '_fxBrkClear', '_fxBreakSeps', '_apSubOff'].map(fnTop).join('\n')
+    + (/^var _FX_EPS = [\d.]+;$/m.exec(CORE) || [''])[0] + '\n'
+    + CORE.slice(CORE.indexOf('  function _textOverflowsFractionally(el) {'), CORE.indexOf('  function _plateInset('));
+  const READ_IT = `(async () => {
+    ${FIT}
+    await document.fonts.load('900 20px "Tall Test"'); await document.fonts.ready;
+    const el = document.querySelector('.v2-fi-dest'), tc = el.parentElement, out = { floor: Math.ceil(fidsFitFloor()), names: {} };
+    for (const name of ${JSON.stringify(LONG.concat(ONE))}) {
+      el.textContent = name;
+      _boxAssign(el, tc.clientWidth, 220, Infinity);
+      const g = document.createRange(); g.selectNodeContents(el);
+      const rs = [...g.getClientRects()], px = parseFloat(getComputedStyle(el).fontSize), box = el.getBoundingClientRect();
+      out.names[name] = { px, lines: new Set(rs.map((r) => Math.round(r.top))).size, over: Math.max(...rs.map((r) => r.right)) - box.right, edge: tc.getBoundingClientRect().right - box.right, tall: rs[0].height / px };
+    }
+    return out;
+  })()`;
+  const server = await serve();
+  let got;
+  try {
+    const port = server.address().port, b = await browser(61);
+    try {
+      const { targetInfos } = await b.send('Target.getTargets');
+      const { sessionId } = await b.send('Target.attachToTarget', { targetId: targetInfos.find((x) => x.type === 'page').targetId, flatten: true });
+      const S = (m, p) => b.send(m, p, sessionId);
+      await S('Emulation.setDeviceMetricsOverride', { width: 1080, height: 1920, deviceScaleFactor: 1, mobile: false });
+      await S('Page.enable');
+      const { frameId } = await S('Page.navigate', { url: `http://127.0.0.1:${port}/css/font.css` });
+      await S('Page.setDocumentContent', { frameId, html: page });
+      const r = await S('Runtime.evaluate', { expression: READ_IT, returnByValue: true, awaitPromise: true });
+      assert.ok(!r.exceptionDetails, JSON.stringify(r.exceptionDetails || '').slice(0, 300));
+      got = r.result.value;
+    } finally { b.close(); }
+  } finally { server.close(); }
+  assert.equal(got.floor, 15);
+  for (const [name, n] of Object.entries(got.names)) {
+    const say = name + ' ' + JSON.stringify(n);
+    assert.ok(n.tall > 1.3, 'the test face is the one drawn, with tall letter boxes: ' + say);
+    assert.ok(n.edge > 8.9, 'the margin of the tile: ' + say);
+    assert.ok(n.over <= 0.5, 'no letter cut: ' + say);
+    assert.equal(n.lines, LONG.includes(name) ? 2 : 1, say);
+    assert.ok(n.px >= got.floor, 'never under the floor: ' + say);
+  }
+});
+
+test('a line beside the aircraft is not left on two lines, broken inside its place, when a slightly smaller size holds it', () => {
+  const fit = CORE.slice(CORE.indexOf('A SECOND LINE IS NOT KEPT FOR NOTHING'), CORE.indexOf('A LONE PAIR TAKES TWO LINES WHEN'));
+  assert.match(fit, /if \(!ln\.classList\.contains\('fx-wrap'\)\) return;/, 'only a line its guard has wrapped');
+  assert.match(fit, />= Math\.max\(fidsFitFloor\(\), px \* 0\.8\)\) \{/, 'over the readable floor, and no more than a fifth smaller');
+  assert.match(fit, /ln\.classList\.add\('fx-wrap'\);\n\s*ln\.style\.setProperty\('white-space', ws \|\| 'normal', 'important'\);/, 'a longer one keeps its two lines');
+  // measured with the name of the airport off, as the pass sizes its lines
+  assert.ok(CORE.indexOf('_apSubOff(sb, true); sb.style.removeProperty') < CORE.indexOf('A SECOND LINE IS NOT KEPT FOR NOTHING'));
+});
+
+test('the tails of g, j, p, q and y are drawn on the destination card of a gate', () => {
+  // AC Heritage needs no rule: its letter boxes are tall, and its tails end inside the line box
+  const css = fs.readFileSync(path.join(__dirname, '..', 'fids-current', 'css', 'font.css'), 'utf8');
+  const rule = 'html[data-fids-face="orion-nord"] body :is(.gad-aircraft-col, .g8-board-info-row) .v2-fi-textcol .v2-fi-value.v2-fi-dest {';
+  const at = css.indexOf(rule);
+  assert.ok(at > 0 && /^\s*overflow: visible !important;/.test(css.slice(at + rule.length)),
+    'the destination clips at its own line box, and Calgary loses its tails');
 });
