@@ -7807,41 +7807,22 @@ const WIKI_CITY = {
   DXB:'Dubai', DOH:'Doha', NRT:'Tokyo', HND:'Tokyo', SIN:'Singapore',
   HKG:'Hong_Kong', SYD:'Sydney', BKK:'Bangkok',
 };
-// Unsplash fallback IDs — verified photo- format only
+// Photographs of cities on Unsplash, for the cities these boards keep no
+// picture of (_WX_CITY_PICS, _gateCityPic). v24304: every one was looked at.
+// The list had never been: Halifax was a kitchen, Calgary was Kuala Lumpur,
+// Quebec City was a rice field, Charlotte was an office, and fifteen airports
+// asked for a photograph that is no longer there. A city with a picture of its
+// own has no line here, and a line goes in only after somebody has seen it.
 const UNSPLASH_FB = {
-  // Canada
-  YYZ:'photo-1517090504332-eac35ded57f0', YTZ:'photo-1517090504332-eac35ded57f0', YUL:'photo-1559587952-2e6cb6419e3a',
-  YVR:'photo-1559511260-66a654ae982a', YYC:'photo-1596422846543-75c6fc197f07',
-  YOW:'photo-1535548681-e06b2261edaa', YHZ:'photo-1565538810643-b5bdb714032a',
-  YQB:'photo-1558005530-a7958896ec60', YWG:'photo-1603998040284-bbc3518bd1d2',
-  YEG:'photo-1611463449757-906fb9e79e7a', YYJ:'photo-1559511260-66a654ae982a',
-  // USA
-  JFK:'photo-1534430480872-3498386e7856', LAX:'photo-1534190760961-74e8c1c5c3da',
-  SFO:'photo-1501594907352-04cda38ebc29', ORD:'photo-1494522855154-9297ac14b55f',
-  MIA:'photo-1533106497176-45ae19e68ba2', SEA:'photo-1502175353174-a7a70e73b4c3',
-  LAS:'photo-1605833556294-ea5c7a74f57d', DCA:'photo-1501466044931-62695aada8e9',
-  IAD:'photo-1501466044931-62695aada8e9', BOS:'photo-1501979376754-2ff867a4f659',
-  DEN:'photo-1546156929-a4c0ac411f47', DFW:'photo-1545194445-dddb8f4487c6',
-  ATL:'photo-1575917649111-0cee4ebf0c0f', MCO:'photo-1575089776834-8be34696ffb9',
-  TPA:'photo-1593009048019-2ce8be926474', PHX:'photo-1558645836-e44122a74394',
-  HNL:'photo-1507876466758-bc54f384809c', MSP:'photo-1558618666-fcd25c85f82e',
-  CLT:'photo-1577412647305-991150c7d163', FLL:'photo-1562613900-e8e7b8d2be05',
-  SAN:'photo-1538964173425-93e888cb0d0c', PHL:'photo-1569761316261-9a8696fa2ca3',
-  // Caribbean / Mexico
-  CUN:'photo-1552074284-5e88ef1aef18', PUJ:'photo-1570481662006-a3a1374699e8',
-  MBJ:'photo-1559592413-7cec4d0cae2b', NAS:'photo-1548574505-5e239809ee19',
-  // Europe
+  LAX:'photo-1534190760961-74e8c1c5c3da', DCA:'photo-1501466044931-62695aada8e9',
+  IAD:'photo-1501466044931-62695aada8e9', DFW:'photo-1545194445-dddb8f4487c6',
+  HNL:'photo-1507876466758-bc54f384809c', NAS:'photo-1548574505-5e239809ee19',
   LHR:'photo-1513635269975-59663e0ac1ad', LGW:'photo-1513635269975-59663e0ac1ad',
-  CDG:'photo-1431274172761-fca41d930114', FRA:'photo-1467269204594-9661b134dd2b',
-  AMS:'photo-1534351590666-13e3e96b5017', DUB:'photo-1549918864-48c750241d67',
+  CDG:'photo-1431274172761-fca41d930114', AMS:'photo-1534351590666-13e3e96b5017',
   MAD:'photo-1539037116277-4db20889f2d4', BCN:'photo-1583422409516-2895a77efded',
   FCO:'photo-1552832230-c0197dd311b5', IST:'photo-1524231757912-21f4fe3a7200',
-  KEF:'photo-1504829857797-ddff29c27927',
-  // Middle East / Asia / Pacific
-  DXB:'photo-1512453979798-5ea266f8880c', DOH:'photo-1548283652-a55e7e12cde3',
-  NRT:'photo-1540959733332-eab4deabeeaf', HND:'photo-1540959733332-eab4deabeeaf',
-  SIN:'photo-1525625293386-3f8f99389edd', HKG:'photo-1536599018102-9f803c140fc1',
-  SYD:'photo-1506973035872-a4ec16b8e8d9', BKK:'photo-1508009603885-50cf7c579365',
+  DXB:'photo-1512453979798-5ea266f8880c', SIN:'photo-1525625293386-3f8f99389edd',
+  BKK:'photo-1508009603885-50cf7c579365',
 };
 
 function unsplashUrl(id) {
@@ -7878,7 +7859,7 @@ const CITY_TYPE = {
 // can come back uncredited.
 const BG_PHOTO_CACHE = {};  // locIata → image URL (session cache)
 const BG_PHOTO_CREDIT = {}; // locIata → { who, ver } or null
-const _BG_LS_KEY = 'fids_bg_cache_v2';
+const _BG_LS_KEY = 'fids_bg_cache_v3'; // v24304: no photo of the old list comes back
 
 function getBgCache() {
   try { return JSON.parse(localStorage.getItem(_BG_LS_KEY) || '{}'); } catch(e) { return {}; }
@@ -7997,7 +7978,8 @@ async function fetchOpenversePhoto(cityName) {
 // v24037 — a photo's credit on the screen it shows on: one small line in the
 // bottom-right corner of the photo's own box (the empty gate's whole screen,
 // the active gate's welcome panel), in the board's pair of languages
-// ("Photo: name · CC BY 4.0"). No credit owed, no line — and none for a
+// ("Photo: name · CC BY 4.0", or CC BY-SA for a picture of ours that is under
+// it: credit.lic, _WX_CITY_CREDIT). No credit owed, no line — and none for a
 // layer that is never shown (gateBgDiv, the phone baggage's bagBgDiv).
 function _gateBgCredit(bgDiv, credit) {
   try {
@@ -8011,7 +7993,7 @@ function _gateBgCredit(bgDiv, credit) {
       el.className = 'gate-bg-credit';
       host.appendChild(el);
     }
-    el.innerHTML = BoardStrings.pair('photoCredit', { frFirst: window._gateIata || '', fields: { WHO: credit.who, VER: credit.ver || '' } });
+    el.innerHTML = BoardStrings.pair('photoCredit', { frFirst: window._gateIata || '', fields: { WHO: credit.who, LIC: credit.lic || 'BY', VER: credit.ver || '' } });
   } catch (e) {}
 }
 
@@ -8044,6 +8026,21 @@ function tryLoadImage(bgDiv, url) {
     setTimeout(() => resolve(false), 8000);
     img.src = url;
   });
+}
+
+// v24304 — THE CITY PICTURES THESE BOARDS KEEP COME FIRST. The weather card has
+// shown a checked picture of about a hundred cities since v23853, by day and,
+// where there is one, after dark; the empty gate and the welcome panel never
+// asked for them. '' for a city that has none: its photograph comes from
+// Unsplash or Openverse, as before. Halifax keeps its day picture after dark:
+// over a whole screen its night one shows a drilling rig across the harbour,
+// and nothing oil related is shown on these boards.
+var _GATE_PIC_DAY_ONLY = { YHZ:1 };
+function _gateCityPic(iata) {
+  var k = String(iata || '').toUpperCase(), night = false;
+  if (!_WX_CITY_PICS[k]) return '';
+  try { night = !_GATE_PIC_DAY_ONLY[k] && !!_wxNightAt(k); } catch (e) {}
+  return _wxCityPic(k, night);
 }
 
 async function setGateBg(bgDiv, locIata) {
@@ -8193,22 +8190,32 @@ async function setGateBg(bgDiv, locIata) {
   bgDiv.style.background = getSmartFallbackGradient(locIata);
   bgDiv.classList.add('no-photo');
   
-  if (bgDiv._loadedIata === locIata && bgDiv._hasPhoto) return;
-  if (bgDiv._loadingIata === locIata) return; // prevent double-load
-  bgDiv._loadingIata = locIata;
-  bgDiv._loadedIata = locIata;
+  // the picture itself is the key where the city has one of ours, so the day
+  // picture gives way to the night one
+  var ownPic = _gateCityPic(locIata), photoKey = ownPic || locIata;
+  if (bgDiv._loadedIata === photoKey && bgDiv._hasPhoto) return;
+  if (bgDiv._loadingIata === photoKey) return; // prevent double-load
+  bgDiv._loadingIata = photoKey;
+  bgDiv._loadedIata = photoKey;
   bgDiv._hasPhoto = false;
   bgDiv.style.transition = 'opacity 0.8s ease';
   
-  // 0. Session/localStorage cache (instant, highest priority if present)
+  // 0. The picture of the city these boards keep, with the credit it owes
   _gateBgCredit(bgDiv, null);
+  if (ownPic && await tryLoadImage(bgDiv, ownPic)) {
+    bgDiv._hasPhoto = true;
+    _gateBgCredit(bgDiv, _wxPicCredit(ownPic));
+    return;
+  }
+
+  // 0b. Session/localStorage cache (instant, for a city with no picture here)
   var cached = getCachedBgUrl(locIata);
   if (cached) {
     var ok = await tryLoadImage(bgDiv, cached);
     if (ok) { bgDiv._hasPhoto = true; _gateBgCredit(bgDiv, BG_PHOTO_CREDIT[locIata]); return; }
   }
 
-  // 1. Unsplash, about 50 airports: a real photo of the city. v24258: the
+  // 1. Unsplash, 17 airports: a real photo of the city, each one looked at. v24258: the
   // AI-made city picture that stood before it is gone, with its route.
   var unsplashUrl = getUnsplashFallbackUrl(locIata);
   if (unsplashUrl) {
@@ -43416,7 +43423,7 @@ try { if (typeof window !== 'undefined') { window._gateLbl = _gateLbl; window._G
 
 // On-screen BUILD TAG (bottom-left, faint) — ends the 'which build am I
 // looking at' guessing during preview reviews. Bump with the cache token.
-var FIDS_BUILD_TAG = 'v24303';
+var FIDS_BUILD_TAG = 'v24304';
 // v23333 — THE SECOND STREAM MOVES TO THE AIRPORT TOUR. The stream box loads
 // rotate.html?ap=MIA&stream=2 once and keeps that page for weeks; only the
 // boards inside it reload on a build-tag change (this line). Miami has had
