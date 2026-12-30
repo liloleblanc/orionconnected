@@ -43423,7 +43423,7 @@ try { if (typeof window !== 'undefined') { window._gateLbl = _gateLbl; window._G
 
 // On-screen BUILD TAG (bottom-left, faint) — ends the 'which build am I
 // looking at' guessing during preview reviews. Bump with the cache token.
-var FIDS_BUILD_TAG = 'v24304';
+var FIDS_BUILD_TAG = 'v24305';
 // v23333 — THE SECOND STREAM MOVES TO THE AIRPORT TOUR. The stream box loads
 // rotate.html?ap=MIA&stream=2 once and keeps that page for weeks; only the
 // boards inside it reload on a build-tag change (this line). Miami has had
@@ -57173,6 +57173,9 @@ function _gateLands(pl, rw, thr, tdz, altFt) {
     if (_vlL) vs = (typeof _vlL.vs === 'number') ? _vlL.vs : null;
     var off = (typeof trk === 'number' && isFinite(trk)) ? Math.abs(((trk - rw.hdg + 540) % 360) - 180) : null;
     if ((off !== null && off > 60) || (typeof vs === 'number' && vs > 300)) return false;
+    // v24305 — beside the reference point (rw.pin) but high: passing overhead
+    if (rw.pin === true && typeof altFt === 'number' && altFt > 4500) return false;
+    if (rw.at === true) return true;   // right over the threshold (_runwayFinalPath)
     if (rw.past) return true;
     // v24129 — a pick between crossing centrelines that no second fix has
     // agreed with (rw.ambiguous, _runwayFinalPath) is not landed on
@@ -60835,7 +60838,13 @@ function _runwayFinalPath(pl, d, destIata) {
     var distNm = _gcNm(pl, d);
     // Only shape a leg that is genuinely an arrival into the field. Beyond
     // ~90nm the pin-vs-runway difference is invisible at map scale anyway.
-    if (!(distNm > 0.3) || distNm > 90) return null;
+    if (!(distNm >= 0) || distNm > 90) return null;
+    // v24305 — WITHIN 0.3 NM OF THE REFERENCE POINT ITSELF the bearing to it
+    // says nothing at all, so only a live track names the way it is landing,
+    // and only a fix over a runway (below) gets one. At most airports that
+    // point sits beside a runway: a fix there used to lose its runway and slide
+    // on to the pin.
+    var _atPin = !(distNm > 0.3);
     var inb = _gcBrgDeg(pl, d);
     // v24089 — ON THE FIELD, THE TRACK PICKS THE RUNWAY. Within a couple of
     // miles the bearing to the field's reference point says nothing about the
@@ -60844,6 +60853,7 @@ function _runwayFinalPath(pl, d, destIata) {
     if (distNm < 2.5) {
       var _trk = (typeof _gateHeading === 'function') ? _gateHeading(null) : null;
       if (typeof _trk === 'number' && isFinite(_trk)) inb = _trk;
+      else if (_atPin) return null;
     }
     var best = null, cand = [];
     for (var i = 0; i < rws.length; i++) {
@@ -60945,7 +60955,11 @@ function _runwayFinalPath(pl, d, destIata) {
       var c0 = cand[q0];
       if (c0.diff > 60 || !_facing(c0)) continue;
       var a0 = -_gcNm(c0.t, pl) * Math.cos((_gcBrgDeg(c0.t, pl) - c0.hdg) * Math.PI / 180), x0 = _xt(c0);
-      if (a0 > 0.05 && a0 < 12 && x0 < (a0 > 0.3 ? 0.3 : 0.1)) { c0.xt = x0; c0.along = a0; c0.len = _gcNm(c0.t, c0.f) * 1852; _onSet.push(c0); }
+      // v24305 — and right over its threshold (within 93 m, either side of it),
+      // flown its way: of two thresholds that close together, the live track
+      // (within 15 degrees) says which one it is over.
+      var _over0 = !(a0 > 0.05) && _gcNm(c0.t, pl) <= 0.05 && (!(typeof _trkF === 'number' && isFinite(_trkF)) || Math.abs(((_trkF - c0.hdg + 540) % 360) - 180) <= 15);
+      if (_over0 || (a0 > 0.05 && a0 < 12 && x0 < (a0 > 0.3 ? 0.3 : 0.1))) { c0.xt = x0; c0.along = a0; c0.len = _gcNm(c0.t, c0.f) * 1852; _onSet.push(c0); }
     }
     // v24129 — WHERE TWO EXTENDED CENTRELINES CROSS, ONE FIX CANNOT SAY WHICH.
     // Ottawa, AC450, 2026-11-07: 2.2 nm out the aeroplane sat 23 m off the
@@ -60991,7 +61005,7 @@ function _runwayFinalPath(pl, d, destIata) {
       if (xq < _bx) { best = cq; _bx = xq; }
     }
     var dT = _gcNm(pl, best.t);
-    if (!(dT > 0.05)) return null;
+    if (!(dT >= 0)) return null;
     // v24105 — touchdown where aeroplanes touch down: 450 m in (18% of a
     // runway shorter than 2.5 km), not a third of the way down. The roll-out
     // from there is the taxi's (_taxiPlan), which the route hands on to
@@ -60999,12 +61013,24 @@ function _runwayFinalPath(pl, d, destIata) {
     var rwNm = _gcNm(best.t, best.f);
     var tdNm = Math.min(450 / 1852, rwNm * 0.18);
     var tdz = _gcDestPt(best.t, best.hdg, tdNm);
-    var _rw = function (r, past) { r.rw = { t: best.t, f: best.f, hdg: best.hdg, nm: rwNm, past: !!past, ambiguous: !!(_amb && _onC && !past) }; return r; };
+    var _rw = function (r, past, at) { r.rw = { t: best.t, f: best.f, hdg: best.hdg, nm: rwNm, past: !!past, at: !!at, pin: _atPin, ambiguous: !!(_amb && _onC && !past && !at) }; return r; };
     // v24089 — already PAST the threshold (a fix in the flare or the float):
     // on down the runway, never back to the threshold. Routed back to it the
     // line doubled on itself and the nose spun round across the runway.
     var _off = (_gcBrgDeg(best.t, pl) - best.hdg) * Math.PI / 180;
     var pastNm = dT * Math.cos(_off);
+    // (beside the reference point: only over this runway, or on the last
+    // stretch before it, and flying its way: where two runways cross right
+    // there, no guess)
+    if (_atPin && !(Math.abs(dT * Math.sin(_off)) < 0.1 && pastNm < rwNm && Math.abs(((inb - best.hdg + 540) % 360) - 180) <= 25)) return null;
+    // v24305 — RIGHT OVER THE THRESHOLD: ON TO THE TOUCHDOWN POINT. Moncton
+    // gate 4, AC1986, 2026-12-30 00:30: the last fix sat within 93 m of the 24
+    // threshold. That close there was no leg to the threshold left to draw, so
+    // this gave no runway at all, and the glide fell back to the straight line
+    // to the airport pin: over the trees and into the grass at 550 ft, while
+    // the real one was touching down. 5,824 of the 6,004 runway ends in the
+    // table had that hole. It is landing, so it lands (rw.at, _gateLands).
+    if (!(dT > 0.05)) return _rw([pl, tdz], false, true);
     if (pastNm > 0.05 && Math.abs(dT * Math.sin(_off)) < 0.3) return _rw([pl, _gcDestPt(best.t, best.hdg, Math.min(rwNm, Math.max(pastNm + 0.05, rwNm * 0.35)))], true);
     // Short final already: fly straight to the threshold and land.
     if (dT < 1.2) return _rw([pl, best.t, tdz]);
