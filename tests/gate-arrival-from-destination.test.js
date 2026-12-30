@@ -691,8 +691,8 @@ test('the gate keeps the time it printed while the far end is unavailable', asyn
   const fetchStub = async () => ({ ok: true, json: async () => next });
   const board = new Function('fetch', 'requestGateRebuild',
     "var _FARARR_BASE = 'https://fids-proxy.example/fararr';\n"
-    + 'var _farArrStore = Object.create(null);\nvar _farArrTried = Object.create(null);\n'
-    + fnSource(CORE, '_farArrKey') + '\n' + fnSource(CORE, '_farArrGet') + '\n' + fnSource(CORE, '_farArrKick')
+    + 'var _farArrStore = Object.create(null);\nvar _farArrTried = Object.create(null);\nvar _farArrSaid = Object.create(null);\nvar _FARARR_WAIT_MS = 1;\n'
+    + fnSource(CORE, '_farArrKey') + '\n' + fnSource(CORE, '_farArrSettle') + '\n' + fnSource(CORE, '_farArrGet') + '\n' + fnSource(CORE, '_farArrKick')
     + '\nreturn { kick: _farArrKick, get: _farArrGet, tried: _farArrTried };')(fetchStub, () => { rebuilds++; });
   const row = { flight: 'AC2040', _sortTs: Date.parse('2026-10-04T19:15:00-04:00'), _locIata: 'YQM', dest: 'Moncton' };
   const settle = () => new Promise((r) => setTimeout(r, 0));
@@ -705,6 +705,6 @@ test('the gate keeps the time it printed while the far end is unavailable', asyn
   assert.equal(board.get(row).sched, '2026-10-04 21:38', 'a far end that is down does not blank the printed time');
   assert.equal(rebuilds, 1, 'and does not repaint');
   await again({ f: 'AC2040', to: 'YQM', from: 'YUL', found: false });
-  assert.equal(board.get(row).found, false, 'a far end that is up and has no row: the dash');
+  assert.equal(board.get(row).found, false, 'a far end that is up and has no row: no time');
   assert.equal(rebuilds, 2);
 });

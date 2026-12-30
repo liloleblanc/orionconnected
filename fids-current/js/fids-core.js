@@ -9972,6 +9972,26 @@ function _acInfoKick(row, ourDir, tailOnly) {
 var _FARARR_BASE = 'https://fids-proxy.n-leblanc1984.workers.dev/fararr';
 var _farArrStore = Object.create(null);
 var _farArrTried = Object.create(null);
+// v24306 — NO ARRIVAL TIME, NO ARRIVAL BOX. Some destinations never say when a
+// flight lands (Pearson keeps its list to itself), and the gate held an Arrival
+// box with a dash in it all day. Now the box, the overview card row and the
+// phone page line are there only with a time to print. They hold their place
+// while the destination has not answered yet (_farArrWaiting), so a flight that
+// does get its time never sees the column move; the first word on a departure,
+// or 12 seconds without one, settles it (_farArrSettle), and a time that comes
+// later brings the box back.
+var _farArrSaid = Object.create(null);
+var _FARARR_WAIT_MS = 12000;
+function _farArrWaiting(row) {
+  var k = _farArrKey(row);
+  return !!(k && _farArrTried[k] && !_farArrSaid[k]);
+}
+function _farArrSettle(k) {
+  if (!k || _farArrSaid[k]) return;
+  _farArrSaid[k] = Date.now();
+  var v = _farArrStore[k];
+  if (!(v && v.j && v.j.found) && typeof requestGateRebuild === 'function') requestGateRebuild();
+}
 function _farArrKey(row) {
   if (!row || !row.flight) return '';
   var f = String(row.flight).replace(/\s+/g, '').toUpperCase();
@@ -10003,22 +10023,24 @@ function _farArrKick(row, fromIata) {
     var last = _farArrTried[k];
     if (last && (Date.now() - last) < 180000) return;
     _farArrTried[k] = Date.now();
+    if (!_farArrSaid[k]) setTimeout(function () { _farArrSettle(k); }, _FARARR_WAIT_MS);
     var url = _FARARR_BASE + '?f=' + encodeURIComponent(f) + '&to=' + encodeURIComponent(to)
       + '&from=' + encodeURIComponent(from) + '&dep=' + Number(row._sortTs);
     fetch(url, { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
-      if (!j || typeof j.found !== 'boolean') return;
+      if (!j || typeof j.found !== 'boolean') { _farArrSettle(k); return; }
       // The far end is down (a WAF hiccup, a failed handler, an empty list):
       // not "no such flight". The last answer stands until its 30 minutes run
-      // out; with none, the dash stays.
-      if (j.unavailable === true) return;
+      // out; with none, there is no Arrival box.
+      if (j.unavailable === true) { _farArrSettle(k); return; }
       var prev = _farArrStore[k];
       var sig = JSON.stringify([j.found, j.sched, j.rev, j.term, j.gate, j.status]);
       _farArrStore[k] = { at: Date.now(), j: j, sig: sig };
-      // A first answer of "no row" changes nothing on screen (the dash stays).
+      // A first answer of "no row" takes the waiting box off (_farArrSettle).
+      _farArrSettle(k);
       if ((!prev && j.found) || (prev && prev.sig !== sig)) {
         if (typeof requestGateRebuild === 'function') requestGateRebuild();
       }
-    }).catch(function () {});
+    }).catch(function () { _farArrSettle(k); });
   } catch (e) {}
 }
 
@@ -15475,10 +15497,13 @@ function renderMobileGateHtml(ctx) {
     +       (_mDayDep ? '<div class="mg-dayline" style="' + FS.label + 'letter-spacing:0;color:' + T.ink + ';margin-top:4px;">' + _gateDayLineHtml(_mDayDep) + '</div>' : '')
     +     '</div>'
     +     '<div style="flex:0 0 auto;display:flex;flex-direction:column;align-items:center;padding:0 6px;">' + _planeSvg + (durationStr ? '<div style="' + FS.label + 'color:' + T.muted2 + ';margin-top:8px;white-space:nowrap;">' + durationStr + '</div>' : '') + '</div>'
-    +     '<div style="text-align:right;min-width:0;flex:1;">'
+    // v24306 — no arrival time, no Arrives line: the code alone, level with ours
+    +     '<div style="text-align:right;min-width:0;flex:1;' + ((arrTimeStr || ctx.arrWait) ? '' : 'align-self:flex-start;') + '">'
     +       '<div style="' + FS.hero + 'color:' + T.ink + ';">' + (_dispIata(destIata) || '—') + '</div>'
-    +       '<div style="' + FS.label + 'color:' + T.muted + ';margin-top:10px;">' + TL('arrivesAt') + '</div>'
-    +       '<div style="' + FS.value + 'color:' + T.ink + ';">' + (arrTimeStr || '—') + '</div>'
+    +       ((arrTimeStr || ctx.arrWait)
+              ? '<div style="' + FS.label + 'color:' + T.muted + ';margin-top:10px;">' + TL('arrivesAt') + '</div>'
+              + '<div style="' + FS.value + 'color:' + T.ink + ';">' + (arrTimeStr || '—') + '</div>'
+              : '')
     +       (_mDayArr ? '<div class="mg-dayline" style="' + FS.label + 'letter-spacing:0;color:' + T.ink + ';margin-top:4px;">' + _gateDayLineHtml(_mDayArr) + '</div>' : '')
     +     '</div>'
     +   '</div>'
@@ -20397,6 +20422,9 @@ function _buildV2AircraftCol(ctx, vars) {
         + _shelf(_badge(_svgBoarding), _railPair('boarding')[0], _railPair('boarding')[1], (_amPm(_stripScheduledStrike(_fiBrd)) || '—'), 'v2-fi-time', _revRowCls(_fiBrd), _gateDayLineHtml(vars && vars.dayBoard))
         + _shelf(_badge(_svgDepart), _railPair('departure')[0], _railPair('departure')[1], (_amPm(_depShow) || '—'), 'v2-fi-time', _revRowCls(_fiDep), _gateDayLineHtml(vars && vars.dayDepart))
         + (function () {
+            // v24306 — no arrival time, no Arrival box: the five others take
+            // its room (the shelves share the column height, flex 1 1 0).
+            if (vars && vars.arrNone) return '';
             // v23240 — the code rides once at the END, accent-coloured
             // ('Arrival | Arrivée YYY' — the code in that same accent colour),
             // replacing the v23222 per-word prefix.
@@ -22974,6 +23002,7 @@ function uxgGateHtml(ctx) {
       // prints the airport's new time, and the flight closes on that one
       depEnd: (_door.kept && _gateDelayHasTime(currentFlight) && currentFlight._revTs) || 0,
       arr: arrTimeStr ? { ts: ctx.arrInstant, tz: ctx.arrTz || tz, revised: !!ctx.arrRevised, early: !!ctx.arrEarly } : null,
+      arrWait: !arrTimeStr && !!ctx.arrWait,
       iata: iata, airline: airlineCode, tz: tz, frF: _frF, city: displayLoc, code: _dispIata(locIata || ''), flight: currentFlight.flight,
       acType: (function () { try { var _sh = _gateAcShown(currentFlight, inboundFlight, equipRaw, equipName); return _sh.cd || _sh.nm || ''; } catch (eSh) { return equipRaw || equipName || ''; } })(),
       op: (function () { try { var _r = (typeof fidsResolveOperator === 'function') ? fidsResolveOperator(currentFlight, iata) : null; return (_r && _r.op) || ''; } catch (eOp) { return ''; } })()
@@ -26551,7 +26580,9 @@ function uxgGateHtml(ctx) {
                 // v23935 — the day lines under the three rail times.
                 dayBoard: _dayBoard, dayDepart: _dayDepart, dayArrive: _dayArrive,
                 // v23946 — the destination's terminal and arrival gate.
-                arrPlace: _arrPlaceHtml
+                arrPlace: _arrPlaceHtml,
+                // v24306 — no time, and none awaited: no Arrival shelf
+                arrNone: !arrTimeStr && !ctx.arrWait
               });
             })()
       ) // end gate idle layout
@@ -32819,6 +32850,9 @@ const gView = document.getElementById('gateView');
       let _arrRevised = false, _arrEarly = false;
       // The terminal and arrival gate the destination publishes.
       let _arrTerm = '', _arrGate = '';
+      // v24306 — no time yet, and the destination has not answered yet either:
+      // the Arrival box holds its place (_farArrWaiting). Without both, no box.
+      let _arrWait = false;
       try {
         _farArrKick(currentFlight, window._gateIata || iata);
         var _arrDepTs = Math.max(Number(currentFlight._sortTs) || 0, Number(currentFlight._revTs) || 0);
@@ -32843,6 +32877,7 @@ const gView = document.getElementById('gateView');
             durationStr = formatDuration(Math.round((_arrPub.schedTs - currentFlight._sortTs) / 60000));
           }
         }
+        _arrWait = !arrTimeStr && _farArrWaiting(currentFlight);
       } catch (eArr) {}
       // Use revised time for boarding countdown when delayed
       const effectiveDepTs = currentFlight._revTs || currentFlight._sortTs;
@@ -33206,10 +33241,10 @@ const gView = document.getElementById('gateView');
         // Mobile: render a clean phone-friendly gate view; desktop: use full TV layout
         var _isMobileGate = (window.innerWidth || document.documentElement.clientWidth) < 700;
         if (_isMobileGate) {
-          gView.innerHTML = renderMobileGateHtml({ currentFlight, nextFlight, inboundFlight, iata, tz, timeStr, now, logoHtml, logoCode: bannerLogoCode, logoName: bannerLogoName, loc, locIata, arrTimeStr, durationStr, effectiveDepTs, flightNow: _nowMs, arrInstant: _arrInstant, arrTz: arrTz });
+          gView.innerHTML = renderMobileGateHtml({ currentFlight, nextFlight, inboundFlight, iata, tz, timeStr, now, logoHtml, logoCode: bannerLogoCode, logoName: bannerLogoName, loc, locIata, arrTimeStr, durationStr, effectiveDepTs, flightNow: _nowMs, arrWait: _arrWait, arrInstant: _arrInstant, arrTz: arrTz });
         } else {
           // Don't stop gate ads here — let the timer persist across DOM rebuilds
-          gView.innerHTML = uxgGateHtml({ currentFlight, nextFlight, inboundFlight, iata, tz, timeStr, now, logoHtml, loc, locIata, arrTimeStr, durationStr, effectiveDepTs, flightNow: _nowMs, arrSchedStr: _arrSchedStr, arrRevised: _arrRevised, arrEarly: _arrEarly, arrTerm: _arrTerm, arrGate: _arrGate, arrInstant: _arrInstant, arrTz: arrTz });
+          gView.innerHTML = uxgGateHtml({ currentFlight, nextFlight, inboundFlight, iata, tz, timeStr, now, logoHtml, loc, locIata, arrTimeStr, durationStr, effectiveDepTs, flightNow: _nowMs, arrWait: _arrWait, arrSchedStr: _arrSchedStr, arrRevised: _arrRevised, arrEarly: _arrEarly, arrTerm: _arrTerm, arrGate: _arrGate, arrInstant: _arrInstant, arrTz: arrTz });
         }
         // v23973 — Later at this gate: what was painted, and its type fitted.
         _gateLaterAfterPaint(iata);
@@ -43423,7 +43458,7 @@ try { if (typeof window !== 'undefined') { window._gateLbl = _gateLbl; window._G
 
 // On-screen BUILD TAG (bottom-left, faint) — ends the 'which build am I
 // looking at' guessing during preview reviews. Bump with the cache token.
-var FIDS_BUILD_TAG = 'v24305';
+var FIDS_BUILD_TAG = 'v24306';
 // v23333 — THE SECOND STREAM MOVES TO THE AIRPORT TOUR. The stream box loads
 // rotate.html?ap=MIA&stream=2 once and keeps that page for weeks; only the
 // boards inside it reload on a build-tag change (this line). Miami has had
@@ -47602,6 +47637,7 @@ try {
 //   o.depEnd    on a sign kept through a delay, the new departure the gate
 //               prints (the sign keeps its own clock, o.depTs), or 0
 //   o.arr       { ts, tz, revised, early } the destination's own arrival, or null
+//   o.arrWait   no arrival yet, the destination being asked (v24306)
 //   o.iata, o.airline, o.tz, o.frF, o.city, o.code, o.flight
 // m.idle is the idle layout, and NOW BOARDING / FINAL CALL are never idle:
 // the overview, documents and close cards ask it (_gateCardsDue); the lists
@@ -47647,6 +47683,7 @@ function _gateCardsBuild(o) {
     depEnd: Math.max(Number(o.depTs) || 0, Number(o.depEnd) || 0),
     close: firm && o.close && o.close.ts ? o.close : null,
     arr: arr,
+    arrWait: !arr && !!o.arrWait,
     docs: docs,
     pretend: pretend,
     // v24083 — the aeroplane and its operator, for the lists' seats
@@ -48236,7 +48273,8 @@ function _gateCardHtml(type, m, nowMs, inb, col) {
     rows += _gcRow('departure', 'd', _gcPair('departure', frF), '', m.depTs, tz, dst, day(m.depTs), frF);
     var asub = m.city ? _gcPair('timeIn', frF, function (t) { return t + ' ' + city; }) : '';
     var ast = m.arr && m.arr.revised ? (m.arr.early ? 'early' : 'delayed') : '';
-    rows += _gcRow('arrival', 'l', _gcPair('arrival', frF), asub, m.arr ? m.arr.ts : 0, m.arr ? m.arr.tz : tz, ast, m.arr ? day(m.arr.ts, m.arr.tz) : null, frF);
+    // v24306 — the row is there with a time, or while the destination is asked
+    if (m.arr || m.arrWait) rows += _gcRow('arrival', 'l', _gcPair('arrival', frF), asub, m.arr ? m.arr.ts : 0, m.arr ? m.arr.tz : tz, ast, m.arr ? day(m.arr.ts, m.arr.tz) : null, frF);
     return open + hd + '<div class="gc-tl">' + rows + '</div></div>';
   }
   if (type === 'docscard') {

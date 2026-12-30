@@ -326,7 +326,10 @@ test('the overview prints the gate\'s own times and a status word only where its
   assert.match(dr, /gc-st-amb/);
   assert.equal(textOf(dr), 'Departure | Départ 7:00pm Delayed | En retard');
   // the destination with no row: a dash, never a time made up from ours
-  const none = rowOf(E._gateCardHtml('ovcard', E._gateCardsBuild(facts({ arr: null })), now, null), 'arrival');
+  // v24306 — no arrival time: no row, unless the destination is being asked
+  assert.doesNotMatch(E._gateCardHtml('ovcard', E._gateCardsBuild(facts({ arr: null })), now, null), /data-row="arrival"/);
+  assert.match(E._gateCardHtml('ovcard', E._gateCardsBuild(facts({ arr: null })), now, null), /data-row="departure"/);
+  const none = rowOf(E._gateCardHtml('ovcard', E._gateCardsBuild(facts({ arr: null, arrWait: true })), now, null), 'arrival');
   assert.match(none, /<div class="gc-t gc-t-dash">—<\/div>/);
   // the inbound: the Your Aircraft card's own time and word
   const inb = (st) => rowOf(E._gateCardHtml('ovcard', m, now, { flight: 'AC1986', city: 'Toronto · Pearson', code: 'YYZ', ts: DEP - 95 * MIN, st }), 'inbound');
