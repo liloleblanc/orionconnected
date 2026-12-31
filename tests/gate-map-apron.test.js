@@ -126,6 +126,8 @@ const FNS = [
   '_gateDoorBase', '_gateDoorOwn', '_gateSameDoor', '_gateDoorFold',
   // v24211 — the turn across two doors (Moncton), so the apron runs the pairing production runs
   '_gateSplitDoorTurn', '_gateSplitDoorAirport',
+  // v24308 — a turn that waits keeps its stand; an airline that parks to the side
+  '_gateHeldTurn', '_gateSideAirline',
 ];
 const EXPORTS = FNS.map((n) => n + ': ' + n).join(', ');
 // The board's own table of airport points (GATE_AP) rounds Moncton to two decimals.
@@ -168,6 +170,7 @@ function engine(ctx) {
     lineSource('var _GATE_DOWN_SEEN = {};'),
     lineSource('var _GATE_ARR_UP = '),
     lineSource('var _GATE_DEPLANE_MS = '),
+    lineSource('var _GATE_HOLD_MS = '),
     lineSource('var _GATE_DEP_SEEN = '),
     lineSource('var _GATE_SEEN_KEY = '),
     blockSource('var _GATE_SEEN_FIELDS = [', '];'),
@@ -1304,4 +1307,75 @@ test('the map\'s door word is the gate sign\'s: boarding began at this gate, the
   const at1800 = { arrivals: OCT2.arrivals, departures: saidOn(OCT2.departures, 'WS813', 'Oct 2', 'Departed at 5:58 PM', '5:58 PM') };
   const b3 = boardOn(OCT(2, 18, 0), '3', at1800, { storage });
   assert.ok(!b3.others().some((x) => /@BR2$/.test(x)), b3.others().join(' '));
+});
+
+// ── v24308: 17:58 on 2026-12-31. Two jets for one bridge ──────────────────
+// The real answers of cyqm.ca at 17:58. TS683 from Cancun arrived at 16:53
+// with no gate filed, to leave again as TS682 from gate 1 at 18:10; WS812
+// landed at 17:52 for gates 1 and 2 (cyqm.ca still said "Early at 5:55 PM").
+// Nothing tied the Air Transat jet to a stand, so WestJet was put on Bridge 2,
+// the only bridge those doors have, on top of it.
+const DEC = (hh, mm) => Date.UTC(2026, 11, 31, hh + 4, mm);
+const NYE = (() => {
+  const a = JSON.parse(fixture('yqm-cyqm-2026-12-31-1758-arrivals.json')), d = JSON.parse(fixture('yqm-cyqm-2026-12-31-1758-departures.json'));
+  return { arrivals: saidOn(a, 'WS812', 'Dec 31', 'Arrived at 5:56 PM', '5:56 PM'), departures: d };
+})();
+const NO_SIDE = Object.assign({}, YQM); delete NO_SIDE.side_airlines;
+
+test('17:58 on Dec 31: an arrival filed with no gate is the aeroplane of the flight it goes back out as', () => {
+  assert.equal(NYE.arrivals.find((r) => r.flightId === 'TS683' && r.displayDate === 'Dec 31').gate, '', 'cyqm.ca files no gate');
+  const g1 = boardOn(DEC(17, 58), '1', NYE);
+  assert.equal(g1.cf.flight, 'TS682');
+  assert.equal(g1.inb && g1.inb.flight, 'TS683');
+  // Only on an out and back: another number, or another city, names no aeroplane.
+  const but = (change) => boardOn(DEC(17, 58), '1', { departures: NYE.departures,
+    arrivals: NYE.arrivals.map((r) => (r.flightId === 'TS683' && r.displayDate === 'Dec 31') ? Object.assign({}, r, change) : r) });
+  assert.equal(but({ flightId: 'TS627', flightNumber: '627' }).inb, null, 'numbers not side by side');
+  assert.equal(but({ airportCode: 'PUJ', airportCity: 'Punta Cana' }).inb, null, 'another city');
+});
+
+test('17:58 on Dec 31: Air Transat keeps its side stand while it waits, WestJet has the bridge, nobody on top of anybody', () => {
+  const now = DEC(17, 58);
+  for (const g of ['1', '2', '3', '4']) {
+    const b = boardOn(now, g, NYE);
+    assert.ok(!b.others().some((x) => /^TS683@/.test(x)), 'gate ' + g + ': past its 20 minutes it is still drawn nowhere');
+    if (g === '1' || g === '3' || g === '4') assert.ok(b.others().includes('WS812@BR2'), 'gate ' + g + ': ' + b.others().join(' '));
+  }
+  assert.equal(boardOn(now, '1', NYE).ownStand(), '1A', 'gate 1: its empty stand is the one held for its aeroplane');
+  assert.equal(boardOn(now, '2', NYE).ownStand(), 'BR2', 'gate 2: WestJet on the bridge');
+  // Boarding by the airport: drawn on that same stand, and WestJet has not moved.
+  const boarding = { arrivals: NYE.arrivals, departures: saidOn(NYE.departures, 'TS682', 'Dec 31', 'Boarding') };
+  // (the Porter down at 17:44 is still deplaning on its own side)
+  assert.deepEqual(boardOn(now, '4', boarding).others(), ['PD2371@5', 'TS683@1A', 'WS812@BR2']);
+  assert.equal(boardOn(now, '1', boarding).ownStand(), '1A');
+  assert.deepEqual(boardOn(now, '1', boarding).others(), ['PD2371@5', 'WS812@BR2']);
+  assert.deepEqual(boardOn(now, '2', boarding).others(), ['PD2371@5', 'TS683@1A']);
+  // Gone: its stand is free again.
+  const gone = { arrivals: NYE.arrivals, departures: saidOn(NYE.departures, 'TS682', 'Dec 31', 'Departed at 5:57 PM', '5:57 PM') };
+  assert.deepEqual(boardOn(now, '4', gone).others(), ['PD2371@5', 'WS812@BR2']);
+});
+
+test('the side is a word in the gate file: without it the first one down has the bridge and the next goes to the side', () => {
+  const gates = { YQM: NO_SIDE };
+  assert.deepEqual(YQM.side_airlines, ['TS']);
+  const boarding = { arrivals: NYE.arrivals, departures: saidOn(NYE.departures, 'TS682', 'Dec 31', 'Boarding') };
+  assert.deepEqual(boardOn(DEC(17, 58), '4', boarding, { gates }).others(), ['PD2371@5', 'TS683@BR2', 'WS812@1A']);
+  assert.deepEqual(boardOn(DEC(17, 58), '4', NYE, { gates }).others(), ['PD2371@5', 'WS812@1A'], 'and while it waits, too');
+  // The script that makes the file writes it.
+  const py = fs.readFileSync(path.join(root, 'scripts', 'gates', 'build-gates.py'), 'utf8');
+  assert.match(py, /'side_airlines': \['TS'\],/);
+});
+
+test('a turn that waits holds its bridge from the next jet at its doors; a night stop holds nothing', () => {
+  // AC7894, down at 17:30, leaves as AC7897 at 18:20. AC7754 comes in early at 18:00.
+  const early = { arrivals: saidOn(NYE.arrivals, 'AC7754', 'Dec 31', 'Arrived at 6:00 PM', '6:00 PM'), departures: NYE.departures };
+  const got = boardOn(DEC(18, 5), '1', early).others().find((x) => /^AC7754@/.test(x));
+  assert.ok(got && got !== 'AC7754@BR1', String(got));
+  const left = { arrivals: early.arrivals, departures: saidOn(NYE.departures, 'AC7897', 'Dec 31', 'Departed at 5:59 PM', '5:59 PM') };
+  assert.ok(boardOn(DEC(18, 5), '1', left).others().includes('AC7754@BR1'), 'the bridge is free once AC7897 has gone');
+  const E = engine({ now: DEC(18, 5) });
+  const dep = { flight: 'AC1983', status: 'ontime', _sortTs: DEC(18, 5) + 11 * 3600000 };
+  assert.equal(E._gateHeldTurn({ flight: 'AC1986' }, dep, DEC(17, 0), 'deplaned', DEC(18, 5)), false);
+  assert.equal(E._gateHeldTurn({ flight: 'AC1986' }, Object.assign({}, dep, { _sortTs: DEC(20, 0) }), DEC(17, 0), 'deplaned', DEC(18, 5)), true);
+  assert.equal(E._gateHeldTurn({ flight: 'AC1986' }, Object.assign({}, dep, { _sortTs: DEC(20, 0) }), DEC(17, 0), 'turn-flown', DEC(18, 5)), false);
 });

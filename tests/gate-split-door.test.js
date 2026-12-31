@@ -96,7 +96,7 @@ const FNS = [
   '_gateApronIsOwn', '_gateApronAssign', '_gateApronStandSpot', '_gateApronPlan', '_gateApronClear',
   '_gateApronFit', '_gateApronSync', '_gateApronSince', '_gateApronOwnIndex', '_gateApronOwnRef', '_gateOwnParkSpot',
   '_gateApronTagHtml', '_gateApronTagBuild', '_gateApronTagPlace', '_gateSeenKeepIdentity', '_gateDoorBasis', '_gateDoorRecord',
-  '_gateApronFrame', '_gateApronFrameCentre', '_gateDoorBase', '_gateDoorOwn', '_gateSameDoor', '_gateDoorFold',
+  '_gateApronFrame', '_gateApronFrameCentre', '_gateDoorBase', '_gateDoorOwn', '_gateSameDoor', '_gateDoorFold', '_gateHeldTurn', '_gateSideAirline',
   // the lookup guard and the door every lookup goes through
   '_gateMatchIsNew', '_gateLegWindowOpen',
   // the arrivals-only screen pick (a gate 3 screen with no departure)
@@ -137,7 +137,7 @@ function engine(ctx) {
   const data = { arr: [], dep: [] };
   const names = ctx.split === false ? FNS : FNS.concat(SPLIT);
   const src = [
-    lineSource('var _GATE_DOWN_SEEN = {};'), lineSource('var _GATE_ARR_UP = '), lineSource('var _GATE_DEPLANE_MS = '),
+    lineSource('var _GATE_DOWN_SEEN = {};'), lineSource('var _GATE_ARR_UP = '), lineSource('var _GATE_DEPLANE_MS = '), lineSource('var _GATE_HOLD_MS = '),
     lineSource('var _GATE_DEP_SEEN = '), lineSource('var _GATE_SEEN_KEY = '), blockSource('var _GATE_SEEN_FIELDS = [', '];'),
     lineSource('var _GATE_ARR_SEEN = '), lineSource('var _GATE_SEEN_IDENTITY = '), lineSource('var _ADB_EXPLICIT_STATUS = '),
     lineSource('var _ADB_CLAIM_AHEAD_TIMED_MS = '), lineSource('var _ADB_CLAIM_AHEAD_UNTIMED_MS = '),

@@ -88,7 +88,7 @@ function table(src, name) {
 test('the rules of the gate boards are copied word for word, and their tables say the same', () => {
   const tokens = (code) => tokenize(code).toks.map((t) => t.t + ':' + t.v).join(' ');
   const copies = ['getAircraftCategory', 'getBoardingLeadMins', '_porterSeriesEquipment', '_gateBoardsByClock', '_feedSaysGateWords', '_gateCloseCarrier', 'adbTs', '_gateRawStatus', '_gateRawAirborne',
-    '_gatePushLeft', '_gateOutboundAtGate', '_gateDepLeft', '_gateDelayHasTime', '_gateDepDisplayState', '_gateBoardingFloorTs', '_gateBoardingTimes', '_schedBoardingOn', '_gateFinalCallTs', '_gateSignPhase',
+    '_gatePushLeft', '_gateOutboundAtGate', '_gateDepLeft', '_gateDelayHasTime', '_gateDepDisplayState', '_gateBoardingFloorTs', '_gateBoardingTimes', '_schedBoardingOn', '_gateClosedOnTime', '_gateFinalCallTs', '_gateSignPhase',
     '_gateIsProp', '_gateMinTurnMs', 'fidsInboundHasArrived', '_gateInbLateNotice', 'aircraftCodeToIata', 'fidsAdbStatusKey', '_yqmCacheAircraftMerge',
     // (v24308: and those of a flight that moved to another gate)
     'getGateHistory', 'setGateHistory', '_gateLegacyRecord', '_gateServedSkew', 'fidsServedGateMove', '_gateSameSet', '_gateServedRecord', '_gateRecordKept', 'trackGateChanges', '_gcGate', '_gateRowKey', '_gateOverrideWord', '_gateBoardingBeganHere', '_gateFlightLive', '_gateCsPick', '_gateMovedAway'];
@@ -376,7 +376,7 @@ test('a flight never goes back: after the final call of the clock comes the word
       const now = [says(html('status', c)), Render.gateMoment(c)].join('/');
       if (seen[seen.length - 1] !== now) seen.push(now);
     }
-    assert.deepEqual(seen, ['Expected/waiting', 'Expected/countdown', 'Boarding/boarding', 'Final Call/final', '/'].map((s) => s.replace('Final Call', Strings.bs('stFinalCall', 'en'))), iata);
+    assert.deepEqual(seen, ['Expected/waiting', 'Expected/countdown', 'Boarding/boarding', 'Final Call/final', iata === 'YQM' ? 'Gate Closed/closed' : '/'].map((s) => s.replace('Final Call', Strings.bs('stFinalCall', 'en')).replace('Gate Closed', Strings.bs('stGateClosed', 'en'))), iata);
   }
   // the word of the airport stands, whatever the time
   const word = (status, iata, given) => { const c = tv('gids', [depart(Object.assign({ inMinutes: -4, status }, given))], { airport: Object.assign({}, AIR, { iata: iata || 'YQM' }) }); return [says(html('status', c)), Render.gateMoment(c)]; };

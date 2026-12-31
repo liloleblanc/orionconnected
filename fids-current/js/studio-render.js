@@ -2193,8 +2193,8 @@
       // clock comes the word of the airport or nothing, never "Expected" again.
       case 'status': {
         if (moment.sign === 'over') return null;
-        const key = moment.sign === 'final' ? 'stFinalCall' : moment.sign === 'boarding' ? 'stBoarding' : '';
-        return { value: key ? T(key, context) : row[4] && row[4] !== '—' ? statusText(row[4], context) : '', tint: key ? 'status-good' : statusClass(row[4]), label: TU('colStatus', context) };
+        const key = moment.sign === 'final' ? 'stFinalCall' : moment.sign === 'boarding' ? 'stBoarding' : moment.sign === 'closed' ? 'stGateClosed' : '';
+        return { value: key ? T(key, context) : row[4] && row[4] !== '—' ? statusText(row[4], context) : '', tint: key ? (moment.sign === 'closed' ? 'status-warn' : 'status-good') : statusClass(row[4]), label: TU('colStatus', context) };
       }
       case 'time': return { value: displayTime(board.upd || board.time || row[3], context).replace('—', ''), old: board.upd && board.time ? displayTime(board.time, context) : '', label: TU(arrivals ? 'appArrTime' : 'appDepTime', context) };
       case 'boarding': return { value: pieceTime(moment.boardTs, pieceZone(context), context), label: TU('pieceBoarding', context) };

@@ -195,6 +195,16 @@
     if (!dep || !bt || !bt.boardTs) return false;
     return now >= bt.boardTs && now < dep;
   }
+  function _gateClosedOnTime(f, nowMs, iata, bt) {
+    if (!f || !_gateBoardsByClock(iata) || !bt || !bt.boardTs) return false;
+    var w = String(f.status || '').replace(/[\s_-]+/g, '').toLowerCase();
+    if (!(w === '' || w === 'scheduled' || w === 'ontime' || w === 'expected' || w === 'early'
+          || (w === 'delayed' && _gateDelayHasTime(f)))) return false;
+    var now = nowMs || Date.now();
+    try { if (_gateDepLeft(f, now)) return false; } catch (e) {}
+    var dep = f._revTs || f._sortTs || 0;
+    return dep > 0 && now >= dep;
+  }
   function _gateFinalCallTs(cf, boardTs, homeIata) {
     if (!cf) return 0;
     var w = String(cf.status || '').replace(/[\s_-]+/g, '').toLowerCase();
@@ -957,8 +967,8 @@
   //               the airport where the airport has one)
   //   o.live      a screen that is on: what it saw counts
   // Gives { name, sign, boardTs, minutes, late }: the moment; the sign the clock
-  // puts up (boarding or final, '' where the word of the airport stands, and
-  // 'over' once the time of a flight that had one is past); when boarding
+  // puts up (boarding, final or closed, '' where the word of the airport stands,
+  // and 'over' once the time of a flight that had one is past); when boarding
   // begins, 0 where that is not known; the minutes of a countdown; whether the
   // aeroplane for it comes in too late, so that nothing is counted down (the
   // gate board then says that a new boarding time will follow).
@@ -994,6 +1004,8 @@
     // had no such sign up, still says it.
     const dep = f._revTs || f._sortTs || 0;
     if (dep && o.now >= dep) {
+      // (at a gate that boards by the clock it is closed until it leaves)
+      if (o.gate && _gateClosedOnTime(f, o.now, o.iata, times)) { out.name = out.sign = 'closed'; return out; }
       if (_schedBoardingOn(f, dep - 1, o.iata, times, o.gate)) out.sign = 'over';
       else if (word === 'delayed') out.name = 'delayed';
       return out;

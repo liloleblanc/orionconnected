@@ -114,7 +114,7 @@ const CORE_FNS = [
   '_feedSaysGateWords', '_gateBoardsByClock', '_pageAirport', '_gateDelayHasTime', '_gateBoardingBeganHere', 'getAircraftCategory', 'getBoardingLeadMins', '_gateBoardingTimes',
   '_fidsBoardEquip', '_schedBoardingOn', '_schedBoardingWindow', '_schedBoardingWindowBt', '_gateIsGateFlight', '_fidsShownRow', '_gateDoorBasis', '_gateDoorRecord', '_gateDoor', '_gateDoorFor',
   // (D) 2026-10-25 — Final call on the airline's close time at a gate that boards by the clock.
-  '_gateCloseCarrier', '_gateFinalCallTs', '_gateFinalCallOn',
+  '_gateCloseCarrier', '_gateFinalCallTs', '_gateFinalCallOn', '_gateClosedOnTime',
   '_gateRowKey', '_gateDepsSeen', '_gateSeenKeepIdentity', '_gateSeenSlim', '_gateSeenLoad', '_gateSeenSave'
 ];
 // A browser's localStorage, enough for the seen-memory (fids_gate_seen_v1).
@@ -1282,12 +1282,13 @@ test('(D) no schedule boarding on a Delayed with no new time, a Cancelled or a D
     }
   }
   assert.ok(n > 2000, String(n));
-  // Gate closed is made by nothing here; Final call only by the door and the
+  // Gate closed is made by nothing here but the door, at Moncton (v24308, _gateClosedOnTime); Final call only by the door and the
   // board's row, on the close (E), never by the schedule window itself.
   for (const name of ['_schedBoardingOn', '_schedBoardingWindowBt', '_gateBoardingTimes']) {
     assert.doesNotMatch(fn(name), /'(?:final|finalcall|gateclosed|departed|arrived|landed)'/, name);
   }
-  for (const name of ['_fidsShownRow', '_gateDoor', '_gateFinalCallOn', '_gateFinalCallTs']) {
+  assert.doesNotMatch(fn('_gateDoor'), /'(?:finalcall|departed|arrived|landed)'/);
+  for (const name of ['_fidsShownRow', '_gateFinalCallOn', '_gateFinalCallTs']) {
     assert.doesNotMatch(fn(name), /'(?:finalcall|gateclosed|departed|arrived|landed)'/, name);
   }
 });
@@ -1397,7 +1398,7 @@ test('(D) v24020: Moncton\'s GATE boards by the clock where cyqm.ca has said not
   const boardAt = q0.d.bt.boardTs;
   assert.equal(hmAdt(boardAt), '04:50');
   // (E) and FINAL CALL from Air Canada's close, 15 minutes before 05:25.
-  for (const [hh, mm, want] of [[4, 49, ''], [4, 50, 'boarding'], [5, 9, 'boarding'], [5, 10, 'final'], [5, 24, 'final'], [5, 26, '']]) {
+  for (const [hh, mm, want] of [[4, 49, ''], [4, 50, 'boarding'], [5, 9, 'boarding'], [5, 10, 'final'], [5, 24, 'final'], [5, 25, 'gateclosed'], [5, 26, 'gateclosed']]) {
     const t = T(9, 29, hh, mm);
     const { r, d } = door(deps(E, YQM.dep28, t), t);
     if (!r) { assert.equal(want, '', `${hh}:${mm}: gone from the list`); continue; }
@@ -1408,7 +1409,8 @@ test('(D) v24020: Moncton\'s GATE boards by the clock where cyqm.ca has said not
     const p = E._gateSignPhase(d.word || r.status, Math.round((r._sortTs - t) / MIN), d.bt.lead, r, false);
     assert.equal(p.showBoarding, want === 'boarding', `${hh}:${mm}: NOW BOARDING`);
     assert.equal(p.isFinalCallStatus, want === 'final', `${hh}:${mm}: FINAL CALL only from the close`);
-    assert.equal(p.isGateClosedStatus, false, `${hh}:${mm}: never Gate closed by the clock`);
+    // v24308 — and GATE CLOSED from the departure time, never a minute before
+    assert.equal(p.isGateClosedStatus, want === 'gateclosed', `${hh}:${mm}: GATE CLOSED only from the departure time`);
   }
   // The airport's word wins the moment it says it.
   const at = (said_, hh, mm) => { const t = T(9, 29, hh, mm); const { r, d } = door(deps(E, said_, t), t); return { r, d, p: E._gateSignPhase(d.word || r.status, Math.round(((r._revTs || r._sortTs) - t) / MIN), d.bt.lead, r, false) }; };
@@ -2086,8 +2088,10 @@ test('(E) the final call is laid over NOW BOARDING only, only at a gate that boa
   // A wheels-up on the row's own leg (_gateDepLeft) adds nothing.
   const up = Object.assign({}, cf, { _actualDepTime: '2026-10-25 18:08:00-03:00' });
   assert.equal(E._gateFinalCallOn(up, door('boarding'), now, 'YQM'), false);
-  // GATE CLOSED is still made by nothing but the airport.
-  assert.doesNotMatch(fn('_gateFinalCallOn') + fn('_gateFinalCallTs') + fn('_gateDoor'), /'gateclosed'/);
+  // v24308 — GATE CLOSED is made by the airport, or by one rule: _gateClosedOnTime.
+  assert.doesNotMatch(fn('_gateFinalCallOn') + fn('_gateFinalCallTs'), /'gateclosed'/);
+  assert.match(fn('_gateDoor'), /if \(!door\.word && _gateClosedOnTime\(cf, nowMs, iata, bt\)\) door\.word = 'gateclosed';/);
+  assert.equal(fn('_gateDoor').split("'gateclosed'").length, 2, 'and nowhere else in the door');
   // The gate's paint, its keys, its one-second clock and the phone-width gate
   // all read the door word, which now carries 'final'.
   assert.match(fn('_gateDoor'), /if \(_gateFinalCallOn\(cf, door, nowMs, iata\)\) door\.word = 'final';/);
@@ -2226,4 +2230,42 @@ test('(E) the two screens agree at an airport whose feed never says the words, e
       if (label === 'own') assert.notEqual(gate, 'final', `${label} ${hmAdt(t)}`);
     }
   }
+});
+
+test('v24308: Moncton at 18:00 on Dec 31, PD2294 still "On Time" on cyqm.ca: GATE CLOSED from the departure time, and only then', () => {
+  const E = engine();
+  const D = (hh, mm) => Date.UTC(2026, 11, 31, hh + 4, mm);
+  const feed = JSON.parse(fixture('yqm-cyqm-2026-12-31-1758-departures.json'));
+  const put = (status, actual) => feed.map((r) => (r.flightId === 'PD2294' && r.displayDate === 'Dec 31')
+    ? Object.assign({}, r, { status, actualTime: actual || r.actualTime }) : r);
+  const at = (rows, t, ap, change) => {
+    const r = deps(E, rows, t).find((x) => x.flight === 'PD2294' && x._sortTs === D(18, 0));
+    assert.ok(r, 'the row is on the list');
+    if (change) Object.assign(r, change);
+    return { r, w: E._gateDoorFor(r, t, ap || 'YQM').word };
+  };
+  // As the airport had it all evening: no word but On Time.
+  assert.equal(at(feed, D(17, 59)).r.status, 'ontime');
+  assert.equal(at(feed, D(17, 59)).w, 'final', 'FINAL CALL to the last minute');
+  for (const [hh, mm] of [[18, 0], [18, 3], [18, 14]]) assert.equal(at(feed, D(hh, mm)).w, 'gateclosed', hh + ':' + mm);
+  // The departures board keeps the word of the airport, and the maps read the row.
+  const x = at(feed, D(18, 3));
+  assert.equal(E._fidsShownRow(x.r, D(18, 3), 'YQM'), x.r);
+  assert.equal(E._gateDoorBasis(x.r, D(18, 3)), x.r);
+  // A new time moves the whole sequence, and closes the gate at that time.
+  const late = put('Delayed until 6:30 PM', '6:30 PM');
+  assert.equal(at(late, D(17, 50)).w, '', 'not boarding yet for 18:30');
+  assert.equal(at(late, D(18, 3)).w, 'boarding', 'past the old time, still boarding for the new one');
+  assert.equal(at(late, D(18, 29)).w, 'final');
+  assert.equal(at(late, D(18, 30)).w, 'gateclosed');
+  // Late with no new time, cancelled, or gone: nothing is closed by the clock.
+  for (const st of ['delayed', 'cancelled', 'diverted', 'departed']) {
+    assert.equal(at(feed, D(18, 3), 'YQM', { status: st, _revTs: null, upd: null }).w, '', st);
+  }
+  assert.equal(at(feed, D(18, 3), 'YQM', { _actualDepTime: '2026-12-31 18:01:00-04:00' }).w, '', 'wheels up');
+  // The airport saying Boarding past its own time still has people at the door.
+  assert.equal(at(feed, D(18, 3), 'YQM', { status: 'boarding' }).w, '');
+  // Moncton gates only.
+  assert.equal(at(feed, D(18, 3), 'YHZ').w, '');
+  assert.equal(at(feed, D(18, 3), 'MSP').w, '');
 });

@@ -7291,8 +7291,9 @@ var FEED_SAYS_GATE_WORDS = {
 // in FEED_SAYS_GATE_WORDS, so the departures board keeps the airport's word and
 // the boarding time keeps the type the gate has resolved (a Jazz or PAL Dash 8
 // is not given a jet's 35 minutes because the feed names no type). The clock
-// never says Gate closed, and says Final call only at the airline's own close
-// time (_gateFinalCallOn, decision of 2026-10-25), and the gate maps put an
+// says Final call only at the airline's own close time (_gateFinalCallOn,
+// decision of 2026-10-25) and Gate closed only from the departure time
+// (_gateClosedOnTime, decision of 2026-12-31), and the gate maps put an
 // aeroplane at a door only on the airport's own word: they read the row, never
 // the gate's door word (_gateDoor).
 var GATE_BOARDS_BY_CLOCK = {
@@ -48844,7 +48845,8 @@ function _gateDoorRecord(cf) {
 // close itself), or, for the airport's own Boarding, the moment this screen
 // saw the airport say it when that was later (cyqm.ca saying Boarding only
 // after a Delayed with no new time). A close at or after the departure time
-// is no close. GATE CLOSED stays the airport's word alone; the airports whose
+// is no close. GATE CLOSED stayed the airport's word alone until v24308
+// (_gateClosedOnTime, Moncton's gates only); the airports whose
 // feeds say the words keep their own Final call; the maps never read it (they
 // read the row, not the door word).
 var GATE_FINAL_DEFAULT_MIN = 10;
@@ -48909,6 +48911,29 @@ function _gateFinalCallOn(cf, door, nowMs, iata) {
   }
   return true;
 }
+// v24308 - GATE CLOSED FROM THE DEPARTURE TIME, WHERE THE GATE BOARDS BY THE
+// CLOCK AND THE AIRPORT SAYS NOTHING. Moncton, 2026-12-31: at 18:00 PD2294 was
+// still "On Time" on cyqm.ca, so gate 3 went from FINAL CALL back to its idle
+// layout, with a boarding time 23 minutes gone and a Wi-Fi card, while the
+// flight was closing. Decision of 2026-12-31: at a gate in GATE_BOARDS_BY_CLOCK
+// the sign says GATE CLOSED from the departure time the airport publishes until
+// the flight leaves or the airport says something else. The airlines there all
+// close before that time by their own rule (GATE_CLOSE_POLICY). Only over a word
+// that leaves the time standing, the same words the clock boards on
+// (_schedBoardingOn): the airport saying Boarding past its own time still has
+// people at the door and keeps its sign, a new time moves the whole sequence
+// with it, a Delayed with no new time closes nothing. The gate only: the
+// departures board keeps the word of the airport, and the maps read the row.
+function _gateClosedOnTime(f, nowMs, iata, bt) {
+  if (!f || !_gateBoardsByClock(iata) || !bt || !bt.boardTs) return false;
+  var w = String(f.status || '').replace(/[\s_-]+/g, '').toLowerCase();
+  if (!(w === '' || w === 'scheduled' || w === 'ontime' || w === 'expected' || w === 'early'
+        || (w === 'delayed' && _gateDelayHasTime(f)))) return false;
+  var now = nowMs || Date.now();
+  try { if (_gateDepLeft(f, now)) return false; } catch (e) {}
+  var dep = f._revTs || f._sortTs || 0;
+  return dep > 0 && now >= dep;
+}
 // v23925 — WHAT THE GATE'S SIGNS SHOW WHEN THE FLIGHT'S OWN WORD DOES NOT OPEN
 // THEM, and the boarding time worked out on the same row:
 //   kept true  — boarding began and the feed now says Delayed (_gateDoorBasis):
@@ -48918,6 +48943,8 @@ function _gateFinalCallOn(cf, door, nowMs, iata) {
 //   'final'    — 2026-10-25: either of the two above, or (at Moncton's gate)
 //                the airport's own Boarding, at a gate that boards by the
 //                clock, from the airline's close time (_gateFinalCallOn);
+//   'gateclosed' - v24308: at a gate in GATE_BOARDS_BY_CLOCK, from the
+//                departure time on (_gateClosedOnTime);
 //   ''         — none: the flight's own word decides, as before.
 // uxgGateHtml paints from this, and the gate's render keys and the
 // once-a-second clock (updateDedicatedTimeOnly, through _gateDoorFor) ask it,
@@ -48935,6 +48962,7 @@ function _gateDoor(cf, nowMs, iata, gi, arrRows, tz, equip) {
     ? { word: String(basis.status), kept: true, basis: basis, bt: bt }
     : { word: _schedBoardingOn(cf, nowMs, iata, bt, true) ? 'boarding' : '', kept: false, basis: cf, bt: bt };
   if (_gateFinalCallOn(cf, door, nowMs, iata)) door.word = 'final';
+  if (!door.word && _gateClosedOnTime(cf, nowMs, iata, bt)) door.word = 'gateclosed';
   return door;
 }
 // v23925 — _gateDoor with the page's own inputs: the gate's inbound, the
@@ -58514,7 +58542,18 @@ function _gateSplitDoorTurn(cf, gateVal, arrs, deps) {
   }
   if (n !== 1 || D - pick._sortTs < _gateMinTurnMs(cf, pick)) return null;
   var A = pick._sortTs, aG = _gateRefNorm(pick.gate), aReg = _gateTodayReg(pick);
-  if (!known(aG) || pick.flight === cf.flight || (aReg && _gateTodayReg(cf))) return null;
+  // v24308 - AN ARRIVAL FILED WITH NO GATE. Moncton prints none for the Air
+  // Transat arrivals (2026-12-31: TS683 from Cancun, down at 16:43, for TS682 to
+  // Cancun at 18:10 from gate 1), so nothing said that aeroplane was at a stand
+  // and the next one in was drawn on the bridge it could be on. With no door to
+  // read, the pair must be an out and back: one airline code, numbers side by
+  // side, the same city at the far end.
+  var outBack = function (d, a) {
+    var x1 = /^([A-Z0-9]{2})(\d{1,4})$/.exec(String(d.flight || '')), x2 = /^([A-Z0-9]{2})(\d{1,4})$/.exec(String(a.flight || ''));
+    var c1 = String(d._locIata || '').toUpperCase(), c2 = String(a._locIata || '').toUpperCase();
+    return !!(x1 && x2 && x1[1] === x2[1] && Math.abs(Number(x1[2]) - Number(x2[2])) === 1 && c1 && c1 === c2);
+  };
+  if ((!known(aG) && !outBack(cf, pick)) || pick.flight === cf.flight || (aReg && _gateTodayReg(cf))) return null;
   // (d) the 20 hours after the pick must be on the feed already
   var ahead = ((typeof LOOKAHEAD_HRS === 'number' && LOOKAHEAD_HRS > 0) ? LOOKAHEAD_HRS : 24) * 3600000;
   if (A + LOOK > Date.now() + ahead) return null;
@@ -60070,6 +60109,21 @@ function _gateApronDoor() {
 // drawn overnight, and when AC7753 boards at 06:40 it must not come back
 // "first" and take a stand from one already boarding beside it. `deps` /
 // `arrs` are the lists its stand was judged against. 0: unknown.
+// v24308 - A TURN THAT WAITS KEEPS ITS STAND. Past its deplaning minutes a
+// landed aeroplane is drawn nowhere (v23930), and its stand was dealt to the
+// next one in: Moncton, 2026-12-31, two jets down at gates 1 and 2 with one
+// bridge between them. While the departure it flies is still on the feed and
+// has not left, and was planned within _GATE_HOLD_MS of the landing (a turn, not
+// a night stop), its stand is held for it: nobody else is put there, and
+// nothing is drawn there that the evidence rules do not draw. `why` is the
+// answer of those rules (_gateStandVerdict).
+var _GATE_HOLD_MS = 4 * 3600000;
+function _gateHeldTurn(inb, dep, land, why, now) {
+  if (!inb || !dep || !land || !dep._sortTs) return false;
+  if (why !== 'deplaned' && why !== 'remembered') return false;
+  if (_gateSeenOnly(dep) || _gateLegGone(dep) || _gateDepLeft(dep, now)) return false;
+  return dep._sortTs - land <= _GATE_HOLD_MS;
+}
 function _gateApronSince(inb, dep, now, deps, arrs, tz) {
   var land = 0;
   try { land = inb ? (_gateLandedAt(inb, now) || 0) : 0; } catch (e) { land = 0; }
@@ -60080,7 +60134,8 @@ function _gateApronSince(inb, dep, now, deps, arrs, tz) {
       // Standing here on its landing's evidence when boarding began?
       var why = 'x';
       try { why = _gateStandVerdict(inb, land, dep, deps, arrs, at, tz); } catch (e) { why = 'x'; }
-      if (why) land = 0;
+      // (its stand was held for it all along: here since it landed)
+      if (why && !_gateHeldTurn(inb, dep, land, why, at)) land = 0;
     }
   }
   return land || board || 0;
@@ -60107,8 +60162,15 @@ function _gateApronSince(inb, dep, now, deps, arrs, tz) {
 // are only asked with that departure off the list. (v23930: a claim only says
 // which door an aeroplane stands at. Only the evidence rules put it on the
 // ground: boarding now, or within its deplaning minutes.)
-function _gateApronCollect(ap, now, arrs, deps, tz) {
+// `held` (optional) takes the turns whose stand is only held (_gateHeldTurn), in
+// the same shape: they are dealt a stand and never drawn.
+function _gateApronCollect(ap, now, arrs, deps, tz, held) {
   var out = [], byKey = {}, given = {};
+  var hold = function (a, d, door, why) {
+    var land = 0;
+    try { land = _gateLandedAt(a, now) || 0; } catch (e) { land = 0; }
+    if (held && _gateHeldTurn(a, d, land, why, now)) held.push({ id: _gateRowKey(a), inb: a, dep: d, door: door, why: 'held', since: land });
+  };
   var all = (deps || []).filter(function (d) { return d && d._sortTs && !_gateLegGone(d); })
     .slice().sort(function (a, b) { return a._sortTs - b._sortTs; });
   var open = all.filter(function (d) { return !_gateDepLeft(d, now); });
@@ -60131,7 +60193,10 @@ function _gateApronCollect(ap, now, arrs, deps, tz) {
     if (inb) given[_gateRowKey(d)] = true;
     var res = null;
     try { res = _gateAircraftWhereIn(inb, d, now, ap, all, arrs, tz); } catch (e) { res = null; }
-    if (!res || res.kind !== 'stand') continue;
+    if (!res || res.kind !== 'stand') {
+      if (inb && res && res.kind === 'none') hold(inb, d, splitOf[j] ? _gateApronDoor(inb.gate, d.gate) : _gateApronDoor(d.gate, inb.gate), res.why);
+      continue;
+    }
     var k = inb ? _gateRowKey(inb) : 'dep|' + _gateRowKey(d);
     if (byKey[k]) continue;
     // v24211 — a turn across two doors stands at the door the airport filed
@@ -60173,6 +60238,7 @@ function _gateApronCollect(ap, now, arrs, deps, tz) {
         var fl2 = null;
         try { fl2 = _gateTurnConsumed(a, land, next, left, arrs, now); } catch (e) { fl2 = null; }
         if (fl2) given[_gateRowKey(fl2)] = true;
+        else if (r2 && r2.kind === 'none') { given[_gateRowKey(next)] = true; hold(a, next, _gateApronDoor(a.gate, next.gate), r2.why); }
         continue;
       }
       given[_gateRowKey(next)] = true;
@@ -60289,9 +60355,17 @@ function _gateApronIsOwn(e, own) {
 // Moncton's gate file has stand 1B 3.8 m from stand 2 (the same stop, drawn
 // twice on the map); the nearest real pair, 2 and 1A, is 33 m apart.
 var _GATE_APRON_CLEAR_M = 20;
+// v24308 - AN AIRLINE THAT PARKS TO THE SIDE. At Moncton the bridges go to the
+// scheduled airlines; the charter stands off to the side and its passengers walk,
+// whoever landed first (`side_airlines` in the gate file, by airline code).
+function _gateSideAirline(f, row) {
+  var l = f && f.side_airlines;
+  if (!Array.isArray(l) || !row) return false;
+  return l.indexOf(String(row.airline || '').toUpperCase()) >= 0 || l.indexOf(String(row.flight || '').slice(0, 2).toUpperCase()) >= 0;
+}
 // Stands for every aeroplane on the ground at once. Pure over the gate file
 // `f`, the airport's point `o`, the aeroplanes `items` ([{ id, door, prop, len,
-// spec, since, tie }]) and the stands already `reserved`. Returns { id: stand }
+// spec, since, tie, side }]) and the stands already `reserved`. Returns { id: stand }
 // — null for an aeroplane left without one.
 //
 // v23918 — THE ONE LONGEST ON THE GROUND KEEPS ITS STAND, ON EVERY BOARD. The
@@ -60344,11 +60418,12 @@ function _gateApronAssign(f, o, items, reserved) {
   // mine: only a stand of its own kind (a jet a bridge, a turboprop a walk-out).
   var place = function (a, mine) {
     var g = _gateApronDoor(a.door), door = (g && near(gt[g])) ? gt[g] : null;
+    var walk = !!(a.prop || a.side);   // no bridge: a turboprop, or an airline that parks to the side
     if (door && f.door_stands && Array.isArray(f.door_stands[g])) {
       var free = f.door_stands[g].filter(function (k) {
-        return near(st[k]) && m(st[k], door) <= 250 && !used[k] && (!mine || (a.prop ? !br[k] : !!br[k]));
+        return near(st[k]) && m(st[k], door) <= 250 && !used[k] && (!mine || (walk ? !br[k] : !!br[k]));
       });
-      var pick = free.length ? _gateStandAlloc(free, f.bridged || [], g, [{ id: 'a', prop: !!a.prop, len: a.len }]).a : null;
+      var pick = free.length ? _gateStandAlloc(free, f.bridged || [], g, [{ id: 'a', prop: walk, len: a.len }]).a : null;
       if (pick) { occupy(pick); out[a.id] = pick; }
     } else if (g && mine) {
       // A door with no group on record: the single-aircraft rules (_gateParkSpot), when the stand they give is free.
@@ -60421,7 +60496,8 @@ function _gateApronPlan(ap, now) {
   var deps = [], arrs = [];
   try { deps = _gateDepsSeen(_gateFeedRows('dep'), ap, now); } catch (e) { deps = []; }
   try { arrs = _gateArrsSeen(_gateFeedRows('arr'), ap, now); } catch (e) { arrs = []; }
-  var list = _gateApronCollect(ap, now, arrs, deps, tz);
+  var held = [];
+  var list = _gateApronCollect(ap, now, arrs, deps, tz, held);
   var ownIdx = _gateApronOwnIndex(list, own);
   var items = list.map(function (e, i) {
     // Ours is placed by the type the board draws it with. (Another arrival
@@ -60430,19 +60506,36 @@ function _gateApronPlan(ap, now) {
     var spec = (i === ownIdx && own.spec && !own.visit) ? own.spec : _gateApronSpec(e.inb, e.dep);
     return { id: e.id, door: e.door, prop: !!spec.prop, len: spec.len, spec: spec, since: e.since,
              tie: (e.dep && e.dep._sortTs) || 0, own: i === ownIdx || _gateApronIsOwn(e, own),
+             side: _gateSideAirline(f, e.dep || e.inb),
              dest: (e.dep && e.dep._locIata) || '', flight: (e.inb && e.inb.flight) || (e.dep && e.dep.flight) || '',
              dflight: (e.dep && e.dep.flight) || '' };
   });
-  var stands = _gateApronAssign(f, o, items, own.reserve);
+  // v24308 - the turns that wait are dealt with everyone else, and only dealt
+  var waits = held.map(function (e) {
+    var sp = _gateApronSpec(e.inb, e.dep);
+    return { id: e.id, door: e.door, prop: !!sp.prop, len: sp.len, spec: sp, since: e.since, tie: e.dep._sortTs || 0,
+             side: _gateSideAirline(f, e.dep) };
+  });
+  var stands = _gateApronAssign(f, o, items.concat(waits), own.reserve);
+  // (this board own aeroplane among them: its empty stand is the one held for it)
+  var ownWait = null;
+  if (ownIdx < 0) {
+    held.forEach(function (e) {
+      if (!ownWait && (own.keys[_gateRowKey(e.inb)] || (own.cf && _gateRowKey(own.cf) === _gateRowKey(e.dep)))) ownWait = e;
+    });
+  }
   var ownRef = null, ownDoor = own.door;
   if (ownIdx >= 0) {
     ownRef = stands[items[ownIdx].id] || null;
     ownDoor = items[ownIdx].door || own.door;
+  } else if (ownWait && stands[ownWait.id]) {
+    ownRef = stands[ownWait.id];
+    ownDoor = ownWait.door || own.door;
   } else if (own.door) {
     var taken = own.reserve.slice();
     for (var sk in stands) { if (Object.prototype.hasOwnProperty.call(stands, sk) && stands[sk]) taken.push(stands[sk]); }
     var os = own.spec || _mapPlaneSpecFor('');
-    ownRef = _gateApronAssign(f, o, [{ id: 'own', door: own.door, prop: !!os.prop, len: os.len, spec: os }], taken).own || null;
+    ownRef = _gateApronAssign(f, o, [{ id: 'own', door: own.door, prop: !!os.prop, len: os.len, spec: os, side: _gateSideAirline(f, own.cf) }], taken).own || null;
   }
   var placed = items.filter(function (it) { return !it.own && !!stands[it.id]; });
   placed.forEach(function (it) { it.stand = stands[it.id]; });
