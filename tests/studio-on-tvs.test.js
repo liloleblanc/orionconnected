@@ -1491,10 +1491,11 @@ test('a check-in TV on the settings page: added as Check-in, it is offered the c
   assert.equal(options.length, 5, 'and the air traffic screen, at Moncton');
   options[3].checked = true; send(options[3], 'change');
   assert.ok(!ui.has('screen-gate'), 'no gate to give');
-  ui.type('screen-code', 'CHKN22'); ui.type('screen-name', 'Check-in hall');
-  // no check-in design published yet: it says so
+  // no check-in design published yet: it says so (the line is named after the
+  // code of the TV, so it is read before one is typed)
   await ui.until(() => ui.has('design-of-new'), 'the Design line');
   assert.equal(ui.text('design-of-new'), 'Make a check-in design first.');
+  ui.type('screen-code', 'CHKN22'); ui.type('screen-name', 'Check-in hall');
   ui.click('save-screen');
   await ui.until(() => ui.screen('CHKN22') && ui.has('change-CHKN22'), 'the TV in the list');
   assert.deepEqual([ui.screen('CHKN22').board, ui.screen('CHKN22').gate], ['checkin', '']);

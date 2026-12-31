@@ -124,7 +124,13 @@ test('the words of the boarding time and of the countdown are those of the gate 
 // The flights as the feed writes them, at an airport, so many minutes from a
 // time; and the rows of a screen made of them, as the player makes them.
 const NOON = Date.UTC(2026, 5, 10, 16, 0);
-const local = (ms, zone) => { const d = new Date(ms).toLocaleString('sv-SE', { timeZone: zone }).replace(',', ''); return d.slice(0, 16); };
+// (a local time comes with its offset, as the server writes it: the moment is
+// then the same on a computer in any time zone)
+const local = (ms, zone) => {
+  const wall = new Date(ms).toLocaleString('sv-SE', { timeZone: zone }).replace(',', '').slice(0, 16);
+  const off = Math.round((Date.parse(wall.replace(' ', 'T') + 'Z') - Math.floor(ms / MIN) * MIN) / MIN), abs = Math.abs(off), two = (n) => String(n).padStart(2, '0');
+  return wall + ':00' + (off < 0 ? '-' : '+') + two(Math.floor(abs / 60)) + ':' + two(abs % 60);
+};
 function depart(given) {
   const o = Object.assign({ number: 'AC 8821', iata: 'AC', name: 'Air Canada', city: 'Toronto', code: 'YYZ', gate: '4', type: 'E75', status: 'Expected', inMinutes: 60, now: NOON, zone: 'America/Moncton' }, given);
   const at = o.now + o.inMinutes * MIN;
@@ -241,7 +247,7 @@ test('the status follows the flight: its colour is not a choice, a late flight s
   const tint = (status) => (/status-[a-z]+/.exec(html('status', tv('gids', [depart({ status })]), { color: '#ff00ff' })) || [''])[0];
   assert.deepEqual(['Cancelled', 'Diverted', 'Delayed', 'GateClosed', 'Boarding', 'Expected'].map(tint), ['status-bad', 'status-bad', 'status-warn', 'status-warn', 'status-good', 'status-plain']);
   const late = html('time', tv('gids', [depart({ inMinutes: 60, late: 45, status: 'Delayed' })]));
-  assert.match(late, new RegExp('<s>' + Strings.time(NOON + 60 * MIN, 'en', 'America/Moncton').replace(/[.]/g, '\\.') + '</s>'));
+  assert.ok(late.includes('<s>' + Strings.time(NOON + 60 * MIN, 'en', 'America/Moncton') + '</s>'), late);
   assert.ok(says(late).includes(Strings.time(NOON + 105 * MIN, 'en', 'America/Moncton')), late);
   assert.doesNotMatch(html('time', tv('gids', [depart()])), /<s>/);
 });
