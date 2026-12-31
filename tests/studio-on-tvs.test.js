@@ -563,7 +563,7 @@ test('a paired TV on its board goes to the Studio player for its design, and sta
 
 // The Studio player as a TV runs it: its page's scripts in a window of
 // their own, the server's answers handed in, the timers run by hand.
-const PLAYER_FILES = ['board-strings.js', 'studio-airports.js', 'studio-data.js', 'studio-schema.js', 'shared-names.js', 'airport-coords.js', 'studio-render.js', 'studio-player.js'];
+const PLAYER_FILES = ['board-strings.js', 'studio-airports.js', 'studio-flight.js', 'studio-data.js', 'studio-schema.js', 'shared-names.js', 'airport-coords.js', 'studio-render.js', 'studio-player.js'];
 async function playerTv(search, answer, opts) {
   const o = opts || {};
   const went = [], asked = [], timers = [];
@@ -1083,7 +1083,8 @@ test('a check-in TV plays its design with the next departures of its airline, li
   const html = tv.nodes.playerFrame.innerHTML;
   assert.match(html, />AIR CANADA</, 'the name of the airline, as the boards write it');
   assert.ok(html.indexOf('8821') !== -1 && html.indexOf('8821') < html.indexOf('8655'), 'its next flights, in order');
-  assert.doesNotMatch(html, /3355|8800/, 'no flight of another airline, none that has left');
+  // (the number of a flight, before the end of its cell: the size of a letter can hold the same digits)
+  assert.doesNotMatch(html, /(3355|8800)</, 'no flight of another airline, none that has left');
   const desks = Object.fromEntries([...html.slice(html.indexOf('data-module-type="counter-status"')).matchAll(/<b>(\d+)<\/b><small[^>]*>([\s\S]*?)<\/small>/g)]
     .map((m) => [m[1], m[2].split('<').map((piece, i) => (i ? piece.slice(piece.indexOf('>') + 1) : piece)).join('')]));
   assert.deepEqual([desks[5], desks[7]], ['Ouvert', 'Fermé']);
@@ -1096,7 +1097,7 @@ test('a check-in TV plays its design with the next departures of its airline, li
   // no departures left: a line says so, in the language of the TV
   const quiet = await playerTv(address, answer, { rows: { departures: rows.departures.slice(0, 1), arrivals: [] } });
   assert.match(quiet.nodes.playerFrame.innerHTML, /Aucun départ pour le moment/);
-  assert.doesNotMatch(quiet.nodes.playerFrame.innerHTML, /3355/);
+  assert.doesNotMatch(quiet.nodes.playerFrame.innerHTML, /3355</);
   // cleared: the departures board, and it stays there
   delete lines.CHKN22.design;
   await answer.prime(urls);
@@ -1490,10 +1491,11 @@ test('a check-in TV on the settings page: added as Check-in, it is offered the c
   assert.equal(options.length, 5, 'and the air traffic screen, at Moncton');
   options[3].checked = true; send(options[3], 'change');
   assert.ok(!ui.has('screen-gate'), 'no gate to give');
-  ui.type('screen-code', 'CHKN22'); ui.type('screen-name', 'Check-in hall');
-  // no check-in design published yet: it says so
+  // no check-in design published yet: it says so (the line is named after the
+  // code of the TV, so it is read before one is typed)
   await ui.until(() => ui.has('design-of-new'), 'the Design line');
   assert.equal(ui.text('design-of-new'), 'Make a check-in design first.');
+  ui.type('screen-code', 'CHKN22'); ui.type('screen-name', 'Check-in hall');
   ui.click('save-screen');
   await ui.until(() => ui.screen('CHKN22') && ui.has('change-CHKN22'), 'the TV in the list');
   assert.deepEqual([ui.screen('CHKN22').board, ui.screen('CHKN22').gate], ['checkin', '']);

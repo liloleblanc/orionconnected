@@ -59,6 +59,7 @@
   let languageIndex = 0;
   let flightsDown = false;
   let destinationWeather = null;
+  let destinationWeatherOf = '', placeAsked = '';   // the place that reading is of, and the last one asked for
   const weatherAt = {};
   // the TV's line as its address carries it (the board, its gate or belt):
   // where it goes when nothing could be read at the start, offline, rather
@@ -114,12 +115,19 @@
     return { time: time, time24: time24, date: date, minutes: minutes };
   }
 
+  // The gate of a gate screen, the belt of a belt screen: the one of the line
+  // of the TV; on this computer (v24307), the one in the address (&gate=4).
+  function ownPlace(board, place) {
+    if (tvLine) return tvLine.board === board && tvLine[place] || '';
+    if (tvMode || !documentModel || documentModel.family !== board) return '';
+    const asked = String(params.get(place) || '').toUpperCase();
+    return /^[A-Z0-9]{1,4}(-[A-Z0-9]{1,3})?$/.test(asked) ? asked : '';
+  }
   function baseRows(direction) {
     let rows = direction === 'arrivals' ? arrivalRows : flightRows;
     // a gate TV shows the flights of its own gate, a belt TV the arrivals
     // of its belt (its line in the list: 4, 04 or Gate 4 are one gate)
-    const gate = tvLine && tvLine.board === 'gids' && tvLine.gate ? tvLine.gate : '';
-    const belt = tvLine && tvLine.board === 'bids' && tvLine.belt ? tvLine.belt : '';
+    const gate = ownPlace('gids', 'gate'), belt = ownPlace('bids', 'belt');
     if (gate && direction !== 'arrivals') rows = rows.filter(function (flight) { return StudioData.samePlace(flight.gate, gate); });
     if (belt && direction === 'arrivals') rows = rows.filter(function (flight) { return StudioData.samePlace(flight.belt, belt); });
     // and keeps them as the boards keep them: by time, the gone ones off
@@ -127,12 +135,38 @@
     // (v24278: a check-in screen too lists flights still to leave)
     const kind = (family === 'gids' || family === 'checkin') && direction !== 'arrivals' ? 'gate' : family === 'bids' && direction === 'arrivals' ? 'belt' : 'board';
     rows = StudioData.tvRows(rows, kind, Date.now());
+    const comingIn = StudioData.boardList(direction === 'arrivals' ? [] : arrivalRows);
     if (flightRowsLoaded) return rows.map(function (flight) {
       const location = direction === 'arrivals' ? (flight.belt || '—') : (flight.gate || flight.belt || '—');
-      return [flight.flight, flight.city + (flight.airport ? ' (' + flight.airport + ')' : ''), location, flight.time, flight.status];
+      // v24307 - with what the pieces of the flight need, out of sight on the row
+      return StudioData.withFacts([flight.flight, flight.city + (flight.airport ? ' (' + flight.airport + ')' : ''), location, flight.time, flight.status], flight, comingIn);
     });
     return [];
   }
+  // v24307 - what the rules and the pieces of one flight are read with: the
+  // rows, the airport, and the clock of the flights (js/flight-status.js, the
+  // one the statuses turn by), on a screen that is on.
+  function flightContext(rows, nowMs) {
+    const clock = window.FidsStatus && typeof window.FidsStatus.now === 'function' ? window.FidsStatus.now() : nowMs;
+    return { family: documentModel.family, airport: documentModel.airport, rows: rows, nowMs: nowMs, flightNowMs: Number.isFinite(clock) ? clock : nowMs, live: true, rowsPending: !flightRowsLoaded, feedDown: flightsDown,
+      listsRead: { departures: readLately('departures'), arrivals: readLately('arrivals') } };
+  }
+
+  // WHEN EACH LIST WAS LAST READ WELL. A look for "no flight" is for a list
+  // that says so. A list that cannot be read answers with nothing too, or with
+  // the last good one, whose flights go one by one, and the router throws for
+  // neither: it keeps a record of each list (feed-router.js fidsFeedStatus),
+  // from which the boards say "Live data unavailable". Its five minutes are
+  // ours: a miss or two change nothing on the wall.
+  const LIST_GOOD_MS = 5 * 60000;
+  const listReadAt = { departures: 0, arrivals: 0 };
+  function noteList(direction) {
+    const health = typeof window.fidsFeedStatus === 'function' ? window.fidsFeedStatus(airport.iata, direction === 'arrivals' ? 'arr' : 'dep') : null;
+    if (health && health.state === 'unavailable') return;
+    const at = health && health.asOf || Date.now();
+    if (at > listReadAt[direction]) listReadAt[direction] = at;
+  }
+  function readLately(direction) { return Date.now() - listReadAt[direction] < LIST_GOOD_MS; }
 
   // the languages the canvas turns through: the TV's own (its line in the
   // Screens list), else the design's, else those of the airport (its record,
@@ -207,8 +241,12 @@
   let turnsDrawn = '';
   let partsOn = {};   // since when each part is on the screen (renderFrame)
   function turnsAt(scene, rows, nowMs) {
-    const context = { family: documentModel.family, rows: rows, nowMs: nowMs };
+    const context = flightContext(rows, nowMs);
     return Render.effectiveModules(documentModel, scene).map(function (module) { return Render.turnOf(module, context); }).join('|');
+  }
+
+  function followsFlight() {
+    return (documentModel.scenes || []).some(function (scene) { return !!scene.rule && scene.rule.kind === 'data' && /^(gate|belt)-/.test(scene.rule.condition); });
   }
 
   // What does not fit its box is made smaller, never cut (studio-render.js).
@@ -235,14 +273,45 @@
     }, 1020 - Date.now() % 1000);
   }
 
+  // v24307 - WHETHER THE DESIGN SAYS WHAT ITS FLIGHT DOES AT THE GATE: when it
+  // boards, how long that is still, its status, or a look that follows it. The
+  // aircraft decides that time, and is looked for on such a screen only: every
+  // other design reads the lists as before.
+  function followsBoarding() {
+    return !!documentModel && ((documentModel.scenes || []).some(function (scene) { return !!scene.rule && scene.rule.kind === 'data' && /^gate-/.test(scene.rule.condition); }) ||
+      documentModel.modules.some(function (module) { return module.type === 'flight-piece' && ['status', 'boarding', 'countdown'].indexOf((module.props || {}).shows) !== -1; }));
+  }
+  // The type of the aircraft of the flight of the screen, where no list names
+  // it (js/studio-flight.js, THE AIRCRAFT NO LIST NAMES): asked as the gate
+  // board asks, and the screen drawn again with the answer. No answer is one
+  // too: the boarding time is then the one the gate board counts without it.
+  function askAircraft(rows) {
+    const rules = window.OrionStudioFlight, row = rows.departures[0];
+    const flight = rules && row && followsBoarding() ? row.facts.board : null;
+    const address = flight ? rules.typeToAsk(flight, airport.iata) : '';
+    if (!address) return;
+    fetch(address, { cache: 'no-store' }).then(function (response) { return response.ok ? response.json() : null; }).then(function (answer) {
+      rules.typeSaid(flight, answer && answer.type || '');
+    }, function () { rules.typeSaid(flight, ''); }).then(drawFrame);
+  }
+
+  // v24307 - the weather of a piece is that of the place its flight goes to:
+  // the next flight has come up, and its place is read at once
+  function followPlace(rows) {
+    const code = wantsPlace(['flight-piece']) ? placeCode(rows.departures[0]) : placeAsked;
+    if (code === placeAsked) return;
+    placeAsked = code;
+    refreshWeather().then(drawFrame);
+  }
   function renderFrame() {
     if (!documentModel) return;
     const frame = $('#playerFrame');
     const language = Schema.LANGUAGES.find(function (item) { return item.code === activeLanguage(); }) || Schema.LANGUAGES[0];
     const clock = clockNow(language.code);
     const rows = { departures: baseRows('departures'), arrivals: baseRows('arrivals') };
-    const scene = Render.evaluateStateRules(documentModel, { clock: clock, rows: rows });
     const nowMs = Date.now();
+    const seen = flightContext(rows, nowMs);
+    const scene = Render.evaluateStateRules(documentModel, Object.assign({ clock: clock }, seen));
     sceneDrawn = scene;
     turnsDrawn = turnsAt(scene, rows, nowMs);
     const turned = turnedBy();
@@ -280,7 +349,11 @@
       weather: underSky(weatherNow),
       // on a TV, the weather where its next flight goes (destination-weather)
       destinationWeather: underSky(destinationWeather),
-      gate: tvLine && tvLine.board === 'gids' ? tvLine.gate || '' : '',
+      destinationWeatherOf: destinationWeatherOf,
+      gate: ownPlace('gids', 'gate'),
+      belt: ownPlace('bids', 'belt'),
+      flightNowMs: seen.flightNowMs,
+      live: true,
       feedDown: flightsDown,
       // v24278 — the rows have not come in yet: a check-in screen then says
       // nothing of its flights, rather than that there are none
@@ -295,6 +368,8 @@
     });
     fitFrame(frame);
     followYear();
+    followPlace(rows);
+    askAircraft(rows);
     // what it is and which version, for staff who look at it; never on a TV
     const badge = $('#playerBadge');
     badge.hidden = tvMode;
@@ -309,7 +384,11 @@
     // the airport's zone, as the published design carries it (the server
     // stores each design with its airport's zone, the boards' AP)
     window.AP[airport.iata] = window.AP[airport.iata] || { tz: airport.timezone || 'UTC' };
-    window._yqmCacheAircraftMerge = window._yqmCacheAircraftMerge || async function () {};
+    // the step of the boards that adds the aircraft to the rows of Moncton, by
+    // the name the router calls it: for a screen that needs it (followsBoarding)
+    window._yqmCacheAircraftMerge = window._yqmCacheAircraftMerge || async function (list, direction, icao) {
+      if (window.OrionStudioFlight && followsBoarding()) await window.OrionStudioFlight.aircraftMerge(list, direction, icao);
+    };
     // The code list and the name words of the boards (shared-names.js): the
     // live list keeps off what they keep off (studio-data.js
     // rowOffEveryScreen). The page loads the file before the renderer
@@ -321,7 +400,7 @@
     const namesReady = new Promise(function (done) {
       if (window.FIDS_SHARED_OFF_BOARD) { done(); return; }
       const names = document.createElement('script');
-      names.src = '../js/shared-names.js?v=24306';
+      names.src = '../js/shared-names.js?v=24307';
       names.async = true;
       names.addEventListener('load', function () { done(); });
       names.addEventListener('error', function () { done(); });
@@ -329,7 +408,7 @@
     });
     pilotRouterPromise = new Promise(function (resolve, reject) {
       const script = document.createElement('script');
-      script.src = '../js/feed-router.js?v=24306';
+      script.src = '../js/feed-router.js?v=24307';
       script.async = true;
       script.addEventListener('load', function () {
         if (typeof window.adbFetch === 'function') namesReady.then(function () { resolve(window.adbFetch); });
@@ -491,8 +570,8 @@
       dataAdapter = StudioData.operationalReadOnlyAdapter(routerFetch, airport);
     }
     let failed = 0;
-    try { flightRows = await dataAdapter.flights('departures'); } catch (error) { failed += 1; }
-    try { arrivalRows = await dataAdapter.flights('arrivals'); } catch (error) { failed += 1; }
+    try { flightRows = await dataAdapter.flights('departures'); noteList('departures'); } catch (error) { failed += 1; }
+    try { arrivalRows = await dataAdapter.flights('arrivals'); noteList('arrivals'); } catch (error) { failed += 1; }
     // no rows because the feed could not be read says so (feedUnavailable)
     flightsDown = failed > 0 && !flightRows.length && !arrivalRows.length;
     flightRowsLoaded = true;
@@ -549,12 +628,18 @@
     if (!documentModel) return;
     // the airport's own: the weather strip, and {weather.temp} in any words
     weatherNow = await weatherFor(airport.iata);
-    if (documentModel.modules.some(function (module) { return module.type === 'destination-weather'; })) {
-      const next = baseRows('departures')[0];
-      const code = next && (String(next[1]).match(/\(([A-Z0-9]{3,4})\)$/) || [])[1];
-      destinationWeather = code ? await weatherFor(code) : null;
+    if (wantsPlace(['destination-weather', 'flight-piece'])) {
+      const code = placeAsked = placeCode(baseRows('departures')[0]);
+      const reading = code ? await weatherFor(code) : null;
+      if (placeAsked === code) { destinationWeather = reading; destinationWeatherOf = code; }
     }
   }
+  // whether the design shows the weather where its flight goes: the card of
+  // the ready gate screen, or the piece of it
+  function wantsPlace(types) {
+    return types.some(function (type) { return documentModel.modules.some(function (module) { return module.type === type && (type !== 'flight-piece' || (module.props || {}).shows === 'weather'); }); });
+  }
+  function placeCode(row) { return row && (String(row[1]).match(/\(([A-Z0-9]{3,4})\)$/) || [])[1] || ''; }
 
   // v24290 - THE BRAIN OF THE AIRPORT (js/brain-ask.js): asked every 15
   // seconds, and a new version of the flight lists of the airport reads them
@@ -615,7 +700,8 @@
   setInterval(function () {
     if (!documentModel) return;
     const rows = { departures: baseRows('departures'), arrivals: baseRows('arrivals') };
-    if (turnsAt(sceneDrawn, rows, Date.now()) !== turnsDrawn) drawFrame();
+    // (v24307: a look that follows the flight comes on at its minute as well)
+    if (turnsAt(sceneDrawn, rows, Date.now()) !== turnsDrawn || followsFlight() && Render.evaluateStateRules(documentModel, Object.assign({ clock: clockNow(activeLanguage()) }, flightContext(rows, Date.now()))) !== sceneDrawn) drawFrame();
   }, 1000);
 
   let rotationCounter = 0;

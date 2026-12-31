@@ -3152,6 +3152,17 @@ const STUDIO_MODULE_TYPES = {
   baggage: ["airport-header", "ramp-milestones", "transfer-bags", "belt-health", "passenger-preview"]
 };
 const STUDIO_BLOCK_TYPES = ["text", "box", "image", "clock"];
+// v24307 — what a flight list, a gate or a belt screen built from empty can
+// hold beside the parts of its kind (studio-schema.js OPEN_PARTS). A check-in
+// screen has its own parts, and a design on the real board takes none of these
+// (studioPlaced). Which facts a flight-piece can show: `shows` in
+// STUDIO_PROP_RULES (FLIGHT_FACTS there). tests/studio-live-pieces.test.js
+// keeps the lists equal.
+const STUDIO_OPEN_TYPES = {
+  fids: ["flight-piece", "claim-table"],
+  gids: ["flight-piece", "flight-table"],
+  bids: ["flight-piece", "flight-table", "advertisement"]
+};
 // Each airport's time zone, as the boards keep it (fids-core.js AP, each
 // airport's tz; tests/studio-on-tvs.test.js holds the two equal). A design
 // is stored with its airport's zone whatever the Studio sent: the player on
@@ -3230,7 +3241,9 @@ const STUDIO_AIRPORT_TZ = {
   YYR: "America/Goose_Bay", YYT: "America/St_Johns", YYY: "America/Toronto", YYZ: "America/Toronto",
   YZF: "America/Yellowknife", ZAG: "Europe/Zagreb", ZRH: "Europe/Zurich"
 };
-const STUDIO_SCENE_CONDITIONS = ["any-boarding", "any-delayed", "any-cancelled", "no-flights", "arrivals-active"];
+// (studio-schema.js SCENE_RULE_CONDITIONS, in its order)
+const STUDIO_SCENE_CONDITIONS = ["any-boarding", "any-delayed", "any-cancelled", "no-flights", "arrivals-active",
+  "gate-none", "gate-waiting", "gate-countdown", "gate-boarding", "gate-final", "gate-closed", "gate-delayed", "gate-cancelled", "belt-bags", "belt-none"];
 // The words staff type that a passenger reads, by module (studio-render.js).
 // Each is a map of languages; a plain string from an older design does not
 // say which it is in. An airline name on a check-in screen is a name.
@@ -3273,6 +3286,8 @@ const STUDIO_PROP_RULES = {
   src: { picture: true },
   gate: { gate: true },
   airline: { name: 48 },
+  // v24307 — a piece of the flight: which fact, and its label on or off
+  shows: { one: ["logo", "airline", "flight", "city", "gate", "belt", "status", "time", "boarding", "countdown", "weather", "localtime"], said: "is not a piece of the flight the Studio has" }, showLabel: { yes: true },
   // v24278 — how a part comes on, and in how long (the Motion tab)
   entrance: { one: ["", "fade", "slide"] }, entranceMs: { min: 200, max: 3000 }
 };
@@ -3389,7 +3404,7 @@ function studioProps(raw, type, where) {
     if (v === undefined || v === null || v === "") continue;
     if (rule.colour) out[k] = studioColour(v, at);
     else if (rule.min !== undefined) out[k] = studioNum(v, rule.min, rule.max, rule.min);
-    else if (rule.one) { if (rule.one.indexOf(v) === -1) studioRefuse(at + " cannot be " + String(v).slice(0, 20)); out[k] = v; }
+    else if (rule.one) { if (rule.one.indexOf(v) === -1) studioRefuse(rule.said ? where + ": " + String(v).slice(0, 20) + " " + rule.said : at + " cannot be " + String(v).slice(0, 20)); out[k] = v; }
     else if (rule.yes) { if (typeof v !== "boolean") studioRefuse(at + " must be true or false"); out[k] = v; }
     else if (rule.columns) {
       if (typeof v !== "object" || Array.isArray(v)) studioRefuse(at + " must be an object");
@@ -3760,7 +3775,7 @@ function studioCleanDocument(raw, ap, id) {
     rotationSeconds: Math.round(studioNum(lg.rotationSeconds, 4, 60, 12)),
     fallback: STUDIO_LANGS.indexOf(lg.fallback) !== -1 ? lg.fallback : "en"
   };
-  const types = STUDIO_MODULE_TYPES[family].concat(STUDIO_BLOCK_TYPES);
+  const types = STUDIO_MODULE_TYPES[family].concat(STUDIO_BLOCK_TYPES, STUDIO_OPEN_TYPES[family] || []);
   if (onBoard && Array.isArray(raw.scenes) && raw.scenes.length) studioRefuse("A design on the real board has no states of its own: the board follows the flights");
   if (raw.modules !== undefined && !Array.isArray(raw.modules)) studioRefuse("The modules must be a list");
   const rawModules = Array.isArray(raw.modules) && !onBoard ? raw.modules : [];
@@ -3785,6 +3800,8 @@ function studioCleanDocument(raw, ap, id) {
     const r = sc.rule && typeof sc.rule === "object" ? sc.rule : {};
     let rule = { kind: "none" };
     if (r.kind === "data" && STUDIO_SCENE_CONDITIONS.indexOf(r.condition) !== -1) rule = { kind: "data", condition: r.condition };
+    // (v24307: said, not dropped, or the look would never come on and nobody would know)
+    else if (r.kind === "data") studioRefuse("The look \"" + (studioText(sc.label, 60, "State " + (i + 1) + " name") || sid) + "\" waits for something the Studio does not have");
     else if (r.kind === "time") {
       const t = /^([01]?\d|2[0-3]):[0-5]\d$/;
       rule = { kind: "time", from: t.test(r.from || "") ? r.from : "22:00", to: t.test(r.to || "") ? r.to : "05:00" };

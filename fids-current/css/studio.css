@@ -125,7 +125,10 @@ button,input,select,textarea{font:inherit}
 .easy-lead{margin:0;font-size:16px;line-height:1.4}
 .easy-panel .easy-row{gap:6px}
 .easy-panel .easy-field .easy-button{padding:7px 9px}
-.easy-add{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.easy-add{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.easy-add .easy-button{padding:7px 4px;white-space:normal}
+.easy-add-group{margin-bottom:14px}
+.easy-add-group h4{margin:0 0 6px;color:var(--muted);font-size:14px;font-weight:650}
 .easy-field{display:block;margin:0 0 14px}
 .easy-field label,.easy-field>span{display:block;margin-bottom:5px;font-size:14px;font-weight:650}
 .easy-field input,.easy-field select,.easy-field textarea{display:block;width:100%;min-height:40px;padding:8px 10px;border:1px solid var(--line-strong);border-radius:8px;background:var(--field-bg);color:var(--text);font-size:16px}

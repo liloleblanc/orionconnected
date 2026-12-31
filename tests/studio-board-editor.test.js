@@ -495,8 +495,8 @@ test('the editor of the real boards, in a browser', { timeout: 600000 * PACE }, 
       await s.home();
     }
     // the kinds the Studio draws itself follow the same rule
-    for (const button of ['[data-make="checkin"]', '#easyBlank']) {
-      await s.js(`document.querySelector('${button}').click()`);
+    for (const button of [['[data-make="checkin"]'], ['#easyBlank', '[data-purpose="fids"]'], ['#easyBlank', '[data-purpose="gids"]'], ['#easyBlank', '[data-purpose="bids"]'], ['#easyBlank', '[data-purpose="checkin"]']]) {
+      for (const press of button) await s.js(`document.querySelector('${press}').click()`);
       await s.till('the editor', async () => !(await s.state()).start);
       await s.home();
     }
@@ -1147,8 +1147,8 @@ return {scrolls:b.scrollHeight>b.clientHeight+40,count:all.length,under:all.filt
   await t.test('every link to a design made on a board opens that board, a gate at its gate; the player is for the other kinds', async () => {
     // the address of every link of the Studio comes from one place
     const easy = read('fids-current', 'js', 'studio.js'), play = new Function('airportContext', 'Boards', /function playAddress[\s\S]*?\n  }/.exec(easy)[0] + '\nreturn playAddress;')({ iata: 'YQM' }, Board);
-    assert.deepEqual([play('look-1', 'gids', 'board', 'A4'), play('look-1', 'gids', 'board', ''), play('look-1', 'fids', 'board', '4'), play('look-1', 'bids', 'board'), play('look-1', 'checkin', undefined), play('look-1', 'gids', undefined, '4')],
-      ['../gids?ap=YQM&design=look-1&gate=A4', '../gids?ap=YQM&design=look-1', '../fids?ap=YQM&design=look-1', '../bids?ap=YQM&design=look-1', 'player.html?ap=YQM&design=look-1', 'player.html?ap=YQM&design=look-1']);
+    assert.deepEqual([play('look-1', 'gids', 'board', 'A4'), play('look-1', 'gids', 'board', ''), play('look-1', 'fids', 'board', '4'), play('look-1', 'bids', 'board'), play('look-1', 'checkin', undefined), play('look-1', 'gids', undefined, '4'), play('look-1', 'gids', undefined, ''), play('look-1', 'bids', undefined, '', '2')],
+      ['../gids?ap=YQM&design=look-1&gate=A4', '../gids?ap=YQM&design=look-1', '../fids?ap=YQM&design=look-1', '../bids?ap=YQM&design=look-1', 'player.html?ap=YQM&design=look-1', 'player.html?ap=YQM&design=look-1&gate=4', 'player.html?ap=YQM&design=look-1', 'player.html?ap=YQM&design=look-1&belt=2']);
     assert.deepEqual([...easy.matchAll(/(?:player\.html|\.\.\/(?:fids|gids|bids)\b)/g)].length, 1, 'no other place writes one');
     await s.fresh();
     // on this computer, opened from a gate board: the new tab shows that gate

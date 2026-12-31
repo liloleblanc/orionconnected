@@ -387,7 +387,7 @@ test('the pass runs on Moncton arrivals only, after the departures are read, as 
   assert.match(adapter, /if \(mode === 'arr' && String\(context\.iata \|\| ''\)\.toUpperCase\(\) === 'YQM'\) yqmBeltPass\(shown, rows, ctx, page, values, lastDepartures, context\.timezone\);/);
   assert.equal((SD.match(/yqmBeltPass\(/g) || []).length, 2, 'defined once, called once');
   assert.match(PLAYER, /dataAdapter = StudioData\.operationalReadOnlyAdapter\(routerFetch, airport\);/);
-  assert.match(PLAYER, /try \{ flightRows = await dataAdapter\.flights\('departures'\); \} catch \(error\) \{ failed \+= 1; \}\n {4}try \{ arrivalRows = await dataAdapter\.flights\('arrivals'\); \} catch \(error\) \{ failed \+= 1; \}/);
+  assert.match(PLAYER, /try \{ flightRows = await dataAdapter\.flights\('departures'\); noteList\('departures'\); \} catch \(error\) \{ failed \+= 1; \}\n {4}try \{ arrivalRows = await dataAdapter\.flights\('arrivals'\); noteList\('arrivals'\); \} catch \(error\) \{ failed \+= 1; \}/);
   // the copies never write to the flights of the answer
   const row = sdFn('function yqmBeltRow(flight, code) {');
   assert.doesNotMatch(row, /\bf\.[A-Za-z_]+\s*=[^=]/);

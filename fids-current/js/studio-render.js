@@ -9,10 +9,12 @@
   // The colours and the light of an airport's logo, as the flight list has
   // them (js/airport-colours.js), loaded before this file too.
   const colours = root && root.OrionAirportColours || (typeof require === 'function' ? require('./airport-colours.js') : null);
-  const api = factory(schema, strings, root, colours);
+  // the rules of the gate boards for one flight (js/studio-flight.js), too
+  const flight = root && root.OrionStudioFlight || (typeof require === 'function' ? require('./studio-flight.js') : null);
+  const api = factory(schema, strings, root, colours, flight);
   if (typeof module === 'object' && module.exports) module.exports = api;
   if (root) root.OrionStudioRender = api;
-})(typeof globalThis !== 'undefined' ? globalThis : this, function (Schema, Strings, page, Colours) {
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (Schema, Strings, page, Colours, Flight) {
   'use strict';
 
   // ── PASSENGER WORDS ─────────────────────────────────────────────────────
@@ -237,7 +239,7 @@
   // which parts take the Surface setting: the tables and the gate panel have
   // it as their ground, words and a clock get one behind them. The others are
   // drawn with their own; the setting is not offered for them (studio.js)
-  const SURFACED = ['flight-table', 'claim-table', 'gate-flight', 'text', 'clock'];
+  const SURFACED = ['flight-table', 'claim-table', 'gate-flight', 'text', 'clock', 'flight-piece'];
   function takesSurface(type) { return SURFACED.indexOf(type) !== -1; }
   function surfaceClass(module) {
     const surface = module.props && module.props.surface;
@@ -411,6 +413,7 @@
   function turnOf(module, context) {
     if (!module || module.enabled === false) return '';
     const props = module.props || {};
+    if (module.type === 'flight-piece') return pieceTurn(props, context);
     if (module.type === 'advertisement') {
       const count = adPictures(props).length;
       return count > 1 ? String(turnAt(count, adSeconds(props), context)) : '';
@@ -2105,6 +2108,154 @@
     return '<div class="fx-text" data-fit style="' + style + '">' + (both.length > 1 ? '<div>' + ckStack(both) + '</div>' : props.text ? typed(module, 'text', context) : resolveTokens(text, context)) + '</div>';
   }
 
+  // ── THE FLIGHT OF A SCREEN, AND ITS PIECES (v24307) ─────────────────────
+  // A flight-piece prints ONE fact of ONE flight, big: which fact is its
+  // props.shows (studio-schema.js FLIGHT_FACTS). Every piece of a screen, its
+  // ready parts and its rules speak of the same flight: the first row there
+  // is, the next departure of the gate on a gate screen, the arrival of the
+  // belt on a belt screen (Schema.flightSide, as firstRow above).
+  // What a row of five words does not say rides on it out of sight
+  // (row.facts, studio-data.js withFacts). A fact that is not known draws
+  // nothing on a TV; the editor writes the name of the piece in its place.
+  function flightOf(context, side) {
+    const rows = context && context.rows && context.rows[side] || [];
+    return rows[0] || null;
+  }
+  // the clock the flight is read at: the one of the flights where the page
+  // has it (the brain's on a TV, ten past ten for the examples), else its own
+  function flightClock(context) {
+    return Number.isFinite(context.flightNowMs) ? context.flightNowMs : Number.isFinite(context.nowMs) ? context.nowMs : Date.now();
+  }
+  // THE MOMENT OF THE FLIGHT, by the rules of the gate boards (studio-flight.js
+  // momentOf), and when its boarding begins. A row with no facts on it (an
+  // older caller) has the moment its status says, and no boarding time.
+  const MOMENT_OF_STATUS = Object.freeze({ stBoarding: 'boarding', stFinalCall: 'final', stGateClosed: 'closed', stDelayed: 'delayed', stCancelled: 'cancelled', stDiverted: '', stDeparted: '', stArrived: '', stLanded: '' });
+  function momentOfRow(row, context) {
+    const none = { name: 'none', sign: '', boardTs: 0, minutes: 0, late: false };
+    if (!row) return none;
+    const facts = row.facts;
+    if (Flight && facts && facts.board) return Flight.momentOf(facts.board, {
+      now: flightClock(context), iata: context.airport && context.airport.iata || '', arrivals: facts.arrivals || [], gate: context.family === 'gids', live: context.live === true
+    });
+    const said = ownValue(MOMENT_OF_STATUS, ownValue(STATUS_KEYS, row[4]));
+    return Object.assign(none, { name: said === undefined ? 'waiting' : said });
+  }
+  // The moment a gate screen is in: 'none' with no flight, '' when it says
+  // nothing (a flight that has left), else a name of studio-flight.js MOMENTS.
+  function gateMoment(context) { return momentOfRow(flightOf(context, 'departures'), context).name; }
+
+  // the minutes of the countdown, 0 where there is nothing to count: from 99
+  // minutes before boarding to its first minute, and none while the aeroplane
+  // for it comes in too late (momentOf late): the gate boards stop counting too
+  const COUNT_MOST = 99;
+  function minutesToBoard(moment, context) {
+    if (!moment.boardTs || moment.late || ['waiting', 'countdown', 'delayed'].indexOf(moment.name) === -1) return 0;
+    const left = Math.ceil((moment.boardTs - flightClock(context)) / 60000);
+    return left > 0 && left <= COUNT_MOST ? left : 0;
+  }
+  function pieceZone(context) {
+    const airport = context.airport || {};
+    return Flight && Flight.zoneOf(airport.iata) || airport.timezone || '';
+  }
+  function pieceTime(ms, zone, context) { return ms && zone && Strings ? Strings.time(ms, langOf(context), zone) : ''; }
+
+  // What a piece prints: { value, sub, old, unit, tint, label }, each a word
+  // or a number, not yet markup; null for nothing.
+  function pieceFact(shows, side, context) {
+    const row = flightOf(context, side), facts = row && row.facts || {}, board = facts.board || {}, arrivals = side === 'arrivals';
+    const place = row && row[2] && row[2] !== '—' ? String(row[2]) : '';
+    // a gate and a belt say their own number with no flight there too
+    if (shows === 'gate') return arrivals ? null : { value: context.gate || place, label: TU('gateWord', context) };
+    if (shows === 'belt') return arrivals ? { value: context.belt || place, label: TU('colBelt', context) } : null;
+    if (!row || Schema.flightFacts(side).indexOf(shows) === -1) return null;
+    const written = String(row[1] == null ? '' : row[1]).replace(/\s*\([A-Z0-9]{3,4}\)$/, '').trim();
+    const city = facts.city || (written !== '—' && !/^[A-Z0-9]{3,4}$/.test(written) ? written : '');
+    const airline = airlineFromFlight(row[0]);
+    const moment = ['status', 'boarding', 'countdown'].indexOf(shows) !== -1 ? momentOfRow(row, context) : null;
+    switch (shows) {
+      case 'logo': return { art: airlineArt(airline.code) };
+      case 'airline': return { value: airline.name, label: TU('colAirline', context) };
+      case 'flight': return { value: row[0] && row[0] !== '—' ? row[0] : '', label: TU('colFlight', context) };
+      case 'city': {
+        // the airport of a city that has several, as the lists write it
+        const sub = page && ownValue(page.FIDS_SHARED_SUBLINE, facts.code);
+        return { value: city, sub: city && typeof sub === 'string' && city.toLowerCase().indexOf(sub.toLowerCase()) === -1 ? sub : '', label: TU(arrivals ? 'colFrom' : 'colTo', context) };
+      }
+      // Boarding and Final call by the clock where the gate boards say them
+      // by the clock, else the word of the row. After a final call by the
+      // clock comes the word of the airport or nothing, never "Expected" again.
+      case 'status': {
+        if (moment.sign === 'over') return null;
+        const key = moment.sign === 'final' ? 'stFinalCall' : moment.sign === 'boarding' ? 'stBoarding' : '';
+        return { value: key ? T(key, context) : row[4] && row[4] !== '—' ? statusText(row[4], context) : '', tint: key ? 'status-good' : statusClass(row[4]), label: TU('colStatus', context) };
+      }
+      case 'time': return { value: displayTime(board.upd || board.time || row[3], context).replace('—', ''), old: board.upd && board.time ? displayTime(board.time, context) : '', label: TU(arrivals ? 'appArrTime' : 'appDepTime', context) };
+      case 'boarding': return { value: pieceTime(moment.boardTs, pieceZone(context), context), label: TU('pieceBoarding', context) };
+      case 'countdown': {
+        const minutes = minutesToBoard(moment, context);
+        return { value: minutes ? String(minutes) : '', unit: T('pieceMin', context), label: T('pieceBoardsIn', context) };
+      }
+      case 'weather': {
+        // the reading of the place this flight goes to, and of no other
+        if (context.destinationWeatherOf !== undefined && context.destinationWeatherOf !== facts.code) return null;
+        const weather = (context.destinationWeather !== undefined ? context.destinationWeather : context.weather) || {};
+        return { value: weather.temperature != null ? weather.temperature + '°' + (weather.unit || 'C') : '', weather: weather, sub: wxWord(weather, context), label: TU('weather', context) + (city ? ' · ' + city.toLocaleUpperCase() : '') };
+      }
+      // the city stands over its time: a time alone does not say whose it is
+      case 'localtime': return { value: city ? pieceTime(flightClock(context), Flight && Flight.zoneOf(facts.code), context) : '', label: city.toLocaleUpperCase() };
+      default: return null;
+    }
+  }
+  // the pieces whose label is on until staff take it off
+  const LABELLED = Object.freeze(['gate', 'belt', 'time', 'boarding', 'countdown', 'weather', 'localtime']);
+  function pieceLabelled(props) { return typeof props.showLabel === 'boolean' ? props.showLabel : LABELLED.indexOf(props.shows) !== -1; }
+
+  // On a pale screen a piece is in dark letters until staff give it a colour,
+  // and the three colours of a status are darker (css is-on-pale), or neither
+  // could be read. A picture behind it, or a ground of its own, is dark enough
+  // for white ones.
+  function paleScreen(canvas) {
+    const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})/i.exec(canvas && !safePicture(canvas.backgroundImage) && canvas.background || '');
+    return !!m && parseInt(m[1], 16) * 0.299 + parseInt(m[2], 16) * 0.587 + parseInt(m[3], 16) * 0.114 > 150;
+  }
+  function pieceInk(canvas, props) {
+    const own = props && (props.surface === 'glass' || props.surface === 'solid');
+    return !own && paleScreen(canvas) ? '#0b2545' : '#ffffff';
+  }
+
+  function flightPieceContent(module, context) {
+    const props = module.props, side = Schema.flightSide(context.family, props);
+    const fact = context.family === 'checkin' ? null : pieceFact(props.shows, side, context);
+    if (!fact || !(fact.art || fact.value)) {
+      // where it stands, in the editor alone (its names for the pieces)
+      const name = context.editing && context.pieceNames && ownValue(context.pieceNames, props.shows);
+      return name ? '<div class="fx-piece-none" data-fit data-fit-floor="0.2"><span>' + escapeHTML(name) + '</span></div>' : '';
+    }
+    const align = props.align === 'center' || props.align === 'right' || props.align === 'left' ? props.align : context.direction === 'rtl' ? 'right' : 'left';
+    // (a square with the corners it has in the rows of the lists: a tile, and
+    // not a picture stuck on, where its colour is not that of the screen)
+    if (fact.art) return '<div class="fx-piece-logo" dir="ltr" style="justify-content:' + ({ left: 'flex-start', center: 'center', right: 'flex-end' })[align] + '"><img src="' + escapeHTML(fact.art) + '" alt="' + escapeHTML(airlineFromFlight(flightOf(context, side)[0]).name) + '" onerror="this.style.visibility=\'hidden\'"></div>';
+    const whole = function (word) { return escapeHTML(word).replace(/\S*-\S*/g, function (part) { return '<span class="fx-whole">' + part + '</span>'; }); };
+    const ink = pieceInk(context.screenGround, props);
+    const title = fact.label && pieceLabelled(props) ? escapeHTML(fact.label) : '';
+    const words = props.shows === 'city' || props.shows === 'airline' || props.shows === 'status';
+    const style = 'font-family:' + escapeHTML(ckFont(context)) + ';font-size:' + safeNumber(props.size, 1, 12, 4) + 'cqw;font-weight:' + safeNumber(props.weight, 300, 900, 700) + ';color:' + safeColor(props.color, ink) + ';text-align:' + align + ';';
+    return '<div class="fx-piece' + (words ? '' : ' is-whole') + (ink === '#ffffff' ? '' : ' is-on-pale') + '" dir="' + (context.direction === 'rtl' ? 'rtl' : 'ltr') + '" data-fact="' + escapeHTML(props.shows) + '" data-fit data-fit-floor="0.2" style="' + style + '">' +
+      (title ? '<small class="fx-piece-label">' + title + '</small>' : '') +
+      '<span class="fx-piece-value' + (fact.tint ? ' ' + fact.tint : '') + '">' + (fact.weather ? wxIconHTML(fact.weather) : '') + (fact.old ? '<s>' + escapeHTML(fact.old) + '</s> ' : '') +
+      (words ? whole(fact.value) : '<bdi>' + escapeHTML(fact.value) + '</bdi>') + (fact.unit ? ' <small>' + escapeHTML(fact.unit) + '</small>' : '') + '</span>' +
+      (fact.sub ? '<small class="fx-piece-sub">' + escapeHTML(fact.sub) + '</small>' : '') + '</div>';
+  }
+  // What a piece shows by the clock alone ('' for one that does not turn): a
+  // status and a countdown change on the minute, with no new list of flights.
+  function pieceTurn(props, context) {
+    if (['status', 'boarding', 'countdown'].indexOf(props.shows) !== -1) {
+      const moment = momentOfRow(flightOf(context, Schema.flightSide(context.family, props)), context);
+      return moment.name + moment.sign + (moment.boardTs || '') + (props.shows === 'countdown' ? ':' + minutesToBoard(moment, context) : '');
+    }
+    return props.shows === 'localtime' ? String(Math.floor(flightClock(context) / 60000)) : '';
+  }
+
   function boxBlockContent(module) {
     const props = module.props;
     const style = 'background:' + safeColor(props.fill, '#f9c20b') + ';' +
@@ -2219,6 +2370,7 @@
       case 'box': return boxBlockContent(module);
       case 'image': return imageBlockContent(module, context);
       case 'clock': return clockBlockContent(module, context);
+      case 'flight-piece': return flightPieceContent(module, context);
       case 'airport-header': return headerContent(module, context);
       case 'flight-table': case 'claim-table': return tableContent(module, context);
       case 'advertisement': return advertisementContent(module, context);
@@ -2281,11 +2433,36 @@
       case 'any-cancelled': return departures.some(function (row) { return row[4] === 'Cancelled'; });
       case 'no-flights': return departures.length === 0;
       case 'arrivals-active': return arrivals.length > 0;
-      default: return false;
+      default: return flightRuleMatches(rule.condition, context);
     }
   }
+  // v24307 - the rules of ONE flight: the one of a gate screen, or of a belt
+  // screen. Only one moment is true at a time (js/studio-flight.js MOMENTS says
+  // which stands before which), so of these rules one matches. "No flight" is
+  // said of a list that has come in, never of one that is waited for or could
+  // not be read (listsRead: whether each of the two was read well lately; the
+  // other one coming in proves nothing).
+  function flightRuleMatches(condition, context) {
+    const known = !context.rowsPending && (context.listsRead ? context.listsRead[Schema.flightSide(context.family)] === true : !context.feedDown);
+    if (context.family === 'gids' && /^gate-/.test(condition)) {
+      const moment = gateMoment(context);
+      return 'gate-' + moment === condition && (moment !== 'none' || known);
+    }
+    if (context.family === 'bids') {
+      const row = flightOf(context, 'arrivals');
+      if (condition === 'belt-bags') return !!row && ['stLanded', 'stArrived'].indexOf(ownValue(STATUS_KEYS, row[4])) !== -1;
+      if (condition === 'belt-none') return !row && known;
+    }
+    return false;
+  }
 
-  function evaluateStateRules(documentModel, context) {
+  // WHICH LOOK WINS WHEN TWO RULES ARE TRUE (a time of the day and a moment of
+  // the flight, or two looks for the same moment): the one with the highest
+  // priority, which is the lowest one in the list of the editor; of two with
+  // the same number, the first of the design. The page gives the kind of
+  // screen with its rows; the design says it where the page did not.
+  function evaluateStateRules(documentModel, given) {
+    const context = Object.assign({ family: documentModel.family, airport: documentModel.airport }, given);
     const matches = (documentModel.scenes || []).filter(function (scene) {
       return scene.id !== 'default' && sceneRuleMatches(scene.rule, context);
     });
@@ -2309,9 +2486,13 @@
     const selected = context.editing && context.selectedId === module.id;
     const entrance = entranceOf(module, context);
     const style = placeOf(module) + 'z-index:' + (10 + (module.order || 0)) + ';' + entrance.style;
-    const ground = module.type === 'text' || module.type === 'clock' ? surfaceClass(module) : '';
-    return '<div class="canvas-module' + (selected ? ' is-selected' : '') + ground + entrance.name + '" data-module-id="' + escapeHTML(module.id) + '" data-module-type="' + escapeHTML(module.type) + '" style="' + style + '">' +
-      moduleContent(module, context) + '</div>';
+    const content = moduleContent(module, context);
+    // (a piece of the flight with nothing to say has no ground either)
+    const ground = module.type === 'text' || module.type === 'clock' || module.type === 'flight-piece' && content && content.indexOf('fx-piece-none') === -1 ? surfaceClass(module) : '';
+    // the letters of the airport, on the parts that bring none of their own
+    const letters = context.ownOnly && LISTS_AND_ADS.indexOf(module.type) !== -1 ? 'font-family:' + escapeHTML(ckFont(context)) + ';' : '';
+    return '<div class="canvas-module' + (selected ? ' is-selected' : '') + ground + entrance.name + '" data-module-id="' + escapeHTML(module.id) + '" data-module-type="' + escapeHTML(module.type) + '" style="' + style + letters + '">' +
+      content + '</div>';
   }
 
   // v24278 — THE FRAME OF WHAT IS PICKED: its line and its handles, above the
@@ -2379,7 +2560,8 @@
       (picture ? 'background-image:url(&quot;' + escapeHTML(picture) + '&quot;);background-position:center;' + BACKDROP_FITS[fit] + ';' : '') + '"></div>';
   }
 
-  const OWN_PARTS = ['text', 'image', 'clock', 'box'];
+  const OWN_PARTS = ['text', 'image', 'clock', 'box', 'flight-piece'];
+  const LISTS_AND_ADS = ['flight-table', 'claim-table', 'advertisement'];
   function canvasHTML(documentModel, context) {
     const modules = effectiveModules(documentModel, context.scene).sort(function (a, b) { return (a.order || 0) - (b.order || 0); });
     let visible = modules.filter(function (module) { return module.enabled !== false; });
@@ -2389,13 +2571,15 @@
       visible = ckPlaces(modules, context);
       ground = ckGround(Object.assign({}, context, { canvas: documentModel.canvas }));
     }
-    // a screen made from empty is in the letters of the boards; beside the
-    // drawn parts of an older design, words keep the letters of those
-    else if (visible.length && visible.every(function (module) { return OWN_PARTS.indexOf(module.type) !== -1; })) context = Object.assign({}, context, { ownOnly: true });
+    // a screen made from empty is in the letters of the boards (v24307: with
+    // a list on it too, Schema.madeFromEmpty); beside the drawn parts of an
+    // older design, words keep the letters of those
+    else if (visible.length && (Schema.madeFromEmpty(documentModel) || visible.every(function (module) { return OWN_PARTS.indexOf(module.type) !== -1; }))) context = Object.assign({}, context, { ownOnly: true });
+    context = Object.assign({}, context, { screenGround: documentModel.canvas });   // (pieceInk)
     const picked = context.editing && visible.find(function (module) { return module.id === context.selectedId; });
     let html = backdropHTML(documentModel.canvas) + ground + visible.map(function (module) { return moduleHTML(module, context); }).join('') + (picked ? frameHTML(picked) : '');
     if (!visible.length && context.editing) {
-      html += '<div class="cm-blank"><b>An empty screen</b><span>Add words, a picture, a clock or a colour box.</span></div>';
+      html += '<div class="cm-blank"><b>An empty screen</b><span>Pick something under “Add” to put it here.</span></div>';
     }
     if (context.scene === 'emergency') html += emergencyOverlayHTML(context);
     return html;
@@ -2458,8 +2642,11 @@
       if (el.style.fontSize !== from) el.style.fontSize = from;
       let size = parseFloat(view.getComputedStyle(el).fontSize);
       if (!(size > 0)) return;
-      const floor = size * FIT_FLOOR;
-      for (let step = 0; step < 12 && size > floor && fitOverflows(el, size); step += 1) {
+      // v24307 - a piece that is one big word goes down further before it is
+      // cut (data-fit-floor), in as many steps as that takes
+      const least = Number(el.getAttribute('data-fit-floor')) || FIT_FLOOR;
+      const floor = size * least, steps = least < FIT_FLOOR ? 24 : 12;
+      for (let step = 0; step < steps && size > floor && fitOverflows(el, size); step += 1) {
         size = Math.max(floor, size * FIT_STEP);
         el.style.fontSize = (size / width * 100).toFixed(4) + 'cqw';
         shrunk += 1;
@@ -2495,6 +2682,12 @@
     safePicture,
     adPictures,
     turnOf,
+    momentOfRow,
+    gateMoment,
+    pieceFact,
+    pieceLabelled,
+    pieceInk,
+    COUNT_MOST,
     backdropHTML,
     moduleContent,
     moduleHTML,
