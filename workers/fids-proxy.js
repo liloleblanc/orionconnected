@@ -448,6 +448,8 @@ __name(passwordProblem, "passwordProblem");
 //                             airport on the website)
 //                             (a User and a Manager of another airport
 //                             open and look: GET /api/studio/designs/...)
+//   what it starts others     PUT, PATCH, DELETE
+//   from (v24308)             /api/studio/{sections|templates}/{code}/{id}
 //
 // Everything else that writes stays with an Admin: people, deleting an
 // airport's settings, a font for many airports, the dry dock, the media
@@ -2127,7 +2129,13 @@ __name(handlePutMediaConfig, "handlePutMediaConfig");
 async function handleGetMediaLibrary(env, origin) {
   const data = await env.FIDS_USERS.get("media-library");
   if (!data) return jsonResponse({ items: [], updatedAt: null }, 200, origin);
-  try { return jsonResponse(withoutNames(JSON.parse(data)), 200, origin); }
+  try {
+    const lib = withoutNames(JSON.parse(data));
+    // v24308 — the pictures a Manager brought are for one airport (item.airport):
+    // its people get them with its designs (handleStudioKit), nobody else here
+    if (lib && Array.isArray(lib.items)) lib.items = lib.items.filter((i) => !(i && i.airport));
+    return jsonResponse(lib, 200, origin);
+  }
   catch (e) { return jsonResponse({ error: "Corrupt library" }, 500, origin); }
 }
 __name(handleGetMediaLibrary, "handleGetMediaLibrary");
@@ -2324,25 +2332,42 @@ async function handlePatchLibraryItem(request, env, payload, origin, itemId) {
 }
 __name(handlePatchLibraryItem, "handlePatchLibraryItem");
 
-// Admin-only — upload a binary file (video or image) to R2 and add to
+// Upload a binary file (video or image) to R2 and add it to the
 // library. Body is the raw file bytes; query params hold metadata:
 //   ?label=... — display label
 //   ?category=ads|airport-logo|airline-logo|background — what it is for
+//   ?airport=YQM — from a Manager: the airport the picture is for
 // v24251 — the file says what it is (takeUpload), never the type the upload
 // claims: a picture or a video of the kinds its category takes (UPLOAD_USES),
 // a picture 25 MB at most, a video 100 MB, as before. Anything else is
 // refused with the reason, and nothing is kept.
+// v24308 — WHO. An Admin brings anything, for every airport, as before. A
+// Manager brings pictures for an airport they may change, and names it: the
+// picture is kept for that airport alone (item.airport), a background or a
+// logo and never an ad or a film, 10 MB at most, AIRPORT_PICTURES_MAX of them.
+// The checks of the file are the same (takeUpload).
+const AIRPORT_PICTURES_MAX = 200;
+const AIRPORT_PICTURE_MB = 10;
+const airportPicturesFull = /* @__PURE__ */ __name((lib, ap) => (lib && Array.isArray(lib.items) ? lib.items : []).filter((i) => i && i.airport === ap).length >= AIRPORT_PICTURES_MAX, "airportPicturesFull");
+const airportFullSaid = /* @__PURE__ */ __name((ap) => ap + " has " + AIRPORT_PICTURES_MAX + " pictures of its own, the most it can have. Take out one that no screen uses, then add this one", "airportFullSaid");
 async function handleUploadLibraryItem(request, env, payload, origin, url) {
-  if (!isAdmin(payload)) return jsonResponse({ error: "Admin access required" }, 403, origin);
+  const admin = isAdmin(payload);
+  const own = admin ? "" : String(url.searchParams.get("airport") || "").trim().toUpperCase();
+  if (!admin && !own) return jsonResponse({ error: "Admin access required" }, 403, origin);
+  if (!admin && !canChangeAirport(payload, own)) return airportRefused(origin);
   const id = crypto.randomUUID();
   const label = url.searchParams.get("label") || "";
   // v218.99.14 — categories let the same library serve different
   // surfaces (ads/slides, airport-logo, airline-logo, background).
   const ALLOWED_CATEGORIES = ["ads", "airport-logo", "airline-logo", "background"];
   const rawCategory = url.searchParams.get("category") || "ads";
-  const category = ALLOWED_CATEGORIES.includes(rawCategory) ? rawCategory : "ads";
+  const category = own ? (rawCategory === "airport-logo" ? rawCategory : "background") : ALLOWED_CATEGORIES.includes(rawCategory) ? rawCategory : "ads";
   try {
-    const got = await takeUpload(request, uploadUseOf(category), { image: 25 * UPLOAD_MB, video: 100 * UPLOAD_MB });
+    if (own) {
+      const now = await env.FIDS_USERS.get("media-library");
+      if (now && airportPicturesFull(JSON.parse(now), own)) return jsonResponse({ error: airportFullSaid(own) }, 409, origin);
+    }
+    const got = await takeUpload(request, uploadUseOf(category), own ? { image: AIRPORT_PICTURE_MB * UPLOAD_MB } : { image: 25 * UPLOAD_MB, video: 100 * UPLOAD_MB });
     if (got.error) return jsonResponse({ error: got.error }, got.status, origin);
     const kind = UPLOAD_KINDS[got.kind];
     const r2Key = `media-library/${id}.${kind.ext}`;
@@ -2357,16 +2382,19 @@ async function handleUploadLibraryItem(request, env, payload, origin, url) {
       url: publicUrl,
       mimeType: kind.mime,
       sizeBytes: got.bytes.byteLength,
-      label,
+      label: own ? label.slice(0, 80) : label,
       uploadedAt: Date.now(),
       uploadedBy: payload.sub || "admin"
     };
+    if (own) item.airport = own;
     const existing = await env.FIDS_USERS.get("media-library");
     const lib = existing ? JSON.parse(existing) : { items: [] };
     if (!Array.isArray(lib.items)) lib.items = [];
     lib.items.push(item);
     lib.updatedAt = Date.now();
     await env.FIDS_USERS.put("media-library", JSON.stringify(lib));
+    // the pictures of the other airports are not a Manager's to read
+    if (own) return jsonResponse({ success: true, item: withoutNames(item) }, 200, origin);
     return jsonResponse({ success: true, item, library: lib }, 200, origin);
   } catch (e) {
     return jsonResponse({ error: "Upload failed", details: e.message }, 500, origin);
@@ -2455,22 +2483,55 @@ async function logoUsesOf(env, item) {
 }
 __name(logoUsesOf, "logoUsesOf");
 
-// Admin-only — delete an item from the library. Removes the R2 object
+// v24308 — the airports whose Studio designs (the working copy, the one on the
+// TVs and the versions kept to go back to), whose company logo, or whose kept
+// sections and templates have this picture, in order. Read as text: its address
+// stands in the record or it does not. `failed`: a record the store did not
+// give. A picture an Admin brought (no item.airport) goes from the designs as
+// before v24308; what is new since then holds it as it holds any other: a
+// company logo, a kept section, a template.
+async function studioUsesOf(env, item) {
+  const screens = [], logos = [], kept = [];
+  let failed = false;
+  for (const kind of item.airport ? ["kit", "doc", "live", "hist", "sections", "tpl"] : ["kit", "sections", "tpl"]) {
+    const airports = kind === "kit" ? logos : kind === "sections" || kind === "tpl" ? kept : screens;
+    for (const r of await recordsUnder(env, "studio:" + kind + ":")) {
+      const ap = String(r.code).split(":")[0];
+      if (r.failed) failed = true;
+      else if (textNamesItem(r.raw, item) && airports.indexOf(ap) === -1) airports.push(ap);
+    }
+  }
+  return { screens: screens.sort(), logos: logos.sort(), kept: kept.sort(), failed };
+}
+__name(studioUsesOf, "studioUsesOf");
+
+// Delete an item from the library. Removes the R2 object
 // (if any) and removes the item from any assignments referencing it.
+// An Admin takes out any of them. v24308 — a Manager takes out a picture kept
+// for an airport they may change (item.airport), and one of those goes only
+// when no design of the Studio has it, whoever asks.
 // v24247 — never the logo of an airport, or an airline logo of the old staff
 // menu: the boards would ask for a file that is gone. That is refused (409)
 // with the airports and airlines, which get another logo, or none, first.
 // A record that could not be read refuses it too (503): try again.
 async function handleDeleteLibraryItem(env, payload, origin, itemId) {
-  if (!isAdmin(payload)) return jsonResponse({ error: "Admin access required" }, 403, origin);
+  const admin = isAdmin(payload);
+  if (!admin && !(payload && payload.role === "operator")) return jsonResponse({ error: "Admin access required" }, 403, origin);
   const existing = await env.FIDS_USERS.get("media-library");
-  if (!existing) return jsonResponse({ error: "Library is empty" }, 404, origin);
+  if (!existing) return jsonResponse({ error: admin ? "Library is empty" : "Admin access required" }, admin ? 404 : 403, origin);
   let lib;
   try { lib = JSON.parse(existing); } catch (e) { return jsonResponse({ error: "Corrupt library" }, 500, origin); }
   if (!Array.isArray(lib.items)) lib.items = [];
   const idx = lib.items.findIndex(x => x.id === itemId);
+  // a Manager is told the same of a picture that is not theirs and of none
+  if (!admin && !(idx >= 0 && lib.items[idx].airport && canChangeAirport(payload, lib.items[idx].airport))) return jsonResponse({ error: "Admin access required" }, 403, origin);
   if (idx < 0) return jsonResponse({ error: "Item not found" }, 404, origin);
   const item = lib.items[idx];
+  const inUse = await studioUsesOf(env, item);
+  if (inUse.failed) return jsonResponse({ error: "Not deleted: a design could not be read just now, so it is not known whether a screen has this picture. Try again in a minute" }, 503, origin);
+  if (inUse.logos.length) return jsonResponse({ error: "It is the company logo on the screens of " + inUse.logos.join(", ") + ". Choose another one in the Studio first" }, 409, origin);
+  if (inUse.screens.length) return jsonResponse({ error: "A screen of " + inUse.screens.join(", ") + " has this picture, or can go back to it. Take it off there first" }, 409, origin);
+  if (inUse.kept.length) return jsonResponse({ error: "A template or a kept section of " + inUse.kept.join(", ") + " has this picture. Delete that one first" }, 409, origin);
   const uses = await logoUsesOf(env, item);
   if (uses.failed) {
     return jsonResponse({ error: "Not deleted: a record could not be read just now, so it is not known whether this picture is a logo in use. Try again in a minute" }, 503, origin);
@@ -2545,7 +2606,8 @@ async function handleDeleteLibraryItem(env, payload, origin, itemId) {
       }
     }
   } catch (e) {}
-  return jsonResponse({ success: true, library: lib }, 200, origin);
+  // (the pictures of the other airports are not a Manager's to read)
+  return jsonResponse(admin ? { success: true, library: lib } : { success: true }, 200, origin);
 }
 __name(handleDeleteLibraryItem, "handleDeleteLibraryItem");
 
@@ -2840,7 +2902,8 @@ async function screenBgPicsMissing(env, pics) {
     const raw = await env.FIDS_USERS.get("media-library");
     lib = raw ? JSON.parse(raw) : { items: [] };
   } catch (e) { return null; }
-  const items = lib && Array.isArray(lib.items) ? lib.items : [];
+  // (v24308: a picture of one airport is not in the list the boards read)
+  const items = (lib && Array.isArray(lib.items) ? lib.items : []).filter((i) => i && !i.airport);
   return pics.filter((id) => !items.some((i) => i && i.id === id && i.type === "image"
     && typeof i.url === "string" && /^https:\/\//.test(i.url)));
 }
@@ -3119,6 +3182,15 @@ __name(handleDeleteScreen, "handleDeleteScreen");
 //   studio:doc:{AP}:{id}   the design as last saved (the working copy)
 //   studio:live:{AP}:{id}  { version, publishedAt, document }: what TVs play
 //   studio:hist:{AP}:{id}  { versions: [ the last 5 published ] }
+//   studio:kit:{AP}        { v, logo }: the logo of the company that runs the
+//                          screens, the same on every screen (v24308)
+//   studio:sections:{AP}   { v, items: { id: { id, name, family, canvas,
+//                          modules } } }: things kept together, to put on
+//                          other screens (v24308)
+//   studio:tpls:{AP}       { v, items: { id: { id, name, family } } }: the
+//                          airport's own templates (v24308), each one whole in
+//   studio:tpl:{AP}:{id}   a record that nothing which plays or publishes
+//                          reads: no TV, no website, not one of the designs
 //
 // Rights are those of an airport's look (canChangeAirport): an Admin, or a
 // Manager of that airport, saves, publishes, rolls back and deletes; anyone
@@ -3134,6 +3206,14 @@ __name(handleDeleteScreen, "handleDeleteScreen");
 // languages they have. What the boards say by themselves is in all nine.
 const STUDIO_DOC_MAX_BYTES = 256 * 1024;
 const STUDIO_DOCS_PER_AIRPORT = 60;
+// v24308 — things kept together (studioSections; studio-schema.js SECTION_ID and
+// SECTIONS_MOST, held equal by tests/studio-sections.test.js), those an airport
+// keeps for its other screens, and its own templates
+const STUDIO_SECTION_RE = /^s[1-9]\d{0,3}$/;
+const STUDIO_SECTIONS_MOST = 20;
+const STUDIO_KEPT_SECTIONS = 40;
+const STUDIO_KEPT_SECTION_BYTES = 64 * 1024;
+const STUDIO_TEMPLATES = 30;
 const STUDIO_HISTORY_KEEP = 5;
 // an id is never a name an object already has (__proto__, constructor)
 const STUDIO_ID_RE = /^(?!(?:__proto__|constructor|prototype|hasOwnProperty|toString|valueOf)$)[A-Za-z0-9_-]{3,64}$/;
@@ -3158,10 +3238,14 @@ const STUDIO_BLOCK_TYPES = ["text", "box", "image", "clock"];
 // (studioPlaced). Which facts a flight-piece can show: `shows` in
 // STUDIO_PROP_RULES (FLIGHT_FACTS there). tests/studio-live-pieces.test.js
 // keeps the lists equal.
+// v24308 — the logos (whose: "airport" or "own", the company that runs the
+// screens) go on every kind, and the photo of the city of the flight on those
+// that follow one.
 const STUDIO_OPEN_TYPES = {
-  fids: ["flight-piece", "claim-table"],
-  gids: ["flight-piece", "flight-table"],
-  bids: ["flight-piece", "flight-table", "advertisement"]
+  fids: ["flight-piece", "claim-table", "logo", "city-photo"],
+  gids: ["flight-piece", "flight-table", "logo", "city-photo"],
+  bids: ["flight-piece", "flight-table", "advertisement", "logo", "city-photo"],
+  checkin: ["logo"]
 };
 // Each airport's time zone, as the boards keep it (fids-core.js AP, each
 // airport's tz; tests/studio-on-tvs.test.js holds the two equal). A design
@@ -3273,7 +3357,7 @@ const STUDIO_PROP_RULES = {
   // an ad's pictures shown in turn and the seconds each, a 24-hour clock
   seconds: { min: 3, max: 120 }, images: { pictures: 8 }, clock24: { yes: true },
   align: { one: ["", "left", "center", "right"] }, fit: { one: ["", "contain", "cover"] },
-  surface: { one: ["", "glass", "solid"] }, panel: { one: ["", "dark", "light"] },
+  surface: { one: ["", "none", "glass", "solid"] }, panel: { one: ["", "dark", "light"] },
   direction: { one: ["departures", "arrivals"] }, sort: { one: ["", "manual"] },
   uppercase: { yes: true }, lockAspect: { yes: true }, keepSafe: { yes: true }, showDate: { yes: true },
   // v24287 — the pieces of a check-in header that can be left out
@@ -3288,6 +3372,10 @@ const STUDIO_PROP_RULES = {
   airline: { name: 48 },
   // v24307 — a piece of the flight: which fact, and its label on or off
   shows: { one: ["logo", "airline", "flight", "city", "gate", "belt", "status", "time", "boarding", "countdown", "weather", "localtime"], said: "is not a piece of the flight the Studio has" }, showLabel: { yes: true },
+  // v24308 — whose logo (studio-schema.js LOGO_OWNERS), and what stands behind
+  // one that cannot be read on the screen. ("none", here and of a surface: a
+  // look that takes off what the usual look has.)
+  whose: { one: ["airport", "own"], said: "is not a logo the Studio has" }, plate: { one: ["", "none", "white", "dark"] },
   // v24278 — how a part comes on, and in how long (the Motion tab)
   entrance: { one: ["", "fade", "slide"] }, entranceMs: { min: 200, max: 3000 }
 };
@@ -3722,6 +3810,21 @@ async function studioVideoMissing(env, id) {
 }
 __name(studioVideoMissing, "studioVideoMissing");
 
+/** v24308 — the names of the things kept together: [{ id, name }]. Which part
+ *  is in which is a mark on the part; a design with none has no list. */
+function studioSections(raw) {
+  if (raw === undefined || raw === null) return [];
+  if (!Array.isArray(raw)) studioRefuse("The sections must be a list");
+  if (raw.length > STUDIO_SECTIONS_MOST) studioRefuse("A design can have " + STUDIO_SECTIONS_MOST + " sections at most");
+  return raw.map((s, i) => {
+    const at = "Section " + (i + 1);
+    if (!s || typeof s !== "object" || typeof s.id !== "string" || !STUDIO_SECTION_RE.test(s.id)) studioRefuse(at + " has no mark the Studio knows");
+    if (raw.findIndex((o) => o && o.id === s.id) !== i) studioRefuse("Two sections have the same mark");
+    return { id: s.id, name: studioText(s.name, 40, at + " name") || studioRefuse(at + " needs a name") };
+  });
+}
+__name(studioSections, "studioSections");
+
 /**
  * The design as stored: rebuilt from what was sent, field by field. Throws
  * StudioRefused with the reason a person can act on.
@@ -3780,6 +3883,8 @@ function studioCleanDocument(raw, ap, id) {
   if (raw.modules !== undefined && !Array.isArray(raw.modules)) studioRefuse("The modules must be a list");
   const rawModules = Array.isArray(raw.modules) && !onBoard ? raw.modules : [];
   if (rawModules.length > 60) studioRefuse("A design can have 60 modules at most");
+  const named = studioSections(raw.sections);
+  if (onBoard && named.length) studioRefuse("A design on the real board has no sections: its parts have their own places");
   // v24237 — no prototype under the lookups: a module id like isPrototypeOf
   // or a state that names toString finds nothing here but its own entry
   const seen = Object.create(null);
@@ -3789,8 +3894,16 @@ function studioCleanDocument(raw, ap, id) {
     const mid = studioModuleId(m.id, "Module " + (i + 1));
     if (seen[mid]) studioRefuse("Two modules have the same id");
     seen[mid] = m.type;
-    return { id: mid, type: m.type, enabled: m.enabled !== false, order: Math.round(studioNum(m.order, 0, 999, i)), props: studioProps(m.props, m.type, "Module " + (i + 1) + " (" + m.type + ")"), layout: studioLayout(m.layout) };
+    // v24308 — the mark of the section it is in, kept only when there is one
+    const section = m.section === undefined || m.section === null ? "" : m.section;
+    if (section !== "" && !named.some((s) => s.id === section)) studioRefuse("Module " + (i + 1) + " is in a section the design does not have");
+    return { id: mid, type: m.type, enabled: m.enabled !== false, order: Math.round(studioNum(m.order, 0, 999, i)), props: studioProps(m.props, m.type, "Module " + (i + 1) + " (" + m.type + ")"), layout: studioLayout(m.layout), ...(section ? { section } : {}) };
   });
+  // a section nothing is in goes: a Studio of before v24308 keeps the names and
+  // loses the marks when it saves
+  const inside = (s) => modules.filter((m) => m.section === s.id).length;
+  const sections = named.filter(inside);
+  for (const s of sections) if (inside(s) < 2) studioRefuse("The section \"" + s.name + "\" has one thing in it: a section keeps two or more together");
   if (raw.scenes !== undefined && !Array.isArray(raw.scenes)) studioRefuse("The states must be a list");
   const rawScenes = Array.isArray(raw.scenes) ? raw.scenes : [];
   if (rawScenes.length > 12) studioRefuse("A design can have 12 states at most");
@@ -3833,6 +3946,7 @@ function studioCleanDocument(raw, ap, id) {
     deployment: { siteMode: "airport-subdomain", host: host, displayGroupIds: [] },
     status: "draft", canvas, brand, languages, scenes, data: { flights },
     ...(onBoard ? { base: STUDIO_BASE, changes: studioChanges(raw.changes, family, ap), modules: studioPlaced(raw.modules, family) } : { modules }),
+    ...(sections.length ? { sections } : {}),
     compatibility: {
       legacyFallback: cp.legacyFallback !== false,
       legacyTemplateId: typeof cp.legacyTemplateId === "string" && STUDIO_ID_RE.test(cp.legacyTemplateId) ? cp.legacyTemplateId : null,
@@ -3967,19 +4081,177 @@ async function studioRead(env, key) {
 }
 __name(studioRead, "studioRead");
 
+// ── THE LOGO OF THE COMPANY THAT RUNS THE SCREENS (v24308) ─────────────────
+// Chosen once for an airport, the same on every screen that has the piece
+// (a `logo` whose "own"): kept in a record of its own, studio:kit:<AP>, and
+// never in a design, so that changing it changes them all, on the TVs too.
+function studioHasOwnLogo(doc) {
+  return !!doc && (Array.isArray(doc.modules) ? doc.modules : []).some((m) => m && m.type === "logo" && m.props && m.props.whose === "own");
+}
+__name(studioHasOwnLogo, "studioHasOwnLogo");
+/** Its address, "" when none is chosen, null when that could not be read. */
+async function studioKitLogo(env, ap) {
+  let raw;
+  try { raw = await env.FIDS_USERS.get("studio:kit:" + ap); } catch (e) { return null; }
+  if (!raw) return "";
+  try { return studioPicture(JSON.parse(raw).logo, "The logo"); } catch (e) { return ""; }
+}
+__name(studioKitLogo, "studioKitLogo");
+
+// GET /api/studio/kit/{AP} — anyone signed in: that logo; and for whoever may
+// change the airport, the pictures brought for it alone (item.airport), which
+// the public list of the library leaves out (handleGetMediaLibrary).
+async function handleStudioKit(env, payload, origin, code) {
+  const ap = studioAp(code);
+  if (!ap) return jsonResponse({ error: "Bad airport code" }, 400, origin);
+  const logo = await studioKitLogo(env, ap);
+  if (logo === null) return jsonResponse({ error: "The logo could not be read just now" }, 503, origin);
+  const canChange = canChangeAirport(payload, ap);
+  const lib = canChange ? await studioRead(env, "media-library") : null;
+  const pictures = (lib && Array.isArray(lib.items) ? lib.items : []).filter((i) => i && i.airport === ap && i.type === "image");
+  return jsonResponse({ airport: ap, canChange, logo, pictures: withoutNames(pictures) }, 200, origin);
+}
+__name(handleStudioKit, "handleStudioKit");
+
+// PUT /api/studio/kit/{AP} { logo } — the address of a picture of ours, or ""
+// for none: whoever may change the designs of the airport.
+async function handleStudioKitSave(request, env, payload, origin, code) {
+  const ap = studioAp(code);
+  if (!ap) return jsonResponse({ error: "Bad airport code" }, 400, origin);
+  if (!canChangeAirport(payload, ap)) return airportRefused(origin);
+  const body = await readJsonBody(request);
+  if (!body || body.logo === undefined) return jsonResponse({ error: "Send the logo as { logo }" }, 400, origin);
+  let logo;
+  try { logo = studioPicture(body.logo, "The logo"); }
+  catch (e) { if (e instanceof StudioRefused) return jsonResponse({ error: e.message }, 400, origin); throw e; }
+  await studioPut(env, "studio:kit:" + ap, JSON.stringify({ v: 1, logo, updatedAt: Date.now(), updatedBy: payload.sub || "" }));
+  return jsonResponse({ success: true, airport: ap, logo }, 200, origin);
+}
+__name(handleStudioKitSave, "handleStudioKitSave");
+
+// ── WHAT AN AIRPORT KEEPS TO START FROM (v24308) ──────────────────────────
+// Its own SECTIONS (things kept together, to put on other screens) and its own
+// TEMPLATES (whole screens), each in records of their own and never among the
+// designs: no route that plays, publishes or puts a design on the website
+// reads them, and they do not count among the designs of the airport. Both are
+// cleaned as a design is (studioCleanDocument) before they are kept; what is
+// made from one goes through the same again when that screen is saved. Whoever
+// may change the airport keeps, renames and deletes; anyone signed in looks.
+async function studioShelf(env, key) {
+  const raw = await env.FIDS_USERS.get(key);
+  if (!raw) return Object.create(null);
+  try {
+    const d = JSON.parse(raw);
+    if (!d || !d.items || typeof d.items !== "object" || Array.isArray(d.items)) return null;
+    return Object.assign(Object.create(null), d.items);
+  } catch (e) { return null; }
+}
+__name(studioShelf, "studioShelf");
+const STUDIO_SHELVES = {
+  sections: { key: (ap) => "studio:sections:" + ap, most: STUDIO_KEPT_SECTIONS, many: "sections", one: "section" },
+  templates: { key: (ap) => "studio:tpls:" + ap, most: STUDIO_TEMPLATES, many: "templates", one: "template" }
+};
+const studioTplKey = (ap, id) => "studio:tpl:" + ap + ":" + id;
+
+/** A section as kept: its parts as the parts of a design (the same checks), all
+ *  shown, and the size of the picture they were made on. */
+function studioKeptSection(raw, ap, id) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) studioRefuse("The section must be an object");
+  const parts = Array.isArray(raw.modules) ? raw.modules.map((m) => m && typeof m === "object" ? { ...m, enabled: true, section: "" } : m) : raw.modules;
+  const doc = studioCleanDocument({ name: raw.name, family: raw.family, canvas: raw.canvas, modules: parts }, ap, id);
+  if (doc.modules.length < 2) studioRefuse("A section keeps two or more things together");
+  const item = { id, name: doc.name, family: doc.family, canvas: { width: doc.canvas.width, height: doc.canvas.height }, modules: doc.modules };
+  if (new TextEncoder().encode(JSON.stringify(item)).length > STUDIO_KEPT_SECTION_BYTES) studioRefuse("The section is too large to keep");
+  return item;
+}
+__name(studioKeptSection, "studioKeptSection");
+
+// GET /api/studio/{sections|templates}/{AP} — anyone signed in, no names of
+// people. The sections come whole (the Studio draws a small picture of each);
+// of the templates, the list.
+async function handleStudioShelf(env, payload, origin, kind, code) {
+  const ap = studioAp(code), shelf = STUDIO_SHELVES[kind];
+  if (!ap) return jsonResponse({ error: "Bad airport code" }, 400, origin);
+  const items = await studioShelf(env, shelf.key(ap));
+  if (!items) return jsonResponse({ error: "The " + shelf.many + " could not be read" }, 500, origin);
+  return jsonResponse({ airport: ap, canChange: canChangeAirport(payload, ap), items: withoutNames(items) }, 200, origin);
+}
+__name(handleStudioShelf, "handleStudioShelf");
+
+// GET /api/studio/templates/{AP}/{id} — anyone signed in: the screen it keeps.
+async function handleStudioTemplate(env, payload, origin, code, id) {
+  const ap = studioAp(code);
+  if (!ap || !STUDIO_ID_RE.test(id)) return jsonResponse({ error: "Bad template address" }, 400, origin);
+  const doc = await studioRead(env, studioTplKey(ap, id));
+  if (!doc) return jsonResponse({ error: "No template here" }, 404, origin);
+  return jsonResponse({ airport: ap, document: doc }, 200, origin);
+}
+__name(handleStudioTemplate, "handleStudioTemplate");
+
+// PUT .../{id} keeps one (a section { name, family, canvas, modules }, a
+// template { name, document }), PATCH .../{id} { name } renames it, DELETE
+// takes it away. A screen made from one keeps what it has.
+async function handleStudioShelfChange(request, env, payload, origin, kind, code, id) {
+  const ap = studioAp(code), shelf = STUDIO_SHELVES[kind];
+  if (!ap || !STUDIO_ID_RE.test(id)) return jsonResponse({ error: "Bad address" }, 400, origin);
+  if (!canChangeAirport(payload, ap)) return airportRefused(origin);
+  let body = null;
+  if (request.method !== "DELETE") {
+    const got = await studioBody(request);
+    if (got.error) return jsonResponse({ error: got.error }, got.status, origin);
+    body = got.body;
+  }
+  let entry = null, doc = null;
+  try {
+    if (body) studioNoBadKeys(body, 0);
+    // its name first, as long as the Studio lets one be (askName in studio.js)
+    const name = body ? studioText(body.name, 40, "The name") || studioRefuse("Type a name") : "";
+    if (request.method === "PUT" && kind === "sections") entry = studioKeptSection({ ...body, name }, ap, id);
+    if (request.method === "PUT" && kind === "templates") {
+      if (!body.document || typeof body.document !== "object") studioRefuse("Send the template as { name, document }");
+      doc = studioCleanDocument({ ...body.document, name }, ap, id);
+      entry = { id, name, family: doc.family, ...(doc.base ? { base: doc.base } : {}) };
+    }
+    if (request.method === "PATCH") entry = { name };
+  } catch (e) { if (e instanceof StudioRefused) return jsonResponse({ error: e.message }, 400, origin); throw e; }
+  const items = await studioShelf(env, shelf.key(ap));
+  if (!items) return jsonResponse({ error: "The " + shelf.many + " could not be read, refusing to write over them" }, 500, origin);
+  const was = items[id];
+  if (request.method !== "PUT" && !was) return jsonResponse({ error: "No " + shelf.one + " here" }, 404, origin);
+  if (entry && !was && Object.keys(items).length >= shelf.most) return jsonResponse({ error: "This airport has " + shelf.most + " " + shelf.many + ". Delete one first" }, 409, origin);
+  if (entry && Object.keys(items).some((k) => k !== id && String(items[k].name).toLowerCase() === entry.name.toLowerCase())) return jsonResponse({ error: "There is one with that name already. Type another name" }, 409, origin);
+  if (doc) {
+    const noPic = await studioPicsRefused(env, origin, doc);
+    if (noPic) return noPic;
+    await studioPut(env, studioTplKey(ap, id), JSON.stringify(doc));
+  }
+  if (entry) items[id] = { ...(request.method === "PATCH" ? was : {}), ...entry, updatedAt: Date.now(), updatedBy: payload.sub || "" };
+  else delete items[id];
+  await studioPut(env, shelf.key(ap), JSON.stringify({ v: 1, items }));
+  // the list first: a template that is not in it is nowhere
+  if (!entry && kind === "templates") await env.FIDS_USERS.delete(studioTplKey(ap, id));
+  return jsonResponse({ success: true, airport: ap, id, ...(entry ? { item: withoutNames(items[id]) } : {}) }, 200, origin);
+}
+__name(handleStudioShelfChange, "handleStudioShelfChange");
+
 // GET /api/studio/live/{AP}/{id}[?have=N] — PUBLIC: what a TV plays. One
 // read. A TV that already plays version N (have) is told so, without the
 // design again: it asks every minute, and the design seldom changes.
+// v24308 — a design with the logo of the company takes a second read, and both
+// answers carry that logo: it can change while the version stays. One that
+// could not be read is left out, and the TV keeps the logo it has.
 async function handleStudioLive(env, origin, code, id, have) {
   const ap = studioAp(code);
   if (!ap || !STUDIO_ID_RE.test(id)) return jsonResponse({ error: "Bad design address" }, 400, origin);
   const live = await studioRead(env, "studio:live:" + ap + ":" + id);
   if (!live || !live.document) return jsonResponse({ error: "No published design here" }, 404, origin);
-  if (have && /^\d{1,9}$/.test(have) && Number(have) === live.version) return jsonResponse({ id, airport: ap, version: live.version, same: true }, 200, origin);
+  const logo = studioHasOwnLogo(live.document) ? await studioKitLogo(env, ap) : null;
+  const kit = logo === null ? {} : { logo };
+  if (have && /^\d{1,9}$/.test(have) && Number(have) === live.version) return jsonResponse({ id, airport: ap, version: live.version, same: true, ...kit }, 200, origin);
   // a design published before its airport's zone was kept (UTC) runs in it all the same
   const doc = live.document;
   if (doc.airport && typeof doc.airport === "object" && Object.prototype.hasOwnProperty.call(STUDIO_AIRPORT_TZ, ap)) doc.airport.timezone = STUDIO_AIRPORT_TZ[ap];
-  return jsonResponse({ id, airport: ap, version: live.version, publishedAt: live.publishedAt, document: doc }, 200, origin);
+  return jsonResponse({ id, airport: ap, version: live.version, publishedAt: live.publishedAt, document: doc, ...kit }, 200, origin);
 }
 __name(handleStudioLive, "handleStudioLive");
 
@@ -4890,7 +5162,9 @@ async function handleUploadAirportLogo(request, env, payload, origin, code, ctx)
     const clean = dropAirportLogoFiles(env, norm, libRaw).catch(() => {});
     if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(clean); else await clean;
     const admin = isAdmin(payload);
-    return jsonResponse({ success: true, logo: cfg.logo, item: admin ? item : withoutNames(item), library: admin ? lib : withoutNames(lib), config: admin ? cfg : withoutNames(cfg) }, 200, origin);
+    // (v24308: the pictures of another airport are not a Manager's to read)
+    const theirs = admin ? lib : { ...lib, items: lib.items.filter((i) => !(i && i.airport) || canChangeAirport(payload, i.airport)) };
+    return jsonResponse({ success: true, logo: cfg.logo, item: admin ? item : withoutNames(item), library: admin ? lib : withoutNames(theirs), config: admin ? cfg : withoutNames(cfg) }, 200, origin);
   } catch (e) {
     return jsonResponse({ error: "Logo upload failed", details: e.message }, 500, origin);
   }
@@ -4914,7 +5188,7 @@ async function dropAirportLogoFiles(env, norm, libRaw) {
   let cursor;
   do {
     const page = await env.FIDS_USERS.list(cursor ? { prefix: "studio:", cursor } : { prefix: "studio:" });
-    for (const k of page.keys) if (/^studio:(doc|live|hist):/.test(k.name)) studio.push(k.name);
+    for (const k of page.keys) if (/^studio:(doc|live|hist|kit|sections|tpl):/.test(k.name)) studio.push(k.name);
     cursor = page.list_complete === false ? page.cursor : null;
   } while (cursor);
   for (const raw of await _bfEach(studio, (k) => env.FIDS_USERS.get(k))) named(raw);
@@ -20102,6 +20376,15 @@ var fids_proxy_default = {
       // rest, above): anyone signed in looks; an Admin, or a Manager of the
       // airport, changes
       {
+        // v24308 — the logo of the company, and the pictures of the airport
+        const sk = path.match(/^\/api\/studio\/kit\/([A-Za-z0-9]{3,4})$/);
+        if (sk && request.method === "GET") return studioSafe(origin, () => handleStudioKit(env, payload, origin, sk[1]));
+        if (sk && request.method === "PUT") return studioSafe(origin, () => handleStudioKitSave(request, env, payload, origin, sk[1]));
+        // v24308 — the sections and the templates an airport keeps to start from
+        const sh = path.match(/^\/api\/studio\/(sections|templates)\/([A-Za-z0-9]{3,4})(?:\/([A-Za-z0-9_-]{3,64}))?$/);
+        if (sh && !sh[3] && request.method === "GET") return studioSafe(origin, () => handleStudioShelf(env, payload, origin, sh[1], sh[2]));
+        if (sh && sh[3] && sh[1] === "templates" && request.method === "GET") return studioSafe(origin, () => handleStudioTemplate(env, payload, origin, sh[2], sh[3]));
+        if (sh && sh[3] && ["PUT", "PATCH", "DELETE"].indexOf(request.method) !== -1) return studioSafe(origin, () => handleStudioShelfChange(request, env, payload, origin, sh[1], sh[2], sh[3]));
         const sl = path.match(/^\/api\/studio\/designs\/([A-Za-z0-9]{3,4})$/);
         if (sl && request.method === "GET") return studioSafe(origin, () => handleStudioList(env, payload, origin, sl[1]));
         const sd = path.match(/^\/api\/studio\/designs\/([A-Za-z0-9]{3,4})\/([A-Za-z0-9_-]{3,64})(\/publish|\/rollback|\/main)?$/);

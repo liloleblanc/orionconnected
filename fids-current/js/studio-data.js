@@ -270,7 +270,9 @@
     return { flight: number, airline: airline, time: hhmm(planned), upd: rev && Math.abs(rev - sched) > 5 * 60000 ? hhmm(fresh) : null,
       gate: leg.gate || '—', _sortTs: sched || null, _revTs: rev || null, _feedAcCode: type, _aircraftCode: type,
       _actualDepTime: said((flight.departure || {}).runwayTime) || flight._pushDepUp || null, _actualArrTime: said((flight.arrival || {}).runwayTime) || null,
-      _pushStatus: flight._pushStatus || null, _stInferred: statusInferred(flight, String(flight.status || '')), _locIata: other };
+      _pushStatus: flight._pushStatus || null, _stInferred: statusInferred(flight, String(flight.status || '')), _locIata: other,
+      // v24308 - the gate it left, where our server saw it move (fids-core.js fidsGateMoveSource)
+      _gtSrc: !arrival && flight._gt && typeof flight._gt === 'object' && !Array.isArray(flight._gt) ? flight._gt : null };
   }
   // its status is the one on screen now (restatus turns it with the clock)
   function boardNow(flight) {
@@ -555,6 +557,15 @@
     return n;
   }
   function lookaheadHrs(n) { return n < 20 ? 24 : n < 50 ? 18 : 12; }
+  // v24308 - the same count from the rows of a screen (boardRow has the
+  // schedule of each as a moment): how far ahead a board of the airport lists
+  function hoursAhead(departures, arrivals) {
+    const now = Date.now();
+    return lookaheadHrs((departures || []).concat(arrivals || []).filter(function (flight) {
+      const at = flight && flight._facts && flight._facts._sortTs;
+      return !!at && now - at <= DEPART_TRAIL_HRS * 3600000 && at - now <= 12 * 3600000;
+    }).length);
+  }
   const YQM_INTL_CARRIERS = ['TS', 'WG'];
   const YQM_CA_FALLBACK = ['YYZ', 'YTZ', 'YUL', 'YVR', 'YYC', 'YEG', 'YOW', 'YQM', 'YHZ', 'YQB', 'YWG',
     'YYJ', 'YSJ', 'YYT', 'YFC', 'YYG', 'YQT', 'YQY', 'YDF', 'YQX', 'YYR', 'YYY',
@@ -744,6 +755,15 @@
     const hour = sidereal - ra;
     const height = Math.asin(Math.sin(la * rad) * Math.sin(dec) + Math.cos(la * rad) * Math.cos(dec) * Math.cos(hour)) / rad;
     return height < -0.833;
+  }
+
+  // v24308 - whether it is dark at an airport now, for the photo of its city:
+  // where it stands is in the table of the boards (js/airport-coords.js); at a
+  // place that is not in it, it is day
+  function darkAt(iata, ms) {
+    const table = root.AIRPORT_COORDS, code = String(iata || '').toUpperCase();
+    const at = table && Object.prototype.hasOwnProperty.call(table, code) ? table[code] : null;
+    return !!at && sunDown(at.lat != null ? at.lat : at[0], at.lon != null ? at.lon : at[1], Number.isFinite(ms) ? ms : Date.now());
   }
 
   function previewAdapter(airport) {
@@ -940,6 +960,8 @@
     WMO_KEY,
     metWeather,
     sunDown,
+    darkAt,
+    hoursAhead,
     normalizeFlight,
     normalizeOperationalFlight,
     restatus,

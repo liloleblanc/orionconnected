@@ -521,6 +521,290 @@
     } catch (e) {}
   }
 
+  // WHICH FLIGHT LEFT WHICH GATE. A gate board tells the people at its door
+  // that their flight has moved: the airport gave one gate for a departure and
+  // later another one. The board sees it itself between two reads of the list,
+  // or takes the move our server saw (_gt on the flight), and keeps it in the
+  // browser; the notice stays until the flight has left, is cancelled, or is
+  // past its time. A screen of the Studio keeps the same, by the same code,
+  // under a key of its own (OUR OWN PART: watchGates, movedFrom).
+  const _GATE_HISTORY_KEY = 'studio_gate_history_v1';
+  const _GATE_MOVE_V = 1;
+  const BOARDING_HOLD_MIN = 60;
+  const GATE_GRACE_MIN = 10;
+  const DELAY_HOLD_MIN = 60;
+  const DEPART_TRAIL_HRS = 3;
+  const GATE_LATER_MAX = 3;
+  const _CS_REGIONAL_FAM = { 'QK':'AC','RV':'AC','ACEX':'AC','ZX':'AC','PB':'AC','WR':'WS','P3':'PD','SP':'PB','MQ':'AA','OH':'AA','PT':'AA','9E':'DL','OO':'UA','YV':'UA','G7':'UA','YX':'UA','QX':'AS' };
+  let LOOKAHEAD_HRS = 24;
+  let data = { dep: [] };
+  function getGateHistory() {
+    try { return JSON.parse(localStorage.getItem(_GATE_HISTORY_KEY) || '{}'); } catch(e) { return {}; }
+  }
+  function setGateHistory(obj) {
+    try { localStorage.setItem(_GATE_HISTORY_KEY, JSON.stringify(obj)); } catch(e) {}
+  }
+  function _gateLegacyRecord(hist, f, perNum, curGate) {
+    var num = String(f.flight).toUpperCase();
+    var old = hist[num];
+    if (!old || typeof old !== 'object' || perNum[num] !== 1) return null;
+    var cur = _gcGate(old.currentGate);
+    if (!cur) return null;
+    var prev = _gcGate(old.previousGate);
+    if (prev && prev === curGate && cur !== prev) return null;
+    var e = { flight: num, currentGate: cur, changedAt: 0 };
+    if (prev && prev !== cur) { e.previousGate = prev; e.left = [prev]; e.changedAt = +old.changedAt || 0; }
+    return e;
+  }
+  function _gateServedSkew() {
+    try {
+      var S = (typeof window !== 'undefined') ? window.FidsStatus : null;
+      var d = (S && typeof S.now === 'function') ? (S.now() - Date.now()) : 0;
+      return isFinite(d) ? d : 0;
+    } catch (e) { return 0; }
+  }
+  function fidsServedGateMove(f, cur) {
+    var s = f && f._gtSrc;
+    if (!s || typeof s !== 'object' || Array.isArray(s)) return null;
+    if (s.v !== _GATE_MOVE_V || s.d !== 'dep') return null;
+    if (typeof s.g !== 'string' || !s.g || s.g !== cur || s.g !== _gcGate(s.g)) return null;
+    var l = s.l, t = s.t;
+    if (!Array.isArray(l) || !Array.isArray(t) || l.length < 1 || l.length > 4 || t.length !== l.length) return null;
+    if (typeof s.at !== 'number' || !isFinite(s.at) || !(s.at > 0) || t[t.length - 1] !== s.at) return null;
+    for (var i = 0; i < l.length; i++) {
+      var x = l[i];
+      if (typeof x !== 'string' || !x || x !== _gcGate(x) || x === s.g || l.indexOf(x) !== i) return null;
+      if (typeof t[i] !== 'number' || !isFinite(t[i]) || !(t[i] > 0) || (i > 0 && t[i] < t[i - 1])) return null;
+    }
+    var la = (typeof LOOKAHEAD_HRS === 'number' && LOOKAHEAD_HRS > 0) ? LOOKAHEAD_HRS : 24;
+    var from = (Number(f._sortTs) || 0) - la * 3600000;
+    var keep = [];
+    for (i = 0; i < l.length; i++) if (t[i] >= from) keep.push(l[i]);
+    if (!keep.length) return null;
+    return { g: s.g, l: keep, at: s.at };
+  }
+  function _gateSameSet(a, b) {
+    if (a.length !== b.length) return false;
+    for (var i = 0; i < a.length; i++) if (b.indexOf(a[i]) < 0) return false;
+    return true;
+  }
+  function _gateServedRecord(entry, f, cur, sm, ap) {
+    var now = Date.now();
+    var skew = _gateServedSkew();
+    var uni = function (a) {
+      var out = [];
+      for (var i = 0; i < a.length; i++) { var g = a[i]; if (g && g !== cur && out.indexOf(g) < 0) out.push(g); }
+      return out.slice(-4);
+    };
+    var e = (entry && typeof entry === 'object') ? entry : null;
+    var mine = e ? (Array.isArray(e.left) ? e.left.slice() : (e.previousGate ? [e.previousGate] : [])) : [];
+    var was = mine.slice();
+    if (e && e.currentGate && e.currentGate !== cur) was.push(e.currentGate);
+    var left = uni(sm.l.concat(was));
+    if (e && e.changedAt > 0 && e.currentGate === cur && !(e.srvAt > 0 && sm.at > e.srvAt)) {
+      if (_gateSameSet(left, uni(mine))) return null;
+      var keep = {};
+      for (var k in e) if (Object.prototype.hasOwnProperty.call(e, k)) keep[k] = e[k];
+      keep.left = left;
+      if (!keep.previousGate) keep.previousGate = left[left.length - 1];
+      if (ap && !keep.ap) keep.ap = ap;
+      return keep;
+    }
+    var rec = { flight: String(f.flight).toUpperCase(), currentGate: cur };
+    var own = e ? ((e.srvAt > 0) ? e.srvAt : ((e.changedAt > 0) ? e.changedAt + skew : 0)) : 0;
+    if (e && e.currentGate && e.currentGate !== cur && own >= sm.at) {
+      rec.previousGate = e.currentGate;
+      rec.left = left;
+      rec.changedAt = now;
+    } else {
+      rec.previousGate = sm.l[sm.l.length - 1];
+      rec.left = left;
+      rec.changedAt = Math.max(1, Math.min(now, Math.round(sm.at - skew)));
+      rec.srvAt = sm.at;
+      rec.seenAt = now;
+    }
+    if (ap) rec.ap = ap;
+    return rec;
+  }
+  function _gateRecordKept(k, e, ap, now) {
+    if (!e || typeof e !== 'object' || !(e.changedAt > 0) || !e.ap || !ap || e.ap === ap) return false;
+    var ts = Number(String(k).split('|')[1]);
+    return isFinite(ts) && ts > 0 && now - ts < 30 * 3600000;
+  }
+  function trackGateChanges(flightsArr) {
+    if (!flightsArr || !flightsArr.length) return;
+    var hist = getGateHistory();
+    var changed = false;
+    var now = Date.now();
+    var active = {};
+    var perNum = {};
+    var ap = '';
+    try { ap = (typeof _pageAirport === 'function') ? _pageAirport() : ''; } catch (eAp) { ap = ''; }
+    flightsArr.forEach(function (f) {
+      if (f && f.flight && f._sortTs) { var n = String(f.flight).toUpperCase(); perNum[n] = (perNum[n] || 0) + 1; }
+    });
+
+    flightsArr.forEach(function(f) {
+      if (!f || !f.flight || !f._sortTs) return;
+      var key = _gateRowKey(f);
+      active[key] = true;
+      var entry = hist[key];
+      var st = String(f.status || '').replace(/[\s_-]+/g, '').toLowerCase();
+
+      if (st === 'departed' || st === 'cancelled' || st === 'canceled') {
+        if (entry) { delete hist[key]; changed = true; }
+        return;
+      }
+
+      var curGate = _gcGate(f.gate);
+      if (!curGate) return;
+
+      if (!entry) {
+        entry = _gateLegacyRecord(hist, f, perNum, curGate);
+        if (entry) { hist[key] = entry; changed = true; }
+      }
+
+      var sm = null;
+      try { sm = (typeof fidsServedGateMove === 'function') ? fidsServedGateMove(f, curGate) : null; } catch (eSm) { sm = null; }
+      if (sm && typeof _gateServedRecord === 'function') {
+        var rec;
+        try { rec = _gateServedRecord(entry, f, curGate, sm, ap); } catch (eRec) { rec = undefined; }
+        if (rec !== undefined) {
+          if (rec) { hist[key] = rec; changed = true; }
+          return;
+        }
+      }
+
+      if (!entry) {
+        hist[key] = { flight: String(f.flight).toUpperCase(), currentGate: curGate, changedAt: 0 };
+        changed = true;
+        return;
+      }
+
+      if (entry.currentGate !== curGate) {
+        var was = Array.isArray(entry.left) ? entry.left.slice() : (entry.previousGate ? [entry.previousGate] : []);
+        was.push(entry.currentGate);
+        var left = [];
+        was.forEach(function (g) { if (g && g !== curGate && left.indexOf(g) < 0) left.push(g); });
+        hist[key] = {
+          flight: String(f.flight).toUpperCase(),
+          currentGate: curGate,
+          previousGate: entry.currentGate,
+          left: left.slice(-4),
+          changedAt: now
+        };
+        if (ap) hist[key].ap = ap;
+        changed = true;
+        console.log('[FIDS] Gate change:', key, entry.currentGate, '→', curGate);
+      }
+    });
+
+    Object.keys(hist).forEach(function(k) {
+      if (active[k]) return;
+      var kept = false;
+      try { kept = (typeof _gateRecordKept === 'function') && _gateRecordKept(k, hist[k], ap, now); } catch (eKept) { kept = false; }
+      if (!kept) { delete hist[k]; changed = true; }
+    });
+
+    if (changed) setGateHistory(hist);
+  }
+  function _gcGate(g) {
+    var s = String(g == null ? '' : g).trim();
+    return (s && s !== '—' && s !== '-') ? s : '';
+  }
+  function _gateRowKey(row) {
+    return String((row && row.flight) || '') + '|' + String((row && row._sortTs) || '');
+  }
+  function _gateOverrideWord(f) {
+    try {
+      if (!f || !f.flight || typeof getOverrideForFlight !== 'function') return '';
+      var ov = getOverrideForFlight(f.flight, f);
+      return (ov && ov.status) ? String(ov.status).replace(/[\s_-]+/g, '').toLowerCase() : '';
+    } catch (e) { return ''; }
+  }
+  function _gateBoardingBeganHere(f) {
+    try {
+      if (!f || typeof _gateDoorRecord !== 'function') return false;
+      var rec = _gateDoorRecord(f);
+      if (!rec || !/^(boarding|final|gateclosed)$/.test(String(rec.w || ''))) return false;
+      var g = (f.gate && f.gate !== '—') ? String(f.gate) : '';
+      return !(rec.gate && g && String(rec.gate) !== g);
+    } catch (e) { return false; }
+  }
+  function _gateFlightLive(f, nowMs) {
+    if (!f) return false;
+    var ovSt = _gateOverrideWord(f);
+    var st = ovSt || String(f.status || '').replace(/[\s_-]+/g, '').toLowerCase();
+    if (st === 'cancelled' || st === 'canceled' || st === 'departed' || st === 'diverted') return false;
+    var now = nowMs || Date.now();
+    var eff = f._revTs || f._sortTs || 0;
+    if (!eff) return true;
+    var atDoor = ovSt ? /^(boarding|final|finalcall|gateclosed)$/.test(ovSt) : _gateOutboundAtGate(f);
+    var held = atDoor && !_gateDepLeft(f, now);
+    if (!held && st === 'delayed' && !_gateDelayHasTime(f) && f._sortTs && !_gateDepLeft(f, now)) {
+      if (_gateBoardingBeganHere(f)) return (now - f._sortTs) <= DEPART_TRAIL_HRS * 3600000;
+      return (now - f._sortTs) <= DELAY_HOLD_MIN * 60000;
+    }
+    return (now - eff) <= (held ? BOARDING_HOLD_MIN : GATE_GRACE_MIN) * 60000;
+  }
+  function _gateCsPick(list) {
+    function fam(c) { return _CS_REGIONAL_FAM[c] || c || ''; }
+    function foreign(f) { return !!(f._opCode && fam(f._opCode) !== fam(f.airline)); }
+    var out = [];
+    (list || []).forEach(function (f) {
+      var i = -1;
+      for (var j = 0; j < out.length; j++) {
+        var k = out[j];
+        if ((k._locIata || k.dest) === (f._locIata || f.dest)
+            && Math.abs((k._sortTs || 0) - (f._sortTs || 0)) <= 5 * 60000) { i = j; break; }
+      }
+      if (i === -1) { out.push(f); return; }
+      if (foreign(out[i]) && !foreign(f)) out[i] = f;
+    });
+    out.forEach(function (f) {
+      if (foreign(f)) {
+        if (!_CS_REGIONAL_FAM[f.airline]) return;
+        var fm = fam(f._opCode);
+        f._csRebrandFrom = f._csRebrandFrom || f.airline;
+        f.airline = fm;
+        if (typeof AIRLINE_NAME !== 'undefined' && AIRLINE_NAME[fm]) f._airlineName = AIRLINE_NAME[fm];
+      }
+    });
+    return out;
+  }
+  function _gateMovedAway(sub, nowMs) {
+    var g = _gcGate(sub);
+    if (!g) return [];
+    var now = nowMs || Date.now();
+    var hist = {};
+    try { hist = getGateHistory() || {}; } catch (e) { hist = {}; }
+    var all = (typeof data !== 'undefined' && data && data.dep) || [];
+    var byKey = {};
+    for (var i = 0; i < all.length; i++) {
+      var r = all[i];
+      if (r && r.flight && r._sortTs) byKey[_gateRowKey(r)] = r;
+    }
+    var rows = [], to = {}, at = {};
+    Object.keys(hist).forEach(function (k) {
+      var e = hist[k];
+      if (!e || !e.changedAt || !e.currentGate || e.currentGate === g) return;
+      var left = Array.isArray(e.left) ? e.left : (e.previousGate ? [e.previousGate] : []);
+      if (left.indexOf(g) < 0) return;
+      var row = byKey[k];
+      if (!row || _gcGate(row.gate) !== e.currentGate) return;
+      try { if (!_gateFlightLive(row, now)) return; } catch (eL) { return; }
+      rows.push(row); to[k] = e.currentGate; at[k] = e.changedAt;
+    });
+    if (!rows.length) return [];
+    rows.sort(function (a, b) { return (a._sortTs || 0) - (b._sortTs || 0); });
+    var picked = rows;
+    try { picked = _gateCsPick(rows); } catch (eC) { picked = rows; }
+    return picked.map(function (row) {
+      var k = _gateRowKey(row);
+      return { f: row, to: to[k], at: at[k] };
+    });
+  }
+
   // The time zone of each airport of the boards (fids-core.js AP), the zones
   // with their airports: a screen says what time it is where a flight goes
   // only for a place whose zone is here, and asks nobody for the others.
@@ -723,6 +1007,39 @@
     return out;
   }
 
+  // THE GATE CHANGES A SCREEN KNOWS OF. watchGates is told each time the list
+  // of departures was read: the rows (as the boards name their fields), the
+  // airport, and how many hours ahead a board there lists its flights (an
+  // earlier move is news to nobody). movedFrom says which flights left this
+  // gate for another and are still to go: [{ f, to, at }], in time order, as
+  // many as a gate board lists. A gate is written 4 on one side and 04 on the
+  // other: `same` says when two are one gate. The rows may be a function: they
+  // are made only when some flight left this gate, which is seldom.
+  let watched = '';
+  function _pageAirport() { return watched; }
+  function watchGates(rows, iata, hours) {
+    watched = String(iata || '').toUpperCase();
+    LOOKAHEAD_HRS = hours > 0 ? hours : 24;
+    const now = Date.now();
+    const listed = (rows || []).filter(function (f) { return f && f._sortTs && now - f._sortTs <= DEPART_TRAIL_HRS * 3600000 && f._sortTs - now <= LOOKAHEAD_HRS * 3600000; });
+    trackGateChanges(listed);
+  }
+  function movedFrom(gate, rows, now, same) {
+    if (!gate) return [];
+    const one = same || function (a, b) { return String(a) === String(b); };
+    const history = getGateHistory(), written = [], out = [];
+    Object.keys(history).forEach(function (key) {
+      const entry = history[key];
+      (entry && Array.isArray(entry.left) ? entry.left : []).forEach(function (left) { if (one(left, gate) && written.indexOf(left) === -1) written.push(left); });
+    });
+    if (!written.length) return [];
+    data = { dep: (typeof rows === 'function' ? rows() : rows) || [] };
+    written.forEach(function (left) {
+      _gateMovedAway(left, now).forEach(function (move) { if (!one(move.to, gate) && !out.some(function (other) { return other.f === move.f; })) out.push(move); });
+    });
+    return out.sort(function (a, b) { return (a.f._sortTs || 0) - (b.f._sortTs || 0); }).slice(0, GATE_LATER_MAX);
+  }
+
   return {
     MOMENTS,
     AIRCRAFT_CATEGORY,
@@ -740,6 +1057,8 @@
     typeToAsk,
     typeSaid,
     aircraftMerge: _yqmCacheAircraftMerge,
+    watchGates,
+    movedFrom,
     momentOf
   };
 });
