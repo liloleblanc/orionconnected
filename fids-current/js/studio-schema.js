@@ -177,12 +177,60 @@
     return BUILDING_BLOCKS.find(function (item) { return item.type === type; }) || null;
   }
 
+  // ── A SCREEN BUILT FROM PIECES (v24307) ─────────────────────────────────
+  // What a screen made from empty can hold besides its own words, pictures,
+  // clocks and boxes. The parts of the ready screens above stay what a ready
+  // screen starts with; these are put on one by one, on a flight list, a gate
+  // or a belt (a check-in screen keeps its own parts, which list the flights
+  // of its airline).
+  //   flight-piece   one fact of the flight of the screen, big: which one is
+  //                  its props.shows, one of FLIGHT_FACTS
+  // OPEN_PARTS: what a kind of screen can hold beside its own parts (the list
+  // of a gate is that of its own flights). The server holds the same lists
+  // (workers/fids-proxy.js STUDIO_OPEN_TYPES, and `shows` in its
+  // STUDIO_PROP_RULES; tests/studio-live-pieces.test.js keeps them equal).
+  const OPEN_PARTS = Object.freeze({
+    fids: Object.freeze(['flight-piece', 'claim-table']),
+    gids: Object.freeze(['flight-piece', 'flight-table']),
+    bids: Object.freeze(['flight-piece', 'flight-table', 'advertisement'])
+  });
+  const FLIGHT_FACTS = Object.freeze(['logo', 'airline', 'flight', 'city', 'gate', 'belt', 'status', 'time', 'boarding', 'countdown', 'weather', 'localtime']);
+  // The flight of a screen: the next departure of its gate on a gate screen,
+  // the arrival of its belt on a belt screen, and on a flight list the next
+  // departure, or the next arrival where the piece says so.
+  function flightSide(family, props) {
+    if (family === 'gids') return 'departures';
+    if (family === 'bids') return 'arrivals';
+    return props && props.direction === 'arrivals' ? 'arrivals' : 'departures';
+  }
+  // The facts there are of a departure and of an arrival, in the order they
+  // are offered. An arrival has a belt and no boarding, and the weather and
+  // the time are those of the city a flight goes to.
+  function flightFacts(side) {
+    const out = side === 'arrivals' ? ['gate', 'boarding', 'countdown', 'weather', 'localtime'] : ['belt'];
+    return FLIGHT_FACTS.filter(function (fact) { return out.indexOf(fact) === -1; });
+  }
+
+  // When a state comes on by the flights. The first five look at all the
+  // flights of the airport and are of every kind of screen; the others look
+  // at the one flight of a gate screen (its moment, js/studio-flight.js
+  // MOMENTS) or of a belt screen, and are never true on another kind.
   const SCENE_RULE_CONDITIONS = Object.freeze([
     { id: 'any-boarding', label: 'Any flight is boarding' },
     { id: 'any-delayed', label: 'Any flight is delayed' },
     { id: 'any-cancelled', label: 'Any flight is cancelled' },
     { id: 'no-flights', label: 'No scheduled flights' },
-    { id: 'arrivals-active', label: 'Arrivals on the board' }
+    { id: 'arrivals-active', label: 'Arrivals on the board' },
+    { id: 'gate-none', label: 'No flight at this gate', family: 'gids' },
+    { id: 'gate-waiting', label: 'The flight of this gate is not boarding yet', family: 'gids' },
+    { id: 'gate-countdown', label: 'The last minutes before boarding at this gate', family: 'gids' },
+    { id: 'gate-boarding', label: 'This gate is boarding', family: 'gids' },
+    { id: 'gate-final', label: 'Final call at this gate', family: 'gids' },
+    { id: 'gate-closed', label: 'This gate is closed', family: 'gids' },
+    { id: 'gate-delayed', label: 'The flight of this gate is delayed', family: 'gids' },
+    { id: 'gate-cancelled', label: 'The flight of this gate is cancelled', family: 'gids' },
+    { id: 'belt-bags', label: 'The flight of this belt has landed', family: 'bids' },
+    { id: 'belt-none', label: 'No flight at this belt', family: 'bids' }
   ]);
 
   const TIME_PATTERN = /^([01]?\d|2[0-3]):[0-5]\d$/;
@@ -391,6 +439,13 @@
     { id: 'emergency', label: 'Emergency override', priority: 100 }
   ]);
 
+  // v24307 - a screen that staff build from empty (fromEmpty) says so in its
+  // brand: whatever is put on it is in the letters of the airport, the flight
+  // list too (studio-render.js canvasHTML). A design saved before has the
+  // other word there, and is drawn as it was.
+  const AIRPORT_LETTERS = 'Airport';
+  function madeFromEmpty(documentModel) { return !!(documentModel && documentModel.brand) && documentModel.brand.fontFamily === AIRPORT_LETTERS; }
+
   function newDocument(options) {
     const input = options || {};
     const family = has(DISPLAY_FAMILIES, input.family) ? input.family : 'fids';
@@ -407,12 +462,12 @@
       deployment: { siteMode: 'airport-subdomain', host: airport.siteHost, displayGroupIds: [] },
       status: 'draft',
       canvas: { width: 1920, height: 1080, safeArea: true },
-      brand: { kitId: 'yqm-default', logo: '', fontFamily: 'SF Pro', colors: { background: '#06101f', surface: '#0c1b2d', accent: '#fbbf24', text: '#f8fafc' } },
+      brand: { kitId: 'yqm-default', logo: '', fontFamily: input.fromEmpty ? AIRPORT_LETTERS : 'SF Pro', colors: { background: '#06101f', surface: '#0c1b2d', accent: '#fbbf24', text: '#f8fafc' } },
       languages: { enabled: LANGUAGES.map(function (language) { return language.code; }), primary: 'en', rotationSeconds: 12, fallback: 'en' },
       // the usual look, and no other until somebody makes one
       scenes: [normalizeScene(USUAL_SCENE, 0)],
       data: { flights: [] },
-      modules: input.blank ? [] : modulesFor(family).map(function (module, index) {
+      modules: input.blank || input.fromEmpty ? [] : modulesFor(family).map(function (module, index) {
         return { id: id('module'), type: module.type, enabled: module.defaultEnabled !== false, order: index, props: {}, layout: normalizeLayout(module.layout, family, module.type) };
       }),
       compatibility: { legacyFallback: true, legacyTemplateId: null, minimumPlayerBuild: 'v23190' },
@@ -473,6 +528,8 @@
 
   return {
     SCHEMA_VERSION,
+    AIRPORT_LETTERS,
+    madeFromEmpty,
     STORAGE_KEY,
     DRAFT_KEY,
     PUBLISHED_KEY,
@@ -495,6 +552,10 @@
     checkinSpot,
     checkinColumns,
     BUILDING_BLOCKS,
+    OPEN_PARTS,
+    FLIGHT_FACTS,
+    flightSide,
+    flightFacts,
     normalizeFlightRow,
     blockDefinition,
     SCENE_RULE_CONDITIONS,

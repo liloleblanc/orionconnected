@@ -1254,6 +1254,13 @@
     stCancelled: { en: 'Cancelled', fr: 'Annulé', es: 'Cancelado', de: 'Annulliert', it: 'Cancellato', pt: 'Cancelado', ja: '欠航', zh: '取消', ar: 'ملغاة' },
     stDiverted: { en: 'Diverted', fr: 'Dérouté', es: 'Desviado', de: 'Umgeleitet', it: 'Dirottato', pt: 'Desviado', ja: '目的地変更', zh: '备降', ar: 'محوّلة' },
     stScheduled: { en: 'Scheduled', fr: 'Prévu', es: 'Programado', de: 'Geplant', it: 'Previsto', pt: 'Programado', ja: '予定', zh: '计划', ar: 'مجدولة' },
+    // The boarding time of a screen built from pieces and the countdown to it:
+    // the words of the gate boards for them (fids-core.js _GATE_LBL and LS),
+    // word for word, so nothing new is said here
+    // (tests/studio-live-pieces.test.js holds them equal).
+    pieceBoarding: { en: 'Boarding', fr: 'Embarquement', es: 'Embarque', de: 'Boarding', it: 'Imbarco', pt: 'Embarque', ja: '搭乗', zh: '登机', ar: 'الصعود' },
+    pieceBoardsIn: { en: 'BOARDS IN', fr: 'EMBARQUEMENT DANS', es: 'EMBARQUE EN', de: 'BOARDING IN', it: 'IMBARCO TRA', pt: 'EMBARQUE EM', ja: '搭乗まで', zh: '登机倒计时', ar: 'الصعود خلال' },
+    pieceMin: { en: 'min', fr: 'min', es: 'min', de: 'Min.', it: 'min', pt: 'min', ja: '分', zh: '分钟', ar: 'دقيقة' },
     // The Studio flight table's column heads, in the boards' words.
     colAirline: { en: 'Airline', fr: 'Compagnie', es: 'Aerolínea', de: 'Fluggesellschaft', it: 'Compagnia', pt: 'Companhia', ja: '航空会社', zh: '航空公司', ar: 'شركة الطيران' },
     colFrom: { en: 'From', fr: 'De', es: 'Desde', de: 'Von', it: 'Da', pt: 'De', ja: '出発地', zh: '出发地', ar: 'من' },

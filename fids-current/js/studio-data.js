@@ -32,8 +32,57 @@
     return table.of(iata)[direction === 'arrivals' ? 'arr' : 'dep'].map(function (one) {
       const row = { flight: one.airline + ' ' + one.number, airline: one.airline, city: cityName(one.far), airport: one.far, gate: one.gate, belt: one.belt, time: readableTime('T' + one.time), status: readableStatus(one.status) };
       delete row[direction === 'arrivals' ? 'gate' : 'belt'];
-      return row;
+      return exampleFacts(row, one, exampleZone(iata), direction);
     });
+  }
+  // v24307 - THE CLOCK OF THE EXAMPLES. They leave around ten past ten
+  // (BoardStrings.DEMO_CLOCK), so the rules of one flight are asked at that
+  // moment of today at the airport, not at the hour of the person who draws.
+  function exampleZone(iata) { const rules = flightRules(); return rules && rules.zoneOf(iata) || 'UTC'; }
+  function wallOf(ms, timezone) {
+    const words = root.BoardStrings || (typeof module === 'object' && module.exports && typeof require === 'function' ? require('./board-strings.js') : null);
+    const read = words ? /^(\d{1,2}):(\d{2})/.exec(words.time(ms, null, timezone || 'UTC', { clock24: true })) : null;
+    return read ? read[1].padStart(2, '0') + ':' + read[2] : '';
+  }
+  function exampleNow(timezone) {
+    const day = new Date();
+    const at = Date.UTC(day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate(), 10, 10);
+    const wall = wallOf(at, timezone).split(':');
+    let ahead = wall.length === 2 ? Number(wall[0]) * 60 + Number(wall[1]) - 610 : 0;
+    if (ahead > 720) ahead -= 1440; else if (ahead < -720) ahead += 1440;
+    return at - ahead * 60000;
+  }
+  // an example as a row of the boards: one.min minutes from ten past ten, and
+  // one.late minutes after that when it is late
+  function exampleFacts(row, one, timezone, direction) {
+    const at = exampleNow(timezone) + one.min * 60000, late = one.late ? at + one.late * 60000 : 0;
+    return keepFacts(row, { flight: row.flight.replace(/\s+/g, ''), airline: row.airline, time: wallOf(at, timezone), upd: late ? wallOf(late, timezone) : null,
+      gate: (direction === 'arrivals' ? '' : row.gate) || '—', _sortTs: at, _revTs: late || null, _feedAcCode: one.aircraft || '', _aircraftCode: one.aircraft || '',
+      _actualDepTime: null, _actualArrTime: null, _stInferred: false, _locIata: row.airport });
+  }
+
+  // THE MOMENTS OF A SCREEN, TO LOOK AT ("Only to look" under the picture of
+  // the Studio): the example flight of the airport in one of them. For a gate,
+  // the names of js/studio-flight.js MOMENTS; for a belt, bags or none. The
+  // rows given back are examples like the others, and nothing keeps them.
+  //   departs: minutes from boarding to the moment that is looked at
+  const MOMENT_EXAMPLES = Object.freeze({
+    waiting: { boards: 25, status: 'ontime' }, countdown: { boards: 8, status: 'ontime' }, boarding: { boards: -4, status: 'boarding' },
+    final: { leaves: 12, status: 'final' }, closed: { leaves: 6, status: 'gateclosed' }, delayed: { boards: 30, late: 45, status: 'delayed' },
+    cancelled: { boards: 25, status: 'cancelled' }
+  });
+  function exampleMoment(iata, name) {
+    const table = exampleTable(), rules = flightRules();
+    if (!table || !rules || !Object.prototype.hasOwnProperty.call(MOMENT_EXAMPLES, name)) return [];
+    const list = table.of(iata), want = MOMENT_EXAMPLES[name];
+    const one = list.dep.find(function (flight) { return flight.airline === list.airline && flight.gate === list.gate && flight.aircraft; }) || list.dep.find(function (flight) { return flight.aircraft; }) || list.dep[0];
+    if (!one) return [];
+    const to = want.leaves !== undefined ? want.leaves : want.boards + rules.boardingLeadMins(one.aircraft);
+    const zone = exampleZone(iata), now = exampleNow(zone);
+    const shown = Object.assign({}, one, { min: to - (want.late || 0), late: want.late || 0 });
+    const row = { flight: one.airline + ' ' + one.number, airline: one.airline, city: cityName(one.far), airport: one.far, gate: one.gate,
+      time: readableTime('T' + wallOf(now + to * 60000, zone)), status: readableStatus(want.status) };
+    return [exampleFacts(row, shown, zone, 'departures')];
   }
   // what stands there before the first answer is in: the list of the airport
   // the Studio was opened for last (choose)
@@ -41,6 +90,12 @@
     get departures() { return exampleRows(previewAirport, 'departures'); },
     get arrivals() { return exampleRows(previewAirport, 'arrivals'); }
   });
+  // the rules of the gate boards for one flight (js/studio-flight.js), loaded
+  // before this file by the Studio and the player
+  function flightRules() {
+    if (root.OrionStudioFlight) return root.OrionStudioFlight;
+    return typeof module === 'object' && module.exports && typeof require === 'function' ? require('./studio-flight.js') : null;
+  }
   // the example weather of the airport, as a TV reads the real one (metWeather)
   function exampleWeather(iata, timezone) {
     const table = exampleTable(), place = root.AIRPORT_COORDS && root.AIRPORT_COORDS[iata], words = root.BoardStrings;
@@ -168,12 +223,84 @@
       held: HELD_WORDS.test(String(flight.status || '').replace(/[\s_-]+/g, '').toLowerCase()),
       newTime: at != null && scheduled != null && at > scheduled + 60000
     });
+    keepFacts(out, boardRow(flight, direction));
     // v24292 - read with the rules: the row and its rules, out of sight (no
     // copy or save carries them), for the 20 s draw of the TV (restatus)
     if (ctx) {
       try { Object.defineProperty(out, '_stSrc', { value: { flight: flight, ctx: ctx }, configurable: true, writable: true, enumerable: false }); } catch (error) {}
     }
     return out;
+  }
+
+  // v24307 - WHAT ONE PIECE OF A SCREEN NEEDS TO KNOW OF ITS FLIGHT. The rows
+  // of a Studio screen are lists of five words (flight, city, gate or belt,
+  // time, status), which every part reads by place. A piece that prints one
+  // fact alone needs more: the airline and the airport as codes, the
+  // scheduled time and the new one, both as moments, and the aircraft type,
+  // for the boarding time. They ride out of sight, on the flight (_facts) and
+  // on its row (facts): no list is longer, no copy or save carries them.
+  function hide(on, name, value) {
+    try { Object.defineProperty(on, name, { value: value, configurable: true, writable: true, enumerable: false }); } catch (error) {}
+    return on;
+  }
+  function keepFacts(flight, board) { return hide(flight, '_facts', board); }
+  // The flight as a row of the boards, field for field as fids-core.js mapADB
+  // reads it: a new time counts when it is more than five minutes from the
+  // schedule, and the type is the one the feed gave, with the two rules for
+  // Porter (no jet at Billy Bishop; the 2000s are its Dash 8 flights).
+  function boardRow(value, direction) {
+    const flight = value || {}, arrival = direction === 'arrivals';
+    const leg = (arrival ? flight.arrival : flight.departure) || {}, far = (arrival ? flight.departure : flight.arrival) || {};
+    const said = function (time) { return time && typeof time === 'object' ? time.local || time.utc || '' : ''; };
+    const hhmm = function (text) { const m = String(text || '').match(/(\d{2}):(\d{2})/); return m ? m[1] + ':' + m[2] : null; };
+    const up = function (text) { return String(text == null ? '' : text).trim().toUpperCase(); };
+    const number = up(flight.number || flight.flight).replace(/\s+/g, '');
+    const prefix = (number.match(/^([A-Z]{2,3}|[A-Z][0-9]|[0-9][A-Z])(?=\d)/) || [])[0] || '';
+    const airline = prefix || up((leg.airline || {}).iata || (far.airline || {}).iata || (flight.airline || {}).iata);
+    const planned = said(leg.scheduledTime), sched = planned ? adbTs(planned) : null;
+    const fresh = said(leg.runwayTime) || said(leg.predictedTime) || said(leg.revisedTime);
+    const rev = fresh && sched ? nearestDayTs(adbTs(fresh), sched) : null;
+    const plane = flight.aircraft || {}, other = up((far.airport || {}).iata);
+    let type = String(plane.model || plane.iataCode || plane.iata || '');
+    if (airline === 'PD') {
+      const rules = flightRules();
+      if ((other === 'YTZ' || up((leg.airport || {}).iata) === 'YTZ') && type && !/dash|dh|q400|de havilland/i.test(type)) type = 'DHC-8-400';
+      if (!type && rules) type = rules.porterSeriesEquipment(number) || '';
+    }
+    return { flight: number, airline: airline, time: hhmm(planned), upd: rev && Math.abs(rev - sched) > 5 * 60000 ? hhmm(fresh) : null,
+      gate: leg.gate || '—', _sortTs: sched || null, _revTs: rev || null, _feedAcCode: type, _aircraftCode: type,
+      _actualDepTime: said((flight.departure || {}).runwayTime) || flight._pushDepUp || null, _actualArrTime: said((flight.arrival || {}).runwayTime) || null,
+      _pushStatus: flight._pushStatus || null, _stInferred: statusInferred(flight, String(flight.status || '')), _locIata: other };
+  }
+  // its status is the one on screen now (restatus turns it with the clock)
+  function boardNow(flight) {
+    return flight && flight._facts ? Object.assign({}, flight._facts, { status: String(flight.status || '').replace(/[\s_-]+/g, '').toLowerCase() }) : null;
+  }
+  // The flights of a list as rows of the boards: made when the first of them is
+  // asked for, and once. A TV looks at its rows every second (studio-player.js)
+  // and reads the facts of one flight, so nothing is made for the others.
+  function boardList(flights) {
+    let made = null;
+    return function () { return made || (made = (Array.isArray(flights) ? flights : []).map(boardNow).filter(Boolean)); };
+  }
+  // The row of a screen with the facts of its flight out of sight on it.
+  // others: the arrivals of the airport, for the aeroplane that comes in (a
+  // list, or the boardList that all the rows of a screen share).
+  function withFacts(row, flight, others) {
+    const arrivals = typeof others === 'function' ? others : boardList(others);
+    let facts = null;
+    try {
+      Object.defineProperty(row, 'facts', { configurable: true, enumerable: false, get: function () { return facts || (facts = factsOf(flight || {}, arrivals)); } });
+    } catch (error) {}
+    return row;
+  }
+  function factsOf(f, arrivals) {
+    const code = String(f.airport || '').trim().toUpperCase(), known = code ? cityName(code) : '';
+    const written = String(f.city || '').replace(/\s*\([A-Z0-9]{3,4}\)\s*$/, '').trim();
+    return { airline: f.airline || '', code: code, board: boardNow(f),
+      // the city as the boards name it, else as the feed writes it, never a code
+      city: known && known !== code ? known : written && written.toUpperCase() !== code && !/^[A-Z0-9]{3,4}$/.test(written) ? written : '',
+      get arrivals() { return arrivals(); } };
   }
 
   // v24292 - ONE STATUS PER ROW, ON THE DRAW OF THE TV. Its status is the
@@ -798,6 +925,12 @@
 
   return {
     PREVIEW_FLIGHTS,
+    exampleNow,
+    exampleMoment,
+    MOMENT_EXAMPLES,
+    boardRow,
+    withFacts,
+    boardList,
     readableTime,
     readableStatus,
     stampOf,

@@ -81,6 +81,9 @@ const PASSENGER_SCRIPTS = [
   'fids-current/js/airport-colours.js',
   'fids-current/js/studio-render.js',
   'fids-current/js/studio-examples.js', 'fids-current/js/studio-data.js',
+  // v24307 - the rules of the gate boards for one flight (when it boards, its
+  // final call), copied for the player: codes and times, no words
+  'fids-current/js/studio-flight.js',
   'fids-current/js/studio-player.js',
   'fids-current/js/heritage-board.js',
   'fids-current/js/heritage-index.js',

@@ -102,7 +102,8 @@ test('the one editor of the Studio, with a TV', { timeout: 600000 * PACE }, asyn
   });
 
   await t.test('an empty screen: words in two languages, something live in them, how they stand', async () => {
-    await p.click('#easyBlank'); await p.editor();
+    // it is asked what the screen is for; a welcome in a lobby is anything else
+    await p.click('#easyBlank'); await p.title('What is it for?'); await p.click('[data-purpose="fids"]'); await p.editor();
     assert.equal(await p.js(`document.querySelectorAll('#studioCanvas [data-module-id]').length`), 0);
     await p.type('#easyName', 'Lobby'); await p.key('Enter');
     await p.click('[data-easy-add]', 'Words');

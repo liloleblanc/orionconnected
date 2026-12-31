@@ -200,7 +200,7 @@ test('the page opens on "What do you want to make?" with four kinds, an empty sc
   }
   assert.ok(startDocument('checkin', false, 'A').modules.length > 2 && !startDocument('checkin', false, 'A').base, 'check-in is the screen the Studio draws');
   assert.match(lift(STUDIO, 'pictureOf'), /Render\.canvasHTML\(doc, renderContext\(/);
-  assert.match(lift(STUDIO, 'pictureOf'), /finally \{ documentModel = open; \}/, 'drawing one never changes the design that is open');
+  assert.match(lift(STUDIO, 'pictureOf'), /finally \{ documentModel = open; previewMoment = moment; \}/, 'drawing one never changes the design that is open, nor the moment that is looked at');
   assert.match(CSS, /\.easy-start \.scene-thumb\{text-align:start\}/, 'a button centres its words, a TV does not');
   assert.match(lift(STUDIO, 'openAtFirst'), /showView\('start'\)/);
   assert.match(lift(STUDIO, 'openAtFirst'), /params\.get\('design'\) \|\| params\.get\('doc'\)/, 'unless the address names a design');
@@ -478,7 +478,8 @@ test('the simple panel speaks plainly: no pixels, percentages, tokens or Studio 
   }
   assert.match(CSS, /\.studio-workspace\{[^}]*grid-template-columns:minmax\(0,1fr\) 320px/);
   assert.match(lift(STUDIO, 'screenPanel'), /Click anything on the picture to change it\./);
-  for (const word of ['Words', 'Picture', 'Clock', 'Colour box']) assert.ok(lift(STUDIO, 'screenPanel').includes("'" + word + "'"), word);
+  for (const word of ['Words', 'Picture', 'Clock', 'Colour box']) assert.ok(lift(STUDIO, 'addList').includes("'" + word + "'"), word);
+  assert.match(lift(STUDIO, 'screenPanel'), /<h3>Add<\/h3>' \+ addList\(\)/);
   assert.match(lift(STUDIO, 'screenPanel'), /<h3>Background<\/h3>/);
 });
 
@@ -1856,7 +1857,7 @@ test('a screen that shows languages in turn says how long each stays, 4 to 60 se
   assert.match(read('fids-current', 'js', 'studio-player.js'), /rotationCounter < \(documentModel\.languages\.rotationSeconds \|\| 12\)/);
   // the language under the picture is to look at: it is no part of a design
   assert.match(lift(STUDIO, 'renderUnder'), /Only to look:/);
-  assert.match(lift(STUDIO, 'wireEasyWay'), /if \(name === 'look'\) pickLook\(value\); else \{ previewLanguage = value; renderCanvas\(\); \}/);
+  assert.match(lift(STUDIO, 'wireEasyWay'), /if \(name === 'look'\) pickLook\(value\); else if \(name === 'moment'\) lookAtMoment\(value\); else \{ previewLanguage = value; renderCanvas\(\); \}/);
 });
 
 test('what is picked goes in front of everything, or behind everything; the order has no gaps and no two the same', () => {
