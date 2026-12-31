@@ -24337,8 +24337,7 @@ function uxgGateHtml(ctx) {
   //           logos/icons/passengers.svg was before v24298, credited on the credits page; its
   //           box cropped to the drawing (the symbol’s own 960-unit square
   //           left it half its height), so it is drawn wide and big;
-  //   prio    a passenger and a star (a priority call with no number);
-  //   closed  a padlock (gate closed).
+  //   prio    a passenger and a star (a priority call with no number).
   var _G8_PICTO = {
     wheel: '<svg class="g8-picto" viewBox="0 0 100 100" aria-hidden="true" focusable="false">'
       + '<circle cx="44" cy="12" r="9" fill="currentColor"/>'
@@ -24369,23 +24368,40 @@ function uxgGateHtml(ctx) {
       + '<rect x="24" y="58" width="10" height="38" rx="5" fill="currentColor"/>'
       + '<path fill="currentColor" d="M64 16 L70.47 33.1 L88.73 33.97 L74.46 45.4 L79.28 63.03 L64 53 L48.72 63.03 L53.54 45.4 L39.27 33.97 L57.53 33.1 Z"/>'
       + '</svg>',
-    closed: '<svg class="g8-picto" viewBox="0 0 100 100" aria-hidden="true" focusable="false">'
-      + '<path d="M32 46 V32 A18 18 0 0 1 68 32 V46" fill="none" stroke="currentColor" stroke-width="9" stroke-linecap="round"/>'
-      + '<path fill="currentColor" fill-rule="evenodd" d="M27 44 H73 A7 7 0 0 1 80 51 V85 A7 7 0 0 1 73 92 H27 A7 7 0 0 1 20 85 V51 A7 7 0 0 1 27 44 Z M50 57 A7 7 0 0 0 46.5 70.1 V80 H53.5 V70.1 A7 7 0 0 0 50 57 Z"/>'
-      + '</svg>',
     // 2026-10-25 — a check mark, the stroke alone in the panel's own ink (no
     // disc, no plate behind it): the priority group's call has been made
     chk: '<svg class="g8-picto g8-picto-chk" viewBox="0 0 100 100" aria-hidden="true" focusable="false">'
       + '<path d="M14 54 L38 78 L86 24" fill="none" stroke="currentColor" stroke-width="15" stroke-linecap="round" stroke-linejoin="round"/>'
       + '</svg>'
   };
+  // GATE CLOSED (v24309): the mark of the airport, big, with its own shape large
+  // and soft behind it on the colour of the airport. It was a padlock, which
+  // looked like a prison to somebody who has just missed a flight; a picture of
+  // the city they are not going to would be worse. After dark at the airport the
+  // ground is dark (_wxNightAt). The white marks on file, by airport; one that
+  // has none shows the words alone.
+  var _G8_CLOSED_MARKS = {
+    YQM: { mark: '/logos/airports/mark-CYQM-white.svg', shape: '/logos/airports/shape-CYQM-white.svg', ground: '#066fb6' },
+    SYD: { mark: '/logos/airports/mark-YSSY-white.svg' }
+  };
+  function _g8ClosedBodyHtml(iata) {
+    var k = String(iata || '').toUpperCase();
+    var m = Object.prototype.hasOwnProperty.call(_G8_CLOSED_MARKS, k) ? _G8_CLOSED_MARKS[k] : null;
+    var night = false;
+    try { night = !!_wxNightAt(k); } catch (e) {}
+    var gone = ' onerror="this.style.display=\'none\'"';
+    return '<div class="g8-closed-body' + (m && m.ground ? ' has-ground' + (night ? ' is-night' : '') + '" style="--ap-ground:' + m.ground : '') + '">'
+      + (m && m.shape ? '<img class="g8-closed-shape" src="' + m.shape + '" alt=""' + gone + '>' : '')
+      + (m ? '<img class="g8-closed-mark" src="' + m.mark + '" alt=""' + gone + '>' : '')
+      + '<div class="g8-sign-go g8-closed-msg">' + _g8SignGo('seeAgent') + '</div>'
+      + '</div>';
+  }
   function _g8Picto(kind) {
     var P = _G8_PICTO;
     if (kind === 'pre') return P.wheel + P.family;
     if (kind === 'fam') return P.family;
     if (kind === 'all') return P.all;
     if (kind === 'prio') return P.prio;
-    if (kind === 'closed') return P.closed;
     if (kind === 'chk') return P.chk;
     return '';
   }
@@ -25022,15 +25038,12 @@ function uxgGateHtml(ctx) {
       // second time (and the info-row status cell a third), so it's dropped
       //
       // THE FINAL DESIGN — GATE CLOSED is the status bar's word, and the
-      // centre under it shows a closed symbol, big, and where to turn
+      // centre under it shows the mark of the airport, big, and where to turn
       // ("Please see an agent"), each language a whole line, centred.
       finalHtml = '<div class="g8-final active g8-final-closed">'
         + _boardInfoRowHtml('gateclosed')
         + '<div class="g8-final-hdr">' + finalHdr + '</div>'
-        + '<div class="g8-closed-body">'
-          + '<div class="g8-sign-picto g8-picto-closed">' + _g8Picto('closed') + '</div>'
-          + '<div class="g8-sign-go g8-closed-msg">' + _g8SignGo('seeAgent') + '</div>'
-        + '</div>'
+        + _g8ClosedBodyHtml(iata)
         + '</div>';
     } else {
       // FINAL CALL: same lane-panel format as boarding — every group
@@ -43459,7 +43472,7 @@ try { if (typeof window !== 'undefined') { window._gateLbl = _gateLbl; window._G
 
 // On-screen BUILD TAG (bottom-left, faint) — ends the 'which build am I
 // looking at' guessing during preview reviews. Bump with the cache token.
-var FIDS_BUILD_TAG = 'v24308';
+var FIDS_BUILD_TAG = 'v24309';
 // v23333 — THE SECOND STREAM MOVES TO THE AIRPORT TOUR. The stream box loads
 // rotate.html?ap=MIA&stream=2 once and keeps that page for weeks; only the
 // boards inside it reload on a build-tag change (this line). Miami has had
