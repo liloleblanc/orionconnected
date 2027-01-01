@@ -442,6 +442,7 @@ __name(passwordProblem, "passwordProblem");
 //    font, rows, ticker...)
 //   the screens of an airport GET  /api/screens (only theirs)
 //                             PUT, DELETE /api/screens/{id}
+//   its emergency screen      PUT  /api/emergency/{code} (v24318)
 //   the Studio designs of an  PUT, DELETE /api/studio/designs/{code}/{id}
 //   airport (v24237)          POST .../publish, POST .../rollback,
 //                             POST .../main (v24283: the board of the
@@ -2982,7 +2983,11 @@ async function _screensDoc(env) {
 }
 
 // PUBLIC. A screen reads this with no credentials, on a loop, forever.
-async function handleGetScreen(env, origin, id) {
+// `seen`: the version of the screens the TV has just been told of (its brain,
+// js/brain-ask.js), so that it is not answered from a moment before it, or
+// "now" from a page that is just starting. Without either, the answer of the
+// brain is at most a second old.
+async function handleGetScreen(env, origin, id, ctx, seen) {
   if (!SCREEN_ID_RE.test(id)) return jsonResponse({ error: "Bad screen id" }, 400, origin);
   const doc = await _screensDoc(env);
   if (!doc) return jsonResponse({ error: "Corrupt registry" }, 500, origin);
@@ -3009,9 +3014,131 @@ async function handleGetScreen(env, origin, id) {
     if (scr.designBase === STUDIO_BASE) out.boardDesign = scr.design;
     else out.design = scr.design;
   }
+  // v24318 — the emergency screen of its airport, over whatever its line says:
+  // the line itself is not touched, so the TV goes back to it by itself
+  const em = await emergencyNow(env, ctx, scr.airport, seen);
+  if (em && em.on && em.skip.indexOf(id) === -1) {
+    delete out.boardDesign;
+    out.design = em.design || EMERGENCY_DESIGN;
+    out.emergency = true;
+  }
   return jsonResponse(out, 200, origin);
 }
 __name(handleGetScreen, "handleGetScreen");
+
+// ── THE EMERGENCY SCREEN OF AN AIRPORT (v24318) ────────────────────────────
+// One press in the Studio puts it on every TV of the airport, and one takes it
+// off. It is no change of the TVs: nothing is written on their lines, and
+// handleGetScreen says it over them, so each goes back to exactly what it
+// showed. It never ends by itself.
+//
+//   GET /api/emergency/{AP}   signed in: on or off, since when, which design
+//   PUT /api/emergency/{AP}   { on, design?, skip? }: an Admin, or a Manager
+//                             of the airport
+//
+// `design`: a design of the airport that is on the TVs or was (published); none
+// is the ready red screen, which the player draws by itself and which asks
+// nothing of the server (EMERGENCY_DESIGN). `skip`: the TVs left out.
+//
+// Kept twice: in the brain of the airport, one place that every location asks
+// (the other store can take a minute to show a write everywhere), and under
+// emergency:{AP}, for a brain that does not answer and an airport without one.
+// The brain is believed first. Both must be written, or the press is refused.
+const EMERGENCY_DESIGN = "emergency-screen";
+const EMERGENCY_SKIP_MAX = 200;
+function emergencyOf(raw) {
+  if (!raw || typeof raw !== "object" || typeof raw.on !== "boolean" || !Number.isFinite(raw.at)) return null;
+  return {
+    on: raw.on, at: raw.at, by: typeof raw.by === "string" ? raw.by : "",
+    design: typeof raw.design === "string" && STUDIO_ID_RE.test(raw.design) ? raw.design : "",
+    skip: Array.isArray(raw.skip) ? raw.skip.filter((x) => typeof x === "string" && SCREEN_ID_RE.test(x)) : []
+  };
+}
+__name(emergencyOf, "emergencyOf");
+async function emergencyKept(env, code) {
+  try { return emergencyOf(JSON.parse(await env.FIDS_USERS.get("emergency:" + code) || "null")); } catch (e) { return null; }
+}
+__name(emergencyKept, "emergencyKept");
+async function emergencyNow(env, ctx, airport, seen) {
+  const code = String(airport || "").toUpperCase();
+  if (!AIRPORT_CODE_RE.test(code)) return null;
+  const said = await brainNow(env, ctx, code, seen, BRAIN_POKE_MS, 1000);
+  if (said && said.d.em) return emergencyOf(said.d.em);
+  // the brain does not answer, or knows nothing of it: the newest word of the
+  // store, which may be a minute behind, and of what the brain said here last,
+  // however long ago
+  const last = _brainMemo.get(code), heard = last ? emergencyOf(last.d.em) : null, kept = await emergencyKept(env, code);
+  return heard && (!kept || heard.at > kept.at) ? heard : kept;
+}
+__name(emergencyNow, "emergencyNow");
+
+async function emergencyAnswer(env, payload, origin, code, em) {
+  const doc = await _screensDoc(env);
+  const tvs = doc ? Object.keys(doc.screens).filter((id) => doc.screens[id] && doc.screens[id].airport === code) : [];
+  const on = !!(em && em.on);
+  return jsonResponse({
+    airport: code, on, at: em ? em.at : null, design: on ? em.design : "", skip: on ? em.skip : [],
+    tvs: on ? tvs.filter((id) => em.skip.indexOf(id) === -1).length : tvs.length,
+    // the names of the people are for an Admin, as in the list of the TVs
+    ...(em && isAdmin(payload) ? { by: em.by } : {})
+  }, 200, origin);
+}
+__name(emergencyAnswer, "emergencyAnswer");
+async function handleGetEmergency(env, ctx, payload, origin, airport) {
+  const code = airport.toUpperCase();
+  return emergencyAnswer(env, payload, origin, code, await emergencyNow(env, ctx, code, "now"));
+}
+__name(handleGetEmergency, "handleGetEmergency");
+async function handlePutEmergency(request, env, ctx, payload, origin, airport) {
+  const code = airport.toUpperCase();
+  if (!canChangeAirport(payload, code)) return airportRefused(origin);
+  const body = await readJsonBody(request);
+  if (!body || typeof body.on !== "boolean") return jsonResponse({ error: "on must be true or false" }, 400, origin);
+  let design = "", skip = [];
+  if (body.on) {
+    if (body.design !== undefined && body.design !== null && body.design !== "") {
+      if (typeof body.design !== "string" || !STUDIO_ID_RE.test(body.design)) return jsonResponse({ error: "design must be the id of a design" }, 400, origin);
+      const index = await studioIndex(env, code);
+      const entry = index && index.docs[body.design];
+      if (!entry || !entry.published) return jsonResponse({ error: "That design is not published for " + code }, 400, origin);
+      // drawn by the player on every kind of TV: words and pictures, no gate,
+      // no belt, and not one made on a real board, which only that board plays
+      if (entry.family !== "fids" || entry.base) return jsonResponse({ error: "That design cannot be on every kind of TV" }, 400, origin);
+      design = body.design;
+    }
+    if (body.skip !== undefined && body.skip !== null) {
+      if (!Array.isArray(body.skip) || body.skip.length > EMERGENCY_SKIP_MAX || body.skip.some((x) => typeof x !== "string" || !SCREEN_ID_RE.test(x))) return jsonResponse({ error: "skip must be a list of TVs" }, 400, origin);
+      skip = body.skip.slice();
+    }
+  }
+  const em = { on: body.on, at: Date.now(), by: payload.sub || "admin", design, skip };
+  const refused = (words) => jsonResponse({ error: words }, 503, origin);
+  const brained = brainAirportOk(code) && !!env.AIRPORT_BRAIN;
+  const tell = async (what) => {
+    try {
+      const ns = env.AIRPORT_BRAIN;
+      const told = await brainWithin(ns.get(ns.idFromName(code)).fetch(`https://brain/emergency?ap=${code}`, { method: "POST", body: JSON.stringify(what) }), BRAIN_ASK_MS);
+      // what this location holds of the answer of the brain is from before it
+      if (told && told.ok) _brainMemo.delete(code);
+      return !!(told && told.ok);
+    } catch (e) { return false; }
+  };
+  // the brain first, both ways: with no answer from it nothing is written, and
+  // what was on the TVs goes on as it was
+  const was = brained ? await emergencyNow(env, ctx, code, "now") : null;
+  if (brained && !(await tell(em))) return refused("The TVs were not told");
+  // the two never say different things: where the store cannot be written, the
+  // brain is told again what it was before, and the press is refused
+  for (let turn = 0; ; turn++) {
+    try { await env.FIDS_USERS.put("emergency:" + code, JSON.stringify(em)); break; } catch (e) {
+      if (turn < 2) { await studioPause(); continue; }
+      const back = !brained || await tell({ ...(was || { design: "", skip: [] }), on: !!(was && was.on), at: Date.now(), by: em.by });
+      return refused(back ? "The TVs were not told" : "Look at the TVs: some may have changed");
+    }
+  }
+  return emergencyAnswer(env, payload, origin, code, em);
+}
+__name(handlePutEmergency, "handlePutEmergency");
 
 // The whole estate, what is where and showing what, for an Admin. A Manager
 // (v24227) gets the screens of their own airports, and no other.
@@ -18209,7 +18336,11 @@ function brainAskData(j, code) {
     if (x !== null && !Number.isFinite(x)) return null;
     v[p] = x;
   }
-  return { ap: code, v, at: Number.isFinite(j.at) ? j.at : Number.isFinite(j.t) ? j.t : Date.now() };
+  const d = { ap: code, v, at: Number.isFinite(j.at) ? j.at : Number.isFinite(j.t) ? j.t : Date.now() };
+  // v24318 — the emergency screen: for the worker alone, never in what is said
+  // to a screen (it names the TVs left out)
+  const em = emergencyOf(j.em);
+  return em ? { ...d, em } : d;
 }
 __name(brainAskData, "brainAskData");
 function brainAskSay(origin, status, data, via) {
@@ -18222,34 +18353,37 @@ function brainAskSay(origin, status, data, via) {
   } });
 }
 __name(brainAskSay, "brainAskSay");
-async function handleBrainAsk(request, env, ctx, origin, path) {
+// The answer of the brain of an airport, as this location has it: { d, via },
+// or null when it has none. `seen`: the version of the screens that whoever asks was told of, or "now"
+// for the present. An answer held here from before that is never given: each
+// location holds its own, so one can be behind what another just said (v24318).
+async function brainNow(env, ctx, code, seen, ms, holdMs = BRAIN_EDGE_S * 1000) {
   try {
-    if (request.method !== "GET") return brainAskSay(origin, 405, { error: "GET only" }, "none");
-    const m = /^\/brain\/([A-Za-z]{3})$/.exec(path);
-    const code = m ? m[1].toUpperCase() : "";
-    if (!code || !brainAirportOk(code)) return brainAskSay(origin, 404, { error: "No brain for this airport" }, "none");
+    if (!code || !brainAirportOk(code)) return null;
     const now = Date.now();
+    // (a version from the days to come is nobody's: it asks for nothing)
+    const asked = seen === "now" ? Infinity : Number(seen) < now + 5000 ? Number(seen) : 0;
     // `got`: when this location had it from the brain (the clock of this
     // worker, not of the brain, which may differ by a little)
-    const fresh = (got) => Number.isFinite(got) && now - got < BRAIN_EDGE_S * 1000;
+    const fresh = (got, d) => Number.isFinite(got) && now - got < holdMs && !(asked > d.v.screens);
     const kept = _brainMemo.get(code);
-    if (kept && fresh(kept.got)) return brainAskSay(origin, 200, { ...kept.d, t: now }, "isolate");
+    if (kept && fresh(kept.got, kept.d)) return { d: kept.d, via: "isolate" };
     const edge = brainEdge();
     const key = `https://fids-proxy.brain.invalid/v1/${code}`;
     if (edge) {
       try {
         const hit = await edge.match(key);
         const got = hit ? Number(hit.headers.get("X-Brain-Got")) : NaN;
-        const d = hit && fresh(got) ? brainAskData(await hit.json(), code) : null;
-        if (d) { _brainMemo.set(code, { d, got }); return brainAskSay(origin, 200, { ...d, t: now }, "hit"); }
+        const d = hit ? brainAskData(await hit.json(), code) : null;
+        if (d && fresh(got, d)) { _brainMemo.set(code, { d, got }); return { d, via: "hit" }; }
       } catch (e) {}
     }
     const ns = env && env.AIRPORT_BRAIN;
-    if (!ns || typeof ns.idFromName !== "function") return brainAskSay(origin, 503, { error: "Brain unavailable" }, "none");
-    const res = await brainWithin(ns.get(ns.idFromName(code)).fetch(`https://brain/ask?ap=${code}`), BRAIN_ASK_MS);
-    if (!res || !res.ok) return brainAskSay(origin, 503, { error: "Brain unavailable" }, "none");
+    if (!ns || typeof ns.idFromName !== "function") return null;
+    const res = await brainWithin(ns.get(ns.idFromName(code)).fetch(`https://brain/ask?ap=${code}`), ms || BRAIN_ASK_MS);
+    if (!res || !res.ok) return null;
     const d = brainAskData(await res.json(), code);
-    if (!d) return brainAskSay(origin, 503, { error: "Brain unavailable" }, "none");
+    if (!d) return null;
     _brainMemo.set(code, { d, got: now });
     if (edge) {
       const put = edge.put(key, new Response(JSON.stringify(d), { headers: {
@@ -18257,7 +18391,20 @@ async function handleBrainAsk(request, env, ctx, origin, path) {
       } })).catch(() => {});
       if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(put);
     }
-    return brainAskSay(origin, 200, { ...d, t: now }, "miss");
+    return { d, via: "miss" };
+  } catch (e) { return null; }
+}
+__name(brainNow, "brainNow");
+async function handleBrainAsk(request, env, ctx, origin, path) {
+  try {
+    if (request.method !== "GET") return brainAskSay(origin, 405, { error: "GET only" }, "none");
+    const m = /^\/brain\/([A-Za-z]{3})$/.exec(path);
+    const code = m ? m[1].toUpperCase() : "";
+    if (!code || !brainAirportOk(code)) return brainAskSay(origin, 404, { error: "No brain for this airport" }, "none");
+    const said = await brainNow(env, ctx, code);
+    if (!said) return brainAskSay(origin, 503, { error: "Brain unavailable" }, "none");
+    const { em, ...d } = said.d;
+    return brainAskSay(origin, 200, { ...d, t: Date.now() }, said.via);
   } catch (e) {
     return brainAskSay(origin, 503, { error: "Brain unavailable" }, "none");
   }
@@ -20405,7 +20552,7 @@ var fids_proxy_default = {
       // Manager those of their own airports).
       {
         const ms = path.match(/^\/api\/screens\/([A-Za-z0-9]+)$/);
-        if (ms && request.method === "GET") return handleGetScreen(env, origin, ms[1].toUpperCase());
+        if (ms && request.method === "GET") return handleGetScreen(env, origin, ms[1].toUpperCase(), ctx, url.searchParams.get("v"));
       }
       // v24237 — the published Studio design a TV plays, with no credentials
       // (studio/player.html?screen=...). Only what was published: a working
@@ -20511,6 +20658,12 @@ var fids_proxy_default = {
       // is signed in at all.
       if (path === "/api/dry-dock" && request.method === "PUT") {
         return handlePutDryDock(request, env, payload, origin);
+      }
+      // v24318 — the emergency screen on every TV of an airport
+      {
+        const me = path.match(/^\/api\/emergency\/([A-Za-z0-9]{3,4})$/);
+        if (me && request.method === "GET") return handleGetEmergency(env, ctx, payload, origin, me[1]);
+        if (me && request.method === "PUT") return handlePutEmergency(request, env, ctx, payload, origin, me[1]);
       }
       if (path === "/api/screens" && request.method === "GET") {
         return handleListScreens(env, payload, origin);

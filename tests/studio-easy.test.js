@@ -91,7 +91,7 @@ function withHelpers(names, constants, box) {
 }
 // functions of studio.js, run together over what they read
 function studio(names, constants, given) {
-  const box = Object.assign({ NINE, Schema, Render, Boards, JSON, Promise, URLSearchParams, setTimeout, clearTimeout, console,
+  const box = Object.assign({ NINE, Schema, Render, Boards, JSON, Promise, URLSearchParams, setTimeout, clearTimeout, setInterval() { return 1; }, console,
     // a design on a real board has an editor of its own (studio-board-editor.test.js); nothing here is one
     typedHere: '', boardEditor: null, freshOne: null, selectedScene: 'default', onHistory() {}, onBoard: () => Boards.isBoard(box.documentModel), untouched: () => false, keepFresh() {}, nothingIn: () => false, dropUnchanged() {}, tvsBehind: () => [], siteBehind: () => false, onWebsite: () => false, siteKnown: () => Promise.resolve(), sendWaitingSave: () => Promise.resolve(true), keepCopy() {} }, given);
   const all = withHelpers(names, constants, box);

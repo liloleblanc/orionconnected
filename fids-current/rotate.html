@@ -687,7 +687,7 @@
       // tour, with its id (?screen=). Docking is no longer only a person's
       // call — an airport whose feed has been blocked 30 minutes docks itself
       // and undocks itself when the feed answers again — so the screen has to
-      // find its way back: every minute it reads its own assignment and the
+      // find its way back: every 20 seconds it reads its own assignment and the
       // dock, and once the airport it is assigned is not docked (manual or
       // automatic), it returns to that board. Reassigned meanwhile, it goes to
       // the new assignment; forgotten, to the pairing page. Unreadable
@@ -698,7 +698,7 @@
         if (!_homeScreen || window.self !== window.top) return;
         try {
           var get = function (u) {
-            return fetch(u + '?_oc=' + Date.now(), { cache: 'no-store' })
+            return fetch(u + '?v=now&_oc=' + Date.now(), { cache: 'no-store' })
               .then(function (r) { return r && r.ok ? r.json() : null; }, function () { return null; });
           };
           Promise.all([get(SCREENS_URL + _homeScreen), get(DOCK_URL)]).then(function (res) {
@@ -706,11 +706,15 @@
             if (!doc || typeof doc !== 'object') return;
             if (doc.claimed === false) { location.replace('/screen.html'); return; }
             if (!doc.claimed || !doc.airport || !doc.board) return;
-            if (!dock || typeof dock !== 'object' || !Array.isArray(dock.docked)) return;
             var ap = String(doc.airport).toUpperCase();
-            var off = dock.docked.concat(Array.isArray(dock.auto) ? dock.auto : [])
-              .map(function (c) { return String(c || '').toUpperCase(); });
-            if (off.indexOf(ap) !== -1) return;                 // still docked: keep touring
+            // v24318 — the emergency screen of its airport does not wait for
+            // the dock, nor for an answer about it
+            if (!doc.emergency) {
+              if (!dock || typeof dock !== 'object' || !Array.isArray(dock.docked)) return;
+              var off = dock.docked.concat(Array.isArray(dock.auto) ? dock.auto : [])
+                .map(function (c) { return String(c || '').toUpperCase(); });
+              if (off.indexOf(ap) !== -1) return; // still docked: keep touring
+            }
             // v24278 — the normal board of a check-in TV is the departures of
             // its airport (the same page as _fidsScreenBoardPage, fids-core.js)
             // v24285 — and an air traffic TV goes back to the planes map
@@ -728,6 +732,7 @@
               u = '/studio/player.html?ap=' + encodeURIComponent(ap) + '&screen=' + encodeURIComponent(_homeScreen) + '&design=' + encodeURIComponent(doc.design) + '&board=' + encodeURIComponent(doc.board);
               if (doc.gate) u += '&gate=' + encodeURIComponent(doc.gate);
               if (doc.belt && doc.board === 'bids') u += '&belt=' + encodeURIComponent(doc.belt);
+              if (doc.emergency) u += '&emergency=1';
             }
             // v24231 — and its own choices, kept for the board to start with
             // (the same key screen.html keeps them under; the board checks
@@ -741,7 +746,9 @@
           }, function () {});
         } catch (e) {}
       }
-      if (_homeScreen) setInterval(checkHome, 60000);
+      // (every 20 seconds: this page does not ask the brain of its airport, and
+      // staff who put the emergency screen on are told half a minute)
+      if (_homeScreen) setInterval(checkHome, 20000);
 
       // ── Timing ────────────────────────────────────────────────────────────
       // Every screen shows for at least `dwell`. A non-gate board (fids/bids)

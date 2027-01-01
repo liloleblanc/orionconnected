@@ -2303,7 +2303,7 @@
     if (!cloud.signedIn) {
       cloud.kit = { logo: '', pictures: [] }; cloud.sections = []; cloud.templates = [];
       cloud.loaded = true; cloud.canChange = false; cloud.docs = {}; cloud.boardDesigns = {}; cloud.refused = {}; cloud.who = ''; cloud.role = ''; cloud.screens = null;
-      updateSaveState(); renderAccount();
+      updateSaveState(); renderAccount(); renderAlarm();
       return Promise.resolve();
     }
     const iata = documentModel.airport.iata;
@@ -2327,7 +2327,8 @@
         if (cloud.canChange) loadScreensList().then(function () { if (view === 'start') renderStart(); });
       }
       cloud.loaded = true;
-      updateSaveState(); renderAccount();
+      updateSaveState(); renderAccount(); renderAlarm();
+      if (cloud.signedIn) readAlarm();
       if (view === 'start') { dropUnchanged(); renderStart(); }
       // the designs only in this browser are kept for the airport without a
       // question, while whoever signed in goes on
@@ -3210,6 +3211,133 @@
       Sign.logout();
       refreshCloud().then(function () { toast('Signed out.'); });
     }, 'go']]);
+  }
+
+  /* The emergency screen on every TV (v24318) ----------------------------- */
+
+  // What the server says of it: on or off, since when, on how many TVs (null:
+  // not read). A band on the start page says it for as long as it is on.
+  let alarm = null;
+  const alarmPick = { design: '', skip: {} };
+  function alarmPath() { return '/api/emergency/' + encodeURIComponent(airportContext.iata); }
+  // An answer that could not be had says nothing: what was known stands, so the
+  // button that brings the TVs back never goes away while they are red. Read
+  // again every half minute, as somebody else may press it (ALARM_MS).
+  const ALARM_MS = 30000;
+  function readAlarm() {
+    return apiNow('GET', alarmPath()).then(function (answer) {
+      if (answer.status !== 200 || !answer.data || JSON.stringify(answer.data) === JSON.stringify(alarm)) return;
+      alarm = answer.data;
+      renderAlarm();
+    });
+  }
+  function tvCount(count) { return count === 1 ? '1 TV' : count + ' TVs'; }
+  // at the clock of the airport, wherever whoever looks is
+  function alarmSince(at) {
+    // (airportContext has no zone of its own but for Moncton)
+    const Flight = window.OrionStudioFlight, zone = Flight && Flight.zoneOf && Flight.zoneOf(airportContext.iata) || airportContext.timezone, day = function (ms) { return window.BoardStrings.date(new Date(ms), 'en', { month: 'long', day: 'numeric' }, zone); };
+    return window.BoardStrings.time(new Date(at), 'en', zone) + (day(at) === day(Date.now()) ? '' : ' on ' + day(at));
+  }
+  function renderAlarm() {
+    const on = !!(cloud.signedIn && alarm && alarm.on), band = $('#easyAlarmOn');
+    band.hidden = !on;
+    $('#easyAlarm').hidden = on;
+    if (!on) return;
+    band.innerHTML = '<span>The emergency screen is on ' + tvCount(alarm.tvs) + ' of ' + escapeHTML(airportContext.iata) + ' since ' + escapeHTML(alarmSince(alarm.at)) + '.</span>' +
+      (cloud.canChange || cloud.failed ? '<button type="button" class="easy-button" id="easyAlarmOff">Bring the TVs back</button>' : '');
+    if (cloud.canChange || cloud.failed) $('#easyAlarmOff').addEventListener('click', function () { alarmOffWindow(''); });
+  }
+  // the screens it can be: the ready red one, and those of the airport that
+  // were on a TV and are drawn the same on every kind of TV (handlePutEmergency)
+  function alarmDesigns() {
+    return Object.keys(cloud.docs).map(function (id) { return cloud.docs[id]; }).filter(function (entry) { return entry.family === 'fids' && entry.published && !entry.base; });
+  }
+  function openAlarm() {
+    if (Sign && Sign.token && !cloud.loaded) {
+      // signed in, and the server has not said yet what whoever it is may do
+      easyWindow(ALARM_TITLE, '<p class="easy-line">One moment…</p>', [['Cancel', easyClose]]);
+      refreshCloud().then(function () { if ($('#easyDialog').open) openAlarm(); });
+      return;
+    }
+    if (!cloud.signedIn) { signInWindow(cloud.ended ? 'Your sign-in has ended' : 'Sign in first', 'Then the emergency screen can go on the TVs.', openAlarm); return; }
+    // (the designs could not be read: the server says at the press who may)
+    if (!cloud.canChange && !cloud.failed) {
+      easyWindow('You cannot do this', '<p>Only an Admin or a Manager of ' + escapeHTML(airportContext.iata) + ' can.</p>', [['Close', easyClose, 'go']]);
+      return;
+    }
+    alarmPick.design = ''; alarmPick.skip = {};
+    alarmWindow('');
+    // the TVs as they are now, while the window is open
+    loadScreensList().then(function () { if ($('#easyDialog').open && $('#easyDialog').dataset.title === ALARM_TITLE && !$('#easyDialog').dataset.busy) alarmWindow(''); });
+  }
+  const ALARM_TITLE = 'Put the emergency screen on the TVs?';
+  function alarmWindow(error) {
+    const iata = escapeHTML(airportContext.iata), all = screensHere(), designs = alarmDesigns();
+    const tvs = (all || []).filter(function (screen) { return !alarmPick.skip[screen.code]; }), none = !!all && !tvs.length;
+    const opened = $$('#easyDialogBody details').map(function (fold) { return fold.open; });
+    const red = Render.emergencyDocument(airportContext, [], false);
+    const row = function (kind, value, name, pressed, small) {
+      return '<button type="button" class="easy-choice" data-' + kind + '="' + escapeHTML(value) + '" aria-pressed="' + pressed + '"><strong>' + escapeHTML(name) + '</strong>' + (small ? '<small>' + escapeHTML(small) + '</small>' : '') + '</button>';
+    };
+    easyWindow(ALARM_TITLE, '<div class="easy-alarm-picture" id="easyAlarmPicture">' + pictureOf(red) + '</div>' +
+      '<p>' + (all && !all.length ? iata + ' has no TV on its list yet.' : none ? 'Every TV is left out.' : 'It goes on ' + (!all ? 'the TVs' : tvs.length < all.length ? tvCount(tvs.length) : all.length === 1 ? 'the TV' : 'all ' + all.length + ' TVs') + ' of ' + iata + ' within half a minute.') + '</p>' +
+      '<p class="easy-line">It stays until you bring the TVs back to what they showed.</p>' +
+      (all && all.length > 1 ? '<details class="easy-others"><summary>Leave some TVs out</summary><div class="easy-list">' + all.map(function (screen) { return row('alarm-tv', screen.code, screen.name, !alarmPick.skip[screen.code], alarmPick.skip[screen.code] ? 'Left out' : ''); }).join('') + '</div></details>' : '') +
+      (designs.length ? '<details class="easy-others"><summary>Show another screen</summary><div class="easy-list">' + row('alarm-design', '', 'The red screen', !alarmPick.design, 'Follow staff instructions') +
+        designs.map(function (entry) { return row('alarm-design', entry.id, entry.name || 'No name', alarmPick.design === entry.id, 'One of yours'); }).join('') + '</div></details>' : '') + errorLine(error),
+    [['Cancel', easyClose], [all ? 'Put it on ' + tvCount(tvs.length) : 'Put it on the TVs', function () { alarmSend(true); }, 'bad', none]]);
+    $$('#easyDialogBody details').forEach(function (fold, index) { fold.open = !!opened[index]; });
+    Render.fitText($('#easyAlarmPicture'));
+    if (alarmPick.design) alarmPicture(alarmPick.design);
+    $$('#easyDialogBody [data-alarm-tv]').forEach(function (button) { button.addEventListener('click', function () {
+      const code = button.dataset.alarmTv;
+      if (alarmPick.skip[code]) delete alarmPick.skip[code]; else alarmPick.skip[code] = true;
+      alarmAgain('alarm-tv', code);
+    }); });
+    $$('#easyDialogBody [data-alarm-design]').forEach(function (button) { button.addEventListener('click', function () { alarmPick.design = button.dataset.alarmDesign; alarmAgain('alarm-design', alarmPick.design); }); });
+  }
+  // drawn again, where it was, with the same button in hand
+  function alarmAgain(kind, value) {
+    const body = $('#easyDialogBody'), at = body.scrollTop;
+    alarmWindow('');
+    body.scrollTop = at;
+    const same = $('#easyDialogBody [data-' + kind + '="' + value + '"]');
+    if (same) same.focus({ preventScroll: true });
+  }
+  // the picture of one of theirs is what the TVs would play: what was sent last
+  function alarmPicture(id) {
+    api('GET', '/api/studio/live/' + encodeURIComponent(airportContext.iata) + '/' + encodeURIComponent(id)).then(function (answer) {
+      const spot = $('#easyAlarmPicture');
+      if (!spot || alarmPick.design !== id || answer.status !== 200 || !answer.data.document) return;
+      spot.innerHTML = pictureOf(wordsToMaps(Schema.normalizeDocument(answer.data.document)));
+      Render.fitText(spot);
+    });
+  }
+  function alarmSend(on) {
+    easyBusy(on ? 'Telling the TVs…' : 'Bringing them back…');
+    apiNow('PUT', alarmPath(), on ? { on: true, design: alarmPick.design, skip: Object.keys(alarmPick.skip) } : { on: false }).then(function (answer) {
+      if (answer.status === 401) {
+        // the sign-in of yesterday: sign in, and be asked again
+        refreshCloud().then(function () {
+          const again = function () { if (!on) alarmOffWindow(''); else if (cloud.canChange) alarmWindow(''); else openAlarm(); };
+          if (cloud.signedIn) again(); else signInWindow('Your sign-in has ended', 'Sign in again to go on.', again);
+        });
+        return;
+      }
+      if (answer.status !== 200) {
+        const why = plainRefusal(answer, on ? 'The TVs did not change' : 'The TVs did not go back');
+        if (on) alarmWindow(why); else alarmOffWindow(why);
+        // (a part of it may have gone through: say what the server has)
+        readAlarm();
+        return;
+      }
+      alarm = answer.data;
+      renderAlarm();
+      easyWindow('Done', '<p>' + (on ? 'The TVs change within half a minute.' : 'The TVs go back within half a minute.') + '</p>', [['Close', easyClose, 'go']]);
+    });
+  }
+  function alarmOffWindow(error) {
+    easyWindow('Bring the TVs back?', '<p>The emergency screen goes off. Each TV goes back to what it showed.</p>' + errorLine(error), [['Not yet', easyClose], ['Bring them back', function () { alarmSend(false); }, 'go']]);
   }
 
   // the design picked becomes the one that is open: the newest copy of it
@@ -6044,6 +6172,8 @@
       leaveStudio();
     });
     $('#easyAccount').addEventListener('click', accountClick);
+    $('#easyAlarm').addEventListener('click', openAlarm);
+    setInterval(function () { if (cloud.signedIn && !document.hidden) readAlarm(); }, ALARM_MS);
     $('#easyEmergency').addEventListener('click', function () { makeNew('emergency'); });
     $('#easyBlank').addEventListener('click', askPurpose);
     $('#easyHome').addEventListener('click', goStart);

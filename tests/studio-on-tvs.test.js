@@ -576,7 +576,8 @@ async function playerTv(search, answer, opts) {
     localStorage: o.storage || mem(),
     document: { querySelector: (sel) => node(sel.replace(/^#/, '')), createElement: () => ({ addEventListener() {} }), head: { appendChild() {} }, title: '' },
     fetch: async (url) => {
-      const u = String(url).replace(/[?&]_oc=\d+$/, '');
+      // (v: as of when the line is asked for, v24318; the line is the same)
+      const u = String(url).replace(/[?&]_oc=\d+$/, '').replace(/(\/api\/screens\/[A-Z0-9]+)\?v=(now|\d+)$/, '$1');
       asked.push(u);
       const a = answer(u);
       if (!a) throw new Error('offline');

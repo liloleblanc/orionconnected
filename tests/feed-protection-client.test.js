@@ -651,11 +651,11 @@ test('a registry screen sent to the tour by a dock carries its id, and the tour 
   const home = ROTATE.slice(h, ROTATE.indexOf('\n      }\n', h));
   assert.match(home, /if \(!_homeScreen \|\| window\.self !== window\.top\) return;/);
   assert.match(home, /dock\.docked\.concat\(Array\.isArray\(dock\.auto\) \? dock\.auto : \[\]\)/, 'docked means manual or automatic');
-  assert.match(home, /if \(off\.indexOf\(ap\) !== -1\) return;/, 'still docked: it keeps touring');
+  assert.match(home, /if \(!doc\.emergency\) \{[\s\S]*?if \(off\.indexOf\(ap\) !== -1\) return;/, 'still docked: it keeps touring, but for the emergency screen of its airport (v24318)');
   assert.match(home, /location\.replace\(u\);/);
   assert.match(home, /if \(doc\.claimed === false\) \{ location\.replace\('\/screen\.html'\); return; \}/);
   assert.doesNotMatch(home, /\baps\b/, 'a navigation, never a change to the running list');
-  assert.match(ROTATE, /if \(_homeScreen\) setInterval\(checkHome, 60000\);/);
+  assert.match(ROTATE, /if \(_homeScreen\) setInterval\(checkHome, 20000\);/);
 });
 
 test('checkHome, run: back to the assigned board once undocked, nowhere while docked, and unreadable answers change nothing', async () => {

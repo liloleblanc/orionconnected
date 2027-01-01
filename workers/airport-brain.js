@@ -64,10 +64,26 @@ export function brainFreshState(ap) {
   return { ap: typeof ap === "string" && IATA_RE.test(ap) ? ap : "", askAt: 0, parts };
 }
 
+// THE EMERGENCY SCREEN OF THE AIRPORT (v24318), on or off, since when, which
+// design (none: the ready red one) and the TVs left out. Here because a brain
+// is one place that every location asks: the other stores can take a minute
+// to show a write everywhere. The worker checks it before it comes here
+// (fids-proxy.js emergencyClean).
+function emergencySafe(raw) {
+  if (!raw || typeof raw !== "object" || typeof raw.on !== "boolean" || !Number.isFinite(raw.at)) return null;
+  return {
+    on: raw.on, at: raw.at, by: typeof raw.by === "string" ? raw.by : "",
+    design: typeof raw.design === "string" ? raw.design : "",
+    skip: Array.isArray(raw.skip) ? raw.skip.filter((id) => typeof id === "string") : []
+  };
+}
+
 /** What storage held, made safe: anything unreadable starts again. */
 export function brainStateOf(raw) {
   const st = brainFreshState(raw && raw.ap);
   if (!raw || typeof raw !== "object") return st;
+  const em = emergencySafe(raw.em);
+  if (em) st.em = em;
   if (Number.isFinite(raw.askAt)) st.askAt = raw.askAt;
   for (const p of BRAIN_PARTS) {
     const q = raw.parts && raw.parts[p];
@@ -110,7 +126,7 @@ export function brainAnswerOf(st, now) {
     const cur = st.parts[p];
     v[p] = cur.fp === BRAIN_UNWATCHED ? null : cur.v;
   }
-  return { ap: st.ap, v, t: now };
+  return st.em ? { ap: st.ap, v, t: now, em: st.em } : { ap: st.ap, v, t: now };
 }
 
 function brainJson(data, status) {
@@ -139,9 +155,9 @@ export class AirportBrainCore {
 
   async state() {
     if (this.st) return this.st;
-    let raw = null;
-    try { raw = await this.ctx.storage.get(STATE_KEY); } catch (e) { raw = null; }
-    this.st = brainStateOf(raw);
+    // (v24318: a state that cannot be read is an error and not an empty one,
+    // which would be written over the good one, emergency screen and all)
+    this.st = brainStateOf(await this.ctx.storage.get(STATE_KEY));
     return this.st;
   }
 
@@ -190,7 +206,8 @@ export class AirportBrainCore {
     }
     await this.ensureAlarm(now);
     if (dirty) await this.save();
-    return brainAnswerOf(s, now);
+    // (v24318: this.st, as the emergency screen may have come on meanwhile)
+    return brainAnswerOf(this.st, now);
   }
 
   /** A write handler says a part changed: its version moves now, if anyone asks. */
@@ -203,6 +220,24 @@ export class AirportBrainCore {
     cur.v = brainNextVersion(cur.v, now);
     await this.save();
     return true;
+  }
+
+  /**
+   * The emergency screen, put on or taken off. Kept before it is answered: a
+   * write that fails is an error here, never a silence, and nothing changes.
+   * The version of the screens moves with it, so every TV reads its line.
+   */
+  async emergency(ap, raw, now) {
+    const em = emergencySafe(raw);
+    if (!em) return null;
+    let st = await this.state();
+    // a brain that nobody has asked yet learns its airport here
+    if (st.ap !== ap) st = brainFreshState(ap);
+    const cur = st.parts.screens;
+    const next = { ...st, em, parts: { ...st.parts, screens: { ...cur, v: brainNextVersion(cur.v, now) } } };
+    await this.ctx.storage.put(STATE_KEY, next);
+    this.st = next;
+    return em;
   }
 
   async alarm() {
@@ -229,6 +264,10 @@ export class AirportBrainCore {
       if (url.pathname === "/poke") {
         const poked = await this.poke(ap, String(url.searchParams.get("part") || ""), now);
         return brainJson({ poked }, 200);
+      }
+      if (url.pathname === "/emergency" && request.method === "POST") {
+        const em = await this.emergency(ap, await request.json().catch(() => null), now);
+        return em ? brainJson({ em }, 200) : brainJson({ error: "Not an emergency screen" }, 400);
       }
       return brainJson({ error: "Not found" }, 404);
     } catch (e) {
