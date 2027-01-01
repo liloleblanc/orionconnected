@@ -59,7 +59,9 @@ function lift(src, name) {
   }
   throw new Error('no end: ' + name);
 }
-const settle = async () => { for (let i = 0; i < 40; i++) await new Promise((r) => setImmediate(r)); };
+// until every call to the server is answered, however slow the machine is, and what follows it has run
+let flying = 0;
+const settle = async () => { for (let quiet = 0; quiet < 40; quiet = flying ? 0 : quiet + 1) await new Promise((r) => setImmediate(r)); };
 const PNG = new Uint8Array(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64'));
 const PEOPLE = { admin: ['admin'], yqm: ['operator', ['YQM']], yhz: ['operator', ['YHZ']], bare: ['operator'], wall: ['viewer'] };
 async function world() {
@@ -74,10 +76,13 @@ async function world() {
   }
   const tokens = {};
   const call = async (method, p, body, who, type) => {
-    const headers = { 'Content-Type': type || 'application/json', 'CF-Connecting-IP': '203.0.113.9' };
-    if (who) headers.Authorization = 'Bearer ' + tokens[who];
-    const res = await mod.default.fetch(new Request('https://fids-proxy.test' + p, { method, headers, body: body === undefined ? undefined : type ? body : JSON.stringify(body) }), env, { waitUntil() {}, passThroughOnException() {} });
-    return { status: res.status, json: await res.json().catch(() => null) };
+    flying++;
+    try {
+      const headers = { 'Content-Type': type || 'application/json', 'CF-Connecting-IP': '203.0.113.9' };
+      if (who) headers.Authorization = 'Bearer ' + tokens[who];
+      const res = await mod.default.fetch(new Request('https://fids-proxy.test' + p, { method, headers, body: body === undefined ? undefined : type ? body : JSON.stringify(body) }), env, { waitUntil() {}, passThroughOnException() {} });
+      return { status: res.status, json: await res.json().catch(() => null) };
+    } finally { flying--; }
   };
   for (const name of Object.keys(PEOPLE)) tokens[name] = (await call('POST', '/auth/login', { username: name, password: pass })).json.token;
   const bring = (who, query, file, type) => call('POST', '/api/media-library/upload?label=Our+logo' + query, file || PNG, who, type || 'image/png');

@@ -117,7 +117,9 @@ function tv(family, flights, given) {
   return Object.assign({ family, airport: AIR, rows, language: 'en', languages: ['en'], direction: 'ltr', strictWords: true, live: false, nowMs: NOON, flightNowMs: NOON, clock: { time: '13:00', time24: '13:00', date: '', minutes: 780 } }, given);
 }
 const says = (markup) => markup.replace(/<svg[\s\S]*?<\/svg>/g, ' ').replace(/<s>[^<]*<\/s>/g, ' ').replace(/<[^>]*>/g, ' ').replace(/&#39;/g, "'").replace(/\s+/g, ' ').trim();
-const settle = async () => { for (let i = 0; i < 40; i++) await new Promise((r) => setImmediate(r)); };
+// until every call to the server is answered, however slow the machine is, and what follows it has run
+let flying = 0;
+const settle = async () => { for (let quiet = 0; quiet < 40; quiet = flying ? 0 : quiet + 1) await new Promise((r) => setImmediate(r)); };
 
 // ═══ THE PHOTO OF THE CITY ════════════════════════════════════════════════
 
@@ -238,10 +240,13 @@ async function world() {
   }
   const tokens = {};
   const call = async (method, p, body, who, type) => {
-    const headers = { 'Content-Type': type || 'application/json', 'CF-Connecting-IP': '203.0.113.9' };
-    if (who) headers.Authorization = 'Bearer ' + tokens[who];
-    const res = await mod.default.fetch(new Request('https://fids-proxy.test' + p, { method, headers, body: body === undefined ? undefined : type ? body : JSON.stringify(body) }), env, { waitUntil() {}, passThroughOnException() {} });
-    return { status: res.status, json: await res.json().catch(() => null) };
+    flying++;
+    try {
+      const headers = { 'Content-Type': type || 'application/json', 'CF-Connecting-IP': '203.0.113.9' };
+      if (who) headers.Authorization = 'Bearer ' + tokens[who];
+      const res = await mod.default.fetch(new Request('https://fids-proxy.test' + p, { method, headers, body: body === undefined ? undefined : type ? body : JSON.stringify(body) }), env, { waitUntil() {}, passThroughOnException() {} });
+      return { status: res.status, json: await res.json().catch(() => null) };
+    } finally { flying--; }
   };
   for (const name of Object.keys(PEOPLE)) tokens[name] = (await call('POST', '/auth/login', { username: name, password: pass })).json.token;
   const bring = (who, query, file, type) => call('POST', '/api/media-library/upload?label=Our+logo' + query, file || PNG, who, type || 'image/png');
