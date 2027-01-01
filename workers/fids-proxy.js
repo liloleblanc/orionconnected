@@ -3242,10 +3242,10 @@ const STUDIO_BLOCK_TYPES = ["text", "box", "image", "clock"];
 // screens) go on every kind, and the photo of the city of the flight on those
 // that follow one.
 const STUDIO_OPEN_TYPES = {
-  fids: ["flight-piece", "claim-table", "logo", "city-photo"],
+  fids: ["flight-piece", "claim-table", "logo", "city-photo", "checkin-steps"],
   gids: ["flight-piece", "flight-table", "logo", "city-photo"],
   bids: ["flight-piece", "flight-table", "advertisement", "logo", "city-photo"],
-  checkin: ["logo"]
+  checkin: ["logo", "checkin-steps"]
 };
 // Each airport's time zone, as the boards keep it (fids-core.js AP, each
 // airport's tz; tests/studio-on-tvs.test.js holds the two equal). A design
@@ -3327,7 +3327,7 @@ const STUDIO_AIRPORT_TZ = {
 };
 // (studio-schema.js SCENE_RULE_CONDITIONS, in its order)
 const STUDIO_SCENE_CONDITIONS = ["any-boarding", "any-delayed", "any-cancelled", "no-flights", "arrivals-active",
-  "gate-none", "gate-waiting", "gate-countdown", "gate-boarding", "gate-final", "gate-closed", "gate-delayed", "gate-cancelled", "belt-bags", "belt-none"];
+  "gate-none", "gate-waiting", "gate-countdown", "gate-boarding", "gate-final", "gate-closed", "gate-delayed", "gate-cancelled", "gate-last", "gate-no-boarding", "belt-bags", "belt-none"];
 // The words staff type that a passenger reads, by module (studio-render.js).
 // Each is a map of languages; a plain string from an older design does not
 // say which it is in. An airline name on a check-in screen is a name.
@@ -3348,6 +3348,12 @@ const STUDIO_COUNTERS_MAX = 12;   // on one check-in screen (studio-render.js CO
 // size (cqw of the canvas) is 1 at least, as the renderer draws it and the
 // editor offers it (studio-render.js textBlockContent, clockBlockContent):
 // 0.6 was 11 px on a 1920 TV.
+// v24310 — what only the screen of a gate shows (studio-schema.js GATE_FACTS),
+// and the word for the colour of the airline of the flight, on the screens that
+// follow one flight (AIRLINE_COLOUR and followsOneFlight there).
+const STUDIO_GATE_FACTS = ["todo", "steps", "aircraft"];
+const STUDIO_AIRLINE_COLOUR = "airline";
+const STUDIO_ONE_FLIGHT = ["gids", "bids"];
 const STUDIO_PROP_RULES = {
   color: { colour: true }, fill: { colour: true }, bg: { colour: true }, accent: { colour: true },
   size: { min: 1, max: 12 }, weight: { min: 300, max: 900 }, opacity: { min: 5, max: 100 },
@@ -3357,7 +3363,7 @@ const STUDIO_PROP_RULES = {
   // an ad's pictures shown in turn and the seconds each, a 24-hour clock
   seconds: { min: 3, max: 120 }, images: { pictures: 8 }, clock24: { yes: true },
   align: { one: ["", "left", "center", "right"] }, fit: { one: ["", "contain", "cover"] },
-  surface: { one: ["", "none", "glass", "solid"] }, panel: { one: ["", "dark", "light"] },
+  surface: { one: ["", "none", "glass", "solid", "airline"] }, panel: { one: ["", "dark", "light"] },
   direction: { one: ["departures", "arrivals"] }, sort: { one: ["", "manual"] },
   uppercase: { yes: true }, lockAspect: { yes: true }, keepSafe: { yes: true }, showDate: { yes: true },
   // v24287 — the pieces of a check-in header that can be left out
@@ -3371,11 +3377,23 @@ const STUDIO_PROP_RULES = {
   gate: { gate: true },
   airline: { name: 48 },
   // v24307 — a piece of the flight: which fact, and its label on or off
-  shows: { one: ["logo", "airline", "flight", "city", "gate", "belt", "status", "time", "boarding", "countdown", "weather", "localtime"], said: "is not a piece of the flight the Studio has" }, showLabel: { yes: true },
+  shows: { one: ["logo", "airline", "flight", "city", "gate", "belt", "status", "time", "boarding", "countdown", "weather", "localtime", "todo", "steps", "aircraft"], said: "is not a piece of the flight the Studio has" }, showLabel: { yes: true },
   // v24308 — whose logo (studio-schema.js LOGO_OWNERS), and what stands behind
   // one that cannot be read on the screen. ("none", here and of a surface: a
   // look that takes off what the usual look has.)
-  whose: { one: ["airport", "own"], said: "is not a logo the Studio has" }, plate: { one: ["", "none", "white", "dark"] },
+  whose: { one: ["airport", "own"], said: "is not a logo the Studio has" }, plate: { one: ["", "none", "white", "dark", "airline"] },
+  // v24310 — a Colour box in the colour of the airline of the flight ("none": a
+  // look that takes it off), a piece whose words fill its box, and the list of
+  // a gate with only the flights after the one on the screen
+  fillFrom: { one: ["", "none", "airline"] }, fitBox: { yes: true }, later: { yes: true },
+  // the same version — the weather or the photo of the city of the airport
+  // itself and not of the flight, what the place of the minutes to boarding says
+  // when nothing is counted, and a place for adverts that is clear until it has one
+  here: { yes: true }, instead: { yes: true }, quiet: { yes: true },
+  // the white logo of the airport on a dark ground, and a list in large letters
+  white: { yes: true }, big: { yes: true }, oneBelt: { yes: true },
+  // the steps of check-in that are shown, and whether the first says from when
+  stepOnline: { yes: true }, stepBags: { yes: true }, stepSecurity: { yes: true }, sayHours: { one: ["auto", "yes", "no"] },
   // v24278 — how a part comes on, and in how long (the Motion tab)
   entrance: { one: ["", "fade", "slide"] }, entranceMs: { min: 200, max: 3000 }
 };
@@ -3459,7 +3477,7 @@ function studioWords(v, where) {
 }
 __name(studioWords, "studioWords");
 
-function studioProps(raw, type, where) {
+function studioProps(raw, type, where, family) {
   const out = {};
   if (raw === undefined || raw === null) return out;
   if (typeof raw !== "object" || Array.isArray(raw)) studioRefuse(where + " settings must be an object");
@@ -3516,6 +3534,9 @@ function studioProps(raw, type, where) {
     if (out.counterTo < out.counterFrom) [out.counterFrom, out.counterTo] = [out.counterTo, out.counterFrom];
     out.counterTo = Math.min(out.counterTo, out.counterFrom + STUDIO_COUNTERS_MAX - 1);
   }
+  // (said, not dropped: on another kind of screen the TV would show nothing there)
+  if (family !== "gids" && (STUDIO_GATE_FACTS.indexOf(out.shows) !== -1 || out.later)) studioRefuse(where + " is for the screen of a gate only");
+  if (STUDIO_ONE_FLIGHT.indexOf(family) === -1 && ["surface", "plate", "fillFrom"].some((k) => out[k] === STUDIO_AIRLINE_COLOUR)) studioRefuse(where + ": the airline's colour is for the screen of a gate or of a belt only");
   return out;
 }
 __name(studioProps, "studioProps");
@@ -3825,6 +3846,22 @@ function studioSections(raw) {
 }
 __name(studioSections, "studioSections");
 
+/** v24310 — screens that belong together (the three of a gate): the mark each
+ *  of them carries, { id, at, of }, which one it is and of how many
+ *  (studio-schema.js setMark). null for a design that stands alone. */
+const STUDIO_SET_MOST = 6;
+function studioSet(raw) {
+  if (raw === undefined || raw === null) return null;
+  const whole = (n) => Number.isInteger(n);
+  if (typeof raw !== "object" || typeof raw.id !== "string" || !STUDIO_ID_RE.test(raw.id) || !whole(raw.at) || !whole(raw.of) ||
+    raw.of < 2 || raw.of > STUDIO_SET_MOST || raw.at < 1 || raw.at > raw.of) studioRefuse("The mark of the screens that belong together is not one the Studio makes");
+  return { id: raw.id, at: raw.at, of: raw.of };
+}
+__name(studioSet, "studioSet");
+/** What the list of designs says of one, besides its name and its kind. */
+function studioListed(doc) { return { ...(doc.base ? { base: doc.base } : {}), ...(doc.set ? { set: doc.set } : {}) }; }
+__name(studioListed, "studioListed");
+
 /**
  * The design as stored: rebuilt from what was sent, field by field. Throws
  * StudioRefused with the reason a person can act on.
@@ -3851,6 +3888,12 @@ function studioCleanDocument(raw, ap, id) {
   const canvasColour = studioColour(c.background, "The background colour", "");
   const canvasPicture = studioPicture(c.backgroundImage, "The background picture");
   if (canvasColour) canvas.background = canvasColour;
+  // v24310 — the colour of the airline of the flight; the one above is for the
+  // moments with no flight
+  if (c.backgroundFrom === STUDIO_AIRLINE_COLOUR) {
+    if (STUDIO_ONE_FLIGHT.indexOf(family) === -1) studioRefuse("The background: the airline's colour is for the screen of a gate or of a belt only");
+    canvas.backgroundFrom = STUDIO_AIRLINE_COLOUR;
+  }
   if (canvasPicture) {
     canvas.backgroundImage = canvasPicture;
     canvas.backgroundFit = ["cover", "contain", "center", "tile"].indexOf(c.backgroundFit) !== -1 ? c.backgroundFit : "cover";
@@ -3885,6 +3928,8 @@ function studioCleanDocument(raw, ap, id) {
   if (rawModules.length > 60) studioRefuse("A design can have 60 modules at most");
   const named = studioSections(raw.sections);
   if (onBoard && named.length) studioRefuse("A design on the real board has no sections: its parts have their own places");
+  const set = studioSet(raw.set);
+  if (onBoard && set) studioRefuse("A design on the real board is no screen of a set");
   // v24237 — no prototype under the lookups: a module id like isPrototypeOf
   // or a state that names toString finds nothing here but its own entry
   const seen = Object.create(null);
@@ -3897,7 +3942,7 @@ function studioCleanDocument(raw, ap, id) {
     // v24308 — the mark of the section it is in, kept only when there is one
     const section = m.section === undefined || m.section === null ? "" : m.section;
     if (section !== "" && !named.some((s) => s.id === section)) studioRefuse("Module " + (i + 1) + " is in a section the design does not have");
-    return { id: mid, type: m.type, enabled: m.enabled !== false, order: Math.round(studioNum(m.order, 0, 999, i)), props: studioProps(m.props, m.type, "Module " + (i + 1) + " (" + m.type + ")"), layout: studioLayout(m.layout), ...(section ? { section } : {}) };
+    return { id: mid, type: m.type, enabled: m.enabled !== false, order: Math.round(studioNum(m.order, 0, 999, i)), props: studioProps(m.props, m.type, "Module " + (i + 1) + " (" + m.type + ")", family), layout: studioLayout(m.layout), ...(section ? { section } : {}) };
   });
   // a section nothing is in goes: a Studio of before v24308 keeps the names and
   // loses the marks when it saves
@@ -3927,7 +3972,7 @@ function studioCleanDocument(raw, ap, id) {
       const o = {};
       if (typeof e.enabled === "boolean") o.enabled = e.enabled;
       if (e.layout && typeof e.layout === "object") o.layout = studioLayout(e.layout);
-      if (e.props && typeof e.props === "object") o.props = studioProps(e.props, seen[mid], "State " + (i + 1) + " module " + seen[mid]);
+      if (e.props && typeof e.props === "object") o.props = studioProps(e.props, seen[mid], "State " + (i + 1) + " module " + seen[mid], family);
       if (Object.keys(o).length) overrides[mid] = o;
     }
     const sceneName = studioText(sc.label, 60, "State " + (i + 1) + " name") || sid;
@@ -3947,6 +3992,7 @@ function studioCleanDocument(raw, ap, id) {
     status: "draft", canvas, brand, languages, scenes, data: { flights },
     ...(onBoard ? { base: STUDIO_BASE, changes: studioChanges(raw.changes, family, ap), modules: studioPlaced(raw.modules, family) } : { modules }),
     ...(sections.length ? { sections } : {}),
+    ...(set ? { set } : {}),
     compatibility: {
       legacyFallback: cp.legacyFallback !== false,
       legacyTemplateId: typeof cp.legacyTemplateId === "string" && STUDIO_ID_RE.test(cp.legacyTemplateId) ? cp.legacyTemplateId : null,
@@ -4209,7 +4255,8 @@ async function handleStudioShelfChange(request, env, payload, origin, kind, code
     if (request.method === "PUT" && kind === "sections") entry = studioKeptSection({ ...body, name }, ap, id);
     if (request.method === "PUT" && kind === "templates") {
       if (!body.document || typeof body.document !== "object") studioRefuse("Send the template as { name, document }");
-      doc = studioCleanDocument({ ...body.document, name }, ap, id);
+      // (one screen of a set, kept to start others from, is a screen)
+      doc = studioCleanDocument({ ...body.document, name, set: undefined }, ap, id);
       entry = { id, name, family: doc.family, ...(doc.base ? { base: doc.base } : {}) };
     }
     if (request.method === "PATCH") entry = { name };
@@ -4332,7 +4379,7 @@ async function handleStudioSave(request, env, payload, origin, code, id) {
   if (took instanceof Response) return took;
   const { doc, index, was } = took;
   await studioPut(env, "studio:doc:" + ap + ":" + id, JSON.stringify(doc));
-  index.docs[id] = { id, name: doc.name, family: doc.family, ...(doc.base ? { base: doc.base } : {}), updatedAt: Date.now(), updatedBy: payload.sub || "", published: was && was.published || null };
+  index.docs[id] = { id, name: doc.name, family: doc.family, ...studioListed(doc), updatedAt: Date.now(), updatedBy: payload.sub || "", published: was && was.published || null };
   index.v = 1;
   await studioPut(env, "studio:index:" + ap, JSON.stringify(index));
   return jsonResponse({ success: true, id, airport: ap, document: doc, published: index.docs[id].published, updatedAt: index.docs[id].updatedAt, missing: studioMissingWords(doc, await studioScreenLangs(env, ap, doc)) }, 200, origin);
@@ -4369,7 +4416,7 @@ async function studioPutLive(env, ap, id, index, doc, version, by, working) {
   if (working) await studioPut(env, "studio:doc:" + ap + ":" + id, JSON.stringify(working));
   await studioPut(env, "studio:live:" + ap + ":" + id, JSON.stringify(live));
   await studioPut(env, "studio:hist:" + ap + ":" + id, JSON.stringify(hist));
-  index.docs[id] = { ...(index.docs[id] || { id }), name: doc.name, family: doc.family, ...(doc.base ? { base: doc.base } : {}), published: { version, publishedAt }, updatedAt: publishedAt, updatedBy: by || "" };
+  index.docs[id] = { ...(index.docs[id] || { id }), name: doc.name, family: doc.family, set: undefined, ...studioListed(doc), published: { version, publishedAt }, updatedAt: publishedAt, updatedBy: by || "" };
   index.v = 1;
   await studioPut(env, "studio:index:" + ap, JSON.stringify(index));
   return live;
@@ -4398,7 +4445,7 @@ async function handleStudioPublish(request, env, payload, origin, code, id) {
     if (missing.length) {
       // not published, and the working copy is kept: one write of each key
       await studioPut(env, "studio:doc:" + ap + ":" + id, JSON.stringify(doc));
-      index.docs[id] = { id, name: doc.name, family: doc.family, ...(doc.base ? { base: doc.base } : {}), updatedAt: Date.now(), updatedBy: payload.sub || "", published: was && was.published || null };
+      index.docs[id] = { id, name: doc.name, family: doc.family, ...studioListed(doc), updatedAt: Date.now(), updatedBy: payload.sub || "", published: was && was.published || null };
       index.v = 1;
       await studioPut(env, "studio:index:" + ap, JSON.stringify(index));
       return missingRefusal(missing, index.docs[id].updatedAt);

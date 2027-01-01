@@ -39,6 +39,7 @@ const SHARED = {};
 vm.runInNewContext(read('fids-current/js/shared-names.js'), { window: SHARED });
 Object.assign(globalThis, SHARED);
 const Schema = require('../fids-current/js/studio-schema.js');
+const Templates = require('../fids-current/js/studio-templates.js');
 const Render = require('../fids-current/js/studio-render.js');
 const Data = require('../fids-current/js/studio-data.js');
 const Flight = require('../fids-current/js/studio-flight.js');
@@ -91,10 +92,12 @@ test('the rules of the gate boards are copied word for word, and their tables sa
     '_gatePushLeft', '_gateOutboundAtGate', '_gateDepLeft', '_gateDelayHasTime', '_gateDepDisplayState', '_gateBoardingFloorTs', '_gateBoardingTimes', '_schedBoardingOn', '_gateClosedOnTime', '_gateFinalCallTs', '_gateSignPhase',
     '_gateIsProp', '_gateMinTurnMs', 'fidsInboundHasArrived', '_gateInbLateNotice', 'aircraftCodeToIata', 'fidsAdbStatusKey', '_yqmCacheAircraftMerge',
     // (v24308: and those of a flight that moved to another gate)
-    'getGateHistory', 'setGateHistory', '_gateLegacyRecord', '_gateServedSkew', 'fidsServedGateMove', '_gateSameSet', '_gateServedRecord', '_gateRecordKept', 'trackGateChanges', '_gcGate', '_gateRowKey', '_gateOverrideWord', '_gateBoardingBeganHere', '_gateFlightLive', '_gateCsPick', '_gateMovedAway'];
+    'getGateHistory', 'setGateHistory', '_gateLegacyRecord', '_gateServedSkew', 'fidsServedGateMove', '_gateSameSet', '_gateServedRecord', '_gateRecordKept', 'trackGateChanges', '_gcGate', '_gateRowKey', '_gateOverrideWord', '_gateBoardingBeganHere', '_gateFlightLive', '_gateCsPick', '_gateMovedAway',
+    // (v24310: the closing time, where the flight lands, the time of the aeroplane that comes)
+    '_gateCloseBandInfo', '_gateFarArrival', '_gateInboundShownTs'];
   for (const name of copies) assert.equal(tokens(lift(FLIGHT, name)), tokens(lift(CORE, name)), name + ' is the one of the boards');
   // nothing else in the file passes for a copy
-  const own = ['_gateCloseRouteOk', 'zoneOf', 'typeEntry', 'typeOf', 'typeToAsk', 'typeSaid', 'boardingKnown', 'lastIn', 'seenOf', 'finalOn', 'momentOf', '_pageAirport', 'watchGates', 'movedFrom'];
+  const own = ['_gateCloseRouteOk', 'zoneOf', 'typeEntry', 'typeOf', 'typeToAsk', 'typeSaid', 'boardingKnown', 'lastIn', 'seenOf', 'finalOn', 'momentOf', '_pageAirport', 'watchGates', 'movedFrom', 'stepsOf'];
   assert.deepEqual([...FLIGHT.matchAll(/\n  (?:async )?function (\w+)\(/g)].map((m) => m[1]).sort(), copies.concat(own).sort());
   assert.deepEqual(plain(Flight.AIRCRAFT_CATEGORY), table(CORE, 'AIRCRAFT_CATEGORY'));
   const feed = table(CORE, 'FEED_SAYS_GATE_WORDS'), clock = table(CORE, 'GATE_BOARDS_BY_CLOCK');
@@ -109,6 +112,7 @@ test('the rules of the gate boards are copied word for word, and their tables sa
   const close = table(CORE, 'GATE_CLOSE_POLICY'), short = (all) => Object.fromEntries(Object.entries(all).map(([code, p]) => [code, [p.min, p.kind, p.route || '']]));
   assert.deepEqual(short(Flight.GATE_CLOSE_POLICY), short(close));
   for (const [code, p] of Object.entries(close)) if (p.route) assert.equal(p.kind, 'gateBeAt', code + ': a rule with a route is no closing time, so its route is never asked');
+  assert.deepEqual(plain(Flight.GATE_CLOSE_WORDS), table(CORE, 'GATE_CLOSE_WORDS'));
   // the time zones are those of the server, which are those of the boards
   assert.deepEqual(plain(Flight.AIRPORT_ZONES), table(WORKER, 'STUDIO_AIRPORT_TZ'));
 });
@@ -211,10 +215,11 @@ test('each fact of an arrival, on the screen of its belt and on a flight list', 
 });
 
 test('a fact that is not known draws nothing on a TV; the editor alone writes which piece stands there', () => {
-  // no flight at all: nothing but the number of the gate itself
+  // no flight at all: nothing but the number of the gate itself, and that the
+  // next flight is awaited (v24310, What to do now)
   const empty = tv('gids', [], { gate: '4' });
   for (const shows of Schema.FLIGHT_FACTS) {
-    if (shows === 'gate') assert.match(says(html(shows, empty)), /4$/); else assert.equal(html(shows, empty), '', shows);
+    if (shows === 'gate') assert.match(says(html(shows, empty)), /4$/); else if (shows === 'todo') assert.equal(says(html(shows, empty)), Strings.bs('appAwaitNext', 'en')); else assert.equal(html(shows, empty), '', shows);
   }
   // no ground either: a glass panel with nothing on it says nothing
   assert.doesNotMatch(Render.moduleHTML(piece('flight', { surface: 'glass' }), empty), /surface/);
@@ -341,8 +346,10 @@ test('each rule of the flight comes on in its moment and in no other; the rules 
     'gate-delayed': tv('gids', [depart({ inMinutes: 30, status: 'Delayed' })]),
     'gate-cancelled': tv('gids', [depart({ status: 'Cancelled' })])
   };
-  const wanted = Schema.SCENE_RULE_CONDITIONS.filter((c) => c.family === 'gids').map((c) => c.id);
-  assert.deepEqual(Object.keys(gate), wanted, 'every rule of a gate is tried');
+  // (v24310: the one of the flights after it, and the one of a flight with no
+  // boarding time, go beside a moment: studio-templates.test.js)
+  const beside = ['gate-last', 'gate-no-boarding'], all = Schema.SCENE_RULE_CONDITIONS.filter((c) => c.family === 'gids').map((c) => c.id), wanted = all.filter((id) => !beside.includes(id));
+  assert.deepEqual(Object.keys(gate).concat(beside), all, 'every rule of a gate is tried');
   for (const [moment, context] of Object.entries(gate)) {
     assert.deepEqual(wanted.filter((condition) => on('gids', condition, context)), [moment]);
     for (const condition of wanted) assert.equal(on('fids', condition, Object.assign({}, context, { family: 'fids' })), false, 'on a flight list it is of no flight');
@@ -406,7 +413,10 @@ test('the server and the page have the same lists', () => {
   // a part is of its kind of screen or open to it, never both
   for (const [family, parts] of Object.entries(Schema.OPEN_PARTS)) for (const type of parts) assert.ok(!Schema.MODULE_REGISTRY[family].some((m) => m.type === type), family + ' ' + type);
   // every fact is offered for a departure or for an arrival
-  assert.deepEqual(Schema.FLIGHT_FACTS.filter((fact) => !Schema.flightFacts('departures').includes(fact) && !Schema.flightFacts('arrivals').includes(fact)), []);
+  assert.deepEqual(Schema.FLIGHT_FACTS.filter((fact) => !Schema.flightFacts('departures', 'gids').includes(fact) && !Schema.flightFacts('arrivals').includes(fact)), []);
+  // (v24310: and what only a gate shows is offered on no other kind)
+  assert.deepEqual(table(WORKER, 'STUDIO_GATE_FACTS'), [...Schema.GATE_FACTS]);
+  for (const family of ['fids', 'bids', undefined]) for (const side of ['departures', 'arrivals']) assert.ok(!Schema.flightFacts(side, family).some((fact) => Schema.GATE_FACTS.includes(fact)), family + ' ' + side);
 });
 
 function fakeKv() {
@@ -443,7 +453,7 @@ test('an empty screen of each kind is saved, published and read back as it is, w
     assert.deepEqual(plain(Schema.normalizeDocument(plain(doc))).modules, [], family + ' stays empty when it is opened again');
     if (family === 'checkin') { put(doc, { type: 'airline-brand', props: { airline: 'AC' } }); }
     else {
-      for (const fact of Schema.flightFacts(Schema.flightSide(family))) put(doc, { type: 'flight-piece', props: { shows: fact, showLabel: true, size: 4.5, weight: 900, color: '#ffffff', align: 'center', surface: 'glass' } });
+      for (const fact of Schema.flightFacts(Schema.flightSide(family), family)) put(doc, { type: 'flight-piece', props: { shows: fact, showLabel: true, size: 4.5, weight: 900, color: '#ffffff', align: 'center', surface: 'glass' } });
       for (const type of Schema.OPEN_PARTS[family]) if (type !== 'flight-piece') put(doc, { type, props: type === 'advertisement' ? { images: ['/logos/a.png'] } : {} });
     }
     doc.scenes = doc.scenes.concat(Schema.SCENE_RULE_CONDITIONS.filter((c) => c.family === family).map((c, i) => ({ id: 'scene_' + i, label: 'Look ' + i, priority: 20 + i, rule: { kind: 'data', condition: c.id }, overrides: {} })));
@@ -493,7 +503,7 @@ const TABLES = new Set([...STUDIO.matchAll(/\n  const ([A-Z][A-Z_0-9]+) = /g)].m
 const STARTS = Object.fromEntries([...STUDIO.matchAll(/\n  let ([a-zA-Z]+) = ([^;\n]+);/g)].map((m) => [m[1], m[2]]));
 const constant = (name) => new RegExp('\\n  const ' + name + ' = [\\s\\S]*?;\\n').exec(STUDIO)[0];
 function studio(names, given) {
-  const box = Object.assign({ NINE, Schema, Render, Boards, StudioData: Data, JSON, Promise, URLSearchParams, setTimeout, clearTimeout, console, window: Object.assign({ BoardStrings: Strings, OrionStudioFlight: Flight }, SHARED),
+  const box = Object.assign({ NINE, Schema, Render, Boards, Templates, StudioData: Data, JSON, Promise, URLSearchParams, setTimeout, clearTimeout, console, window: Object.assign({ BoardStrings: Strings, OrionStudioFlight: Flight }, SHARED),
     airportContext: AIR, cloud: { signedIn: false, kit: { logo: '', pictures: [] }, sections: [], templates: [] }, selectedScene: 'default', selectedModuleId: null, view: 'simple', boardEditor: null, SAFE_INSET: 4, onBoard: () => Boards.isBoard(box.documentModel), renderCanvas() {}, render() {}, renderEasyPanel() {}, saveDraft() {}, toast() {}, selectModule(id) { box.selectedModuleId = id; },
     openAssetPicker: (then) => then('/logos/a.png'), flightRowsLoaded: true, flightRows: Data.PREVIEW_FLIGHTS.departures, arrivalRows: Data.PREVIEW_FLIGHTS.arrivals }, given);
   const run = [], tables = [];
@@ -537,7 +547,7 @@ test('the list Add: groups with plain names, the pieces that make sense for the 
     return Object.fromEntries(markup.split('<h4>').slice(1).map((part) => [part.slice(0, part.indexOf('<')), [...part.matchAll(/data-easy-add="([\w-]+)"(?: data-shows="(\w+)")?/g)].map((m) => (m[1] === 'logo' ? m[2] + ' logo' : m[2] || m[1]))]));
   };
   // (v24308: the logos stand together, on a check-in screen too)
-  assert.deepEqual(groups('gids'), { Flight: ['airline', 'flight', 'city', 'gate', 'status', 'time', 'boarding', 'countdown'], Logos: ['airport logo', 'logo', 'own logo'], Lists: ['flight-table'], 'Pictures and words': ['text', 'image', 'city-photo', 'advertisement', 'box'], 'Time and weather': ['clock', 'weather', 'localtime'] });
+  assert.deepEqual(groups('gids'), { Flight: ['airline', 'flight', 'city', 'gate', 'status', 'time', 'boarding', 'countdown', 'todo', 'steps', 'aircraft'], Logos: ['airport logo', 'logo', 'own logo'], Lists: ['flight-table', 'later'], 'Pictures and words': ['text', 'image', 'city-photo', 'advertisement', 'box'], 'Time and weather': ['clock', 'weather', 'localtime'] });
   assert.deepEqual(groups('bids'), { Flight: ['airline', 'flight', 'city', 'belt', 'status', 'time'], Logos: ['airport logo', 'logo', 'own logo'], Lists: ['claim-table', 'flight-table'], 'Pictures and words': ['text', 'image', 'city-photo', 'advertisement', 'box'], 'Time and weather': ['clock'] });
   assert.deepEqual(groups('fids').Lists, ['flight-table', 'claim-table']);
   assert.deepEqual(groups('fids').Flight, ['airline', 'flight', 'city', 'gate', 'belt', 'status', 'time', 'boarding', 'countdown']);
@@ -582,18 +592,19 @@ test('what is added is on the picture, in a free place, picked, and the server k
       one.easyAdd(type, shows);
       await settle();
       const made = fresh.modules[0];
-      assert.equal(fresh.modules.length, 1, type); assert.deepEqual([made.type, type === 'logo' ? made.props.whose || 'airport' : made.props.shows, one.selectedModuleId], [type, shows, made.id]);
+      assert.equal(fresh.modules.length, 1, type); assert.deepEqual([made.type, type === 'logo' ? made.props.whose || 'airport' : made.props.later ? 'later' : made.props.shows, one.selectedModuleId], [type, shows, made.id]);
       const at = made.layout;
       assert.ok(at.x >= 0 && at.y >= 0 && at.x + at.w <= 100.01 && at.y + at.h <= 100.01 && at.w >= 8 && at.h >= 6, type + ' ' + shows + ' ' + JSON.stringify(at));
       // it says something at once, with the example flight
       if (type === 'flight-piece' && !['weather'].includes(shows)) {
         const side = Schema.flightSide(family, made.props);
-        assert.ok(Schema.flightFacts(side).includes(shows), family + ': ' + shows + ' of ' + side);
+        assert.ok(Schema.flightFacts(side, family).includes(shows), family + ': ' + shows + ' of ' + side);
       }
       assert.equal((await w.save(fresh)).status, 200, type + ' ' + shows);
     }
     // every piece of it, one after the other: none on another, and in line with those beside it
-    const five = adds.filter(([type]) => type === 'flight-piece');
+    // (v24310: the three large ones of a gate are on a screen of their own, tests/studio-steps.test.js)
+    const five = adds.filter(([type, shows]) => type === 'flight-piece' && !Schema.GATE_FACTS.includes(shows));
     five.forEach(([type, shows]) => box.easyAdd(type, shows));
     doc.modules.forEach((a, i) => doc.modules.slice(i + 1).forEach((b) => { const p = a.layout, q = b.layout; assert.ok(!(p.x < q.x + q.w - 0.01 && q.x < p.x + p.w - 0.01 && p.y < q.y + q.h - 0.01 && q.y < p.y + p.h - 0.01), family + ': ' + a.props.shows + ' on ' + b.props.shows + JSON.stringify(doc.modules.map((m) => m.layout))); }));
     const lefts = new Set(doc.modules.map((m) => m.layout.y)); assert.ok(lefts.size <= 7, family + ': rows ' + [...lefts]);
@@ -601,22 +612,25 @@ test('what is added is on the picture, in a free place, picked, and the server k
 });
 
 test('the panel of each piece speaks plainly: which flight, its title, its look; a status has its own colour', () => {
-  for (const family of ['gids', 'bids', 'fids']) for (const shows of family === 'fids' ? Schema.FLIGHT_FACTS : Schema.flightFacts(Schema.flightSide(family))) {
+  for (const family of ['gids', 'bids', 'fids']) for (const shows of Schema.flightFacts(Schema.flightSide(family), family).concat(family === 'fids' ? ['belt'] : [])) {
     const doc = put(empty(family), { type: 'flight-piece', props: { shows } }), module = doc.modules[0];
     const box = studio(['partControls', 'partName', 'exactControls'], { documentModel: doc, foldsOpen: {}, languageLine: () => '' });
     const markup = box.partControls(module), seen = markup.replace(/<[^>]*>/g, ' ');
     assert.doesNotMatch(seen, STAFF, family + ' ' + shows);
     assert.ok(box.partName(module) && !/^Flight$/.test(box.partName(module)), shows + ' has a name of its own');
     const has = (name) => markup.includes('data-choice="' + name + '"');
-    assert.ok(has('size') && has('align'), shows);
+    // (v24310: what a gate shows in its own size has no thickness and no title, and only words are lined up)
+    const filled = Schema.GATE_FACTS.includes(shows);
+    assert.ok(has('size'), shows); assert.equal(has('align'), !filled || shows === 'todo', shows);
+    assert.equal(/data-value="box"/.test(markup), !filled && shows !== 'logo', shows + ': as large as its box, or a size of its own');
     assert.equal(markup.includes('<h3>Colour</h3>'), shows !== 'status' && shows !== 'logo', shows);
-    assert.equal(has('weight'), shows !== 'logo', shows);
+    assert.equal(has('weight'), shows !== 'logo' && !filled, shows);
     assert.equal(has('direction'), family === 'fids' && Schema.flightFacts('departures').includes(shows) && Schema.flightFacts('arrivals').includes(shows), shows);
-    assert.equal(markup.includes('data-onoff="showLabel"'), shows !== 'logo', shows + ': its title on or off');
+    assert.equal(markup.includes('data-onoff="showLabel"'), shows !== 'logo' && !filled, shows + ': its title on or off');
     assert.doesNotMatch(markup, /data-easy-word/, shows + ': no words to write nine times');
     assert.doesNotMatch(seen, /does not name the aircraft/);
     // (v24308: a logo has a white or a dark plate instead)
-    assert.equal(/data-choice="surface"/.test(box.exactControls(module)), shows !== 'logo', 'none, glass or solid behind it');
+    assert.equal(has('surface'), shows !== 'logo', 'none, glass or solid behind it'); assert.doesNotMatch(box.exactControls(module), /surface/, 'in one place');
     assert.equal(has('plate'), shows === 'logo');
   }
 });
@@ -625,7 +639,7 @@ test('the choices of a look: the moments of the one flight first, for a gate and
   const choices = (family, now) => { const markup = studio(['whenChoices'], { documentModel: empty(family) }).whenChoices(now); return [...markup.matchAll(/<option value="([\w-]+)"/g)].map((m) => m[1]); };
   const five = ['any-boarding', 'any-delayed', 'any-cancelled', 'no-flights', 'arrivals-active'];
   assert.deepEqual(choices('fids'), ['time'].concat(five));
-  assert.deepEqual(choices('gids'), ['time', 'gate-none', 'gate-waiting', 'gate-countdown', 'gate-boarding', 'gate-final', 'gate-closed', 'gate-delayed', 'gate-cancelled'].concat(five));
+  assert.deepEqual(choices('gids'), ['time', 'gate-none', 'gate-waiting', 'gate-countdown', 'gate-boarding', 'gate-final', 'gate-closed', 'gate-delayed', 'gate-cancelled', 'gate-last', 'gate-no-boarding'].concat(five));
   assert.deepEqual(choices('bids'), ['time', 'belt-bags', 'belt-none'].concat(five));
   const said = vm.runInNewContext('(' + /const LOOK_WHEN = (\[[\s\S]*?\]);\n/.exec(STUDIO)[1] + ')');
   assert.deepEqual(plain(said.map((item) => item[0])), Schema.SCENE_RULE_CONDITIONS.map((c) => c.id), 'each has its words for staff');

@@ -80,11 +80,26 @@ button,input,select,textarea{font:inherit}
 .easy-kind strong{display:block;margin-top:12px;font-size:19px}
 /* a small picture is on a button, and a button centres its words: the TV does not */
 .easy-start .scene-thumb{text-align:start}
-/* the two smaller cards under the four: a small picture beside the words */
-.easy-slims{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:18px}
-.easy-slim{display:grid;grid-template-columns:112px minmax(0,1fr);align-items:center;gap:16px;padding:8px;text-align:left}
-.easy-slim strong{margin:0;font-size:17px}
-.easy-slim small{display:block;margin-top:3px;color:var(--muted);font-size:14px;line-height:1.35}
+/* a tall TV takes the room of a wide one, and is narrower */
+.easy-start .scene-thumb.is-tall{width:31.64%;margin-inline:auto}
+.easy-start .easy-kind{display:flex;flex-direction:column;justify-content:flex-start}
+/* v24310 - the templates: one that is several screens takes the whole width */
+.easy-ready{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:18px}
+.easy-wide{grid-column:1/-1}
+.easy-side{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.easy-ready .easy-kind{text-align:left}
+.easy-ready .easy-kind strong{margin:12px 4px 0}
+.easy-ready .easy-wide strong{font-size:22px}
+/* (the whole card is the button; this says so on the large one) */
+.easy-wide{position:relative}
+.easy-wide .easy-use{position:absolute;right:14px;bottom:12px;padding:8px 16px;border-radius:8px;background:#1565d8;color:#fff;font-size:15px;font-weight:700}
+/* smaller, under them: the boards there are, and the two screens with no flight */
+.easy-today{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:0 36px}
+.easy-today .easy-kinds,.easy-slims{gap:12px}
+.easy-slims{display:grid;grid-template-columns:1fr 1fr}
+.easy-today .easy-kind{padding:7px 7px 11px}
+.easy-today .easy-kind strong{display:block;margin-top:9px;font-size:15px}
+.easy-slim small{display:block;margin-top:2px;color:var(--muted);font-size:13px;line-height:1.35}
 .easy-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr));gap:18px}
 #easyDesigns .easy-note .easy-line{margin-bottom:14px}
 .easy-older{margin-left:8px;padding-left:8px;border-left:1px solid var(--line-strong);color:var(--muted);font-size:12px;font-weight:500}
@@ -113,6 +128,14 @@ button,input,select,textarea{font:inherit}
 .easy-saved.is-bad{color:#a52a2a;font-weight:650}
 /* why it was not saved, whole, on a line of its own under the bar */
 .easy-problem{flex:1 0 100%;order:9;margin:0;padding:8px 12px;border-radius:8px;background:#fdecec;color:#8a1f1f;font-size:14px;line-height:1.4;overflow-wrap:anywhere}
+/* v24310 - over the picture: the screens that belong together */
+.easy-set{display:flex;justify-content:center;gap:10px}
+.easy-set button{padding:5px 5px 4px;border:2px solid transparent;border-radius:9px;background:transparent;color:var(--muted);font-size:13px;font-weight:650;line-height:1.2;text-align:center;cursor:pointer}
+.easy-set button:hover{background:var(--panel)}
+.easy-set button[aria-pressed="true"]{border-color:var(--blue-ink);background:var(--panel);color:var(--text)}
+.easy-set button:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+.easy-set .scene-thumb{width:112px;margin:0 auto 4px;text-align:start}
+.easy-set .scene-thumb.is-tall{width:36px}
 /* under the picture: which look is changed, which language is looked at */
 .easy-under-picture{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px 22px;max-width:100%}
 .easy-under-picture>div{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:4px 8px;min-width:0;color:var(--muted);font-size:14px}
@@ -156,6 +179,8 @@ button,input,select,textarea{font:inherit}
 .easy-langs.is-short{color:#8a5a00;font-weight:650}
 .easy-two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .easy-line.easy-under{margin:-6px 0 14px}
+/* (under a row of choices it stands clear of it) */
+.easy-choices+.easy-line{margin-top:8px}
 .easy-parts{margin:16px 0 0}
 .board-tiles+.easy-two{margin-top:14px}
 .easy-parts button{min-height:44px}
@@ -258,7 +283,8 @@ button,input,select,textarea{font:inherit}
 
 @media(max-width:1180px){.easy-saved{display:none}.easy-saved.is-bad,.easy-saved.is-look{display:inline}.easy-kinds{gap:14px}}
 @media(max-width:999px){
-  .easy-kinds{grid-template-columns:1fr 1fr}
+  .easy-ready{grid-template-columns:1fr 1fr}
+  .easy-today{grid-template-columns:1fr}
   /* the page scrolls: the bar stays on top, the panel is under the picture */
   .studio-app{display:block;height:auto;min-height:100dvh}
   .easy-bar{position:sticky;top:0;z-index:30}
@@ -277,12 +303,12 @@ button,input,select,textarea{font:inherit}
   .easy-top #easyAccount{margin-left:auto}
   .easy-page{padding:20px 12px 40px}
   .easy-page h1{font-size:25px}
-  .easy-kinds{gap:10px}
+  .easy-ready{gap:10px}
+  .easy-side{gap:5px}
+  .easy-today .easy-kinds{grid-template-columns:1fr 1fr;gap:10px}
+  .easy-slims{gap:10px}
   .easy-kind{padding:6px 6px 10px}
   .easy-kind strong{margin-top:8px;font-size:16px}
-  .easy-slims{grid-template-columns:1fr;gap:10px;margin-top:10px}
-  .easy-slim{padding:6px}
-  .easy-slim strong{margin:0}
   .easy-bar{gap:6px;padding:8px 12px}
   .easy-bar .easy-button{padding:7px 8px}
   #easyDialogBody{padding:20px 16px 0}

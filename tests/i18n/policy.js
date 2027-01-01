@@ -87,6 +87,12 @@ const PASSENGER_SCRIPTS = [
   // v24308 - the photo of a city as the boards choose it: codes, file names and
   // the names of who took them, no words
   'fids-current/js/studio-city.js',
+  // v24310 - the aeroplane of a flight, as the boards name and draw it: names of
+  // aircraft types, airline codes and file names, no words
+  'fids-current/js/studio-aircraft.js',
+  // the same version - the ready templates of the Studio: pieces and places. What
+  // they say on a screen is keys of the store
+  'fids-current/js/studio-templates.js',
   'fids-current/js/studio-player.js',
   'fids-current/js/heritage-board.js',
   'fids-current/js/heritage-index.js',
@@ -449,10 +455,10 @@ const NATIVE_WORDS = {
     dollars: 'code: the French word (dollars WestJet)', destinations: 'code: the French word',
     taxi: 'code: the French word'
   },
-  de: { taxi: 'code: the German word', 'check-in': 'code: the word German airports use' },
-  it: { 'check-in': 'code: the word Italian airports use', king: 'code: the bed size as Italian hotels write it (king size)', taxi: 'code: the Italian word' },
+  de: { taxi: 'code: the German word' },
+  it: { king: 'code: the bed size as Italian hotels write it (king size)', taxi: 'code: the Italian word' },
   pt: {
-    'check-in': 'code: the word Brazilian airports use', site: 'code: the Brazilian word for a website', king: 'code: the bed size as Brazilian hotels write it',
+    site: 'code: the Brazilian word for a website', king: 'code: the bed size as Brazilian hotels write it',
     transfers: 'code: the word Brazilian airports use for airport transfers', resorts: 'code: the word Brazilian Portuguese uses'
   }
 };

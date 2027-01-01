@@ -594,7 +594,8 @@ test('what was dropped on purpose stays out: no map, no per-element font, no ren
   assert.deepEqual([...new Set(faces)], ["font-family:' + escapeHTML(ckFont(context))"], 'the boards\' own fonts, so every language has its letters');
   // (v24307: a piece of the flight too, and the lists of a screen made from empty)
   // (v24308: the name of an airport that has no logo, and a message that always shows)
-  assert.equal(faces.length, 7, 'the check-in screen, words, a clock, a piece of the flight, a list, the name of the airport, a message that always shows');
+  // (v24310: and what only a gate shows)
+  assert.equal(faces.length, 8, 'the check-in screen, words, a clock, a piece of the flight, a list, the name of the airport, a message that always shows, what only a gate shows');
   // Since v24287 a check-in screen may name one of those same typefaces for
   // the whole screen (canvas.font, the Letters page of a board design); with
   // none it is the airport's. Still never a font of a part.

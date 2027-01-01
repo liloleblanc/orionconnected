@@ -226,6 +226,55 @@
     if (brd > 0 && ts < brd + 5 * 60000) ts = brd + 5 * 60000;
     return ts < dep ? ts : 0;
   }
+  // the kinds of closing time, and the line of the boarding sign for each
+  // (v24310; a rule with no line is no closing time, and is never printed)
+  const GATE_CLOSE_WORDS = Object.freeze({
+    gateCloses: { card: 'gateCloses', ticker: 'tickerGateCloses', band: 'closeAtGate' },
+    boardingCutoff: { card: 'boardingCutoff', ticker: 'tickerBoardingCutoff', band: 'closeAtCutoff' },
+    boardingCloses: { card: 'boardingCloses', ticker: 'tickerBoardingCloses', band: 'closeAtBoarding' },
+    boardingEnds: { card: 'boardingEnds', ticker: 'tickerBoardingEnds', band: 'closeAtEnds' },
+    gateBeAt: { card: 'gateBeAt', ticker: 'tickerGateBeAt', band: '' }
+  });
+  function _gateCloseBandInfo(cf, carrier, effDepTs, nowMs, homeIata, boardTs, kept) {
+    if (!cf || kept) return null;
+    var code = _gateCloseCarrier(carrier || cf.airline);
+    var p = code ? GATE_CLOSE_POLICY[code] : null;
+    if (!p || !GATE_CLOSE_WORDS[p.kind] || !GATE_CLOSE_WORDS[p.kind].band) return null;
+    if (p.route) {
+      try { if (!_gateCloseRouteOk(p, cf, homeIata)) return null; } catch (e) { return null; }
+    }
+    var w = String(cf.status || '').replace(/[\s_-]+/g, '').toLowerCase();
+    if (/^(cancelled|canceled|diverted|departed|arrived|landed|active|enroute|gateclosed)$/.test(w)) return null;
+    if (w === 'delayed') {
+      try { if (!_gateDelayHasTime(cf)) return null; } catch (e) { return null; }
+    }
+    var dep = Number(effDepTs) || 0;
+    if (!(dep > 0)) return null;
+    var ts = dep - p.min * 60000;
+    if (nowMs && nowMs >= ts) return null;
+    var brd = Number(boardTs) || 0;
+    if (brd > 0 && Math.floor(brd / 60000) >= Math.floor(ts / 60000)) return null;
+    return { carrier: code, min: p.min, kind: p.kind, ts: ts };
+  }
+  // the time a flight arrives, as the feed gives it (v24310)
+  function _gateFarArrival(far, o) {
+    if (!far || far.found !== true || far.cancelled) return null;
+    var hm = function (w) { var m = String(w || '').match(/(?:^|[T ])(\d{2}):(\d{2})/); return m ? m[1] + ':' + m[2] : ''; };
+    var schedHM = hm(far.sched), schedTs = Number(far.schedTs) || 0;
+    if (!schedHM || !schedTs) return null;
+    var st = String(far.status || '').toLowerCase();
+    var revHM = hm(far.rev), revTs = Number(far.revTs) || 0;
+    var revised = !!(revHM && revTs && revHM !== schedHM && Math.abs(revTs - schedTs) >= 60000
+      && (st === 'delayed' || st === 'early'));
+    var instant = revised ? revTs : schedTs;
+    var effDep = Number(o && o.effDepTs) || 0;
+    if (effDep && instant < effDep + 20 * 60000) return null;
+    return {
+      shown: revised ? revHM : schedHM, sched: schedHM, revised: revised,
+      early: revised && revTs < schedTs, instant: instant, schedTs: schedTs,
+      term: String(far.term || '').trim(), gate: String(far.gate || '').trim()
+    };
+  }
   function _gateSignPhase(stKey, minsToDep, lead, cf, inbLate, msToBoard) {
     var _gateWord = String(stKey || '').replace(/[\s_-]+/g, '').toLowerCase();
     var showBoarding = (_gateWord === 'boarding');
@@ -451,6 +500,15 @@
     var due = inb._revTs || (inb._sortTs ? inb._sortTs + 5 * 60000 : 0);
     if (depTs && due && !(due + _gateMinTurnMs(cf, inb) > depTs)) return false;
     return true;
+  }
+  // the time that is printed for the aeroplane that comes in (v24310)
+  function _gateInboundShownTs(o) {
+    if (!o) return 0;
+    if (o.arrived && Number(o.onStandAt) > 0) return Number(o.onStandAt);
+    if (o.arrived && Number(o.landedAt) > 0) return Number(o.landedAt);
+    if (o.arrived && o.landedUnknown) return 0;
+    if (o.revShown && Number(o.rev) > 0) return Number(o.rev);
+    return Number(o.sched) || 0;
   }
 
   // WHAT THE AIRPORT ITSELF DOES NOT SAY OF THE AIRCRAFT. The list of Moncton
@@ -971,7 +1029,9 @@
   // and 'over' once the time of a flight that had one is past); when boarding
   // begins, 0 where that is not known; the minutes of a countdown; whether the
   // aeroplane for it comes in too late, so that nothing is counted down (the
-  // gate board then says that a new boarding time will follow).
+  // gate board then says that a new boarding time will follow). And where it is
+  // so: noTime, it is late and nobody knows until when; past, its time is over
+  // and nobody said that it left, nor is its gate closed by the clock.
   function momentOf(f, options) {
     const o = Object.assign({ now: Date.now(), iata: '', arrivals: [], gate: true, live: false }, options);
     const out = { name: 'none', sign: '', boardTs: 0, minutes: 0, late: false };
@@ -989,7 +1049,8 @@
     const times = !noTime && boardingKnown(f, o.iata) ? _gateBoardingTimes(f, typeOf(f, o.iata), null, o.arrivals, zoneOf(o.iata)) : null;
     if (times) out.boardTs = times.boardTs;
     if (word === 'gateclosed') { out.name = 'closed'; return out; }
-    if (noTime) { out.name = 'delayed'; return out; }
+    // (v24310: the time it had counts no more, and no other is known)
+    if (noTime) { out.name = 'delayed'; out.noTime = true; return out; }
     if (word === 'final' || word === 'finalcall') { out.name = 'final'; return out; }
     const own = word === 'boarding';
     if (own || _schedBoardingOn(f, o.now, o.iata, times, o.gate)) {
@@ -1008,6 +1069,10 @@
       if (o.gate && _gateClosedOnTime(f, o.now, o.iata, times)) { out.name = out.sign = 'closed'; return out; }
       if (_schedBoardingOn(f, dep - 1, o.iata, times, o.gate)) out.sign = 'over';
       else if (word === 'delayed') out.name = 'delayed';
+      // v24310 - and still at the gate as far as anybody said: the steps and
+      // What to do now go on (studio-render.js)
+      out.past = true;
+      if (!out.name) out.late = _gateInbLateNotice(f, lastIn(f, o.arrivals), word, 0, o.now);
       return out;
     }
     out.late = _gateInbLateNotice(f, lastIn(f, o.arrivals), word, 0, o.now);
@@ -1017,6 +1082,59 @@
       out.minutes = Math.ceil((out.boardTs - o.now) / 60000);
     } else out.name = word === 'delayed' ? 'delayed' : 'waiting';
     return out;
+  }
+
+  // THE WAY OF A FLIGHT, STEP BY STEP (v24310): the aeroplane that comes in,
+  // boarding, the closing time of the airline, the departure, the arrival. The
+  // times are those the other pieces and the gate boards say; what is not known
+  // is not in the list. One step is the one the flight is at.
+  //   f        the row of the departure, as the boards name its fields
+  //   moment   its moment (momentOf)
+  //   o.now, o.iata
+  //   o.inbound  the arrival that brings its aeroplane, or null
+  //              (js/studio-aircraft.js inboundFor)
+  // Gives [{ id, is, ts, old, hhmm, arrived, said }]: is = past, now or next;
+  // ts a moment, or 0 where no time is said; hhmm the clock at the other end,
+  // for the arrival; said the word of the step where it has one of its own.
+  function stepsOf(f, moment, options) {
+    const o = Object.assign({ now: Date.now(), iata: '', inbound: null }, options);
+    const name = moment && moment.name, word = String(f && f.status || '').replace(/[\s_-]+/g, '').toLowerCase();
+    if (!f || name === 'none') return [];
+    const dep = f._revTs || f._sortTs || 0, out = [];
+    const noTime = word === 'delayed' && !_gateDelayHasTime(f), old = !noTime && f.upd && f.time && f._sortTs ? f._sortTs : 0;
+    // (a new time counts from five minutes on, as in the piece Time)
+    const departure = { id: 'departure', ts: noTime ? 0 : f.upd ? dep : f._sortTs || dep, old: old, said: name === 'cancelled' ? 'cancelled' : noTime ? 'delayed' : '' };
+    // a new time of departure makes the arrival of the schedule a guess
+    const land = !old && !noTime && f._arrSchedLocal ? _gateFarArrival({ found: true, sched: f._arrSchedLocal, schedTs: adbTs(f._arrSchedLocal) }, { effDepTs: dep }) : null;
+    const arrival = land ? { id: 'arrival', ts: land.instant, hhmm: land.shown } : null;
+    const at = function (list, id) {
+      const now = Math.max(0, list.findIndex(function (step) { return step.id === id; }));
+      return list.map(function (step, index) { return Object.assign({ is: index < now ? 'past' : index === now ? 'now' : 'next', ts: 0, old: 0, hhmm: '', arrived: false, said: '' }, step); });
+    };
+    if (name === 'cancelled') return at([departure], 'departure');
+    const past = !!moment && moment.past === true;
+    if (!name && !past) {
+      // it has left; one on its way elsewhere has no way to show
+      if (/^(diverted|arrived|landed)$/.test(word) || !_gateDepLeft(f, o.now)) return [];
+      return at([Object.assign(departure, { said: 'departed' }), arrival].filter(Boolean), 'departure');
+    }
+    const inb = o.inbound, arrived = !!inb && fidsInboundHasArrived(inb, o.now);
+    // (past its time with its aeroplane still on the way: the hours of its door
+    // are past too, and say nothing any more)
+    const door = name === 'boarding' || name === 'final', firm = !moment.late && !noTime && !(past && inb && !arrived);
+    // (an aeroplane that is not in cannot be the one that is boarding)
+    if (inb && (arrived || !door && name !== 'closed')) {
+      const real = arrived && inb._actualArrTime ? adbTs(inb._actualArrTime) || 0 : 0;
+      out.push({ id: 'aircraft', arrived: arrived, ts: _gateInboundShownTs({ arrived: arrived, landedAt: real, landedUnknown: arrived && !real, revShown: !!inb.upd, rev: inb._revTs, sched: inb._sortTs }) });
+    }
+    if (door || firm && moment.boardTs) out.push({ id: 'boarding', ts: firm ? moment.boardTs : 0, said: door ? name : '' });
+    const shut = firm && name !== 'closed' ? _gateCloseBandInfo(f, f.airline, dep, o.now, o.iata, moment.boardTs) : null;
+    if (name === 'closed') out.push({ id: 'closes', said: 'closed' });
+    else if (shut) out.push({ id: 'closes', ts: shut.ts, kind: shut.kind });
+    out.push(departure);
+    if (arrival) out.push(arrival);
+    const has = function (id) { return out.some(function (step) { return step.id === id; }); };
+    return at(out, name === 'closed' ? 'closes' : !door && has('aircraft') && !arrived ? 'aircraft' : has('boarding') && !past ? 'boarding' : 'departure');
   }
 
   // THE GATE CHANGES A SCREEN KNOWS OF. watchGates is told each time the list
@@ -1058,6 +1176,7 @@
     FEED_SAYS_GATE_WORDS,
     GATE_BOARDS_BY_CLOCK,
     GATE_CLOSE_POLICY,
+    GATE_CLOSE_WORDS,
     GATE_CLOSE_ALIAS: _GATE_CLOSE_ALIAS,
     GATE_FINAL_DEFAULT_MIN,
     AIRPORT_ZONES,
@@ -1069,6 +1188,11 @@
     typeToAsk,
     typeSaid,
     aircraftMerge: _yqmCacheAircraftMerge,
+    aircraftCode: aircraftCodeToIata,
+    minTurnMs: _gateMinTurnMs,
+    typeOf,
+    arrived: fidsInboundHasArrived,
+    stepsOf,
     watchGates,
     movedFrom,
     momentOf
