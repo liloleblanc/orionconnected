@@ -53,12 +53,31 @@
     return at - ahead * 60000;
   }
   // an example as a row of the boards: one.min minutes from ten past ten, and
-  // one.late minutes after that when it is late
+  // one.late minutes after that when it is late. (No hour of landing: few
+  // airports say one, and an example promises nothing their TV will not show)
   function exampleFacts(row, one, timezone, direction) {
     const at = exampleNow(timezone) + one.min * 60000, late = one.late ? at + one.late * 60000 : 0;
     return keepFacts(row, { flight: row.flight.replace(/\s+/g, ''), airline: row.airline, time: wallOf(at, timezone), upd: late ? wallOf(late, timezone) : null,
       gate: (direction === 'arrivals' ? '' : row.gate) || '—', _sortTs: at, _revTs: late || null, _feedAcCode: one.aircraft || '', _aircraftCode: one.aircraft || '',
-      _actualDepTime: null, _actualArrTime: null, _stInferred: false, _locIata: row.airport });
+      _actualDepTime: null, _actualArrTime: null, _stInferred: false, _locIata: row.airport, _arrSchedLocal: null });
+  }
+  // v24310 - the arrival that brings the aeroplane of an example, for the
+  // pieces that show it: one of the examples of the same airline, from the same
+  // place where there is one, put at the gate just before boarding could begin
+  // (an aeroplane is made ready in 20 minutes, js/studio-flight.js). It is late
+  // with a flight that is late.
+  function exampleComing(iata, flight) {
+    const table = exampleTable(), rules = flightRules(), own = flight && flight._facts, zone = exampleZone(iata);
+    if (!table || !rules || !own || !own.gate || own.gate === '—') return [];
+    const list = table.of(iata).arr.filter(function (one) { return one.airline === flight.airline; });
+    const one = list.find(function (item) { return item.far === flight.airport; }) || list[0];
+    if (!one) return [];
+    const now = exampleNow(zone), late = own._revTs && own._revTs > own._sortTs ? own._revTs - own._sortTs : 0;
+    const at = Math.round((own._sortTs - now) / 60000) - rules.boardingLeadMins(own._feedAcCode) - 22, status = readableStatus(late ? 'delayed' : at <= 0 ? 'arrived' : 'ontime');
+    const row = { flight: one.airline + ' ' + one.number, airline: one.airline, city: cityName(one.far), airport: one.far, gate: own.gate, belt: '', time: readableTime('T' + wallOf(now + at * 60000, zone)), status: status };
+    exampleFacts(row, { min: at, late: late / 60000, aircraft: '' }, zone, 'departures');
+    row._facts._actualArrTime = !late && at <= 0 ? new Date(row._facts._sortTs).toISOString() : null;
+    return [row];
   }
 
   // THE MOMENTS OF A SCREEN, TO LOOK AT ("Only to look" under the picture of
@@ -271,12 +290,22 @@
       gate: leg.gate || '—', _sortTs: sched || null, _revTs: rev || null, _feedAcCode: type, _aircraftCode: type,
       _actualDepTime: said((flight.departure || {}).runwayTime) || flight._pushDepUp || null, _actualArrTime: said((flight.arrival || {}).runwayTime) || null,
       _pushStatus: flight._pushStatus || null, _stInferred: statusInferred(flight, String(flight.status || '')), _locIata: other,
+      // v24310 - when a departure lands where it goes, on the clock there, only
+      // where the feed says it (fids-core.js mapADB reads the same)
+      _arrSchedLocal: !arrival && far.scheduledTime && typeof far.scheduledTime === 'object' && far.scheduledTime.local || null,
       // v24308 - the gate it left, where our server saw it move (fids-core.js fidsGateMoveSource)
       _gtSrc: !arrival && flight._gt && typeof flight._gt === 'object' && !Array.isArray(flight._gt) ? flight._gt : null };
   }
   // its status is the one on screen now (restatus turns it with the clock)
   function boardNow(flight) {
-    return flight && flight._facts ? Object.assign({}, flight._facts, { status: String(flight.status || '').replace(/[\s_-]+/g, '').toLowerCase() }) : null;
+    return flight && flight._facts ? Object.assign({}, flight._facts, { status: String(flight.status || '').replace(/[\s_-]+/g, '').toLowerCase(), city: placeName(flight) }) : null;
+  }
+  // the city of a flight as the boards name it, else as the feed writes it,
+  // never a code
+  function placeName(f) {
+    const code = String(f.airport || '').trim().toUpperCase(), known = code ? cityName(code) : '';
+    const written = String(f.city || '').replace(/\s*\([A-Z0-9]{3,4}\)\s*$/, '').trim();
+    return known && known !== code ? known : written && written.toUpperCase() !== code && !/^[A-Z0-9]{3,4}$/.test(written) ? written : '';
   }
   // The flights of a list as rows of the boards: made when the first of them is
   // asked for, and once. A TV looks at its rows every second (studio-player.js)
@@ -287,22 +316,19 @@
   }
   // The row of a screen with the facts of its flight out of sight on it.
   // others: the arrivals of the airport, for the aeroplane that comes in (a
-  // list, or the boardList that all the rows of a screen share).
-  function withFacts(row, flight, others) {
-    const arrivals = typeof others === 'function' ? others : boardList(others);
+  // list, or the boardList that all the rows of a screen share). leaving: its
+  // departures, the same way (v24310): which of them could take that aeroplane.
+  function withFacts(row, flight, others, leaving) {
+    const arrivals = typeof others === 'function' ? others : boardList(others), departures = typeof leaving === 'function' ? leaving : boardList(leaving);
     let facts = null;
     try {
-      Object.defineProperty(row, 'facts', { configurable: true, enumerable: false, get: function () { return facts || (facts = factsOf(flight || {}, arrivals)); } });
+      Object.defineProperty(row, 'facts', { configurable: true, enumerable: false, get: function () { return facts || (facts = factsOf(flight || {}, arrivals, departures)); } });
     } catch (error) {}
     return row;
   }
-  function factsOf(f, arrivals) {
-    const code = String(f.airport || '').trim().toUpperCase(), known = code ? cityName(code) : '';
-    const written = String(f.city || '').replace(/\s*\([A-Z0-9]{3,4}\)\s*$/, '').trim();
-    return { airline: f.airline || '', code: code, board: boardNow(f),
-      // the city as the boards name it, else as the feed writes it, never a code
-      city: known && known !== code ? known : written && written.toUpperCase() !== code && !/^[A-Z0-9]{3,4}$/.test(written) ? written : '',
-      get arrivals() { return arrivals(); } };
+  function factsOf(f, arrivals, departures) {
+    return { airline: f.airline || '', code: String(f.airport || '').trim().toUpperCase(), board: boardNow(f), city: placeName(f),
+      get arrivals() { return arrivals(); }, get departures() { return departures(); } };
   }
 
   // v24292 - ONE STATUS PER ROW, ON THE DRAW OF THE TV. Its status is the
@@ -947,6 +973,8 @@
     PREVIEW_FLIGHTS,
     exampleNow,
     exampleMoment,
+    exampleComing,
+    exampleWeather,
     MOMENT_EXAMPLES,
     boardRow,
     withFacts,

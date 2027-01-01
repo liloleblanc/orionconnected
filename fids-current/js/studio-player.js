@@ -136,11 +136,11 @@
     // (v24278: a check-in screen too lists flights still to leave)
     const kind = (family === 'gids' || family === 'checkin') && direction !== 'arrivals' ? 'gate' : family === 'bids' && direction === 'arrivals' ? 'belt' : 'board';
     rows = StudioData.tvRows(rows, kind, Date.now());
-    const comingIn = StudioData.boardList(direction === 'arrivals' ? [] : arrivalRows);
+    const comingIn = StudioData.boardList(direction === 'arrivals' ? [] : arrivalRows), goingOut = StudioData.boardList(direction === 'arrivals' ? [] : flightRows);
     if (flightRowsLoaded) return rows.map(function (flight) {
       const location = direction === 'arrivals' ? (flight.belt || '—') : (flight.gate || flight.belt || '—');
       // v24307 - with what the pieces of the flight need, out of sight on the row
-      return StudioData.withFacts([flight.flight, flight.city + (flight.airport ? ' (' + flight.airport + ')' : ''), location, flight.time, flight.status], flight, comingIn);
+      return StudioData.withFacts([flight.flight, flight.city + (flight.airport ? ' (' + flight.airport + ')' : ''), location, flight.time, flight.status], flight, comingIn, goingOut);
     });
     return [];
   }
@@ -305,7 +305,7 @@
   function followsBoarding() {
     // (v24308: a gate screen made from pieces says a final call by itself)
     return !!documentModel && (Render.saysAlways(documentModel) || (documentModel.scenes || []).some(function (scene) { return !!scene.rule && scene.rule.kind === 'data' && /^gate-/.test(scene.rule.condition); }) ||
-      documentModel.modules.some(function (module) { return module.type === 'flight-piece' && ['status', 'boarding', 'countdown'].indexOf((module.props || {}).shows) !== -1; }));
+      documentModel.modules.some(function (module) { return module.type === 'flight-piece' && ['status', 'boarding', 'countdown'].concat(Schema.GATE_FACTS).indexOf((module.props || {}).shows) !== -1; }));
   }
   // The type of the aircraft of the flight of the screen, where no list names
   // it (js/studio-flight.js, THE AIRCRAFT NO LIST NAMES): asked as the gate
@@ -405,6 +405,8 @@
     // what it is and which version, for staff who look at it; never on a TV
     const badge = $('#playerBadge');
     badge.hidden = tvMode;
+    // (at the other side where the name of who took a photo is in its corner)
+    badge.className = 'player-badge' + (!tvMode && frame.innerHTML.indexOf('fx-photo-credit') !== -1 ? ' is-left' : '');
     badge.innerHTML = '<i></i><b>' + Render.escapeHTML(documentModel.name) + '</b> ' +
       Render.escapeHTML('v' + documentVersion + ' · ' + documentModel.airport.iata);
   }
@@ -432,7 +434,7 @@
     const namesReady = new Promise(function (done) {
       if (window.FIDS_SHARED_OFF_BOARD) { done(); return; }
       const names = document.createElement('script');
-      names.src = '../js/shared-names.js?v=24309';
+      names.src = '../js/shared-names.js?v=24310';
       names.async = true;
       names.addEventListener('load', function () { done(); });
       names.addEventListener('error', function () { done(); });
@@ -440,7 +442,7 @@
     });
     pilotRouterPromise = new Promise(function (resolve, reject) {
       const script = document.createElement('script');
-      script.src = '../js/feed-router.js?v=24309';
+      script.src = '../js/feed-router.js?v=24310';
       script.async = true;
       script.addEventListener('load', function () {
         if (typeof window.adbFetch === 'function') namesReady.then(function () { resolve(window.adbFetch); });

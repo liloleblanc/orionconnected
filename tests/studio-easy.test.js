@@ -2,9 +2,9 @@
 // v24278 — THE STUDIO, THE EASY WAY. Somebody who never saw the page makes a
 // check-in screen and has it on a TV without reading anything but buttons:
 //
-//   the start page   "What do you want to make?": four kinds of screen drawn
-//                    by the Studio's renderer, and every design there is, the
-//                    ones only in this browser included
+//   the start page   "Pick a template" (v24310, studio-templates.test.js),
+//                    smaller the four boards the airport has, and every
+//                    design there is, the ones only in this browser included
 //   the editor       one bar, the picture, one panel with plain words: the
 //                    whole Studio, with what its second editor once had
 //   Put it on a TV   one window, one question at a time; published once, so a
@@ -183,9 +183,13 @@ const design = (family, name, id) => Schema.newDocument({ airport: AIR, family, 
 
 // ═══ THE START PAGE ═══════════════════════════════════════════════════════
 
-test('the page opens on "What do you want to make?" with four kinds, an empty screen and the designs', () => {
+test('the page opens on "Pick a template", then the four boards, an empty screen and the designs', () => {
   assert.match(HTML, /<div class="easy-start" id="easyStart">/);
-  assert.match(HTML, /<h1 id="easyStartTitle"[^>]*>What do you want to make\?<\/h1>/);
+  assert.match(HTML, /<h1 id="easyStartTitle"[^>]*>Pick a template<\/h1>/);
+  assert.ok(HTML.indexOf('id="easyReady"') < HTML.indexOf('id="easyKinds"'), 'the templates stand over the boards there are');
+  // which of the two a card is, in a few words; the airport by its code once the page knows it
+  assert.match(HTML, /<h2 id="easyToday">Or change a board the airport has now<\/h2>\s*<div class="easy-kinds" id="easyKinds">/);
+  assert.match(lift(STUDIO, 'renderStart'), /\$\('#easyToday'\)\.textContent = 'Or change a board ' \+ /);
   assert.match(HTML, /<div class="studio-app" id="studioApp" hidden>/, 'the editor waits');
   assert.ok(HTML.indexOf('id="easyKinds"') < HTML.indexOf('id="easyDesigns"'), 'the kinds, then the designs');
   assert.match(HTML, /id="easyEmergency"[\s\S]*id="easyBlank"/, 'the empty screen is still a start');
@@ -1384,7 +1388,7 @@ test('on the website already and changed since: the green button sends the chang
 
 test('Delete says that the website shows the design, and after it the page knows that it does not any more', async () => {
   const step = onSite(() => {}), id = 'flight-list';
-  Object.assign(step.box, { yourDesigns: () => [{ id, name: 'Flight list' }], createdHere: {}, writeDocuments() {}, loadDocuments: () => [], toast() {} });
+  Object.assign(step.box, { yourDesigns: () => [{ id, name: 'Flight list' }], matesOf: () => [], createdHere: {}, writeDocuments() {}, loadDocuments: () => [], toast() {} });
   vm.runInContext(['askDelete', 'removeDesign'].map((n) => lift(STUDIO, n)).join('\n'), step.box);
   const HALL = { code: 'HALL22', name: 'Departures hall', airport: 'YQM', board: 'fids', gate: '', design: '' };
   step.box.cloud.screens = [HALL];

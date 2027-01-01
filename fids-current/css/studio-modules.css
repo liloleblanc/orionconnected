@@ -100,6 +100,17 @@
 .fx-row.row-focus{background:rgba(36,201,160,.14)}
 .fx-empty{flex:1;display:grid;place-items:center;padding:0 2em;color:#9db4cf;font-size:3em;letter-spacing:.06em;text-transform:uppercase;text-align:center;overflow:hidden}
 .fx-row-blank{visibility:hidden}
+/* v24310: a list in large letters (studio-render.js bigTable): each row a card */
+.fx-table.is-big,.fx-table.is-big.mod-surface-solid{background:transparent;gap:var(--fx-gap);border-radius:0}
+.fx-table.is-big .fx-cols,.fx-table.is-big .fx-row{gap:var(--fx-between);padding:0 var(--fx-side);border-radius:.2em}
+.fx-table.is-big .fx-cols{flex:0 0 var(--fx-head);position:relative}
+.fx-table.is-big .fx-cols>span{font-size:calc(.56 * var(--fx-head))}
+.fx-table.is-big .fx-cols.has-page>span:nth-last-child(2){padding-inline-end:calc(3.2 * var(--fx-head))}
+.fx-table.is-big .fx-cols .fx-page{font-size:calc(.46 * var(--fx-head));color:#101820;letter-spacing:.06em;padding:0 1em 0 1.5em;inset-block:0;display:flex;align-items:center;white-space:nowrap;border-start-end-radius:.3em;border-end-end-radius:.3em}
+.fx-table.is-big .fx-row{font-size:var(--fx-row)}
+.fx-table.is-big .fx-row>span,.fx-table.is-big .fx-cols>span{line-height:1.25}
+.fx-table.is-big .fx-logo{width:var(--fx-mark);height:var(--fx-mark);border-radius:14%}
+.fx-table.is-big .fx-empty{background:#0e2236;border-radius:.2em;letter-spacing:0;font-size:calc(1.1 * var(--fx-row))}
 .fx-page{position:absolute;inset-inline-end:0;bottom:0;background:#f9c20b;color:#101820;font-weight:900;font-size:2em;letter-spacing:.08em;padding:.43em 1.05em .43em 1.45em;clip-path:polygon(1.05em 0,100% 0,100% 100%,0 100%)}
 /* the weather strip at the foot of a board: the board's icon for the sky
    (56) beside the temperature (36) and its word (24), the line 30 */
@@ -194,6 +205,145 @@
 .is-tall .cm-always-flight{font-size:6.6cqw}
 .is-tall.is-moved .cm-always-flight{font-size:5cqw}
 .is-tall .cm-always-go{font-size:5.6cqw}
+/* v24310: a piece that fills its box ("Fill its box"): the small word and the
+   fact have sizes of their own, written on them (studio-render.js
+   flightPieceContent). The small word is at the top and the fact in the middle
+   of what is left, so that the words of cards side by side are on one line */
+.fx-piece.is-card{line-height:1.1}
+.fx-piece-value s.is-off{font-size:1em;font-weight:inherit;text-decoration-thickness:.06em}
+.fx-piece.is-card .fx-piece-label{flex:none}
+.fx-piece.is-card .fx-piece-value{margin:auto 0}
+.fx-piece.is-card .fx-piece-label,.fx-piece.is-card .fx-piece-sub{line-height:1.2;white-space:nowrap}
+.canvas-module.mod-surface-glass>.fx-piece.is-on-brand,.canvas-module.mod-surface-own>.fx-piece{padding:.2em 0}
+/* words on the colour of the airline are whole: a paler one is read less well */
+.fx-piece.is-on-brand .fx-piece-label,.fx-piece.is-on-brand .fx-piece-sub{opacity:1}
+/* the logo of an airline on its own colour: its sign and its lettering, side by
+   side, or one over the other in a box that is not wide */
+.fx-piece-lettering{justify-content:var(--to)}
+.fx-piece-lettering>span{display:flex;align-items:center;justify-content:var(--to);gap:min(4cqw,14cqh);max-width:100%;max-height:100%;min-width:0}
+.fx-piece-lettering>span img{width:auto;height:auto;max-width:none;border-radius:0;object-fit:contain;min-width:0}
+.fx-piece-lettering>span .is-sign{flex:none;height:min(88cqh,26cqw)}
+.fx-piece-lettering>span .is-letters{flex:0 1 auto;height:min(58cqh,24cqw);max-width:68cqw}
+.fx-piece-lettering.is-alone>span .is-letters{height:min(86cqh,40cqw);max-width:100cqw}
+.fx-piece-lettering.is-stacked>span{flex-direction:column;gap:7cqh}
+.fx-piece-lettering.is-stacked>span .is-sign{height:min(56cqh,62cqw)}
+.fx-piece-lettering.is-stacked>span .is-letters{height:min(26cqh,26cqw);max-width:96cqw}
+.fx-piece-lettering.is-stacked.is-alone>span .is-letters{height:min(70cqh,40cqw)}
+/* v24310: the three steps of check-in (studio-render.js deskStepsContent) */
+.canvas-module[data-module-type="checkin-steps"]{border-radius:0}
+.fx-desk{border-radius:calc(.6cqw * var(--ck-round,1));display:flex;flex-direction:column;align-items:stretch;justify-content:space-evenly;background:rgba(4,16,31,.86);color:#fff;--mark:#8fd14f;--soft:#9fd3f7}
+.fx-desk.is-across{flex-direction:row;align-items:center;justify-content:space-between}
+.fx-desk-step{flex:1 1 0;min-width:0;min-height:0;display:flex;align-items:center;gap:.8em}
+.is-across>.fx-desk-step{flex-direction:column;align-self:flex-start;max-height:100%;gap:.4em;text-align:center}
+.fx-desk-step svg{flex:none;width:var(--art);height:var(--art)}
+.fx-desk-words{min-width:0;max-width:100%;display:grid;gap:.1em}
+.fx-desk-words>span{display:block;line-height:1.16;text-wrap:balance;text-align:left}
+[dir="rtl"]>.fx-desk-step .fx-desk-words>span{text-align:right}
+.fx-desk.is-across .fx-desk-words>span{text-align:center}
+.fx-desk.is-across .fx-desk-words{min-height:0}
+.fx-desk-words [lang="ja"]{word-break:auto-phrase}
+.fx-desk-what{font-weight:800}
+.fx-desk-when{font-weight:600}
+.fx-desk-words .is-second{color:var(--soft)}
+.fx-desk .fx-clause{display:inline-block}
+.fx-desk-next{flex:none;align-self:flex-start;width:var(--gap);height:var(--art);background:linear-gradient(#68bbf3,#68bbf3) center/74% .13em no-repeat;position:relative}
+.fx-desk-next::after{content:"";position:absolute;top:50%;left:82%;width:.62em;height:.62em;border:solid #68bbf3;border-width:.13em .13em 0 0;transform:translate(-50%,-50%) rotate(45deg)}
+[dir="rtl"]>.fx-desk-next{transform:scaleX(-1)}
+.fx-desk:not(.is-across)>.fx-desk-next{display:none}
+.fx-art-line,.fx-art-in,.fx-art-mark,.fx-art-dots,.fx-art-hold{fill:none;stroke:currentColor;stroke-width:9;stroke-linecap:round;stroke-linejoin:round}
+.fx-art-full{fill:var(--mark)}
+.fx-art-in{stroke:#06283f;stroke-width:8}
+.fx-art-mark{stroke:var(--mark);stroke-width:11}
+.fx-art-dots{stroke-width:11}
+.fx-art-hold{stroke:var(--mark);stroke-width:8}
+/* v24310: what only a gate shows (studio-render.js, gatePieceContent and
+   laterContent). The size of the words is worked out from the box and written
+   on the piece; everything in it is a share of that size */
+.fx-facts{box-sizing:border-box;height:100%;line-height:1.14;overflow:hidden}
+.fx-facts b{font-weight:700}
+.fx-facts small{font-weight:600}
+.fx-symbol{display:block;flex:none;background:currentColor;-webkit-mask:var(--symbol) center/contain no-repeat;mask:var(--symbol) center/contain no-repeat}
+/* the steps: one under the other, a thin line from symbol to symbol */
+.fx-steps{display:flex;flex-direction:column;justify-content:center}
+.fx-step{position:relative;box-sizing:border-box;height:var(--row);display:grid;grid-template-columns:1.7em minmax(0,1fr) auto;align-items:center;column-gap:.75em;padding:0 .8em;border-radius:.45em}
+.fx-step .fx-symbol{width:1.7em;height:1.7em}
+.fx-step:not(:last-child)::after{content:"";position:absolute;inset-inline-start:calc(1.65em - .04em);top:calc(50% + 1.1em);height:calc(var(--row) - 2.2em);width:.08em;background:currentColor;opacity:.6}
+.fx-step-what{min-width:0;max-height:calc(var(--row) - .3em);display:grid;gap:.12em}
+.fx-step-what b,.fx-step-what small{display:block;min-width:0;max-height:2.35em;overflow:hidden}
+.fx-step-what small,.fx-step-when small{font-size:.72em;line-height:1.2}
+.fx-step.is-one .fx-step-what small{white-space:nowrap}
+.fx-step-when{display:grid;justify-items:end;gap:.1em;white-space:nowrap;text-align:end}
+.fx-step-when b{font-size:1.32em;font-weight:800;line-height:1.05;font-variant-numeric:tabular-nums}
+.fx-step-when s{font-size:.72em;font-weight:600;opacity:.75;text-decoration-thickness:.1em}
+.fx-step-when b s{font-size:1em;font-weight:inherit}
+.fx-step.is-now{background:rgba(255,255,255,.15)}
+.fx-step.is-now .fx-step-what b{font-weight:800}
+.is-on-pale .fx-step.is-now{background:rgba(11,37,69,.1)}
+.fx-step.is-past>*{opacity:.72}
+.fx-facts.is-on-brand .fx-step.is-past>*{opacity:1}
+.fx-facts.is-on-brand .fx-step.is-now{background:none;box-shadow:inset 0 0 0 .1em currentColor}
+/* (the thin line stops at that ring) */
+.fx-facts.is-on-brand .fx-step.is-now::after{top:100%;height:calc(var(--row)*.5 - 1.1em)}
+.fx-facts.is-on-brand .fx-step.is-before::after{height:calc(var(--row)*.5 - 1.1em)}
+/* (one alone stands out from nothing) */
+.fx-facts .fx-step.is-now:only-child{background:none;box-shadow:none}
+/* side by side in a very wide box */
+.fx-steps.is-alone .fx-step{grid-template-columns:1.7em auto auto;justify-content:center;column-gap:1em}
+.fx-steps.is-across{flex-direction:row;align-items:center;justify-content:stretch}
+.is-across .fx-step{flex:1 1 0;min-width:0;height:auto;max-height:100%;display:flex;flex-direction:column;justify-content:flex-start;align-items:center;row-gap:.34em;padding:.55em .4em;text-align:center}
+.fx-steps.is-across .fx-step:not(:last-child)::after{inset-inline-start:calc(50% + 1.25em);top:calc(.55em + .81em);width:calc(100% - 2.5em);height:.08em}
+.fx-steps.is-across.is-on-brand .fx-step.is-now::after{inset-inline-start:100%;width:calc(50% - 1.25em)}
+.fx-steps.is-across.is-on-brand .fx-step.is-before::after{width:calc(50% - 1.25em)}
+.is-across .fx-step-what{max-height:none;justify-items:center}
+.is-across .fx-step-when{display:flex;flex-wrap:wrap;justify-content:center;align-items:baseline;gap:0 .4em;text-align:center}
+.is-across .fx-step-when small{flex:0 0 100%}
+.is-across .fx-step{align-self:stretch}
+/* what to do now */
+.fx-todo{display:grid}
+.fx-todo-all{min-height:0;max-height:100%;align-self:center;display:flex;flex-direction:column;align-items:center;gap:var(--gap);font-weight:700;line-height:1.16;text-align:center}
+.fx-todo-all .fx-symbol{width:var(--symbol-size);height:var(--symbol-size)}
+.fx-todo-words{min-width:0;max-width:100%;display:grid;gap:var(--gap)}
+.fx-todo-words>*{display:block;text-wrap:balance}
+.fx-todo-words .fx-clause{display:inline-block}
+.fx-facts:lang(ja){word-break:auto-phrase}
+.fx-todo-head{font-size:1.3em;font-weight:800}
+.fx-todo-who{font-size:.8em}
+.fx-todo.is-left .fx-todo-all{align-items:flex-start;text-align:left}
+.fx-todo.is-right .fx-todo-all{align-items:flex-end;text-align:right}
+.fx-todo.is-across .fx-todo-all{flex-direction:row;align-items:center;gap:.7em;text-align:start}
+.fx-todo.is-across.is-center .fx-todo-all{justify-content:center}
+.fx-todo.is-across.is-right .fx-todo-all{justify-content:flex-end}
+.fx-todo.is-across.is-right[dir="ltr"] .fx-todo-all{flex-direction:row-reverse;text-align:right}
+/* your aircraft */
+.fx-craft{display:flex;flex-direction:column;justify-content:center;gap:.35em}
+.fx-craft-art{flex:1 1 0;min-height:0;min-width:0;max-height:9em;display:grid;place-items:center}
+.fx-craft-art img{display:block;width:100%;height:100%;min-height:0;object-fit:contain;filter:drop-shadow(0 .15em .3em rgba(4,10,20,.35))}
+.fx-craft-words{flex:none;display:grid;gap:.16em;min-width:0;text-align:center;justify-items:center}
+.fx-craft-words>*{max-width:100%;min-width:0;white-space:nowrap}
+.fx-craft-words>small{font-weight:700;opacity:.88}
+.fx-craft-words>b{font-weight:800;line-height:1.12}
+.fx-craft-from{display:flex;align-items:center;gap:.5em;font-weight:600;line-height:1.2}
+.fx-craft-from .fx-symbol{width:1.35em;height:1.35em}
+/* its time on a line of its own: under the place, past the symbol */
+.fx-craft-from.is-parted{display:grid;grid-template-columns:auto auto minmax(0,1fr);gap:.1em .5em;text-align:start}
+.fx-craft-from.is-parted>.fx-symbol{grid-row:1/span 2}
+.fx-craft-from.is-parted>span:first-of-type{grid-column:2/-1}
+.fx-craft-from.is-parted>.fx-craft-time{grid-column:2}
+.fx-craft-from i.fx-dot{font-style:normal}
+.fx-craft.is-across{flex-direction:row;align-items:center;gap:1em}
+.fx-craft.is-across .fx-craft-art{height:100%;max-height:none}
+.fx-craft.is-across .fx-craft-words{flex:0 1 auto;max-width:54%;text-align:start;justify-items:start}
+.fx-craft.is-across .fx-craft-words>b,.fx-craft.is-name .fx-craft-words>b{white-space:normal;text-wrap:balance}
+.fx-facts.is-on-brand small{opacity:1}
+/* later at this gate */
+.fx-later{display:flex;flex-direction:column;justify-content:center;gap:.3em}
+.fx-later-title{display:block;flex:none;font-weight:700;opacity:.88}
+.fx-later-list{min-height:0;flex:0 1 auto;display:grid;grid-template-columns:auto auto minmax(0,1fr);column-gap:1.1em;row-gap:.38em;align-items:baseline;font-weight:700;line-height:1.14}
+.fx-later-list>*{min-width:0;white-space:nowrap}
+.fx-later-list b{font-weight:800;font-variant-numeric:tabular-nums}
+.fx-later.is-line{flex-direction:row;align-items:center;justify-content:flex-start;gap:1.2em}
+.fx-later.is-line .fx-later-title{max-width:26%;text-wrap:balance}
+.fx-later.is-line .fx-later-list{flex:1 1 0;min-width:0}
 /* where a piece stands that has nothing to say now: the editor alone */
 .fx-piece-none{box-sizing:border-box;height:100%;display:grid;place-items:center;padding:0 .4em;border:calc(2 * var(--dp)) dashed rgba(157,180,207,.7);border-radius:.3em;background:rgba(6,16,31,.35);color:#c7d5e4;font-size:3em;font-weight:700;line-height:1.15;text-align:center;overflow:hidden}
 .fx-boxfill{height:100%}

@@ -35,6 +35,7 @@ const SHARED = {};
 vm.runInNewContext(read('fids-current/js/shared-names.js'), { window: SHARED });
 Object.assign(globalThis, SHARED);
 const Schema = require('../fids-current/js/studio-schema.js');
+const Templates = require('../fids-current/js/studio-templates.js');
 const City = require('../fids-current/js/studio-city.js');
 const Render = require('../fids-current/js/studio-render.js');
 const Data = require('../fids-current/js/studio-data.js');
@@ -356,7 +357,7 @@ const TABLES = new Set([...STUDIO.matchAll(/\n  const ([A-Z][A-Z_0-9]+) = /g)].m
 const STARTS = Object.fromEntries([...STUDIO.matchAll(/\n  let ([a-zA-Z]+) = ([^;\n]+);/g)].map((m) => [m[1], m[2]]));
 const constant = (name) => new RegExp('\\n  const ' + name + ' = [\\s\\S]*?;\\n').exec(STUDIO)[0];
 function studio(names, given) {
-  const box = Object.assign({ NINE, Schema, Render, Boards, StudioData: Data, JSON, Promise, URLSearchParams, setTimeout, clearTimeout, console, window: Object.assign({ BoardStrings: Strings, OrionStudioFlight: Flight }, SHARED),
+  const box = Object.assign({ NINE, Schema, Render, Boards, Templates, StudioData: Data, JSON, Promise, URLSearchParams, setTimeout, clearTimeout, console, window: Object.assign({ BoardStrings: Strings, OrionStudioFlight: Flight }, SHARED),
     airportContext: AIR, cloud: { signedIn: false, kit: { logo: '', pictures: [] }, sections: [], templates: [] }, selectedScene: 'default', selectedModuleId: null, view: 'simple', boardEditor: null, SAFE_INSET: 4, onBoard: () => Boards.isBoard(box.documentModel), renderCanvas() {}, render() {}, renderEasyPanel() {}, saveDraft() {}, toast() {}, selectModule(id) { box.selectedModuleId = id; },
     openAssetPicker: (then) => then('/logos/a.png'), flightRowsLoaded: true, flightRows: Data.PREVIEW_FLIGHTS.departures, arrivalRows: Data.PREVIEW_FLIGHTS.arrivals }, given);
   const run = [], tables = [];
@@ -417,7 +418,7 @@ test('the panel of a logo and of the photo: few plain choices, each does somethi
   const panel = (type, props, cloud) => { const doc = put(empty('gids'), { type, props }); return studio(['partControls', 'partName', 'exactControls'], { documentModel: doc, foldsOpen: {}, languageLine: () => '', cloud: cloud || signed() }).partControls(doc.modules[0]); };
   const choices = (markup) => [...new Set([...markup.matchAll(/data-choice="(\w+)"/g)].map((m) => m[1]))];
   for (const markup of [panel('logo', {}), panel('logo', { whose: 'own' }), panel('city-photo', {}), panel('logo', { whose: 'own' }, signed({ canChange: false })), panel('logo', { whose: 'own' }, signed({ signedIn: false }))]) assert.doesNotMatch(words(markup), STAFF);
-  assert.deepEqual(choices(panel('logo', {})), ['size', 'align', 'plate']); assert.deepEqual(choices(panel('city-photo', {})), ['size']);
+  assert.deepEqual(choices(panel('logo', {})), ['size', 'align', 'plate']); assert.deepEqual(choices(panel('city-photo', {})), ['here', 'size'], 'and the city (v24310): of the flight, or of the airport');
   assert.match(panel('logo', { whose: 'own' }), /data-easy="own-logo">Choose your logo</); assert.match(panel('logo', { whose: 'own' }, signed({ kit: { logo: COMPANY, pictures: [] } })), />Change your logo</);
   assert.doesNotMatch(panel('logo', {}), /own-logo/); assert.doesNotMatch(panel('logo', { whose: 'own' }, signed({ canChange: false })), /data-easy="own-logo"/);
   assert.match(words(panel('logo', {}).split('<h3>Behind it</h3>')[1]), /Nothing\s+White\s+Dark/);
@@ -563,6 +564,16 @@ test('a TV: the logo of the company comes with the design and changes while the 
   t.set(address, { version: 1, same: true, logo: other }); await t.run(60000); assert.ok(src().includes(other), 'the same version, another logo');
   t.set(address, { version: 1, same: true }); await t.run(60000); assert.ok(src().includes(other), 'the server could not read it: the TV keeps its own');
   t.set(address, { version: 1, same: true, logo: '' }); await t.run(60000); assert.ok(!src().some((s) => /r2\.dev/.test(s)), 'taken off');
+});
+
+test('the small note of which design it is stands clear of the name of who took the photo; a TV has no such note', async () => {
+  const named = Object.keys(table(CORE, '_WX_CITY_CREDIT')).find((key) => !/night/.test(key) && City.photoOf(key)), now = Date.now();
+  const doc = put(empty('gids', 'gate-note'), { type: 'city-photo', layout: { x: 0, y: 0, w: 100, h: 100 } }), address = '/api/studio/live/YQM/gate-note', answers = { [address]: { version: 1, document: plain(Schema.normalizeDocument(plain(doc))) } };
+  const list = (code) => () => ({ departures: [depart({ now, inMinutes: 80, code, city: 'X' })], arrivals: [] }), note = (t) => t.nodes.playerBadge;
+  const shown = await playerTv('?ap=YQM&design=gate-note&gate=4', answers, list(named)); assert.match(shown.html(), /fx-photo-credit/, named); assert.equal(note(shown).hidden, false); assert.match(note(shown).className, /^player-badge is-left$/);
+  const other = await playerTv('?ap=YQM&design=gate-note&gate=4', answers, list('QZZ')); assert.doesNotMatch(other.html(), /fx-photo-credit/); assert.equal(note(other).className, 'player-badge');
+  const wall = await gateTv(doc, list(named), answers); assert.equal(note(wall).hidden, true);
+  assert.match(read('fids-current/css/studio-player.css'), /\.player-badge\.is-left\{right:auto;left:12px\}/);
 });
 
 test('a TV of a gate: a flight that moves away says where it is now, until it leaves; its cancelled flight says so', async () => {

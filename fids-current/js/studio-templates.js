@@ -1,0 +1,302 @@
+/* THE READY TEMPLATES OF THE STUDIO (v24310).
+ *
+ * A template is nothing special: it is an ordinary screen made ONLY of the
+ * pieces that staff can add themselves (studio-schema.js OPEN_PARTS and
+ * BUILDING_BLOCKS), already laid out well. The start page draws each one with
+ * the renderer of the TVs and the example flights; pressing it makes a new
+ * design, and every piece of it is moved, changed, hidden or deleted like any
+ * other. Nothing that draws a screen knows of this file: a TV never loads it.
+ *
+ * ANOTHER TEMPLATE IS ANOTHER ENTRY OF THE LIST, WITH NO NEW CODE (and its
+ * name for staff beside the others, TEMPLATE_NAMES in studio.js: this file has
+ * no words of its own, so the guard of the passenger languages reads it whole):
+ *   id          what it is called here, and in the list of names
+ *   family      the kind of screen: fids, gids, bids or checkin
+ *   screens     one, or several that belong together (the three of a gate);
+ *               each with
+ *     canvas    the ground: a colour, or that of the airline of the flight
+ *     parts     its pieces, the ones behind first:
+ *                 id     its own, and no other part of this file has it: a
+ *                        part keeps it in the design, which is how the same
+ *                        piece is found when the screen is turned
+ *                 type   the piece, with its props as the editor writes them.
+ *                        A piece of the flight shows what the last word of its
+ *                        name says (gate1-city is the city)
+ *                 words  for words: a key of board-strings.js, or several of
+ *                        which the first is taken that is whole in all nine
+ *                        languages for this airport. Never words of its own
+ *                 wide   where it stands on a wide TV, and tall on a tall one:
+ *                        [from the left, from the top, width, height], in
+ *                        hundredths of the picture
+ *                 tallProps  what is different on a tall one (a letter size is
+ *                        a share of the width of the picture)
+ *     looks     only for the moments the pieces do not say by themselves: when
+ *               (studio-schema.js SCENE_RULE_CONDITIONS), and of each part that
+ *               is not as usual its places, or off / on
+ *
+ * tests/studio-templates.test.js holds every one of them: the server takes it
+ * as it is, nothing leaves the picture, nothing stands on something else where
+ * it should not, in both shapes.
+ */
+(function (root, factory) {
+  const api = factory();
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  if (root) root.OrionStudioTemplates = api;
+})(typeof globalThis !== 'undefined' ? globalThis : this, function () {
+  'use strict';
+
+  const SIZES = Object.freeze({ wide: Object.freeze({ width: 1920, height: 1080 }), tall: Object.freeze({ width: 1080, height: 1920 }) });
+  const AIRLINE = 'airline';
+  const NAVY = '#0b2545', AMBER = '#f9c20b';
+
+  // screen 3 while the flight boards, when its gate is closed and when it is
+  // late: that takes the place of the boarding time, which is over, or not known
+  function statusNow(when, more) { return { id: when, when: when, parts: Object.assign({ 'gate3-boarding': { on: false }, 'gate3-status': { on: true } }, more) }; }
+  // a piece of the flight, named by what it shows (studio-schema.js
+  // FLIGHT_FACTS and GATE_FACTS), and any other part
+  function piece(id, props, wide, tall, tallProps) { return part(id, 'flight-piece', Object.assign({ shows: id.split('-')[1] }, props), wide, tall, tallProps); }
+  function part(id, type, props, wide, tall, tallProps) { return { id: id, type: type, props: props, wide: wide, tall: tall, tallProps: tallProps || null }; }
+  function words(id, keys, props, wide, tall, tallProps) { return Object.assign(part(id, 'text', props, wide, tall, tallProps), { words: [].concat(keys) }); }
+  // (of one airline, as the counters are: the first of the airport until staff
+  // choose another)
+  function ofAirline(one) { return Object.assign(one, { ofAirline: true }); }
+  // (there, and hidden until a look turns it on)
+  function hidden(one) { return Object.assign(one, { off: true }); }
+  // a fact in a card of its own: its words are as large as the card allows
+  function card(ground, more) { return Object.assign({ fitBox: true, align: 'center', surface: ground }, more); }
+
+  // THE TOP OF A GATE SCREEN, the same on each: the logo of the airline, the
+  // logo of the airport, the clock, and the gate. band: a strip in the colour
+  // of the airline behind it, where the screen is a photo.
+  function gateTop(name, band) {
+    return (band ? [part(name + '-band', 'box', { fill: NAVY, fillFrom: AIRLINE, radius: 0, keepSafe: false }, [0, 0, 100, 16], [0, 0, 100, 13.5])] : []).concat([
+      piece(name + '-logo', { align: 'left' }, [2.5, 3, 27, 10], [4, 1.6, 52, 5.4]),
+      part(name + '-airport', 'logo', { align: 'right', white: true }, [46, 3.2, 15, 9.6], [4, 8, 34, 4], { align: 'left' }),
+      part(name + '-clock', 'clock', { size: 4.6, showDate: false }, [63, 3, 18, 10], [42, 7.8, 30, 4.4], { size: 6.4 }),
+      piece(name + '-gate', card('glass', { weight: 900, keepSafe: false }), [83.5, 0, 16.5, 16], [74, 0, 26, 13.5])
+    ]);
+  }
+
+  // with no flight there is no airline: the logo of the airport takes its place
+  function noAirline(name) { return { [name + '-logo']: { on: false }, [name + '-airport']: { wide: [2.5, 3.2, 20, 9.6], tall: [4, 1.6, 52, 5.4], props: { align: 'left' } } }; }
+  // a flight that is cancelled, or late with nobody knowing until when, has no
+  // boarding time: the departure takes that place too
+  function noBoarding(name, wide, tall, when, more) { return { id: when || 'gate-no-boarding', when: when || 'gate-no-boarding', parts: Object.assign({ [name + '-boarding']: { on: false }, [name + '-time']: { wide: wide, tall: tall } }, more) }; }
+
+  const LIST = [
+    { id: 'gate-set', family: 'gids', screens: [
+      // 1 - THE FLIGHT: where it goes, when, and the minutes to boarding. With
+      // nothing to count, the place of the minutes says what to do now.
+      { canvas: { background: NAVY },
+        parts: [part('gate1-photo', 'city-photo', { keepSafe: false }, [0, 0, 100, 100], [0, 0, 100, 100])].concat(gateTop('gate1', true), [
+          piece('gate1-flight', { size: 4.4, weight: 900 }, [2.5, 20.4, 32, 9], [4, 15.6, 52, 5], { size: 7.4 }),
+          piece('gate1-status', card('solid'), [38.5, 20.4, 20, 9], [60, 15.6, 36, 5]),
+          piece('gate1-city', { size: 9, weight: 900, showLabel: false }, [2.5, 30.6, 56, 23], [4, 21.4, 92, 13], { size: 12 }),
+          piece('gate1-weather', { fitBox: true }, [2.5, 56, 27, 15.8], [4, 35.6, 45, 8.4]),
+          piece('gate1-localtime', { fitBox: true }, [31.5, 56, 27, 15.8], [51, 35.6, 45, 8.4]),
+          piece('gate1-boarding', card(AIRLINE), [2.5, 73.6, 27, 22], [4, 84.4, 45, 13]),
+          piece('gate1-time', card(AIRLINE), [31.5, 73.6, 27, 22], [51, 84.4, 45, 13]),
+          piece('gate1-countdown', card(AIRLINE, { color: AMBER, weight: 900, instead: true }), [61, 20.4, 36.5, 75.2], [4, 44.8, 92, 37.4])
+        ]), looks: [
+          noBoarding('gate1', [2.5, 73.6, 56, 22], [4, 84.4, 92, 13]),
+          { id: 'gate-none', when: 'gate-none', parts: noAirline('gate1') }
+        ] },
+      // 2 - GETTING READY: the way of the flight, what to do now, what comes later
+      { canvas: { background: NAVY, backgroundFrom: AIRLINE },
+        parts: gateTop('gate2', false).concat([
+          piece('gate2-steps', { surface: 'glass' }, [2.5, 19, 55, 56], [4, 15.4, 92, 41]),
+          piece('gate2-todo', { surface: 'glass' }, [59.5, 19, 38, 56], [4, 58.4, 92, 24]),
+          part('gate2-later', 'flight-table', { later: true, surface: 'glass' }, [2.5, 78, 95, 17.6], [4, 84.4, 92, 13])
+        ]), looks: [
+          { id: 'gate-last', when: 'gate-last', parts: {
+            'gate2-later': { on: false }, 'gate2-steps': { wide: [2.5, 19, 55, 76.6], tall: [4, 15.4, 92, 51] }, 'gate2-todo': { wide: [59.5, 19, 38, 76.6], tall: [4, 68.4, 92, 29] } } },
+          { id: 'gate-none', when: 'gate-none', parts: Object.assign(noAirline('gate2'), {
+            'gate2-later': { on: false }, 'gate2-steps': { on: false }, 'gate2-todo': { wide: [2.5, 19, 95, 76.6], tall: [4, 15.4, 92, 82] } }) }
+        ] },
+      // 3 - FOR PEOPLE IN THE SEATS: the adverts of the airport, large, and the
+      // photo of the city behind them, or the steps of the flight where there is
+      // no photo, so that the place is never empty (instead: the same for the
+      // aeroplane, when nobody knows which one it is)
+      { canvas: { background: NAVY, backgroundFrom: AIRLINE },
+        parts: [
+          piece('gate3-logo', { align: 'left' }, [2.5, 2.8, 20, 8.4], [4, 1.6, 46, 4]),
+          piece('gate3-flight', { size: 3, weight: 900 }, [24.5, 2.8, 14, 8.4], [4, 5.8, 46, 3], { size: 5 }),
+          piece('gate3-city', { size: 3, showLabel: false }, [39.5, 2.8, 25, 8.4], [4, 8.8, 46, 3.4], { size: 5 }),
+          piece('gate3-boarding', card('glass', { keepSafe: false }), [65.5, 0, 17, 14], [52, 0, 24, 12.4]),
+          piece('gate3-gate', card('glass', { weight: 900, keepSafe: false }), [83.5, 0, 16.5, 14], [77, 0, 23, 12.4]),
+          hidden(piece('gate3-status', card('glass', { keepSafe: false }), [65.5, 0, 17, 14], [52, 0, 24, 12.4])),
+          hidden(part('gate3-airport', 'logo', { align: 'left', white: true }, [2.5, 2.8, 20, 8.4], [4, 3.2, 46, 6])),
+          part('gate3-photo', 'city-photo', { radius: 1, instead: true }, [2.5, 16, 66, 79.6], [4, 14.2, 92, 49], { radius: 2 }),
+          part('gate3-adverts', 'advertisement', { quiet: true }, [2.5, 16, 66, 79.6], [4, 14.2, 92, 49]),
+          piece('gate3-weather', card('glass', { align: 'left' }), [70.5, 16, 27, 17], [4, 65, 45, 10]),
+          piece('gate3-localtime', card('glass', { align: 'left' }), [70.5, 35, 27, 17], [51, 65, 45, 10]),
+          hidden(piece('gate3-time', card('glass', { align: 'left', keepSafe: false }), [70.5, 35, 27, 17], [51, 65, 45, 10])),
+          piece('gate3-aircraft', { surface: 'glass', instead: true }, [70.5, 54, 27, 41.6], [4, 76.8, 92, 20.6])
+        ], looks: [
+          // (a final call and a cancelled flight have their band on every screen)
+          statusNow('gate-boarding'), statusNow('gate-closed'),
+          // late: the time it leaves now, in the place of the time at the other end
+          statusNow('gate-delayed', { 'gate3-localtime': { on: false }, 'gate3-time': { on: true } }),
+          { id: 'gate-cancelled', when: 'gate-cancelled', parts: { 'gate3-boarding': { on: false }, 'gate3-time': { on: true, wide: [65.5, 0, 17, 14], tall: [52, 0, 24, 12.4], props: { align: 'center' } } } },
+          { id: 'gate-none', when: 'gate-none', parts: {
+            'gate3-airport': { on: true }, 'gate3-logo': { on: false }, 'gate3-flight': { on: false }, 'gate3-city': { on: false }, 'gate3-boarding': { on: false },
+            'gate3-weather': { on: false }, 'gate3-localtime': { on: false }, 'gate3-aircraft': { on: false },
+            'gate3-photo': { wide: [2.5, 16, 95, 79.6], tall: [4, 14.2, 92, 83.2] }, 'gate3-adverts': { wide: [2.5, 16, 95, 79.6], tall: [4, 14.2, 92, 83.2] } } }
+        ] }
+    ] },
+
+    { id: 'gate-one', family: 'gids', screens: [
+      { canvas: { background: NAVY },
+        parts: [part('gate0-photo', 'city-photo', { keepSafe: false }, [0, 0, 100, 100], [0, 0, 100, 100])].concat(gateTop('gate0', true), [
+          piece('gate0-flight', { size: 4.4, weight: 900 }, [2.5, 20.4, 32, 9], [4, 15.6, 52, 5], { size: 7.4 }),
+          piece('gate0-status', card('solid'), [38.5, 20.4, 20, 9], [60, 15.6, 36, 5]),
+          piece('gate0-city', { size: 9, weight: 900, showLabel: false }, [2.5, 30.6, 56, 23], [4, 21.4, 92, 11], { size: 12 }),
+          piece('gate0-weather', { fitBox: true }, [2.5, 56, 27, 15.8], [4, 33.2, 45, 7.8]),
+          piece('gate0-localtime', { fitBox: true }, [31.5, 56, 27, 15.8], [51, 33.2, 45, 7.8]),
+          piece('gate0-boarding', card(AIRLINE), [2.5, 73.6, 27, 22], [4, 86.4, 45, 11]),
+          piece('gate0-time', card(AIRLINE), [31.5, 73.6, 27, 22], [51, 86.4, 45, 11]),
+          piece('gate0-countdown', card(AIRLINE, { color: AMBER, weight: 900, instead: true }), [61, 20.4, 36.5, 33.4], [4, 41.6, 92, 17]),
+          piece('gate0-aircraft', { surface: AIRLINE, instead: true }, [61, 56.6, 36.5, 39], [4, 60.2, 92, 24.6])
+        ]), looks: [
+          noBoarding('gate0', [2.5, 73.6, 56, 22], [4, 86.4, 92, 11]),
+          // cancelled: no aeroplane to look out for, and what to do has the room
+          noBoarding('gate0', [2.5, 73.6, 56, 22], [4, 86.4, 92, 11], 'gate-cancelled', { 'gate0-aircraft': { on: false }, 'gate0-countdown': { wide: [61, 20.4, 36.5, 75.2], tall: [4, 41.6, 92, 43.2] } }),
+          { id: 'gate-none', when: 'gate-none', parts: Object.assign(noAirline('gate0'), { 'gate0-boarding': { on: false }, 'gate0-time': { on: false }, 'gate0-aircraft': { on: false }, 'gate0-countdown': { wide: [61, 20.4, 36.5, 75.2], tall: [4, 41.6, 92, 55.8] } }) }
+        ] }
+    ] },
+
+    { id: 'flight-list', family: 'fids', screens: [
+      { canvas: { background: '#08203f' },
+        parts: [
+          part('list-airport', 'logo', { align: 'left', white: true }, [2.5, 3, 14, 11], [4, 1.8, 44, 6]),
+          words('list-title', 'appDep', { size: 5.4, weight: 900, uppercase: false, align: 'left' }, [18, 3, 41, 11], [4, 9, 56, 5.4], { size: 8.6 }),
+          piece('list-weather', { here: true, size: 3, showLabel: false, align: 'right' }, [60, 3, 17, 11], [62, 9, 34, 5.4], { size: 4.6 }),
+          part('list-clock', 'clock', { size: 4.6 }, [79, 3, 18.5, 11], [58, 1.8, 38, 6], { size: 8 }),
+          part('list-flights', 'flight-table', { maxRows: 6, big: true, sort: 'manual' }, [2.5, 17, 95, 71], [4, 16, 92, 76], { maxRows: 12, columns: { airline: false } }),
+          words('list-welcome', ['tickerPickWelcome', 'greetBoard'], { size: 2.6, align: 'center' }, [2.5, 89.6, 95, 7], [4, 93, 92, 4.6], { size: 4 })
+        ], looks: [] }
+    ] },
+
+    { id: 'baggage', family: 'bids', screens: [
+      { canvas: { background: '#08203f' },
+        parts: [
+          part('bags-photo', 'city-photo', { here: true, keepSafe: false }, [0, 0, 100, 100], [0, 0, 100, 100]),
+          part('bags-airport', 'logo', { align: 'left', white: true }, [2.5, 3, 14, 11], [4, 1.8, 44, 6]),
+          words('bags-title', 'greetBags', { size: 4.6, weight: 900, uppercase: false, align: 'left' }, [18, 3, 57, 11], [4, 9, 92, 5], { size: 7.4 }),
+          part('bags-clock', 'clock', { size: 4.6, showDate: false }, [78, 3, 19.5, 11], [58, 1.8, 38, 6], { size: 8 }),
+          piece('bags-belt', card('solid', { weight: 900, color: AMBER }), [2.5, 17, 33, 78.6], [4, 15.6, 92, 40]),
+          part('bags-flights', 'claim-table', { maxRows: 3, big: true, oneBelt: true, sort: 'manual', columns: { airline: false, gate: false, time: false } }, [37.5, 17, 60, 78.6], [4, 57.2, 92, 40.2])
+        ], looks: [] }
+    ] },
+
+    { id: 'check-in', family: 'checkin', screens: [
+      { canvas: {},
+        parts: [
+          ofAirline(part('desk-airline', 'airline-brand', { keepSafe: false }, [0, 0, 100, 18], [0, 0, 100, 18])),
+          ofAirline(part('desk-flights', 'flight-assignment', {}, [2, 20, 96, 38], [2, 20, 96, 38])),
+          part('desk-steps', 'checkin-steps', {}, [2, 60, 96, 37], [2, 60, 96, 37])
+        ], looks: [] }
+    ] }
+  ];
+
+  function find(id) { return LIST.find(function (template) { return template.id === id; }) || null; }
+  function box(at) { return { x: at[0], y: at[1], w: at[2], h: at[3] }; }
+  function copy(value) { return JSON.parse(JSON.stringify(value)); }
+  // what a part is in one shape: its place, and its props there
+  function propsIn(one, shape) { return copy(shape === 'tall' ? Object.assign({}, one.props, one.tallProps) : one.props); }
+
+  // ONE SCREEN OF A TEMPLATE, as the editor puts it in a design:
+  // { canvas, modules, scenes }. said(key) gives ready words in all nine
+  // languages, or null when one is missing: then the words are left out.
+  // airline is the code of the airline of a part that is of one.
+  function make(screen, shape, said, airline) {
+    const canvas = Object.assign({}, SIZES[shape] || SIZES.wide, screen.canvas), modules = [];
+    screen.parts.forEach(function (one) {
+      const props = propsIn(one, shape);
+      if (one.words) {
+        const map = one.words.map(said).find(Boolean);
+        if (!map) return;
+        props.text = map;
+      }
+      if (one.ofAirline && airline) props.airline = airline;
+      modules.push({ id: one.id, type: one.type, enabled: one.off !== true, order: modules.length, props: props, layout: box(one[shape] || one.wide) });
+    });
+    const scenes = (screen.looks || []).map(function (look, index) {
+      const overrides = {};
+      Object.keys(look.parts).forEach(function (id) {
+        const its = look.parts[id], entry = {};
+        if (typeof its.on === 'boolean') entry.enabled = its.on;
+        if (its[shape]) entry.layout = box(its[shape]);
+        if (its.props) entry.props = copy(its.props);
+        overrides[id] = entry;
+      });
+      return { id: look.id, priority: 20 + index * 10, rule: { kind: 'data', condition: look.when }, overrides: overrides };
+    });
+    return { canvas: canvas, modules: modules, scenes: scenes };
+  }
+
+  // the part of a template with this name, and the looks of its screen
+  function partOf(id) {
+    for (const template of LIST) for (const screen of template.screens) {
+      const one = screen.parts.find(function (its) { return its.id === id; });
+      if (one) return { part: one, looks: screen.looks || [] };
+    }
+    return null;
+  }
+
+  function shapeOf(canvas) { return canvas && Number(canvas.height) > Number(canvas.width) ? 'tall' : 'wide'; }
+
+  // THE SCREEN TURNED, for a tall TV or back. A part of a template goes to the
+  // place the template has for it in that shape, with the letters it has there;
+  // everything else keeps its share of the picture, so what stood side by side
+  // still does.
+  function turn(doc, shape) {
+    Object.assign(doc.canvas, SIZES[shape]);
+    doc.modules.forEach(function (module) {
+      const its = partOf(module.id);
+      if (!its || its.part.type !== module.type) return;
+      module.layout = box(its.part[shape]);
+      const props = propsIn(its.part, shape);
+      Object.keys(its.part.tallProps || {}).forEach(function (key) { if (props[key] === undefined) delete module.props[key]; else module.props[key] = props[key]; });
+    });
+    (doc.scenes || []).forEach(function (scene) {
+      Object.keys(scene.overrides || {}).forEach(function (id) {
+        const entry = scene.overrides[id], its = entry.layout && partOf(id), look = its && its.looks.find(function (one) { return one.id === scene.id; });
+        if (look && look.parts[id] && look.parts[id][shape]) entry.layout = box(look.parts[id][shape]);
+      });
+    });
+    return doc;
+  }
+
+  // WHERE EVERYTHING STANDS in the shape a screen has now, and the same put
+  // back: a screen turned to a tall TV and back again is as staff had it, not
+  // as the template began. Of a part that is gone, or came since, nothing.
+  function keysOf(id) { const its = partOf(id); return ['size'].concat(Object.keys(its && its.part.tallProps || {})).filter(function (key, index, all) { return all.indexOf(key) === index; }); }
+  function places(doc) {
+    const parts = {}, looks = {};
+    doc.modules.forEach(function (module) {
+      const props = {};
+      keysOf(module.id).forEach(function (key) { props[key] = module.props[key]; });
+      parts[module.id] = { layout: Object.assign({}, module.layout), props: props };
+    });
+    (doc.scenes || []).forEach(function (scene) {
+      Object.keys(scene.overrides || {}).forEach(function (id) { if (scene.overrides[id].layout) (looks[scene.id] = looks[scene.id] || {})[id] = Object.assign({}, scene.overrides[id].layout); });
+    });
+    return { parts: parts, looks: looks };
+  }
+  function putBack(doc, were) {
+    doc.modules.forEach(function (module) {
+      const its = were.parts[module.id];
+      if (!its) return;
+      module.layout = Object.assign({}, its.layout);
+      Object.keys(its.props).forEach(function (key) { if (its.props[key] === undefined) delete module.props[key]; else module.props[key] = its.props[key]; });
+    });
+    (doc.scenes || []).forEach(function (scene) {
+      const its = were.looks[scene.id] || {};
+      Object.keys(scene.overrides || {}).forEach(function (id) { if (scene.overrides[id].layout && its[id]) scene.overrides[id].layout = Object.assign({}, its[id]); });
+    });
+    return doc;
+  }
+
+  return { LIST: LIST, SIZES: SIZES, find: find, make: make, partOf: partOf, shapeOf: shapeOf, turn: turn, places: places, putBack: putBack };
+});

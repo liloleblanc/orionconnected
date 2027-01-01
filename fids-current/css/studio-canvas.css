@@ -63,7 +63,7 @@
 .mod-placeholder{height:100%;display:grid;place-items:center;border:1px dashed #354760;border-radius:6px;color:var(--muted);font-size:11px}
 .mod-surface-glass{background:rgba(12,27,45,.55);backdrop-filter:blur(6px)}
 .mod-surface-solid{background:#0c1b2d}
-.canvas-module.mod-surface-glass,.canvas-module.mod-surface-solid{border-radius:.6em;padding:0 1.2%}
+.canvas-module.mod-surface-glass,.canvas-module.mod-surface-solid,.canvas-module.mod-surface-own{border-radius:.6em;padding:0 1.2%}
 
 /* Full-screen protected preview */
 .studio-preview-overlay{position:fixed;inset:0;z-index:400;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:rgba(1,4,8,.92);cursor:zoom-out}

@@ -191,21 +191,32 @@
   //                  whose it is, is its props.whose, one of LOGO_OWNERS. A
   //                  check-in screen takes it too
   //   city-photo     (v24308) the photo of the city of the flight
+  //   checkin-steps  (v24310) the three steps of check-in, with a picture each:
+  //                  online, the bags, security. Which of them, is its
+  //                  props.stepOnline, stepBags and stepSecurity (false: not);
+  //                  from when the first can be done, its props.sayHours
   // OPEN_PARTS: what a kind of screen can hold beside its own parts (the list
   // of a gate is that of its own flights). The server holds the same lists
   // (workers/fids-proxy.js STUDIO_OPEN_TYPES, and `shows` in its
   // STUDIO_PROP_RULES; tests/studio-live-pieces.test.js keeps them equal).
   const OPEN_PARTS = Object.freeze({
-    fids: Object.freeze(['flight-piece', 'claim-table', 'logo', 'city-photo']),
+    fids: Object.freeze(['flight-piece', 'claim-table', 'logo', 'city-photo', 'checkin-steps']),
     gids: Object.freeze(['flight-piece', 'flight-table', 'logo', 'city-photo']),
     bids: Object.freeze(['flight-piece', 'flight-table', 'advertisement', 'logo', 'city-photo']),
-    checkin: Object.freeze(['logo'])
+    checkin: Object.freeze(['logo', 'checkin-steps'])
   });
   const LOGO_OWNERS = Object.freeze(['airport', 'own']);
   // the kinds of screen built from the pieces of a flight: an empty one of
   // these starts in the letters of the boards (madeFromEmpty)
   function hasPieces(family) { return (OPEN_PARTS[family] || []).indexOf('flight-piece') !== -1; }
-  const FLIGHT_FACTS = Object.freeze(['logo', 'airline', 'flight', 'city', 'gate', 'belt', 'status', 'time', 'boarding', 'countdown', 'weather', 'localtime']);
+  // v24310 - three more, of a gate alone, each a small picture of its own in
+  // the size of its box: todo is what a passenger does now, steps the way of
+  // the flight one under the other, aircraft the aeroplane it goes with.
+  const GATE_FACTS = Object.freeze(['todo', 'steps', 'aircraft']);
+  // (v24310: which of them stands in the place of the minutes to boarding while
+  // there is nothing to count, where staff chose it: props.instead)
+  const NO_MINUTES = 'todo';
+  const FLIGHT_FACTS = Object.freeze(['logo', 'airline', 'flight', 'city', 'gate', 'belt', 'status', 'time', 'boarding', 'countdown', 'weather', 'localtime'].concat(GATE_FACTS));
   // The flight of a screen: the next departure of its gate on a gate screen,
   // the arrival of its belt on a belt screen, and on a flight list the next
   // departure, or the next arrival where the piece says so.
@@ -216,11 +227,20 @@
   }
   // The facts there are of a departure and of an arrival, in the order they
   // are offered. An arrival has a belt and no boarding, and the weather and
-  // the time are those of the city a flight goes to.
-  function flightFacts(side) {
+  // the time are those of the city a flight goes to. What only a gate has is
+  // given when the kind of screen is said, and is one (family).
+  function flightFacts(side, family) {
     const out = side === 'arrivals' ? ['gate', 'boarding', 'countdown', 'weather', 'localtime'] : ['belt'];
-    return FLIGHT_FACTS.filter(function (fact) { return out.indexOf(fact) === -1; });
+    return FLIGHT_FACTS.filter(function (fact) { return out.indexOf(fact) === -1 && (GATE_FACTS.indexOf(fact) === -1 || family === 'gids'); });
   }
+  // v24310 - A SCREEN THAT FOLLOWS ONE FLIGHT, the next of its gate or the one
+  // of its belt. Such a screen can take the colour of the airline of that
+  // flight: as its background (canvas.backgroundFrom), for a colour box
+  // (props.fillFrom) and behind a piece (props.surface, props.plate), each
+  // with this word. The colour the design has without it stays beside it, for
+  // the moments with no flight and for an airline with no colour.
+  const AIRLINE_COLOUR = 'airline';
+  function followsOneFlight(family) { return family === 'gids' || family === 'bids'; }
 
   // When a state comes on by the flights. The first five look at all the
   // flights of the airport and are of every kind of screen; the others look
@@ -240,6 +260,8 @@
     { id: 'gate-closed', label: 'This gate is closed', family: 'gids' },
     { id: 'gate-delayed', label: 'The flight of this gate is delayed', family: 'gids' },
     { id: 'gate-cancelled', label: 'The flight of this gate is cancelled', family: 'gids' },
+    { id: 'gate-last', label: 'No other flight leaves from this gate today', family: 'gids' },
+    { id: 'gate-no-boarding', label: 'The flight of this gate has no boarding time', family: 'gids' },
     { id: 'belt-bags', label: 'The flight of this belt has landed', family: 'bids' },
     { id: 'belt-none', label: 'No flight at this belt', family: 'bids' }
   ]);
@@ -310,6 +332,19 @@
     delete doc.sections;
     if (kept.length) doc.sections = kept;
     return doc;
+  }
+
+  // v24310 - SCREENS THAT BELONG TOGETHER (the three of a gate). Each is a
+  // design of its own, on a TV of its own, and carries a small mark: the name
+  // of the set, which one it is and of how many, { id, at, of }. The editor
+  // alone reads it, to go from one to another; nothing that draws a screen
+  // does. A mark that says no such thing is left out. (The server holds the
+  // same: workers/fids-proxy.js studioSet.)
+  const SET_ID = /^(?!(?:__proto__|constructor|prototype|hasOwnProperty|toString|valueOf)$)[A-Za-z0-9_-]{3,64}$/;
+  const SET_MOST = 6;
+  function setMark(value) {
+    const mark = value && typeof value === 'object' ? value : {}, whole = function (number) { return Number.isInteger(number); };
+    return typeof mark.id === 'string' && SET_ID.test(mark.id) && whole(mark.at) && whole(mark.of) && mark.of >= 2 && mark.of <= SET_MOST && mark.at >= 1 && mark.at <= mark.of ? { id: mark.id, at: mark.at, of: mark.of } : null;
   }
 
   function normalizeModule(value, family, index) {
@@ -543,6 +578,8 @@
     }
     merged.compatibility = Object.assign(base.compatibility, source.compatibility || {});
     merged.updatedAt = new Date().toISOString();
+    const set = setMark(merged.set);
+    if (set) merged.set = set; else delete merged.set;
     return tidySections(merged);
   }
 
@@ -593,6 +630,10 @@
     BUILDING_BLOCKS,
     OPEN_PARTS,
     FLIGHT_FACTS,
+    GATE_FACTS,
+    NO_MINUTES,
+    AIRLINE_COLOUR,
+    followsOneFlight,
     LOGO_OWNERS,
     hasPieces,
     flightSide,
@@ -605,6 +646,8 @@
     normalizeLayout,
     normalizeModule,
     SECTIONS_MOST,
+    SET_MOST,
+    setMark,
     tidySections,
     normalizeScene,
     airportStorageKey,
