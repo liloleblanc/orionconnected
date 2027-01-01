@@ -6428,7 +6428,7 @@ function yqmToAdbFlight(f, direction) {
   }
   if (isDep && f.remembered !== true && typeof f.localTimestamp === 'number' && !/cancel|divert/i.test(String(f.status || ''))) {
     const okUp = (n) => !!(n && typeof n === 'object' && Number(n.t) > 0 && Number(n.w) > 0);
-    const inWin = (n) => Number(n.w) >= f.localTimestamp + revDelta * 60 - 1800 && Number(n.w) <= f.localTimestamp + 3 * 3600;
+    const inWin = (n) => Number(n.w) >= f.localTimestamp + revDelta * 60 - 1800 && Number(n.w) <= f.localTimestamp + Math.max(0, revDelta * 60) + 3 * 3600;
     let lu = (okUp(f.liveUp) && inWin(f.liveUp)) ? f.liveUp : null;
     const keptUp = (typeof _YQM_LIVE_UP_KEPT === 'object' && _YQM_LIVE_UP_KEPT) ? _YQM_LIVE_UP_KEPT : null;
     if (keptUp) {
@@ -6486,7 +6486,7 @@ function yqmFoldTakeoffs(rows, notes) {
       if (digits !== num && !jazzShort) return;
       const w = yqmWallS(n.up);
       if (w == null) return;
-      if (w < exp - 1800 || w > f.localTimestamp + 3 * 3600) return;
+      if (w < exp - 1800 || w > Math.max(exp, f.localTimestamp) + 3 * 3600) return;
       pairs.push({ i, j, w, gap: Math.abs(w - exp) });
     });
   });

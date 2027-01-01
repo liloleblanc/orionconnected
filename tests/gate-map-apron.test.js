@@ -106,7 +106,7 @@ const FNS = [
   '_gateDepOwnInbound', '_gateArrivalClaimed', '_gateTurnedByPattern', '_gateTurnConsumed', '_gateLandedAt', '_gateLandedInfo', '_gateSeenLand',
   '_gateSeenOnly', '_gateStandVerdict', '_gateParkedStays', '_gateNightBack', '_gateNightPairOn', '_gateNightPairOf', '_gateNightFlew', '_gateNightOther', '_gateNightPairElse', '_gateUsualType', '_gateLegUp', '_gateAirEstProg', '_gateFixCheck', '_gateFixFor', '_gateDepsSeen',
   '_gateAircraftWhere', '_gateAircraftWhereIn', '_gateFeedRows', '_gateFeedKept', '_gateInboundForDeparture', '_gateOpOf', '_gateOpClash',
-  '_gcNm', '_fixCanReachByEta', '_fixTooEarlyForEta', '_gateArrEarliestTs', '_gateLegSpanMs', '_estRouteFrac', '_gateRefNorm', 'adbTs', '_adbNearestDayTs', '_adbLegUpdateTs', 'adbStatus',
+  '_gcNm', '_fixCanReachByEta', '_fixTooEarlyForEta', '_gateArrEarliestTs', '_gateLegSpanMs', '_estRouteFrac', '_gateRefNorm', 'adbTs', '_adbNearestDayTs', '_adbLateStill', '_adbLegUpdateTs', 'adbStatus',
   'adbStatusInferred', '_gateSeenSlim', '_gateSeenLoad', '_gateSeenSave', '_gateArrsSeen', 'aircraftCodeToIata',
   // where an aeroplane stands, and its size
   '_gcBrgDeg', '_gcDestPt', '_gateStandHeading', '_gateParkSpot', '_gateStandAlloc', '_gateParkPlace',
@@ -147,7 +147,7 @@ function mapLite(E, now) {
       const sL = side.scheduledTime && side.scheduledTime.local;
       const schedTs = E.adbTs(sL);
       if (!schedTs) return null;
-      if (now - schedTs > (kept === true ? 30 : 3) * 3600000) return null;
+      if (now - schedTs > (kept === true ? 30 : 3) * 3600000 && !(kept !== true && E._adbLateStill(f, mode, schedTs, now))) return null;
       if (schedTs - now > 24 * 3600000) return null;
       const revL = side.revisedTime && side.revisedTime.local;
       const revTs = revL ? E._adbNearestDayTs(E.adbTs(revL), schedTs) : null;

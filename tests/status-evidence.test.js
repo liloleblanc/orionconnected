@@ -377,7 +377,14 @@ test('(A) when a row leaves the departures and arrivals boards', () => {
   assert.equal(at('diverted', 150), 'live');
   assert.equal(at('active', 150), 'live', 'an arrival the feed says is still in the air stays');
   assert.equal(at('active', 181), '');
-  assert.equal(at('departed', 190, { _revTs: now - 10 * MIN }), '', 'nothing outlives its schedule by three hours');
+  // v24312 - unless it has a time of its own later than that: then an hour past it.
+  assert.equal(at('departed', 190, { _revTs: now - 10 * MIN }), 'past', 'left three hours late: shown as gone, like any other');
+  assert.equal(at('departed', 220, { _revTs: now - 31 * MIN }), '');
+  assert.equal(at('delayed', 240, { _revTs: now + 30 * MIN, _stExplicit: true }), 'live', 'four hours late, and still to come');
+  assert.equal(at('delayed', 240, { _revTs: now - 59 * MIN, _stExplicit: true }), 'live');
+  assert.equal(at('delayed', 240, { _revTs: now - 61 * MIN, _stExplicit: true }), '', 'an hour past the new time without a word');
+  assert.equal(at('boarding', 240, { _revTs: now - 20 * MIN }), 'live');
+  assert.equal(at('cancelled', 240), '', 'no new time: three hours, as before');
   assert.equal(E._fidsBoardRowPlace({ status: 'ontime' }, now), 'live', 'a row with no time is kept');
   assert.equal(E._fidsBoardRowPlace(null, now), '');
 });
