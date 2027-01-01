@@ -628,7 +628,7 @@
   function yqmBeltPass(values, rows, ctx, page, raw, dep, tz) {
     const now = Date.now(), zone = tz || 'America/Moncton';
     const la = lookaheadHrs(busyCount({ departures: Array.isArray(dep) ? dep : [] }, { arrivals: raw }));
-    const inCut = function (r, trailHrs) { return !!r._sortTs && now - r._sortTs <= trailHrs * 3600000 && r._sortTs - now <= la * 3600000; };
+    const inCut = function (r, trailHrs) { return !!r._sortTs && (now - r._sortTs <= trailHrs * 3600000 || (!!r._revTs && now - r._revTs <= 60 * 60000)) && r._sortTs - now <= la * 3600000; };
     const codeOf = function (f, c) { return c ? ruledStatus(f, c) : f.status; };
     const listed = [];
     values.forEach(function (f, i) {

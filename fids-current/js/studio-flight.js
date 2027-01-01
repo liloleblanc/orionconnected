@@ -1151,7 +1151,7 @@
     watched = String(iata || '').toUpperCase();
     LOOKAHEAD_HRS = hours > 0 ? hours : 24;
     const now = Date.now();
-    const listed = (rows || []).filter(function (f) { return f && f._sortTs && now - f._sortTs <= DEPART_TRAIL_HRS * 3600000 && f._sortTs - now <= LOOKAHEAD_HRS * 3600000; });
+    const listed = (rows || []).filter(function (f) { return f && f._sortTs && (now - f._sortTs <= DEPART_TRAIL_HRS * 3600000 || (f._revTs && now - f._revTs <= 60 * 60000)) && f._sortTs - now <= LOOKAHEAD_HRS * 3600000; });
     trackGateChanges(listed);
   }
   function movedFrom(gate, rows, now, same) {

@@ -7582,7 +7582,9 @@ function _gateArrivalsAt(sub, nowMs, iata, cheap) {
 // to do that work, or a row from a feed that never says anything new after
 // its time would sit there until the source dropped it.
 //   - nothing stays more than DEPART_TRAIL_HRS past its SCHEDULED time, even
-//     on a frozen feed (mapADB trims the same rows, but only when it re-maps);
+//     on a frozen feed (mapADB trims the same rows, but only when it re-maps),
+//     unless it has a time of its own later than that: then an hour past it
+//     (v24312, _adbLateStill: a flight four hours late is still on the board);
 //   - departed / arrived / landed — the feed's word or a runway time: 'past'
 //     for BOARD_TRAIL_MIN after its (revised) time;
 //   - boarding / final call / gate closed in the feed's word: 'live' for
@@ -7609,8 +7611,8 @@ function _fidsBoardRowPlace(f, nowTs) {
   var sched = f._sortTs || 0;
   if (!sched) return 'live';
   var now = nowTs || Date.now();
-  if ((now - sched) > DEPART_TRAIL_HRS * 3600000) return '';
   var past = now - (f._revTs || sched);
+  if ((now - sched) > DEPART_TRAIL_HRS * 3600000 && !(f._revTs && past <= 60 * 60000)) return '';
   var st = String(f.status || '').replace(/[\s_-]+/g, '').toLowerCase();
   if (st === 'departed' || st === 'arrived' || st === 'landed') return past <= BOARD_TRAIL_MIN * 60000 ? 'past' : '';
   if (st === 'boarding' || st === 'final' || st === 'finalcall' || st === 'gateclosed') return past <= BOARDING_HOLD_MIN * 60000 ? 'live' : '';
@@ -43472,7 +43474,7 @@ try { if (typeof window !== 'undefined') { window._gateLbl = _gateLbl; window._G
 
 // On-screen BUILD TAG (bottom-left, faint) — ends the 'which build am I
 // looking at' guessing during preview reviews. Bump with the cache token.
-var FIDS_BUILD_TAG = 'v24311';
+var FIDS_BUILD_TAG = 'v24312';
 // v23333 — THE SECOND STREAM MOVES TO THE AIRPORT TOUR. The stream box loads
 // rotate.html?ap=MIA&stream=2 once and keeps that page for weeks; only the
 // boards inside it reload on a build-tag change (this line). Miami has had
@@ -50710,6 +50712,16 @@ function _adbNearestDayTs(ts, refTs) {
   if (Math.abs(d) <= 12 * 3600000) return ts;
   return ts - Math.round(d / 86400000) * 86400000;
 }
+// v24312 - A FLIGHT MORE THAN THREE HOURS LATE STAYS ON THE BOARD. The feed row
+// has a time of its own (new, expected or flown) no more than an hour behind
+// us: people are still waiting for it, or it has only just gone. Until then it
+// left every screen three hours past its schedule, listed by the airport or not.
+function _adbLateStill(f, mode, schedTs, nowTs) {
+  var leg = (f && (mode === 'dep' ? f.departure : f.arrival)) || {};
+  var t = leg.runwayTime || leg.predictedTime || leg.revisedTime, at = t && (t.local || t.utc);
+  var ts = at ? _adbNearestDayTs(adbTs(at), schedTs) : 0;
+  return !!ts && nowTs - ts <= 60 * 60000;
+}
 // v24107 — A WORD THE ROW'S OWN TIME DENIES IS NOT A CLAIM.
 //
 // Toronto, 2026-11-02 at 14:11: Pearson's row for AS385 from Seattle said ARR
@@ -51398,7 +51410,9 @@ function mapADB(raw, mode, kept) {
     const sL=mode==='dep'?(f.departure?.scheduledTime?.local||f.departure?.scheduledTime?.utc):(f.arrival?.scheduledTime?.local||f.arrival?.scheduledTime?.utc);
     if(!sL)return null;
     const schedTs=adbTs(sL); if(!schedTs)return null;
-    if(nowTs-schedTs>(kept===true?30:DEPART_TRAIL_HRS)*3600000)return null;
+    // v24312 - three hours past its schedule, unless the airport gave it a new
+    // time: then an hour past that (_fidsBoardRowPlace has the same rule)
+    if(nowTs-schedTs>(kept===true?30:DEPART_TRAIL_HRS)*3600000&&!(kept!==true&&_adbLateStill(f,mode,schedTs,nowTs)))return null;
     if(schedTs-nowTs>LOOKAHEAD_HRS*3600000)return null;
     const time=adbHHMM(sL)||'??:??';
     const code=(f.airline?.iata||'').trim().toUpperCase();

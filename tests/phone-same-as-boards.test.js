@@ -251,9 +251,10 @@ test('the app copies the boards\' code token for token, comments aside', () => {
   assert.equal(/\nconst DEPART_TRAIL_HRS = (\d+);/.exec(APP)[1], /const DEPART_TRAIL_HRS = (\d+);/.exec(CORE)[1]);
   // G 3 — mapADB's own cut, which the app's list makes (cardList): the
   // trail behind, the lookahead ahead
-  assert.ok(CORE.includes('    if(nowTs-schedTs>(kept===true?30:DEPART_TRAIL_HRS)*3600000)return null;\n'
+  // (v24312 - or an hour past the new time of a flight later than that)
+  assert.ok(CORE.includes('    if(nowTs-schedTs>(kept===true?30:DEPART_TRAIL_HRS)*3600000&&!(kept!==true&&_adbLateStill(f,mode,schedTs,nowTs)))return null;\n'
     + '    if(schedTs-nowTs>LOOKAHEAD_HRS*3600000)return null;\n'), 'mapADB\'s cut has changed: change cardList\'s with it');
-  assert.match(fnOf('cardList'), /all\.filter\(f=>!f\._ts\|\|\(now-f\._ts<=DEPART_TRAIL_HRS\*3600000&&f\._ts-now<=la\)\)/);
+  assert.match(fnOf('cardList'), /all\.filter\(f=>!f\._ts\|\|\(\(now-f\._ts<=DEPART_TRAIL_HRS\*3600000\|\|\(f\._revTs&&now-f\._revTs<=60\*60000\)\)&&f\._ts-now<=la\)\)/);
   // G 2 — the word's margins and its nearest day
   sameCode(topFn(CORE, 'function _adbNearestDayTs(ts, refTs) {'), fnOf('nearestDayTs'), { _adbNearestDayTs: 'nearestDayTs' }, 'nearestDayTs');
   for (const k of ['TIMED', 'UNTIMED']) {
@@ -858,9 +859,9 @@ test('the app keeps a row as long as the boards do', () => {
   let n = 0;
   for (const st of ['scheduled', 'ontime', 'expected', 'delayed', 'early', 'boarding', 'final', 'gateclosed', 'departed',
     'arrived', 'landed', 'active', 'cancelled', 'diverted', '']) {
-    for (let off = -240; off <= 60; off += 5) {
+    for (let off = -300; off <= 60; off += 5) {
       const sched = now + off * M;
-      for (const rev of [null, sched + 20 * M, sched + 75 * M, sched - 10 * M]) {
+      for (const rev of [null, sched + 20 * M, sched + 75 * M, sched + 200 * M, sched - 10 * M]) {
         for (const ex of [true, false]) {
           const want = B._fidsBoardRowPlace({ _sortTs: sched, _revTs: rev, status: st, _stExplicit: ex }, now);
           assert.equal(rowPlace({ _ts: sched, _revTs: rev, state: st, _stExplicit: ex }, now), want, `${st} ${off} ${rev} ${ex}`);

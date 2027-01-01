@@ -139,11 +139,15 @@ test('the fold refuses another destination, other digits, and a time out of the 
   // PVL923 is PB923 (Dec 14 11:30 to Mont-Joli), POE2370 is PD2370 (Dec 13 "Delayed until 2:25 PM" to Ottawa)
   assert.deepEqual(got([{ cs: 'PVL923', to: 'YYY', up: T(14, 11, 41) / 1000 }]), ['PB923|1797247800']);
   assert.deepEqual(got([{ cs: 'POE2370', to: 'YOW', up: T(13, 14, 31) / 1000 }]), ['PD2370|1797170400']);
-  // The window: from 30 minutes before the expected 11:18 (10:48) to 3 hours after the 11:10 schedule (14:10).
+  // The window: from 30 minutes before the expected 11:18 (10:48) to 3 hours after it (14:18; v24312 - from the
+  // later of the schedule and the expected time, so a flight hours late still has its takeoff).
   assert.deepEqual(got([Object.assign({}, NOTE, { up: T(13, 10, 47, 59) / 1000 })]), [], 'before 10:48');
   assert.deepEqual(got([Object.assign({}, NOTE, { up: T(13, 10, 48) / 1000 })]), ['AC7995|' + DUE13]);
-  assert.deepEqual(got([Object.assign({}, NOTE, { up: T(13, 14, 10) / 1000 })]), ['AC7995|' + DUE13]);
-  assert.deepEqual(got([Object.assign({}, NOTE, { up: T(13, 14, 10, 1) / 1000 })]), [], 'after 14:10');
+  assert.deepEqual(got([Object.assign({}, NOTE, { up: T(13, 14, 18) / 1000 })]), ['AC7995|' + DUE13]);
+  assert.deepEqual(got([Object.assign({}, NOTE, { up: T(13, 14, 18, 1) / 1000 })]), [], 'after 14:18');
+  // Four hours late: delayed until 3:10 PM, up at 15:16.
+  const late = rows().map((f) => (isRow(f, DUE13) ? Object.assign({}, f, { status: 'Delayed until 3:10 PM', actualTime: '3:10 PM' }) : f));
+  assert.deepEqual(got([Object.assign({}, NOTE, { up: T(13, 15, 16) / 1000 })], late), ['AC7995|' + DUE13], 'a flight four hours late');
   // Cancelled and diverted rows take nothing.
   for (const s of ['Cancelled', 'Diverted']) {
     assert.deepEqual(got([NOTE], rows().map((f) => (isRow(f, DUE13) ? Object.assign({}, f, { status: s }) : f))), [], s);
@@ -227,9 +231,12 @@ test('the adapter: the airport\'s own Departed keeps its word and time; Cancelle
   assert.deepEqual(Object.keys(R2.keptUp()), [], 'none of them is kept');
   // out of the window, even handed straight to the adapter
   const early = Object.assign({}, LIVEUP, { w: WALL(13, 10, 47, 59), t: T(13, 10, 47, 59) / 1000 });
-  const late = Object.assign({}, LIVEUP, { w: WALL(13, 14, 10, 1), t: T(13, 14, 10, 1) / 1000 });
+  const late = Object.assign({}, LIVEUP, { w: WALL(13, 14, 18, 1), t: T(13, 14, 18, 1) / 1000 });
   assert.equal(router().yqmToAdbFlight(Object.assign(DELAYED(), { liveUp: early }), 'Departure').status, 'delayed');
   assert.equal(router().yqmToAdbFlight(Object.assign(DELAYED(), { liveUp: late }), 'Departure').status, 'delayed');
+  // v24312 - four hours late: delayed until 3:10 PM, up at 15:16
+  const four = router().yqmToAdbFlight(ac7995('Delayed until 3:10 PM', '3:10 PM', { liveUp: Object.assign({}, LIVEUP, { w: WALL(13, 15, 16), t: T(13, 15, 16) / 1000 }) }), 'Departure');
+  assert.equal(four.status, 'departed'); assert.equal(four.departure.revisedTime.local, '2026-12-13 15:16:00-04:00');
   // A kept note is checked again: the airport re-times the flight to 13:00 (an air return).
   const R3 = router();
   assert.equal(R3.yqmToAdbFlight(Object.assign(DELAYED(), { liveUp: LIVEUP }), 'Departure').status, 'departed');
@@ -343,8 +350,8 @@ test('the 3 hours of the takeoff window are the board\'s own DEPART_TRAIL_HRS', 
   assert.match(varLine(CORE, 'DEPART_TRAIL_HRS'), /^(?:var|const) DEPART_TRAIL_HRS = 3;$/);
   const fold = fnIn(ROUTER, 'yqmFoldTakeoffs');
   const adapter = fnIn(ROUTER, 'yqmToAdbFlight');
-  assert.ok(fold.includes('w > f.localTimestamp + 3 * 3600'), 'the fold');
-  assert.ok(adapter.includes('Number(n.w) <= f.localTimestamp + 3 * 3600'), 'the adapter');
+  assert.ok(fold.includes('w > Math.max(exp, f.localTimestamp) + 3 * 3600'), 'the fold');
+  assert.ok(adapter.includes('Number(n.w) <= f.localTimestamp + Math.max(0, revDelta * 60) + 3 * 3600'), 'the adapter');
   assert.ok(fold.includes('w < exp - 1800') && adapter.includes('f.localTimestamp + revDelta * 60 - 1800'), '30 minutes before the expected time');
 });
 
