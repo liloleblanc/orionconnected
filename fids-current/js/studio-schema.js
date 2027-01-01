@@ -242,6 +242,67 @@
   const AIRLINE_COLOUR = 'airline';
   function followsOneFlight(family) { return family === 'gids' || family === 'bids'; }
 
+  // v24314 - A LIST WHOSE ROW STAFF LAY OUT THEMSELVES (props.row of a flight
+  // list and of a list of belts). One row is drawn once: which facts of a
+  // flight, where each stands in the row and how large, and every flight of the
+  // list follows it. Places are in hundredths of the row, and the letters are as
+  // high as their place. A list without it is drawn with its columns, as before.
+  //   parts   { shows, x, y, w, h }, each fact once, and of each only what is
+  //           not as usual: align (left), weight (700), color, sign (in a
+  //           coloured box), word ("Gate" before its number)
+  //   heads   the line of titles over the list (false: none)
+  //   caps    capital letters (false: as they are written)
+  //   ground, ink, gap, round    the colours of a row, the room between two and
+  //           its corners
+  // What tells a passenger of a final call, a new time or a cancelled flight can
+  // be moved and never taken off (ROW_LISTS: what each list always has), nor made
+  // too small to read (ROW_NEED). A list of belts may leave the time out, as the
+  // template Baggage does: what its passengers need is the flight and the belt.
+  // (The server holds the same: workers/fids-proxy.js STUDIO_ROW and studioRow;
+  // tests/studio-own-rows.test.js keeps them equal.)
+  const ROW_FACTS = Object.freeze(['logo', 'airline', 'city', 'flight', 'gate', 'time', 'status']);
+  const ROW_LISTS = Object.freeze({ 'flight-table': Object.freeze(['city', 'flight', 'time', 'status']), 'claim-table': Object.freeze(['city', 'flight', 'status']) });
+  const ROW_SIGNS = Object.freeze(['flight', 'gate', 'time', 'status']);
+  const ROW_CHOICES = Object.freeze({ align: Object.freeze(['center', 'right']), weight: Object.freeze([400, 900]), gap: Object.freeze(['none', 'wide']), round: Object.freeze(['none', 'pill']) });
+  const ROW_LEAST = Object.freeze({ w: 3, h: 16 });
+  const ROW_NEED = Object.freeze({ city: Object.freeze({ w: 12, h: 28 }), flight: Object.freeze({ w: 8, h: 28 }), time: Object.freeze({ w: 8, h: 28 }), status: Object.freeze({ w: 12, h: 28 }) });
+  const ROW_COLOUR = /^#[0-9a-f]{6}$/i;
+  function rowAlways(type) { return has(ROW_LISTS, type) ? ROW_LISTS[type] : []; }
+  /** The least place a fact can have in the row. */
+  function rowLeast(fact) { return has(ROW_NEED, fact) ? ROW_NEED[fact] : ROW_LEAST; }
+  /** The row of a list as it is drawn, or null for a list with its columns: one
+   *  that is not whole is no row, and the list shows everything, as usual. */
+  function rowOf(type, value) {
+    if (!has(ROW_LISTS, type) || !value || typeof value !== 'object' || !Array.isArray(value.parts)) return null;
+    const there = [], two = function (number) { return Math.round(number * 100) / 100; };
+    const parts = value.parts.filter(function (part) {
+      const good = !!part && typeof part === 'object' && ROW_FACTS.indexOf(part.shows) !== -1 && there.indexOf(part.shows) === -1 &&
+        ['x', 'y', 'w', 'h'].every(function (key) { return typeof part[key] === 'number' && Number.isFinite(part[key]); });
+      if (good) there.push(part.shows);
+      return good;
+    }).map(function (part) {
+      const least = rowLeast(part.shows), w = Math.min(100, Math.max(least.w, part.w)), h = Math.min(100, Math.max(least.h, part.h));
+      const out = { shows: part.shows, x: two(Math.min(100 - w, Math.max(0, part.x))), y: two(Math.min(100 - h, Math.max(0, part.y))), w: two(w), h: two(h) };
+      if (ROW_CHOICES.align.indexOf(part.align) !== -1) out.align = part.align;
+      if (ROW_CHOICES.weight.indexOf(part.weight) !== -1) out.weight = part.weight;
+      if (typeof part.color === 'string' && ROW_COLOUR.test(part.color)) out.color = part.color.toLowerCase();
+      if (part.sign === true && ROW_SIGNS.indexOf(part.shows) !== -1) out.sign = true;
+      if (part.word === true && part.shows === 'gate') out.word = true;
+      return out;
+    });
+    if (rowAlways(type).some(function (fact) { return there.indexOf(fact) === -1; })) return null;
+    const row = { parts: parts };
+    if (value.heads === false) row.heads = false;
+    if (value.caps === false) row.caps = false;
+    ['ground', 'ink'].forEach(function (key) { if (typeof value[key] === 'string' && ROW_COLOUR.test(value[key])) row[key] = value[key].toLowerCase(); });
+    ['gap', 'round'].forEach(function (key) { if (ROW_CHOICES[key].indexOf(value[key]) !== -1) row[key] = value[key]; });
+    return row;
+  }
+  /** Two parts of a row on the same place (a hair of it is none). */
+  function rowMeets(a, b) {
+    return Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x) > 0.3 && Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) > 1.5;
+  }
+
   // When a state comes on by the flights. The first five look at all the
   // flights of the airport and are of every kind of screen; the others look
   // at the one flight of a gate screen (its moment, js/studio-flight.js
@@ -630,6 +691,16 @@
     BUILDING_BLOCKS,
     OPEN_PARTS,
     FLIGHT_FACTS,
+    ROW_FACTS,
+    ROW_LISTS,
+    ROW_SIGNS,
+    ROW_CHOICES,
+    ROW_LEAST,
+    ROW_NEED,
+    rowLeast,
+    rowAlways,
+    rowOf,
+    rowMeets,
     GATE_FACTS,
     NO_MINUTES,
     AIRLINE_COLOUR,

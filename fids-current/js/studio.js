@@ -696,8 +696,11 @@
     canvas.style.setProperty('--canvas-w', String(documentModel.canvas.width));
     partsOn = Render.partsSince(partsOn, documentModel, context.scene, context.nowMs);
     context.since = partsOn;
+    // (while its row is laid out, the lines are round the things of the row)
+    if (rowNow()) { context.selectedId = null; context.heldList = rowOpen.id; }
     canvas.innerHTML = Render.canvasHTML(documentModel, context);
     Render.fitText(canvas);
+    drawRowLines(); sayRow();
   }
 
   // while things are chosen the picture says what to do, and has the way out
@@ -1385,6 +1388,7 @@
       if (moduleElement && moduleElement.dataset.moduleId) chooseToo(moduleElement.dataset.moduleId);
       return;
     }
+    if (rowDown(event)) return;
     if (!moduleElement) {
       if (selectedModuleId) { selectedModuleId = null; renderCanvas(); renderEasyPanel(); }
       return;
@@ -1432,6 +1436,7 @@
   }
 
   function onCanvasPointerMove(event) {
+    if (rowPress) { rowMove(event); return; }
     if (!pointerState.mode) return;
     if (pointerState.mode === 'pending') {
       if (Math.abs(event.clientX - pointerState.startX) + Math.abs(event.clientY - pointerState.startY) < 4) return;
@@ -1443,6 +1448,7 @@
   }
 
   function onCanvasPointerUp(event) {
+    if (rowPress) { rowUp(event); return; }
     if (!pointerState.mode) return;
     const module = moduleById(pointerState.moduleId), section = pointerState.parts && sectionNow();
     if (section && pointerState.moved) {
@@ -1470,6 +1476,7 @@
       return;
     }
     if (onBoard()) { boardEditor.key(event); return; }
+    if (rowNow()) { rowKeys(event); return; }
     if (sectionNow()) { sectionKeys(event, sectionNow()); return; }
     const module = selectedModule();
     if (!module) return;
@@ -1498,6 +1505,305 @@
     if (JSON.stringify((effectiveModuleById(module.id) || module).layout) === was) { toast('It is at the edge of the screen already.'); return; }
     renderCanvas(); renderEasyPanel();
     saveDraft();
+  }
+
+  /* ── THE ROW OF A LIST (v24314) ────────────────────────────────────────
+     One row of a flight list is laid out by hand, on the picture itself: the
+     things of the first flight are moved and stretched in its row, and every
+     other flight follows. It is kept with the list (props.row, studio-schema.js
+     rowOf), in the look on the picture as any other change of a part. What
+     tells of a new time or a cancelled flight is moved, never taken off. */
+
+  // the list whose row is laid out, and the thing in it that is picked
+  let rowOpen = null;
+  let rowPress = null;
+  const ROW_NAMES = { logo: 'Airline logo', airline: 'Airline', city: 'City', flight: 'Flight number', gate: 'Gate', time: 'Time', status: 'Status' };
+  const READY_ROWS = { line: 'One line', two: 'Two lines', time: 'Time first', signs: 'Signs' };
+  // how wide and high a thing is that comes into the row, the first that finds room
+  const ROW_ROOM = { logo: [6, 64], airline: [20, 32], gate: [8, 56], time: [13, 48] };
+  function rowSide(module) { return module.props.direction || (documentModel.family === 'bids' ? 'arrivals' : 'departures'); }
+  function rowName(fact, module) { return fact === 'gate' && rowSide(module) === 'arrivals' ? 'Belt' : ROW_NAMES[fact]; }
+  function mayOwnRow(module) { return Schema.rowAlways(module.type).length > 0 && !isLater(module) && (Schema.madeFromEmpty(documentModel) || !!Schema.rowOf(module.type, module.props.row)); }
+  function rowNow() {
+    const module = rowOpen && rowOpen.id === selectedModuleId ? effectiveModuleById(rowOpen.id) : null;
+    const row = module && module.enabled !== false && mayOwnRow(module) ? Schema.rowOf(module.type, module.props.row) : null;
+    if (!row) { rowOpen = null; return null; }
+    const part = row.parts.find(function (one) { return one.shows === rowOpen.part; }) || null;
+    if (!part) rowOpen.part = '';
+    return { module: module, row: row, part: part };
+  }
+  function keepRow(row) { commitProp(moduleById(rowOpen.id), 'row', row); }
+  function readyRow(name, module) {
+    const columns = module.props.columns || {}, always = Schema.rowAlways(module.type);
+    // what the list leaves out stays out of its row
+    const out = Schema.ROW_FACTS.filter(function (fact) { return always.indexOf(fact) === -1 && columns[fact] === false; });
+    return Templates.readyRow(name, documentModel.canvas.height > documentModel.canvas.width ? 'tall' : 'wide', out);
+  }
+  function openRow() {
+    const module = effectiveModuleById(selectedModuleId);
+    if (!module || !mayOwnRow(module)) return;
+    rowOpen = { id: module.id, part: '' };
+    if (!Schema.rowOf(module.type, module.props.row)) { keepRow(readyRow('line', module)); saveDraft(); }
+    renderCanvas(); renderEasyPanel(true);
+  }
+  function rowMeetsAny(row, part) { return row.parts.some(function (other) { return other.shows !== part.shows && Schema.rowMeets(other, part); }); }
+  const ROW_TAKEN = 'Something else stands there. Make room first.';
+  // a thing of the row (the picked one) at another place: kept, unless something
+  // stands there
+  function placeInRow(place, fact) {
+    const at = rowNow(), was = at && (fact ? at.row.parts.find(function (part) { return part.shows === fact; }) : at.part);
+    if (!was) return false;
+    const one = Object.assign({}, was, place);
+    if (rowMeetsAny(at.row, one)) { toast(ROW_TAKEN); return false; }
+    keepRow(Object.assign({}, at.row, { parts: at.row.parts.map(function (part) { return part.shows === one.shows ? one : part; }) }));
+    return true;
+  }
+  // what is chosen on the panel: of the picked thing, or of the whole row. The
+  // usual answer is not written.
+  function rowChoice(name, value) {
+    const at = rowNow();
+    if (!at) return;
+    const row = JSON.parse(JSON.stringify(at.row)), on = ['align', 'weight', 'color', 'sign', 'word'].indexOf(name) !== -1 ? row.parts.find(function (part) { return part.shows === rowOpen.part; }) : row;
+    if (!on) return;
+    const usual = { align: 'left', weight: 700, sign: false, word: false, heads: true, caps: true, gap: 'usual', round: 'usual' };
+    if (value === usual[name]) delete on[name]; else on[name] = value;
+    keepRow(row);
+  }
+  // the first place with room for it, from the start of the row, smaller where it must
+  function roomInRow(row, fact) {
+    const size = ROW_ROOM[fact];
+    for (const share of [1, 0.75, 0.55]) {
+      const least = Schema.rowLeast(fact), w = Math.max(least.w, size[0] * share), h = Math.max(least.h, size[1] * share);
+      for (let y = 0; y <= 1; y += 0.25) for (let x = 1.4; x + w <= 98.7; x += 0.7) {
+        const one = { shows: fact, x: Math.round(x * 100) / 100, y: Math.round((8 + y * (84 - h)) * 100) / 100, w: w, h: h };
+        if (!rowMeetsAny(row, one)) return one;
+      }
+    }
+    return null;
+  }
+  function rowDo(what, fact) {
+    if (what === 'open') { openRow(); return; }
+    const at = rowNow();
+    if (!at) return;
+    const row = at.row, done = function (said) { renderCanvas(); renderEasyPanel(true); saveDraft(said); };
+    if (what === 'close') { rowOpen = null; renderCanvas(); renderEasyPanel(true); return; }
+    if (what === 'up') { rowOpen.part = ''; renderCanvas(); renderEasyPanel(true); return; }
+    if (what === 'pick') { rowOpen.part = fact; renderCanvas(); renderEasyPanel(true); return; }
+    // (in another look it is said, where the usual look has a row of its own)
+    if (what === 'usual') { rowOpen = null; commitChoice(moduleById(at.module.id), 'row', 'none', 'none'); done('The usual list again.'); return; }
+    // (the colours and the letters of the row are kept)
+    if (what === 'ready') { const ready = readyRow(fact, at.module); ['ground', 'ink', 'caps'].forEach(function (key) { if (key in row) ready[key] = row[key]; }); rowOpen.part = ''; keepRow(ready); done(); return; }
+    if (what === 'add') {
+      const one = roomInRow(row, fact);
+      if (!one) { toast('No room in the row. Make something smaller first.'); return; }
+      keepRow(Object.assign({}, row, { parts: row.parts.concat([one]) }));
+      rowOpen.part = fact; done(); return;
+    }
+    if (what === 'off' && at.part) {
+      if (Schema.rowAlways(at.module.type).indexOf(at.part.shows) !== -1) { toast(rowStays(at)); return; }
+      keepRow(Object.assign({}, row, { parts: row.parts.filter(function (part) { return part !== at.part; }) }));
+      rowOpen.part = ''; done();
+    }
+  }
+  function rowStays(at) { return rowName(at.part.shows, at.module) + ' always stays: passengers need it. You can move it.'; }
+
+  /* on the picture */
+
+  function inPicture(rect) {
+    const whole = $('#studioCanvas').getBoundingClientRect(), share = function (value, of) { return (of ? value / of * 100 : 0).toFixed(3) + '%'; };
+    return 'left:' + share(rect.left - whole.left, whole.width) + ';top:' + share(rect.top - whole.top, whole.height) + ';width:' + share(rect.width, whole.width) + ';height:' + share(rect.height, whole.height);
+  }
+  function rowMirrored() { return $('#studioCanvas').dataset.direction === 'rtl'; }
+  function rowSpot(part) { return 'left:' + (rowMirrored() ? 100 - part.x - part.w : part.x) + '%;top:' + part.y + '%;width:' + part.w + '%;height:' + part.h + '%'; }
+  function rowLine(module) { return $('#studioCanvas .canvas-module[data-module-id="' + module.id + '"] .fx-table.is-own .fx-row:not(.fx-row-blank)'); }
+  // the line round each thing of the first row, and the rest of the screen dimmed
+  function drawRowLines() {
+    const at = rowNow(), line = at && rowLine(at.module);
+    if (!line) return;
+    $('#studioCanvas').insertAdjacentHTML('beforeend', '<div class="cm-row-shade" aria-hidden="true"><i style="' + inPicture(line.closest('.canvas-module').getBoundingClientRect()) + '"></i></div>' +
+      '<div class="cm-row" style="' + inPicture(line.getBoundingClientRect()) + '">' + at.row.parts.map(function (part) {
+        const on = part === at.part;
+        return '<div class="cm-row-part' + (on ? ' is-on' : '') + '" data-row-part="' + part.shows + '" title="' + rowName(part.shows, at.module) + '" style="' + rowSpot(part) + '">' +
+          (on ? ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'].map(function (side) { return '<i class="cm-handle cm-' + side + '" data-handle="' + side + '"></i>'; }).join('') : '') + '</div>';
+      }).join('') + '</div>');
+  }
+  // True: the press was for the row. A press beside the list leaves the row, and
+  // goes on as any other press on the picture.
+  function rowDown(event) {
+    // (a number that was typed is kept first, for the thing it was typed for)
+    if (rowNow() && document.activeElement && document.activeElement.matches('[data-row-place]')) document.activeElement.blur();
+    const at = rowNow();
+    if (!at) return false;
+    const mark = event.target.closest('.cm-row-part'), handle = event.target.closest('.cm-handle'), list = event.target.closest('.canvas-module');
+    if (!mark) {
+      if (!event.target.closest('.cm-row') && !(list && list.dataset.moduleId === at.module.id)) { rowOpen = null; renderCanvas(); renderEasyPanel(); return false; }
+      event.preventDefault();
+      // (the same thing of another flight picks it too)
+      const same = event.target.closest('.fx-part[data-part]');
+      rowOpen.part = same ? same.dataset.part : '';
+      renderCanvas(); renderEasyPanel();
+      return true;
+    }
+    event.preventDefault();
+    const shows = mark.dataset.rowPart;
+    if (rowOpen.part !== shows) { rowOpen.part = shows; renderCanvas(); renderEasyPanel(); }
+    const room = $('#studioCanvas .cm-row').getBoundingClientRect();
+    rowPress = { handle: handle ? handle.dataset.handle : '', x: event.clientX, y: event.clientY, origin: rowNow().part, wide: room.width || 1, high: room.height || 1, moved: false, place: null, bad: false };
+    pointerState.mode = 'row';   // (nothing is drawn again by itself meanwhile)
+    $('#studioCanvas').setPointerCapture(event.pointerId);
+    return true;
+  }
+  // Where the hand has it: in small steps, and pulled to the edges and middles of
+  // the row and of its other things where it comes near one.
+  function rowPulled(event, row) {
+    const press = rowPress, was = press.origin, mirrored = rowMirrored(), guides = {};
+    const dx = (event.clientX - press.x) / press.wide * 100 * (mirrored ? -1 : 1), dy = (event.clientY - press.y) / press.high * 100;
+    const others = row.parts.filter(function (part) { return part.shows !== was.shows; });
+    const near = function (axis, size, value, edges) {
+      const reach = 6 / (axis === 'x' ? press.wide : press.high) * 100, step = axis === 'x' ? 0.25 : 1;
+      let best = { far: reach, at: Math.round(value / step) * step, line: null };
+      [0, 50, 100].concat(...others.map(function (part) { return [part[axis], part[axis] + part[size] / 2, part[axis] + part[size]]; })).forEach(function (line) {
+        edges.forEach(function (edge) { const far = Math.abs(value + edge - line); if (far < best.far) best = { far: far, at: line - edge, line: line }; });
+      });
+      if (best.line != null) guides[axis] = best.line;
+      return best.at;
+    };
+    const out = { x: was.x, y: was.y, w: was.w, h: was.h };
+    if (!press.handle) {
+      out.x = Math.min(100 - was.w, Math.max(0, near('x', 'w', was.x + dx, [0, was.w / 2, was.w])));
+      out.y = Math.min(100 - was.h, Math.max(0, near('y', 'h', was.y + dy, [0, was.h / 2, was.h])));
+    } else {
+      // (in a row that runs from the right, the right-hand side is its start)
+      const side = function (name) { return press.handle.indexOf(mirrored && (name === 'e' || name === 'w') ? { e: 'w', w: 'e' }[name] : name) !== -1; };
+      const end = was.x + was.w, foot = was.y + was.h, least = Schema.rowLeast(was.shows);
+      if (side('e')) out.w = Math.min(100, Math.max(was.x + least.w, near('x', 'w', end + dx, [0]))) - was.x;
+      if (side('w')) { out.x = Math.max(0, Math.min(end - least.w, near('x', 'w', was.x + dx, [0]))); out.w = end - out.x; }
+      if (side('s')) out.h = Math.min(100, Math.max(was.y + least.h, near('y', 'h', foot + dy, [0]))) - was.y;
+      if (side('n')) { out.y = Math.max(0, Math.min(foot - least.h, near('y', 'h', was.y + dy, [0]))); out.h = foot - out.y; }
+    }
+    ['x', 'y', 'w', 'h'].forEach(function (key) { out[key] = Math.round(out[key] * 100) / 100; });
+    press.guides = guides;
+    return out;
+  }
+  function rowMove(event) {
+    if (!rowPress.moved && Math.abs(event.clientX - rowPress.x) + Math.abs(event.clientY - rowPress.y) < 4) return;
+    const at = rowNow();
+    if (!at || !at.part) return;
+    rowPress.moved = true;
+    rowPress.place = rowPulled(event, at.row);
+    const part = Object.assign({}, at.part, rowPress.place);
+    rowPress.bad = rowMeetsAny(at.row, part);
+    const mark = $('#studioCanvas .cm-row-part.is-on'), room = mark.parentElement;
+    mark.setAttribute('style', rowSpot(part));
+    mark.classList.toggle('is-bad', rowPress.bad);
+    ['x', 'y'].forEach(function (axis) {
+      let guide = room.querySelector('.cm-row-' + axis);
+      const line = rowPress.guides[axis];
+      if (line == null) { if (guide) guide.remove(); return; }
+      if (!guide) { guide = document.createElement('i'); guide.className = 'cm-row-' + axis; room.appendChild(guide); }
+      if (axis === 'x') guide.style.left = (rowMirrored() ? 100 - line : line) + '%'; else guide.style.top = line + '%';
+    });
+    // the same of every flight, as the TV draws it there
+    const list = rowLine(at.module).closest('.canvas-module'), drawn = Render.rowPlace(part, Render.rowSizes(at.module, renderContext(), at.row, !!$('.fx-page', list)));
+    $$('.fx-row .fx-part[data-part="' + part.shows + '"]', list).forEach(function (cell) {
+      drawn.place.split(';').forEach(function (rule) { const cut = rule.indexOf(':'); if (cut > 0) cell.style.setProperty(rule.slice(0, cut), rule.slice(cut + 1)); });
+      const words = $('[data-fit]', cell);
+      if (words) { words.removeAttribute('data-fit-from'); words.style.fontSize = drawn.size; }
+    });
+    Render.fitText($('#studioCanvas'));
+  }
+  function rowUp(event) {
+    const press = rowPress;
+    rowPress = null;
+    pointerState.mode = null;
+    // (a press that the system took back changes nothing)
+    if (press.moved && press.place && event.type !== 'pointercancel' && rowNow() && placeInRow(press.place)) saveDraft();
+    renderCanvas(); renderEasyPanel();
+  }
+  function rowKeys(event) {
+    const at = rowNow();
+    // (no flight on the picture: nothing is moved or taken off unseen)
+    if (!rowLine(at.module)) return;
+    const step = event.shiftKey ? 4 : 1, moves = { ArrowLeft: [-0.5, 0], ArrowRight: [0.5, 0], ArrowUp: [0, -2], ArrowDown: [0, 2] }[event.key];
+    if (event.key === 'Delete' || event.key === 'Backspace') { event.preventDefault(); if (at.part) rowDo('off'); return; }
+    if (!moves || !at.part) return;
+    event.preventDefault();
+    const part = at.part, x = Math.min(100 - part.w, Math.max(0, part.x + moves[0] * step * (rowMirrored() ? -1 : 1))), y = Math.min(100 - part.h, Math.max(0, part.y + moves[1] * step));
+    if (x === part.x && y === part.y) { toast('It is at the edge of the row already.'); return; }
+    if (!placeInRow({ x: Math.round(x * 100) / 100, y: Math.round(y * 100) / 100 })) return;
+    renderCanvas(); renderEasyPanel();
+    saveDraft();
+  }
+  // typed on the panel, in hundredths of the row, for the thing its field is of
+  function rowTyped(key, value, fact) {
+    const of = function () { const at = rowNow(); return at && at.row.parts.find(function (part) { return part.shows === fact; }); };
+    if (!of()) return;
+    const number = Number(value), least = Schema.rowLeast(fact), part = Object.assign({}, of());
+    if (String(value).trim() !== '' && Number.isFinite(number)) {
+      part[key] = key === 'w' || key === 'h' ? Math.min(100, Math.max(least[key], number)) : Math.max(0, number);
+      if (key === 'x' || key === 'w') part.x = Math.min(part.x, 100 - part.w); else part.y = Math.min(part.y, 100 - part.h);
+      if (placeInRow({ x: part.x, y: part.y, w: part.w, h: part.h }, fact)) saveDraft();
+    }
+    renderCanvas();
+    // (the fields stay, with what was kept: the next one is typed in already)
+    const kept = of();
+    if (kept) $$('#easyPanel [data-row-place][data-row-of="' + fact + '"]').forEach(function (input) { input.value = kept[input.dataset.rowPlace]; });
+  }
+  // What is too small to be read on the TV: letters under 16 of the 1080 dots of
+  // its short side, as they are drawn now.
+  function rowSmall(at) {
+    const canvas = $('#studioCanvas'), list = rowLine(at.module) && rowLine(at.module).closest('.canvas-module'), size = documentModel.canvas;
+    if (!list || !canvas.clientWidth) return [];
+    return at.row.parts.filter(function (part) {
+      return part.shows !== 'logo' && $$('.fx-row .fx-part[data-part="' + part.shows + '"] [data-fit]', list).some(function (words) {
+        return parseFloat(getComputedStyle(words).fontSize) / canvas.clientWidth * size.width < 16 / 1080 * Math.min(size.width, size.height) - 0.3;
+      });
+    }).map(function (part) { return rowName(part.shows, at.module); });
+  }
+  // what the panel says of the row on the picture, each time it is drawn
+  function sayRow() {
+    const line = $('#easyPanel [data-row-says]'), at = line && rowNow();
+    if (!at) return;
+    const small = rowLine(at.module) ? rowSmall(at) : [];
+    line.textContent = !rowLine(at.module) ? 'No flight is on the picture now. Choose a moment with flights to move things.' :
+      small.length ? 'Too small to read on a TV: ' + small.join(', ') + '. Make it larger, or show fewer flights.' : '';
+    line.hidden = !line.textContent;
+  }
+
+  /* on the panel */
+
+  const ROW_SAYS = '<p class="easy-line is-bad" data-row-says hidden></p>';
+  function rowPanel(at) {
+    const row = at.row, part = at.part, module = at.module, look = overrideTargetScene();
+    const button = function (what, label, more) { return '<button type="button" class="easy-button" data-row-do="' + what + '"' + (more || '') + '>' + label + '</button>'; };
+    const top = function (what, label, name) { return '<button type="button" class="easy-link board-up" data-row-do="' + what + '">← ' + label + '</button><h2>' + name + '</h2>' + (look ? '<p class="easy-in-look">What you change here is only in “' + escapeHTML(lookName(look)) + '”.</p>' : ''); };
+    if (part) {
+      const name = part.shows, words = name !== 'logo', always = Schema.rowAlways(module.type).indexOf(name) !== -1;
+      return top('up', 'The whole row', rowName(name, module)) +
+        '<p class="easy-line">Move it in the first row, or pull its corners. Its letters are as high as its place.</p>' + ROW_SAYS +
+        (words ? '<h3>Line up</h3>' + choiceRow('row-align', [['left', 'Left'], ['center', 'Middle'], ['right', 'Right']], part.align || 'left') +
+          '<h3>Thickness</h3>' + choiceRow('row-weight', [['400', 'Thin'], ['700', 'Normal'], ['900', 'Bold']], String(part.weight || 700)) : '') +
+        (name === 'gate' ? onOff('row-word', 'The word “' + rowName(name, module) + '” before it', part.word === true) : '') +
+        (Schema.ROW_SIGNS.indexOf(name) !== -1 ? onOff('row-sign', 'In a coloured box', part.sign === true) : '') +
+        (name === 'status' ? '<p class="easy-line">Its colour follows what it says.</p>' : words ? '<h3>' + (part.sign ? 'Colour of the box' : 'Colour') + '</h3>' + swatches('row-color', part.color || (part.sign ? name === 'gate' ? '#f9c20b' : '' : name === 'gate' ? '' : row.ink || '#ffffff')) : '') +
+        fold('row-exact', 'Exact place and size', '<div class="easy-two">' + PLACE.map(function (item) {
+          return '<label class="easy-field"><span>' + item[1] + '</span><input type="number" inputmode="decimal" step="0.5" data-row-place="' + item[0] + '" data-row-of="' + name + '" value="' + part[item[0]] + '"></label>';
+        }).join('') + '</div><p class="easy-line easy-under">In hundredths of the row.</p>') +
+        (always ? '<p class="easy-line">It always stays: passengers need it.</p>' : '<div class="easy-row easy-part-foot">' + button('off', 'Take it off the row') + '</div>');
+    }
+    const out = Schema.ROW_FACTS.filter(function (fact) { return !row.parts.some(function (one) { return one.shows === fact; }); });
+    return top('close', 'Back to the list', 'The row') + '<p class="easy-line">Move and stretch things in the first row. Every flight follows.</p>' + ROW_SAYS +
+      '<h3>Start from</h3><div class="easy-rows">' + Templates.ROWS.map(function (one) {
+        return '<button type="button" data-row-do="ready" data-row-of="' + one.id + '"><span aria-hidden="true">' + readyRow(one.id, module).parts.map(function (item) { return '<i class="is-' + item.shows + (item.sign ? ' is-sign' : '') + '" style="left:' + item.x + '%;top:' + item.y + '%;width:' + item.w + '%;height:' + item.h + '%"></i>'; }).join('') + '</span>' + READY_ROWS[one.id] + '</button>';
+      }).join('') + '</div>' +
+      '<h3>In the row</h3><div class="easy-row">' + row.parts.slice().sort(function (a, b) { return a.x - b.x || a.y - b.y; }).map(function (one) { return button('pick', rowName(one.shows, module), ' data-row-of="' + one.shows + '"'); }).join('') + '</div>' +
+      (out.length ? '<h3>Add to the row</h3><div class="easy-row">' + out.map(function (fact) { return button('add', rowName(fact, module), ' data-row-of="' + fact + '"'); }).join('') + '</div>' : '') +
+      '<h3>Colour of the rows</h3>' + swatches('row-ground', row.ground) + '<h3>Colour of the words</h3>' + swatches('row-ink', row.ink || '#ffffff') +
+      '<p class="easy-line easy-under">Words that could not be read are shown in white or dark.</p>' +
+      '<h3>Corners</h3>' + choiceRow('row-round', [['none', 'Square'], ['usual', 'Soft'], ['pill', 'Round']], row.round || 'usual') +
+      '<h3>Between the rows</h3>' + choiceRow('row-gap', [['none', 'Nothing'], ['usual', 'A little'], ['wide', 'More']], row.gap || 'usual') +
+      onOff('row-heads', 'Titles above the list', row.heads !== false) + onOff('row-caps', 'Capital letters', row.caps !== false) +
+      '<div class="easy-row easy-part-foot">' + button('usual', 'The usual list again') + '</div>';
   }
 
   /* ── Full-screen preview ───────────────────────────────────────────── */
@@ -2489,6 +2795,7 @@
     if (view === 'start') { leaveStudio(); return; }
     if (onBoard() && boardEditor.back()) return;
     if (choosing) { stopChoosing(); return; }
+    if (rowNow()) { if (rowOpen.part) rowOpen.part = ''; else rowOpen = null; renderCanvas(); renderEasyPanel(); return; }
     if (selectedModuleId) { selectedModuleId = null; renderCanvas(); renderEasyPanel(); return; }
     goStart();
   }
@@ -3934,7 +4241,9 @@
     if (type === 'claim-table' && documentModel.family === 'bids' && Schema.madeFromEmpty(documentModel)) html += '<h3>Which flights?</h3>' + choiceRow('oneBelt', [['all', 'Every belt'], ['one', 'Of one belt']], props.oneBelt === true ? 'one' : 'all') + (props.oneBelt === true ? '<p class="easy-line easy-under">The belt of the next flight, or that of the TV.</p>' : '');
     if (type === 'flight-table' && !later || type === 'claim-table') html += '<h3>Flights at a time</h3><div class="easy-count"><button type="button" data-rows="-1" aria-label="Fewer">−</button><output>' + (Number(props.maxRows) || 5) + '</output><button type="button" data-rows="1" aria-label="More">＋</button></div>';
     // v24310 - letters to read from across a hall: fewer facts of a flight, each larger
-    if ((type === 'flight-table' && !later || type === 'claim-table') && Schema.madeFromEmpty(documentModel)) html += onOff('big', 'Large letters', props.big === true);
+    const drawn = mayOwnRow(module) && Schema.rowOf(type, props.row);
+    if (mayOwnRow(module) && !drawn) html += onOff('big', 'Large letters', props.big === true);
+    if (mayOwnRow(module)) html += '<h3>Its rows</h3><p class="easy-line">' + (drawn ? 'You laid out the row yourself.' : 'Lay out one row the way you like it. Every flight follows it.') + '</p><div class="easy-row"><button type="button" class="easy-button" data-row-do="open">' + (drawn ? 'Change the row' : 'Lay out the row') + '</button></div>';
     if (type === 'flight-piece') html += pieceControls(module);
     if (type === 'logo') html += logoLines(module);
     if (type === 'city-photo') html += photoLines(module);
@@ -4194,7 +4503,8 @@
     if (view !== 'simple' || !box) return;
     if (onBoard()) { boardEditor.panel(always); return; }
     const module = selectedModule(), section = choosing || module ? null : sectionNow(), picked = module || section || choosing;
-    const key = (choosing ? 'choosing' : picked ? selectedModuleId : '') + '|' + selectedScene;
+    const line = choosing ? null : rowNow();
+    const key = (choosing ? 'choosing' : picked ? selectedModuleId : '') + (line ? ':row-' + rowOpen.part : '') + '|' + selectedScene;
     // someone is typing in it: what they type is on the picture already
     if (!always && box.dataset.module === key && box.contains(document.activeElement) && isField(document.activeElement)) return;
     // drawn again, the number being changed keeps the hand
@@ -4203,11 +4513,12 @@
     box.dataset.module = key;
     box.dataset.pair = !picked && documentModel.family === 'checkin' ? checkinPair(documentModel).join() : '';
     const hidden = picked ? [] : hiddenParts();
-    box.innerHTML = '<div class="easy-panel-main">' + (choosing ? choosingPanel() : module ? partPanel(module) : section ? sectionPanel(section) : screenPanel(hidden)) + '</div>';
+    box.innerHTML = '<div class="easy-panel-main">' + (choosing ? choosingPanel() : line ? rowPanel(line) : module ? partPanel(module) : section ? sectionPanel(section) : screenPanel(hidden)) + '</div>';
     if (!picked) $$('.easy-cut .scene-thumb', box).forEach(function (thumb) { Render.fitText(thumb); });
     bindEasyPanel(module, hidden);
     const held = hand && $(hand, box);
     if (held) { held.focus(); held.select(); }
+    sayRow();
   }
 
   // one part that is picked
@@ -4339,6 +4650,7 @@
     const colour = function (name, value) {
       if (name === 'background') { documentModel.canvas.background = value; delete documentModel.canvas.backgroundFrom; }
       else if (name.indexOf('paint-') === 0) setPaint(name.slice(6), value);
+      else if (name.indexOf('row-') === 0) rowChoice(name.slice(4), value);
       else {
         commitProp(module, name, value);
         if (name === 'fill') commitChoice(module, 'fillFrom', 'none', 'none');
@@ -4349,7 +4661,8 @@
     on('[data-any-colour]', 'change', function (input) { colour(input.dataset.anyColour, input.value); shown(); });
     on('[data-choice]', 'click', function (button) {
       const name = button.dataset.choice, value = button.dataset.value;
-      if (name === 'direction' && (module.type === 'flight-piece' || module.type === 'city-photo')) commitChoice(module, 'direction', value, 'departures');
+      if (name.indexOf('row-') === 0) rowChoice(name.slice(4), name === 'row-weight' ? Number(value) : value);
+      else if (name === 'direction' && (module.type === 'flight-piece' || module.type === 'city-photo')) commitChoice(module, 'direction', value, 'departures');
       else if (name === 'direction') setDirection(module, value);
       else if (name === 'view') commitChoice(module, 'view', value, 'rows');
       else if (name === 'oneBelt') commitChoice(module, 'oneBelt', value === 'one', false);
@@ -4390,7 +4703,8 @@
     });
     on('[data-onoff]', 'click', function (button) {
       const name = button.dataset.onoff, turned = button.getAttribute('aria-checked') !== 'true';
-      if (name === 'showDate' || name === 'showClock' || name === 'showCounters' || name === 'showTitle') commitChoice(module, name, turned, true);
+      if (name.indexOf('row-') === 0) rowChoice(name.slice(4), turned);
+      else if (name === 'showDate' || name === 'showClock' || name === 'showCounters' || name === 'showTitle') commitChoice(module, name, turned, true);
       else if (['stepOnline', 'stepBags', 'stepSecurity'].indexOf(name) !== -1) commitChoice(module, name, turned, true);
       else if (name === 'showLabel') commitChoice(module, 'showLabel', turned, Render.pieceLabelled({ shows: module.props.shows }));
       else if (name.indexOf('col-') === 0) setColumn(module, name.slice(4), turned);
@@ -4435,6 +4749,8 @@
       else if (button.dataset.lookDo === 'delete') deleteLook(look);
       else { lowerLook(look.id); shown(); }
     });
+    on('[data-row-do]', 'click', function (button) { rowDo(button.dataset.rowDo, button.dataset.rowOf); });
+    on('[data-row-place]', 'change', function (input) { rowTyped(input.dataset.rowPlace, input.value, input.dataset.rowOf); });
     on('[data-rows]', 'click', function (button) {
       commitProp(module, 'maxRows', Math.min(12, Math.max(3, (Number(now().props.maxRows) || 5) + Number(button.dataset.rows))));
       shown(); again('[data-rows="' + button.dataset.rows + '"]');
@@ -5668,6 +5984,7 @@
       return;
     }
     if (isOwnLogo(module) && cloud.signedIn && cloud.canChange) { chooseOwnLogo(); return; }
+    if (mayOwnRow(effectiveModuleById(module.id) || module)) { openRow(); return; }
     const words = $('#easyPanel textarea, #easyPanel select');
     if (words) { words.focus(); if (words.select) words.select(); }
   }

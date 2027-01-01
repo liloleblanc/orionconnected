@@ -298,5 +298,47 @@
     return doc;
   }
 
-  return { LIST: LIST, SIZES: SIZES, find: find, make: make, partOf: partOf, shapeOf: shapeOf, turn: turn, places: places, putBack: putBack };
+  // v24314 - READY ROWS, to start a row of one's own from (studio-schema.js
+  // rowOf): the facts of a flight on one line, on two, with the time first and
+  // large, or as the signs of an airport. Each is a row like any other: every
+  // part of it can be moved, changed or taken off. tall: on a tall screen, where
+  // a row is short and there is less room beside each other.
+  function cell(shows, x, y, w, h, more) { return Object.assign({ shows: shows, x: x, y: y, w: w, h: h }, more); }
+  const ROWS = Object.freeze([
+    { id: 'line', wide: { parts: [
+      cell('logo', 1.4, 16, 6, 68), cell('city', 9, 16, 32, 68), cell('flight', 42.5, 22, 13, 56), cell('gate', 57, 16, 8, 68, { align: 'center' }), cell('time', 66.5, 22, 13, 56), cell('status', 81, 20, 17.6, 60)] },
+      tall: { parts: [
+        cell('logo', 1.5, 16, 8, 68), cell('city', 11, 14, 31, 72), cell('flight', 43.5, 22, 14, 56), cell('gate', 58.5, 18, 7, 64, { align: 'center' }), cell('time', 66.5, 22, 13, 56), cell('status', 80.5, 18, 18, 64)] } },
+    { id: 'two', wide: { heads: false, parts: [
+      cell('logo', 1.4, 14, 8.5, 72), cell('city', 11.5, 8, 44, 52, { weight: 900 }), cell('flight', 11.5, 62, 12, 29), cell('airline', 24.5, 62, 31, 29), cell('time', 57.5, 18, 14, 64, { align: 'right' }), cell('gate', 73.5, 16, 7, 68, { align: 'center', sign: true }), cell('status', 82.5, 20, 16, 60)] },
+      tall: { heads: false, parts: [
+        cell('logo', 1.5, 12, 11, 76), cell('city', 14, 6, 44, 54, { weight: 900 }), cell('flight', 14, 62, 14, 31), cell('airline', 29, 62, 29, 31), cell('time', 62, 8, 23, 50, { align: 'right' }), cell('status', 62, 60, 23, 33, { align: 'right' }), cell('gate', 87, 14, 11.5, 72, { align: 'center', sign: true })] } },
+    { id: 'time', wide: { heads: false, parts: [
+      cell('time', 1.4, 10, 19, 80, { weight: 900, color: '#f9c20b' }), cell('city', 22.5, 8, 41, 52, { weight: 900 }), cell('logo', 22.5, 63, 3, 29), cell('flight', 26.5, 62, 13, 30), cell('status', 65, 22, 19, 56), cell('gate', 85.5, 14, 13, 72, { align: 'right', word: true })] },
+      tall: { heads: false, parts: [
+        cell('time', 1.5, 10, 25, 80, { weight: 900, color: '#f9c20b' }), cell('city', 29, 6, 46, 54, { weight: 900 }), cell('logo', 29, 62, 5, 32), cell('flight', 35.5, 62, 17, 31), cell('status', 54, 62, 21, 31), cell('gate', 77, 16, 21.5, 68, { align: 'right', word: true })] } },
+    { id: 'signs', wide: { round: 'none', gap: 'none', parts: [
+      cell('time', 1.4, 20, 12, 60, { align: 'right' }), cell('logo', 15, 14, 7, 72), cell('city', 23.5, 14, 32, 72), cell('flight', 57, 20, 13, 60), cell('gate', 71.5, 14, 7, 72, { align: 'center', sign: true, color: '#ffffff' }), cell('status', 80, 14, 18.6, 72, { align: 'center', sign: true })] },
+      tall: { round: 'none', gap: 'none', parts: [
+        cell('time', 1.5, 20, 13, 60, { align: 'right' }), cell('logo', 16, 14, 8, 72), cell('city', 25.5, 14, 28, 72), cell('flight', 55, 22, 14, 56), cell('gate', 70, 14, 8, 72, { align: 'center', sign: true, color: '#ffffff' }), cell('status', 79.5, 14, 19, 72, { align: 'center', sign: true })] } }
+  ]);
+  /** A ready row of its own for a list. out: the facts that the list leaves out;
+   *  the room they had beside the others goes to the others. */
+  function readyRow(id, shape, out) {
+    const one = ROWS.find(function (item) { return item.id === id; }) || ROWS[0];
+    const row = JSON.parse(JSON.stringify(one[shape === 'tall' ? 'tall' : 'wide'])), two = function (number) { return Math.round(number * 100) / 100; };
+    const gone = row.parts.filter(function (part) { return (out || []).indexOf(part.shows) !== -1; });
+    row.parts = row.parts.filter(function (part) { return gone.indexOf(part) === -1; });
+    gone.sort(function (a, b) { return b.x - a.x; }).forEach(function (part) {
+      const after = row.parts.filter(function (other) { return other.x >= part.x + part.w; });
+      if (row.parts.some(function (other) { return other.x < part.x + part.w && other.x + other.w > part.x; })) return;
+      const close = after.length ? Math.min.apply(null, after.map(function (other) { return other.x; })) - part.x : 0;
+      after.forEach(function (other) { other.x -= close; });
+    });
+    const end = Math.max.apply(null, row.parts.map(function (part) { return part.x + part.w; })), start = Math.min.apply(null, row.parts.map(function (part) { return part.x; }));
+    if (gone.length && end > start) row.parts.forEach(function (part) { const more = (98.6 - 1.4) / (end - start); part.x = two(1.4 + (part.x - start) * more); part.w = two(part.w * more); });
+    return row;
+  }
+
+  return { LIST: LIST, ROWS: ROWS, readyRow: readyRow, SIZES: SIZES, find: find, make: make, partOf: partOf, shapeOf: shapeOf, turn: turn, places: places, putBack: putBack };
 });

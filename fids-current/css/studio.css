@@ -221,6 +221,17 @@ button,input,select,textarea{font:inherit}
 .easy-line+.easy-seconds{margin-top:10px}
 .easy-seconds input{max-width:110px}
 /* on or off, in one line */
+/* v24314: the ready rows of a list, each a small drawing of its places */
+.easy-rows{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.easy-rows button{min-width:0;padding:6px 6px 7px;border:1px solid var(--line-strong);border-radius:8px;background:var(--panel);color:var(--text);font-size:13px;font-weight:650;cursor:pointer}
+.easy-rows button:hover{border-color:var(--blue)}
+.easy-rows button:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+.easy-rows button>span{display:block;position:relative;height:30px;margin-bottom:5px;border-radius:4px;background:#0e2236;overflow:hidden}
+.easy-rows i{position:absolute;border-radius:2px;background:#8ea3bd}
+.easy-rows i.is-city,.easy-rows i.is-time{background:#fff}
+.easy-rows i.is-logo{background:#2f8df4}
+.easy-rows i.is-status{background:#39d98f}
+.easy-rows i.is-sign.is-gate{background:#f9c20b}
 .easy-onoff{display:flex;align-items:center;gap:10px;width:100%;min-height:40px;margin:0 0 8px;padding:4px 0;border:0;background:transparent;color:var(--text);font-size:14px;font-weight:650;line-height:1.25;text-align:left;cursor:pointer}
 .easy-onoff i{flex:none;position:relative;width:38px;height:22px;border-radius:22px;background:#b4bfce;transition:background .12s}
 .easy-onoff i:after{content:"";position:absolute;left:3px;top:3px;width:16px;height:16px;border-radius:50%;background:#fff;transition:left .12s}

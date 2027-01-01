@@ -3477,6 +3477,61 @@ function studioWords(v, where) {
 }
 __name(studioWords, "studioWords");
 
+// v24314 — A LIST WHOSE ROW STAFF LAID OUT (props.row): which facts of a
+// flight, where each stands in the row (hundredths of it) and how it looks. The
+// same lists as the editor's (studio-schema.js ROW_FACTS, ROW_LISTS, ROW_SIGNS,
+// ROW_CHOICES, ROW_LEAST, ROW_NEED and rowOf); tests/studio-own-rows.test.js
+// keeps them equal. What tells a passenger of a final call, a new time or a cancelled
+// flight is always in it, and nothing stands on anything else.
+const STUDIO_ROW = {
+  facts: ["logo", "airline", "city", "flight", "gate", "time", "status"],
+  lists: { "flight-table": ["city", "flight", "time", "status"], "claim-table": ["city", "flight", "status"] },
+  signs: ["flight", "gate", "time", "status"],
+  choices: { align: ["center", "right"], weight: [400, 900], gap: ["none", "wide"], round: ["none", "pill"] },
+  least: { w: 3, h: 16 },
+  need: { city: { w: 12, h: 28 }, flight: { w: 8, h: 28 }, time: { w: 8, h: 28 }, status: { w: 12, h: 28 } }
+};
+const STUDIO_ROW_COLOUR_RE = /^#[0-9a-fA-F]{6}$/;
+function studioRow(v, type, where) {
+  if (typeof v !== "object" || Array.isArray(v) || !Array.isArray(v.parts)) studioRefuse(where + ": the row must have a list of parts");
+  if (v.parts.length > STUDIO_ROW.facts.length) studioRefuse(where + ": the row has too many parts");
+  const colour = (c, what) => { if (typeof c !== "string" || !STUDIO_ROW_COLOUR_RE.test(c)) studioRefuse(where + ": " + what + " must be a colour like #0b2545"); return c.toLowerCase(); };
+  const pick = (from, into, key) => {
+    const w = from[key];
+    if (w === undefined || w === null || w === "") return;
+    if (STUDIO_ROW.choices[key].indexOf(w) === -1) studioRefuse(where + ": " + key + " of the row cannot be " + String(w).slice(0, 20));
+    into[key] = w;
+  };
+  const two = (n) => Math.round(n * 100) / 100;
+  const parts = [];
+  for (const p of v.parts) {
+    if (!p || typeof p !== "object" || Array.isArray(p) || STUDIO_ROW.facts.indexOf(p.shows) === -1) studioRefuse(where + ": the row has a part the Studio does not know");
+    if (parts.some((other) => other.shows === p.shows)) studioRefuse(where + ": the row has the " + p.shows + " twice");
+    for (const key of ["x", "y", "w", "h"]) if (typeof p[key] !== "number" || !Number.isFinite(p[key])) studioRefuse(where + ": the place of the " + p.shows + " in the row must be numbers");
+    const least = Object.prototype.hasOwnProperty.call(STUDIO_ROW.need, p.shows) ? STUDIO_ROW.need[p.shows] : STUDIO_ROW.least;
+    const w = Math.min(100, Math.max(least.w, p.w)), h = Math.min(100, Math.max(least.h, p.h));
+    const one = { shows: p.shows, x: two(Math.min(100 - w, Math.max(0, p.x))), y: two(Math.min(100 - h, Math.max(0, p.y))), w: two(w), h: two(h) };
+    pick(p, one, "align");
+    pick(p, one, "weight");
+    if (p.color !== undefined && p.color !== null && p.color !== "") one.color = colour(p.color, "the colour of the " + p.shows);
+    if (p.sign === true && STUDIO_ROW.signs.indexOf(p.shows) !== -1) one.sign = true;
+    if (p.word === true && p.shows === "gate") one.word = true;
+    const on = parts.find((o) => Math.min(o.x + o.w, one.x + one.w) - Math.max(o.x, one.x) > 0.3 && Math.min(o.y + o.h, one.y + one.h) - Math.max(o.y, one.y) > 1.5);
+    if (on) studioRefuse(where + ": in the row, the " + one.shows + " stands on the " + on.shows);
+    parts.push(one);
+  }
+  const gone = STUDIO_ROW.lists[type].find((fact) => !parts.some((p) => p.shows === fact));
+  if (gone) studioRefuse(where + ": the row must always show the " + gone);
+  const out = { parts };
+  if (v.heads === false) out.heads = false;
+  if (v.caps === false) out.caps = false;
+  for (const key of ["ground", "ink"]) if (v[key] !== undefined && v[key] !== null && v[key] !== "") out[key] = colour(v[key], key === "ground" ? "the colour of the rows" : "the colour of the words");
+  pick(v, out, "gap");
+  pick(v, out, "round");
+  return out;
+}
+__name(studioRow, "studioRow");
+
 function studioProps(raw, type, where, family) {
   const out = {};
   if (raw === undefined || raw === null) return out;
@@ -3505,6 +3560,7 @@ function studioProps(raw, type, where, family) {
         continue;
       }
     }
+    if (k === "row") { if (STUDIO_ROW.lists[type] && v !== undefined && v !== null && v !== "") out.row = v === "none" ? v : studioRow(v, type, where); continue; }
     const rule = STUDIO_PROP_RULES[k];
     if (!rule) continue;                      // an unknown setting is left out
     if (v === undefined || v === null || v === "") continue;
