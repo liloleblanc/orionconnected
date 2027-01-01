@@ -1215,7 +1215,7 @@ test('the app says every status in the boards\' word, in all nine languages', ()
 test('the tracker\'s copies are the boards\' code: the map plane art, the Moncton belt pass, the inbound rules', () => {
   const REN = {
     _MAP_PLANE_DIMS: 'MAP_PLANE_DIMS', _MAP_PLANE_UNKNOWN: 'MAP_PLANE_UNKNOWN', _MAP_PLANE_ART: 'MAP_PLANE_ART',
-    _mapPlaneAcArt: 'mapPlaneAcArt', _mapPlaneWsArt: 'mapPlaneWsArt', _mapPlaneSpecFor: 'mapPlaneSpecFor', _mapPlaneScale: 'mapPlaneScale',
+    _mapPlaneAcArt: 'mapPlaneAcArt', _mapPlaneWsArt: 'mapPlaneWsArt', _mapPlaneTsArt: 'mapPlaneTsArt', _mapPlaneSpecFor: 'mapPlaneSpecFor', _mapPlaneScale: 'mapPlaneScale',
     aircraftCodeToIata: 'acType', AIRCRAFT_LIVERY_BY_REG: 'LIVERY_BY_REG', _aircraftRegKey: 'acRegKey',
     _yqmBagTs: 'yqmBagTs', _yqmLanded: 'yqmLanded', _yqmFlightDay: 'yqmFlightDay', _yqmAssignBelts: 'yqmAssignBelts',
     _b5LandedTs: 'b5LandedTs', fidsLocalDateKey: 'localDateKey',
@@ -1231,6 +1231,7 @@ test('the tracker\'s copies are the boards\' code: the map plane art, the Moncto
     ['function _aircraftRegKey(reg) {', 'acRegKey'],
     ['function _mapPlaneAcArt(code, rows) {', 'mapPlaneAcArt'],
     ['function _mapPlaneWsArt(code, rows) {', 'mapPlaneWsArt'],
+    ['function _mapPlaneTsArt(code, rows) {', 'mapPlaneTsArt'],
     ['function _mapPlaneSpecFor(raw, rows) {', 'mapPlaneSpecFor'],
     ['function _mapPlaneScale(ac, art, lat, zoom) {', 'mapPlaneScale'],
     ['function _b5LandedTs(f) {', 'b5LandedTs'],

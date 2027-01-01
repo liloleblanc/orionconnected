@@ -14779,7 +14779,9 @@ function aircraftImgTag(airlineCode, equipRawOrCode, opts) {
   // v24185 — 210: the WestJet 737-700 (WS/73G.png, WS/73W.png) and the Air Canada
   // A220-300 (AC/223.png, C-GROV fin 101) are new supplied drawings, each sized to
   // the old one on the shelf and cleared of the cast of its render
-  var _imgCacheBuster = '?v=210';
+  // v24313 - 211: the Air Transat A321neo (TS/32Q.png, C-GOJQ fin 714) is a new
+  // supplied drawing, nose left as every other, at the size of the old one
+  var _imgCacheBuster = '?v=211';
   var srcWithBust = src + _imgCacheBuster;
   var cls = opts.className || 'g8-aircraft-img';
   var style = opts.style || '';
@@ -14917,7 +14919,7 @@ var PLANE_FACING = {
   'F8/7M8.png':'L', 'F8/738.png':'L',
   'HA/332.png':'L', 'HA/717.png':'L', 'HA/789.png':'L', 'J41.png':'L', 'M11.png':'L', 'M1F.png':'L',
   'M87.png':'L', 'PB/DH1.png':'L', 'PB/DH2.png':'L', 'PB/DH3.png':'L', 'PB/DH4.png':'L', 'PD/195.png':'L',
-  'PD/295.png':'L', 'PD/DH4.png':'L', 'PD/E95.png':'L', 'SF3.png':'L', 'TS/321.png':'R', 'TS/32Q.png':'R',
+  'PD/295.png':'L', 'PD/DH4.png':'L', 'PD/E95.png':'L', 'SF3.png':'L', 'TS/321.png':'R', 'TS/32Q.png':'L',
   'TS/332.png':'R', 'TS/333.png':'R', 'UA/319.png':'L', 'UA/320.png':'L', 'UA/32Q.png':'L', 'UA/737.png':'L',
   'UA/738.png':'L', 'UA/73H.png':'L', 'UA/752.png':'L', 'UA/753.png':'L', 'UA/763.png':'L', 'UA/764.png':'L',
   'UA/772.png':'L', 'UA/777.png':'L', 'UA/77L.png':'L', 'UA/77W.png':'L', 'UA/788.png':'L', 'UA/789.png':'L', 'UA/7M8.png':'L',
@@ -43474,7 +43476,7 @@ try { if (typeof window !== 'undefined') { window._gateLbl = _gateLbl; window._G
 
 // On-screen BUILD TAG (bottom-left, faint) — ends the 'which build am I
 // looking at' guessing during preview reviews. Bump with the cache token.
-var FIDS_BUILD_TAG = 'v24312';
+var FIDS_BUILD_TAG = 'v24313';
 // v23333 — THE SECOND STREAM MOVES TO THE AIRPORT TOUR. The stream box loads
 // rotate.html?ap=MIA&stream=2 once and keeps that page for weeks; only the
 // boards inside it reload on a build-tag change (this line). Miami has had
@@ -55921,7 +55923,8 @@ var _MAP_PLANE_ART = {
   ws7m8: { src: '/logos/map-plane-ws-7m8.png', len: 42.75, span: 38.94 },
   ws738: { src: '/logos/map-plane-ws-738.png', len: 42.75, span: 38.90 },
   ws73g: { src: '/logos/map-plane-ws-73g.png', len: 42.75, span: 45.34 },
-  ws736: { src: '/logos/map-plane-ws-736.png', len: 41.00, span: 46.81 }
+  ws736: { src: '/logos/map-plane-ws-736.png', len: 41.00, span: 46.81 },
+  ts321: { src: '/logos/map-plane-ts-321.png', len: 42.75, span: 34.31 }
 };
 // v24182 — WHO WEARS THEM. Only an aeroplane every row of which says Air Canada
 // colours: an Air Canada number; an operator, by the ladder the boards already
@@ -56101,6 +56104,52 @@ function _mapPlaneWsArt(code, rows) {
     return _MAP_PLANE_ART[key] ? key : '';
   } catch (e) { return ''; }
 }
+// v24313 - AND AIR TRANSAT (supplied art): its A321neo, the white body, the blue
+// and navy tail with the star, the grey sweep, the blue wingtips and the white
+// engines, the colours of the side view the boards draw for it. The drawing came
+// with the body, the titles and the engines true to the type and short wings (a
+// span of 0.655 of the length, a real A321 with sharklets 0.804): the wings and
+// the tailplane were given their real span, the engines set at their real
+// distance from the body, and nothing else was touched. Greyed by the same rule
+// as the others, with its blue and navy kept. Every row must be an Air Transat
+// flight: airline TS, a TS number, no other operator by the ladder, a callsign
+// of TSC or none, and no registration in special colours. Air Transat flies one
+// narrowbody, the A321, and the feeds name it 319, 320 or 321 as they like, so
+// the panel pins them all to the A321neo (aircraftImgTag); so does the map, size
+// and all. Its A330s keep the plain jet. Returns the key, or an empty string.
+function _mapPlaneTsArt(code, rows) {
+  try {
+    if (!/^(319|320|321|32N|32A|32B|32S|32Q)$/.test(String(code || '').toUpperCase())) return '';
+    var list = [];
+    for (var k = 0; k < (rows || []).length; k++) { if (rows[k] && rows[k].flight) list.push(rows[k]); }
+    if (!list.length) return '';
+    for (var i = 0; i < list.length; i++) {
+      var r = list[i];
+      if (String(r.airline || '').trim().toUpperCase() !== 'TS') return '';
+      if (!/^TS\d{1,4}[A-Z]?$/.test(String(r.flight).replace(/\s+/g, '').toUpperCase())) return '';
+      var op = Object.prototype.hasOwnProperty.call(r, '_opCode') ? r._opCode
+             : ((typeof _gateOpOf === 'function') ? _gateOpOf(r) : '');
+      op = String(op || '').trim().toUpperCase();
+      if (op && op !== 'TS') return '';
+      var res = null;
+      try { res = (typeof _acResolvedGet === 'function') ? _acResolvedGet(r) : null; } catch (eR) { res = null; }
+      var seen = (res && res.seen) || {};
+      var cso = [r._feedCs, r._callSign, seen.cs];
+      for (var q = 0; q < cso.length; q++) {
+        var p = (String(cso[q] || '').replace(/\s+/g, '').toUpperCase().match(/^([A-Z]{3})\d/) || [])[1] || '';
+        if (p && p !== 'TSC') return '';
+      }
+      if (typeof AIRCRAFT_LIVERY_BY_REG !== 'undefined' && typeof _aircraftRegKey === 'function') {
+        var regs = [r._reg, res && res.reg, seen.reg];
+        for (var g = 0; g < regs.length; g++) {
+          var rk = _aircraftRegKey(regs[g]);
+          if (rk && Object.prototype.hasOwnProperty.call(AIRCRAFT_LIVERY_BY_REG, rk)) return '';
+        }
+      }
+    }
+    return _MAP_PLANE_ART.ts321 ? 'ts321' : '';
+  } catch (e) { return ''; }
+}
 // Everything the map needs to know about one type string: its code, whether
 // it is a turboprop, its size in metres and the picture that draws it. The
 // Dash 8s (DH1-DH4) are the supplied Dash 8-400 drawing, scaled to their own
@@ -56129,6 +56178,9 @@ function _mapPlaneSpecFor(raw, rows) {
   try { acArt = (rows && dimCode && typeof _mapPlaneAcArt === 'function') ? _mapPlaneAcArt(dimCode, rows) : ''; } catch (eA) { acArt = ''; }
   // v24185 — then WestJet, in its own colours (_mapPlaneWsArt)
   if (!acArt) { try { acArt = (rows && dimCode && typeof _mapPlaneWsArt === 'function') ? _mapPlaneWsArt(dimCode, rows) : ''; } catch (eW) { acArt = ''; } }
+  // v24313 - then Air Transat, whose one narrowbody is the A321neo whatever the feed calls it
+  if (!acArt) { try { acArt = (rows && dimCode && typeof _mapPlaneTsArt === 'function') ? _mapPlaneTsArt(dimCode, rows) : ''; } catch (eT) { acArt = ''; } }
+  if (acArt === 'ts321') { dimCode = '32Q'; use = _MAP_PLANE_DIMS['32Q']; }
   if (acArt) art = acArt;
   return { code: dimCode, prop: prop, known: !!dimCode, len: use[0], span: (art === 'ac320' || art === 'rv320' || art === 'rv319') ? 34.1 : (art === 'ws736') ? 35.8 : use[1], ng: use[2],
            art: _MAP_PLANE_ART[art], key: dimCode || (prop ? 'prop' : 'jet') };

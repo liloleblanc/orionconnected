@@ -68,8 +68,9 @@ const LADDER = { AC8612: 'QK', AC8611: 'QK', AC7754: 'ACEX', AC7753: 'ACEX', AC7
 const opOf = (r) => LADDER[r.flight] || '';
 const acArt = lift('_mapPlaneAcArt', ['_MAP_PLANE_ART', '_acResolvedGet', 'AIRCRAFT_LIVERY_BY_REG', '_aircraftRegKey', '_gateOpOf'], [ART, resolved, LIVERY, regKey, opOf]);
 const wsArt = lift('_mapPlaneWsArt', ['_MAP_PLANE_ART', '_acResolvedGet', 'AIRCRAFT_LIVERY_BY_REG', '_aircraftRegKey', '_gateOpOf'], [ART, resolved, LIVERY, regKey, opOf]);
-const specFor = lift('_mapPlaneSpecFor', ['aircraftCodeToIata', '_MAP_PLANE_DIMS', '_MAP_PLANE_ART', '_MAP_PLANE_UNKNOWN', '_mapPlaneAcArt', '_mapPlaneWsArt'],
-  [toIata, DIMS, ART, UNKNOWN, acArt, wsArt]);
+const tsArt = lift('_mapPlaneTsArt', ['_MAP_PLANE_ART', '_acResolvedGet', 'AIRCRAFT_LIVERY_BY_REG', '_aircraftRegKey', '_gateOpOf'], [ART, resolved, LIVERY, regKey, opOf]);
+const specFor = lift('_mapPlaneSpecFor', ['aircraftCodeToIata', '_MAP_PLANE_DIMS', '_MAP_PLANE_ART', '_MAP_PLANE_UNKNOWN', '_mapPlaneAcArt', '_mapPlaneWsArt', '_mapPlaneTsArt'],
+  [toIata, DIMS, ART, UNKNOWN, acArt, wsArt, tsArt]);
 const scale = lift('_mapPlaneScale', [], []);
 
 const row = (flight, extra) => Object.assign({ airline: flight.replace(/\s+/g, '').slice(0, 2), flight }, extra || {});
@@ -77,6 +78,7 @@ const src = (type, rows) => specFor(type, rows).art.src;
 const AC = (c) => '/logos/map-plane-ac-' + c + '.png';
 const RV = (c) => '/logos/map-plane-rv-' + c + '.png';
 const WS = (c) => '/logos/map-plane-ws-' + c + '.png';
+const TS = '/logos/map-plane-ts-321.png';
 const JET = '/logos/map-plane-jet.png', DH4 = '/logos/map-plane-dh4.svg', CRJ = '/logos/map-plane-crj.svg';
 
 test('mainline Air Canada types wear the colours on mainline numbers only', () => {
@@ -272,6 +274,32 @@ test('WestJet: the 737 MAX 8, 737-800, 737-700 and 737-600 in its own colours, m
   assert.equal(src('B738', [row('AC1096')]), AC('7m8'));
 });
 
+test('Air Transat: its A321neo on every narrowbody code, its own flights only (v24313)', () => {
+  // the feeds name the one narrowbody it flies as they like; the gate panel pins them all to the A321neo
+  for (const type of ['A21N', 'A321', 'Airbus A321neo', 'A320', 'A319', '32Q', '321'])
+    assert.equal(src(type, [row('TS626')]), TS, type);
+  assert.equal(src('A21N', [row('TS 626', { _feedCs: 'TSC626' }), row('TS627')]), TS, 'both rows Air Transat');
+  // drawn at the size of the A321 whatever the code says
+  const s = specFor('A320', [row('TS626')]);
+  assert.deepEqual([s.len, s.span, s.code], [44.5, 35.8, '32Q']);
+  assert.deepEqual([specFor('A320', [row('AC306')]).len, specFor('A320').len], [37.6, 37.6], 'nobody else grows');
+  // its wide-bodies, another operator, another callsign, special colours, another airline: the plain jet
+  const plain = (type) => specFor(type).art.src;
+  assert.equal(src('A332', [row('TS110')]), plain('A332'));
+  assert.equal(src('A333', [row('TS110')]), plain('A333'));
+  assert.equal(src('B738', [row('TS626')]), JET, 'a 737 flown for it is not its A321');
+  assert.equal(src('A21N', [row('TS626', { _opCode: 'PD' })]), JET);
+  assert.equal(src('A21N', [row('TS626', { _opCode: 'TS' })]), TS);
+  assert.equal(src('A21N', [row('TS626', { _feedCs: 'POE626' })]), JET);
+  SEEN.TS628 = { cs: 'WJA628' };
+  assert.equal(src('A21N', [row('TS628')]), JET, 'the callsign FR24 saw');
+  delete SEEN.TS628;
+  assert.equal(src('A21N', [row('TS626', { _reg: 'C-GNBN' })]), JET, 'a registration in special colours');
+  assert.equal(src('A21N', [row('TS626'), row('AC850')]), JET, 'rows of two airlines');
+  assert.equal(src('A21N', [{ airline: 'TS', flight: 'PD2293' }]), JET, 'the number must be an Air Transat number');
+  assert.equal(src('A21N', [row('PD2293')]), JET);
+});
+
 test('other airlines and odd rows keep the plain pictures', () => {
   assert.equal(src('B38M', [row('F8501')]), JET);
   assert.equal(src('E75L', [row('UA5521')]), JET);
@@ -303,6 +331,7 @@ test('the same size in flight, the true size and shape close in', () => {
     ['B738', [row('WS101')], 'ws738', 39.5, 35.8],
     ['B737', [row('WS101')], 'ws73g', 33.6, 35.8],
     ['B736', [row('WS101')], 'ws736', 31.2, 35.8],
+    ['A21N', [row('TS626')], 'ts321', 44.5, 35.8],
     ['BCS3', [row('AC345')], 'ac223', 38.7, 35.1],
     ['E75L', [row('AC8902', { _opCode: 'QK' })], 'ace75', 31.7, 26.0],
     ['CRJ9', [row('AC8803', { _opCode: 'QK' })], 'accr9', 36.2, 24.9],
@@ -362,12 +391,14 @@ function hue(r, g, b) {
 // the red of each livery (maple leaves, exit outlines) as the grey pass leaves it, less a tenth
 const RED_MIN = { ac320: 585, ac321: 142, ac7m8: 183, ac223: 225, ace75: 27, accr9: 63, acdh4: 13, rv320: 5023, rv321: 3015, rv319: 4149 };
 // v24185: WestJet paints in teal, blue and navy (and the red of its small flags); its paint is counted
-const BLUE_MIN = { ws7m8: 2321, ws738: 2638, ws73g: 3617, ws736: 3874 };
+const BLUE_MIN = { ws7m8: 2321, ws738: 2638, ws73g: 3617, ws736: 3874,
+  // v24313: Air Transat, blue and navy
+  ts321: 2398 };
 
-test('the fourteen pictures: light 512 px RGBA squares, framed, upright, neutral, the livery colours kept', () => {
-  for (const key of ['ac320', 'ac321', 'ac7m8', 'ac223', 'ace75', 'accr9', 'acdh4', 'rv320', 'rv321', 'rv319', 'ws7m8', 'ws738', 'ws73g', 'ws736']) {
-    const a = ART[key], ws = key.startsWith('ws');
-    assert.ok(a && /^\/logos\/map-plane-(ac|rv|ws)-[0-9a-z]+\.png$/.test(a.src), key);
+test('the fifteen pictures: light 512 px RGBA squares, framed, upright, neutral, the livery colours kept', () => {
+  for (const key of ['ac320', 'ac321', 'ac7m8', 'ac223', 'ace75', 'accr9', 'acdh4', 'rv320', 'rv321', 'rv319', 'ws7m8', 'ws738', 'ws73g', 'ws736', 'ts321']) {
+    const a = ART[key], ws = key.startsWith('ws') || key.startsWith('ts');
+    assert.ok(a && /^\/logos\/map-plane-(ac|rv|ws|ts)-[0-9a-z]+\.png$/.test(a.src), key);
     const file = path.join(root, 'fids-current', a.src);
     assert.ok(fs.statSync(file).size < 160000, key + ' stays light for the boards');
     const { w, h, rows } = readPng(file);
@@ -443,6 +474,32 @@ test('the Rouge A320 side view is solid, with no halo left by its cut-out (v2418
   // the side views carry one cache tag: it moved on, so every screen fetches the clean file
   const tag = fnSource('aircraftImgTag').match(/var _imgCacheBuster = '\?v=(\d+)';/);
   assert.ok(tag && Number(tag[1]) >= 209, 'side-view cache tag ' + (tag && tag[1]));
+});
+
+test('the Air Transat A321neo side view: nose left, solid, and the two overwing exits of each side (v24313)', () => {
+  const { w, h, rows } = readPng(path.join(root, 'fids-current', 'aircraft', 'TS', '32Q.png'));
+  assert.deepEqual([w, h], [2048, 556], 'the 2048 recipe, the proportions of the old drawing');
+  const al = (x, y) => rows[y][x * 4 + 3];
+  let body = 0, solid = 0, x0 = w, x1 = -1, y0 = h, y1 = -1;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    if (al(x, y) < 64) continue;
+    body++; if (al(x, y) === 255) solid++;
+    if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+  }
+  assert.ok(solid / body > 0.98, 'the body is solid: ' + solid + ' of ' + body);
+  assert.ok(x1 - x0 > 2000 && x0 >= 0 && y0 > 0 && y1 < h - 1, 'as large as the drawing it replaces, not clipped');
+  // the fin is the only thing in the top rows: it stands over the right end, so the nose is at the left
+  const fin = []; for (let x = 0; x < w; x++) if (al(x, y0 + 12) >= 128) fin.push(x);
+  assert.ok(fin.length && fin[0] > w * 0.85, 'the fin is at the right');
+  assert.equal(varTable('PLANE_FACING')['TS/32Q.png'], 'L', 'and the table of facings says so');
+  // the exits (photographs of C-GOJQ, both sides; the seat plan of the airline): the front one is in use, the one
+  // right behind it is closed off and shows only as a faint outline. A row across both, under the windows and the
+  // red lettering, crosses four upright lines, darker than the paint beside them
+  const grey = (x, y) => (rows[y][x * 4] + rows[y][x * 4 + 1] + rows[y][x * 4 + 2]) / 3;
+  const y = 16 + Math.round((2120 - 86) * 523 / 2971), lines = [];
+  for (let x = 840; x < 960; x++) if (grey(x, y) < Math.max(grey(x - 4, y), grey(x + 4, y)) - 8 && grey(x, y) <= grey(x - 1, y) && grey(x, y) < grey(x + 1, y)) lines.push(x);
+  assert.equal(lines.length, 4, 'four upright lines, at ' + lines);
+  assert.ok(Math.abs((lines[1] - lines[0]) - (lines[3] - lines[2])) <= 3, 'two openings of one size');
 });
 
 test('the WestJet 737-700 side view: the new drawing, solid, no haze, one file for 73G and 73W (v24185)', () => {
