@@ -12,14 +12,14 @@
    v24298 - Orion Nord Text, the board face, is under the SIL Open Font License
    (a modified Inter with the upright g of Work Sans: OrionNord-OFL.txt and
    WorkSans-OFL.txt are beside the files). v24300 - the files are Orion Nord
-   Horizon 1.8, the version in their names, as on the boards; the sample asks
+   Horizon 1.9.1, the version in their names, as on the boards; the sample asks
    for no equal-width numbers, so they are drawn as the boards draw them.
    AC Heritage 1965 is not here: it is served from private storage on the
    boards' own site only. */
-@font-face { font-family: 'Orion Nord Text'; font-weight: 1 449; font-display: swap; src: url('fonts/OrionNordHorizon18Text-Regular.woff2') format('woff2'); }
-@font-face { font-family: 'Orion Nord Text'; font-weight: 450 599; font-display: swap; src: url('fonts/OrionNordHorizon18Text-Medium.woff2') format('woff2'); }
-@font-face { font-family: 'Orion Nord Text'; font-weight: 600 749; font-display: swap; src: url('fonts/OrionNordHorizon18Text-Bold.woff2') format('woff2'); }
-@font-face { font-family: 'Orion Nord Text'; font-weight: 750 1000; font-display: swap; src: url('fonts/OrionNordHorizon18Text-Heavy.woff2') format('woff2'); }
+@font-face { font-family: 'Orion Nord Text'; font-weight: 1 449; font-display: swap; src: url('fonts/OrionNordHorizon191Text-Regular.woff2') format('woff2'); }
+@font-face { font-family: 'Orion Nord Text'; font-weight: 450 599; font-display: swap; src: url('fonts/OrionNordHorizon191Text-Medium.woff2') format('woff2'); }
+@font-face { font-family: 'Orion Nord Text'; font-weight: 600 749; font-display: swap; src: url('fonts/OrionNordHorizon191Text-Bold.woff2') format('woff2'); }
+@font-face { font-family: 'Orion Nord Text'; font-weight: 750 1000; font-display: swap; src: url('fonts/OrionNordHorizon191Text-Heavy.woff2') format('woff2'); }
 @font-face { font-family: 'Bricolage Grotesque'; font-weight: 200 800; font-stretch: 75% 100%; font-display: swap; src: url('fonts/BricolageGrotesque-latin.woff2') format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
 @font-face { font-family: 'Bricolage Grotesque'; font-weight: 200 800; font-stretch: 75% 100%; font-display: swap; src: url('fonts/BricolageGrotesque-latin-ext.woff2') format('woff2'); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
 @font-face { font-family: 'Bricolage Grotesque SemiCond'; font-weight: 200 800; font-stretch: 87.5%; font-display: swap; src: url('fonts/BricolageGrotesque-latin.woff2') format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }

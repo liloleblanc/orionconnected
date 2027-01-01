@@ -9,7 +9,7 @@
    (ITF Free Font License), Possibility (bought: Commercial Use and Webfont)
    and AC Nord. v24298 - Orion Nord (SIL OFL 1.1, a modified Inter with the
    upright g of Work Sans; OFL.txt and Work-Sans-OFL.txt beside it; the cut
-   is Orion Nord Horizon 1.8 since v24300) and AC
+   is Orion Nord Horizon 1.9.1 since v24316) and AC
    Heritage 1965 Mixed (a face drawn for this project, served from private
    storage like Possibility). The Google Fonts families that used to be imported here
    (Geist, Inter, Manrope, Space Grotesk, DM Sans, JetBrains Mono) are gone;
@@ -39,17 +39,22 @@
    changes; the FILE names carry the version, so a screen holds either the
    whole of 1.5 or the whole of 1.8, never a kept file of one beside the
    other. What the boards ask of the font is below the faces
-   (@layer orion-nord). */
-@font-face { font-family:'Orion Nord Text'; font-weight:1 349;    font-style:normal; font-display:swap; src:url('../fonts/orion-nord/OrionNordHorizon18Text-Light.woff2') format('woff2'); }
-@font-face { font-family:'Orion Nord Text'; font-weight:350 449;  font-style:normal; font-display:swap; src:url('../fonts/orion-nord/OrionNordHorizon18Text-Regular.woff2') format('woff2'); }
-@font-face { font-family:'Orion Nord Text'; font-weight:450 599;  font-style:normal; font-display:swap; src:url('../fonts/orion-nord/OrionNordHorizon18Text-Medium.woff2') format('woff2'); }
-@font-face { font-family:'Orion Nord Text'; font-weight:600 749;  font-style:normal; font-display:swap; src:url('../fonts/orion-nord/OrionNordHorizon18Text-Bold.woff2') format('woff2'); }
-@font-face { font-family:'Orion Nord Text'; font-weight:750 1000; font-style:normal; font-display:swap; src:url('../fonts/orion-nord/OrionNordHorizon18Text-Heavy.woff2') format('woff2'); }
-@font-face { font-family:'Orion Nord Text'; font-weight:1 1000;   font-style:italic; font-display:swap; src:url('../fonts/orion-nord/OrionNordHorizon18Text-Italic.woff2') format('woff2'); }
-@font-face { font-family:'Orion Nord Display'; font-weight:1 449;    font-style:normal; font-display:swap; src:url('../fonts/orion-nord/OrionNordHorizon18Display-Regular.woff2') format('woff2'); }
-@font-face { font-family:'Orion Nord Display'; font-weight:450 599;  font-style:normal; font-display:swap; src:url('../fonts/orion-nord/OrionNordHorizon18Display-Medium.woff2') format('woff2'); }
-@font-face { font-family:'Orion Nord Display'; font-weight:600 749;  font-style:normal; font-display:swap; src:url('../fonts/orion-nord/OrionNordHorizon18Display-Bold.woff2') format('woff2'); }
-@font-face { font-family:'Orion Nord Display'; font-weight:750 1000; font-style:normal; font-display:swap; src:url('../fonts/orion-nord/OrionNordHorizon18Display-Heavy.woff2') format('woff2'); }
+   (@layer orion-nord).
+
+   v24316 - ORION NORD HORIZON 1.9.1: the numbers only, every letter as in
+   1.8. Its 2, 5, 6 and 9 are round again (1.7 had cut their ends straight),
+   in the weight of the numbers beside them, and there is more air between
+   numbers: some 4 percent more width in a time or a flight number. */
+@font-face { font-family:'Orion Nord Text'; font-weight:1 349;    font-style:normal; font-display:swap; src:url('../fonts/orion-nord/OrionNordHorizon191Text-Light.woff2') format('woff2'); }
+@font-face { font-family:'Orion Nord Text'; font-weight:350 449;  font-style:normal; font-display:swap; src:url('../fonts/orion-nord/OrionNordHorizon191Text-Regular.woff2') format('woff2'); }
+@font-face { font-family:'Orion Nord Text'; font-weight:450 599;  font-style:normal; font-display:swap; src:url('../fonts/orion-nord/OrionNordHorizon191Text-Medium.woff2') format('woff2'); }
+@font-face { font-family:'Orion Nord Text'; font-weight:600 749;  font-style:normal; font-display:swap; src:url('../fonts/orion-nord/OrionNordHorizon191Text-Bold.woff2') format('woff2'); }
+@font-face { font-family:'Orion Nord Text'; font-weight:750 1000; font-style:normal; font-display:swap; src:url('../fonts/orion-nord/OrionNordHorizon191Text-Heavy.woff2') format('woff2'); }
+@font-face { font-family:'Orion Nord Text'; font-weight:1 1000;   font-style:italic; font-display:swap; src:url('../fonts/orion-nord/OrionNordHorizon191Text-Italic.woff2') format('woff2'); }
+@font-face { font-family:'Orion Nord Display'; font-weight:1 449;    font-style:normal; font-display:swap; src:url('../fonts/orion-nord/OrionNordHorizon191Display-Regular.woff2') format('woff2'); }
+@font-face { font-family:'Orion Nord Display'; font-weight:450 599;  font-style:normal; font-display:swap; src:url('../fonts/orion-nord/OrionNordHorizon191Display-Medium.woff2') format('woff2'); }
+@font-face { font-family:'Orion Nord Display'; font-weight:600 749;  font-style:normal; font-display:swap; src:url('../fonts/orion-nord/OrionNordHorizon191Display-Bold.woff2') format('woff2'); }
+@font-face { font-family:'Orion Nord Display'; font-weight:750 1000; font-style:normal; font-display:swap; src:url('../fonts/orion-nord/OrionNordHorizon191Display-Heavy.woff2') format('woff2'); }
 
 /* ── WHAT THE BOARDS ASK OF ORION NORD 1.8 ────────────────────────────────
    v24300. Only while the board face is Orion Nord (data-fids-face on html:
@@ -70,10 +75,10 @@
       The pieces listed are drawn in faces of their own and keep what they had.
    2. NUMBERS THAT CHANGE WHILE SOMEBODY WATCHES (speed, height, distance,
       the minutes left, a countdown, the loading figure) keep one width for
-      every digit, so nothing beside them moves, with the 0.0225em the font
-      asks for between them: its equal-width 0 is a hair wider than its
-      cell. Arabic keeps the spacing that joins its letters. .num-live is
-      the class for a number of this kind with no name of its own.
+      every digit, so nothing beside them moves. The cells of 1.9.1 have
+      their air inside (in 1.8 the equal-width 0 was a hair wider than its
+      cell, and the boards added 0.0225em). .num-live is the class for a
+      number of this kind with no name of its own.
       The clock of the gate band (.v2-fi-clock-val) is one of them: it ends at
       the gate number, with the bar and the airport mark (or its code) before
       it, and with a width for each digit both stepped sideways at a new
@@ -158,7 +163,7 @@
   }
   html[data-fids-face="orion-nord"] body :is(
     [data-gtelem], .trf-alt, .ocb-pct span, #gateArrEta, .v2-inbound-time, .v2-fi-clock-val, .num-live):not(:lang(ar)) {
-    letter-spacing: 0.0225em !important;
+    letter-spacing: 0 !important;
   }
 
   html[data-fids-face="orion-nord"] body .v2-rc-acb-cap.acb-narrow :is(div, span, b):not(:lang(ja)):not(:lang(zh)):not(:lang(ar)) {
