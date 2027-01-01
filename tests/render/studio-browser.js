@@ -84,10 +84,19 @@ const pageText = (v) => "new TextDecoder().decode(Uint8Array.from(atob('" + Buff
 const pageNumber = (n) => { if (typeof n !== 'number' || !Number.isFinite(n)) throw new Error('not a number for page code: ' + n); return String(n); };
 const FLIGHTS = [['AC 7995', 'Montréal', 'YUL', '4', 40], ['PD 2294', 'Toronto', 'YTZ', '3', 55], ['WS 813', 'Calgary', 'YYC', '1', 80]];
 const FLIGHTS_JS = '[' + FLIGHTS.map((row) => '[' + row.map((x) => typeof x === 'number' ? pageNumber(x) : pageText(x)).join(',') + ']').join(',') + ']';
+// (ahead, in the store of the page: its flights leave so many minutes later;
+// nofeed: none can be read. feed-router.js puts its own reader in the place of
+// this one as it loads: this one goes back before the next script runs;
+// flights, or flights:GATE44 for one TV: others than those three, { dep, arr } of [number, city, code, gate,
+// minutes from now, status, minutes of its new time, belt or terminal])
 const onTheWall = (start) => `(function(){var Real=Date;window.__start=${start};window.__real=Real.now();
 window.Date=class extends Real{constructor(){if(arguments.length)super(...arguments);else super(Date.now());}static now(){return window.__start+(Real.now()-window.__real);}};
-window.adbFetch=async function(){var near=function(min){return new Date(Date.now()+min*60000-4*3600000).toISOString().slice(0,16).replace('T',' ')+'-04:00';};
-return {departures:${FLIGHTS_JS}.map(function(x){var air={iata:x[0].slice(0,2)};return {number:x[0],status:window.__status||'OnTime',airline:air,departure:{airport:{iata:'YQM'},scheduledTime:{local:near(x[4])},gate:x[3],airline:air},arrival:{airport:{iata:x[2],name:x[1]}}};}),arrivals:[]};};})();`;
+// (the clock of the server is that of the wall too, not the one of this computer)
+var brain;Object.defineProperty(window,'ocBrain',{configurable:true,get:function(){return brain;},set:function(v){if(v)v.serverNow=function(){return Date.now();};brain=v;}});
+var mine=async function(iata,way){var own=localStorage.getItem('flights:'+new URLSearchParams(location.search).get('screen'))||localStorage.getItem('flights');if(own){var at=function(min){return new Date(Date.now()+min*60000-4*3600000).toISOString().slice(0,16).replace('T',' ')+'-04:00';},out={departures:[],arrivals:[]};own=JSON.parse(own);['dep','arr'].forEach(function(side){var dep=side==='dep';if(dep!==(way==='Departure'))return;(own[side]||[]).forEach(function(x){var air={iata:x[0].slice(0,2)},here={airport:{iata:'YQM'},scheduledTime:{local:at(x[4])},airline:air},there={airport:{iata:x[2],name:x[1]}};if(x[3])here.gate=x[3];if(x[6]!=null)here.revisedTime={local:at(x[6])};if(x[7])here[dep?'terminal':'baggageBelt']=x[7];out[dep?'departures':'arrivals'].push({number:x[0],status:x[5]||'OnTime',airline:air,departure:dep?here:there,arrival:dep?there:here});});});return out;}
+var ahead=Number(localStorage.getItem('ahead')||0),near=function(min){return new Date(Date.now()+(min+ahead)*60000-4*3600000).toISOString().slice(0,16).replace('T',' ')+'-04:00';};
+return {departures:${FLIGHTS_JS}.map(function(x){var air={iata:x[0].slice(0,2)};return {number:x[0],status:window.__status||'OnTime',airline:air,departure:{airport:{iata:'YQM'},scheduledTime:{local:near(x[4])},gate:x[3],airline:air},arrival:{airport:{iata:x[2],name:x[1]}}};}),arrivals:[]};};window.adbFetch=mine;
+new MutationObserver(function(){if(window.adbFetch!==mine&&/_feedDirOf/.test(String(window.adbFetch))&&!localStorage.getItem('nofeed'))window.adbFetch=mine;}).observe(document,{childList:true,subtree:true});})();`;
 // when it is so many hours and minutes in Moncton today
 function moncton(clock) {
   const now = new Date(), parts = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Moncton', hourCycle: 'h23', hour: '2-digit', minute: '2-digit', second: '2-digit' }).formatToParts(now).map((p) => [p.type, Number(p.value)]));
@@ -142,7 +151,7 @@ async function open(t, options) {
     }
     if (u.origin === API) {
       if (request.method === 'OPTIONS') return json(200, {});
-      if (/^\/(api\/(studio|screens|emergency|media-library|me)|auth)\b/.test(p) || given.brain && p.startsWith('/brain/')) { const a = await w.call(request.method, p + u.search, request.postData, request.headers.Authorization || request.headers.authorization); return json(a.status, a.json); }
+      if (/^\/(api\/(studio|screens|screen-hours|emergency|media-library|me)|auth)\b/.test(p) || given.brain && p.startsWith('/brain/')) { const a = await w.call(request.method, p + u.search, request.postData, request.headers.Authorization || request.headers.authorization); return json(a.status, a.json); }
       if (p === '/api/airport-config/YQM') return json(200, RECORD);
       if (p.startsWith('/api/dry-dock')) return json(200, { v: 1, docked: [] });
       if (p === '/api/media-assignments') return json(200, { airlines: {}, updatedAt: 1 });
@@ -229,6 +238,12 @@ return top&&(n===top||n.contains(top)||(top.closest('label')&&top.closest('label
     await s.wall.before((clock ? onTheWall(moncton(clock)) : onTheWall('Date.now()')) + `try{localStorage.setItem('oc_screen_id','${code}');}catch(e){}`);
     await s.wall.goto('/screen.html');
     return s.wall;
+  };
+  // another TV beside it, that opens its pages itself
+  s.beside = async (clock) => {
+    const one = await tab((await send('Target.createTarget', { url: 'about:blank' })).targetId, 1920, 1080);
+    await one.before(onTheWall(moncton(clock)));
+    return one;
   };
   return s;
 }

@@ -1063,6 +1063,7 @@ var FIDS_SCREEN_CHOICE_STARTS = 3;
 var FIDS_SCREEN_CHOICE_WINDOW_MS = 600000;
 
 function _fidsScreenChoicesTake(doc) {
+  try { if (window.OrionScreenHours) window.OrionScreenHours.take(doc); } catch (eH) {}   // v24319 - its hours
   try {
     var C = window.fidsScreenChoices;
     if (!C || !doc || !doc.claimed || !C.id()) return false;
@@ -1094,6 +1095,45 @@ function _fidsScreenChoicesKeep(doc) {
     return C.keep((doc.choices && typeof doc.choices === 'object') ? doc.choices : {});
   } catch (e) { return false; }
 }
+
+// v24319 - THE HOURS OF THIS TV (js/screen-hours.js): what the board knows of
+// its flights, for a TV that is black outside its hours and never while it has
+// a flight to show (due, in that file, says which ones are). A gate has the
+// rows of its own gate, a belt those of its belt; a row that has none yet may
+// be for this one. null: nobody knows, as no list was
+// read yet or the feed is down (an empty list then says nothing, as in
+// noteList, studio-player.js).
+var _fidsListReadAt = 0;
+function _fidsHoursFlights() {
+  if (/\/traffic(\.html)?$/.test(window.location.pathname)) return [];
+  if (!_fidsListReadAt) return null;
+  var q = new URLSearchParams(window.location.search), ap = _fidsSelfAirport(), out = [];
+  var gate = /\/gids(\.html)?$/.test(window.location.pathname) ? String(q.get('gate') || '') : '';
+  var bags = /\/bids(\.html)?$/.test(window.location.pathname), belt = bags ? String(q.get('belt') || '').toUpperCase() : '';
+  if (_fidsFeedStatusFor(ap, 'arr').state !== 'live' || (!bags && _fidsFeedStatusFor(ap, 'dep').state !== 'live')) return null;
+  var end = function (b) { return String(b).toUpperCase().split('-').pop().replace(/^0+(?=.)/, ''); };
+  var none = window.OrionScreenHours.noPlace;
+  var add = function (rows) {
+    (rows || []).forEach(function (f) {
+      if (gate && !none(f.gate) && !_gateSameDoor(f.gate, gate, ap)) return;
+      if (belt && !none(f._belt) && end(f._belt) !== end(belt)) return;
+      var landed = typeof f._actualArrTime === 'number' && f._actualArrTime > 0 ? f._actualArrTime : 0;
+      out.push({ at: landed || f._revTs || f._sortTs || 0, sched: f._sortTs || 0, revised: !!(landed || f._revTs), status: f.status, held: f._stExplicit === true });
+    });
+  };
+  if (!bags) add(gate ? _gateFeedRows('dep') : data.dep);
+  add(gate ? _gateFeedRows('arr') : data.arr);
+  return out;
+}
+try {
+  if (typeof window !== 'undefined' && window.OrionScreenHours && _fidsScreenId()) {
+    window.OrionScreenHours.start({
+      zone: function () { return _fidsOpsAirportTz(); },
+      flights: _fidsHoursFlights,
+      turned: function () { var q = new URLSearchParams(window.location.search); return q.get('rot') || (window.fidsScreenChoices ? window.fidsScreenChoices.turned() : ''); }
+    });
+  }
+} catch (eHs) {}
 
 // Once as the board starts too: the choices kept here may be older than the
 // list (a TV that was off when they were changed), and the 30-second check
@@ -43495,7 +43535,7 @@ try { if (typeof window !== 'undefined') { window._gateLbl = _gateLbl; window._G
 
 // On-screen BUILD TAG (bottom-left, faint) — ends the 'which build am I
 // looking at' guessing during preview reviews. Bump with the cache token.
-var FIDS_BUILD_TAG = 'v24318';
+var FIDS_BUILD_TAG = 'v24319';
 // v23333 — THE SECOND STREAM MOVES TO THE AIRPORT TOUR. The stream box loads
 // rotate.html?ap=MIA&stream=2 once and keeps that page for weeks; only the
 // boards inside it reload on a build-tag change (this line). Miami has had
@@ -52029,6 +52069,7 @@ async function fetchLive() {
     // on a cold one.
     if (depRaw) data.dep = _fidsCollapseRevisions(mapADB(depRaw, 'dep'), _revTz);
     if (arrRaw) data.arr = _fidsCollapseRevisions(mapADB(arrRaw, 'arr'), _revTz);
+    _fidsListReadAt = Date.now();                            // v24319 (_fidsHoursFlights)
     // v24042 — and then Moncton's belts, which depend on the other arrivals
     // (belt 2 normally, belt 1 when two flights' bags would share it), once
     // the list holds one row per flight, over the listed and the remembered

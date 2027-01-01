@@ -71,6 +71,8 @@ const PASSENGER_SCRIPTS = [
   // v24290 - the ask of a screen to the brain of its airport: versions and
   // timers, no words
   'fids-current/js/brain-ask.js',
+  // v24319 - the hours of a TV: a black picture with the time, no words
+  'fids-current/js/screen-hours.js',
   // v24291 - the status rules of the boards, shared by every screen: codes
   // and times, no words (the screens say each code in their languages)
   'fids-current/js/flight-status.js',

@@ -10,6 +10,7 @@
   const Airports = window.OrionStudioAirports;
   const StudioData = window.OrionStudioData;
   const Render = window.OrionStudioRender;
+  const Hours = window.OrionScreenHours;
   const Templates = window.OrionStudioTemplates;
   if (!Schema || !Boards || !Airports || !StudioData || !Render || !Templates) throw new Error('Airport Display Studio dependencies did not load.');
   // v24042 — the Studio's canvas is a preview, an example of a screen: its
@@ -2539,7 +2540,7 @@
   function tvLine(code, raw) {
     const part = function (line) { return { board: String(line.board || ''), gate: String(line.gate || ''), belt: String(line.belt || ''), choices: line.choices && typeof line.choices === 'object' && !Array.isArray(line.choices) ? line.choices : null }; };
     return Object.assign({ code: code, name: String(raw.name || code), airport: String(raw.airport || ''), design: String(raw.design || ''), designBase: String(raw.designBase || ''),
-      before: raw.before && BOARD_WORDS[raw.before.board] ? part(raw.before) : null }, part(raw));
+      before: raw.before && BOARD_WORDS[raw.before.board] ? part(raw.before) : null, hours: Hours.clean(raw.hours) }, part(raw));
   }
   // the TV without its design, as the server is asked for it: the board and
   // the gate it had before, else the ones it has. Its belt and its choices
@@ -3113,7 +3114,7 @@
   function renderStart() {
     const iata = airportContext.iata;
     $('#easyLeave').href = backAddress(location.search, iata);
-    $('#easyLeave').textContent = new URLSearchParams(location.search).get('from') === 'settings' ? '← Back to the settings' : '← Back to the board';
+    $('#easyLeave').innerHTML = '← Back<span class="easy-long"> to the ' + (new URLSearchParams(location.search).get('from') === 'settings' ? 'settings' : 'board') + '</span>';
     $('#easyWhere').textContent = 'Screens of ' + iata;
     renderAccount();
     $('#easyToday').textContent = 'Or change a board ' + iata + ' has now';
@@ -3252,19 +3253,23 @@
   function alarmDesigns() {
     return Object.keys(cloud.docs).map(function (id) { return cloud.docs[id]; }).filter(function (entry) { return entry.family === 'fids' && entry.published && !entry.base; });
   }
-  function openAlarm() {
+  // Whoever it is may change the TVs; else the window that says why not, and
+  // goes on (again) once they are signed in.
+  function mayOnTvs(title, lead, again) {
     if (Sign && Sign.token && !cloud.loaded) {
       // signed in, and the server has not said yet what whoever it is may do
-      easyWindow(ALARM_TITLE, '<p class="easy-line">One moment…</p>', [['Cancel', easyClose]]);
-      refreshCloud().then(function () { if ($('#easyDialog').open) openAlarm(); });
-      return;
+      easyWindow(title, '<p class="easy-line">One moment…</p>', [['Cancel', easyClose]]);
+      refreshCloud().then(function () { if ($('#easyDialog').open) again(); });
+      return false;
     }
-    if (!cloud.signedIn) { signInWindow(cloud.ended ? 'Your sign-in has ended' : 'Sign in first', 'Then the emergency screen can go on the TVs.', openAlarm); return; }
+    if (!cloud.signedIn) { signInWindow(cloud.ended ? 'Your sign-in has ended' : 'Sign in first', lead, again); return false; }
     // (the designs could not be read: the server says at the press who may)
-    if (!cloud.canChange && !cloud.failed) {
-      easyWindow('You cannot do this', '<p>Only an Admin or a Manager of ' + escapeHTML(airportContext.iata) + ' can.</p>', [['Close', easyClose, 'go']]);
-      return;
-    }
+    if (cloud.canChange || cloud.failed) return true;
+    easyWindow('You cannot do this', '<p>Only an Admin or a Manager of ' + escapeHTML(airportContext.iata) + ' can.</p>', [['Close', easyClose, 'go']]);
+    return false;
+  }
+  function openAlarm() {
+    if (!mayOnTvs(ALARM_TITLE, 'Then the emergency screen can go on the TVs.', openAlarm)) return;
     alarmPick.design = ''; alarmPick.skip = {};
     alarmWindow('');
     // the TVs as they are now, while the window is open
@@ -3338,6 +3343,119 @@
   }
   function alarmOffWindow(error) {
     easyWindow('Bring the TVs back?', '<p>The emergency screen goes off. Each TV goes back to what it showed.</p>' + errorLine(error), [['Not yet', easyClose], ['Bring them back', function () { alarmSend(false); }, 'go']]);
+  }
+
+  /* The hours of the TVs (v24319) ------------------------------------------ */
+
+  // When the picture of a TV is on, at the time of the airport; black outside
+  // it, never while it has a flight to show (js/screen-hours.js). One window
+  // for all the TVs: which ones, and their hours, sent in one piece. What is in
+  // it stays as it was typed (touched); before that it has the hours of the TV
+  // picked, whole, also where a TV has more of them than the window can show.
+  const HOURS_TITLE = 'When are the TVs on?';
+  let hoursPick = null;
+  function hoursSay(hours) {
+    return hours.length ? 'On ' + hours.map(function (one) { return lookHours({ from: one.start, to: one.end }) + (one.days ? ', ' + adDays(one.days) : ''); }).join('; ') : 'Always on';
+  }
+  function openHours() {
+    if (!mayOnTvs(HOURS_TITLE, 'Then you can set the hours of the TVs.', openHours)) return;
+    easyWindow(HOURS_TITLE, '<p class="easy-line">One moment…</p>', [['Cancel', easyClose]]);
+    loadScreensList().then(function () {
+      if (!$('#easyDialog').open || $('#easyDialog').dataset.title !== HOURS_TITLE) return;
+      const all = screensHere();
+      if (!all) { hoursNoAnswer(openHours); return; }
+      if (!all.length) { easyWindow(HOURS_TITLE, '<p>' + escapeHTML(airportContext.iata) + ' has no TV on its list yet.</p>', [['Close', easyClose, 'go']]); return; }
+      // all of them where they have the same hours; else whoever looks picks
+      const same = all.every(function (tv) { return JSON.stringify(tv.hours) === JSON.stringify(all[0].hours); });
+      hoursPick = Object.assign({ tvs: same ? all.map(function (tv) { return tv.code; }) : [] }, hoursOf(same ? all[0].hours : []));
+      hoursWindow('');
+    });
+  }
+  // no list: the sign-in of yesterday, or the server is not there
+  function hoursNoAnswer(again) {
+    refreshCloud().then(function () {
+      if (!cloud.signedIn) signInWindow('Your sign-in has ended', 'Sign in again to go on.', again);
+      else easyWindow('The server did not answer', '<p>Check the internet, then try again.</p>', [['Close', easyClose], ['Try again', again, 'go']]);
+    });
+  }
+  // the window again with what was typed in it, over the list as it is now: a
+  // TV that left the list is not picked any more
+  function hoursAgain(error) {
+    if (!cloud.canChange && !cloud.failed) { openHours(); return; }
+    loadScreensList().then(function () {
+      const all = screensHere();
+      if (!all) { hoursNoAnswer(function () { hoursAgain(error); }); return; }
+      hoursPick.tvs = hoursPick.tvs.filter(function (code) { return all.some(function (tv) { return tv.code === code; }); });
+      hoursWindow(error);
+    });
+  }
+  // the hours of a TV as the window has them
+  function hoursOf(hours) {
+    const one = hours[0];
+    return { whole: hours, touched: false, some: !!one, start: one ? one.start : '05:00', end: one ? one.end : '01:00', days: one && one.days ? one.days.slice() : [1, 2, 3, 4, 5, 6, 7] };
+  }
+  function hoursWindow(error) {
+    const all = screensHere() || [], choice = function (value, name) { return '<button type="button" data-hours-some="' + value + '">' + name + '</button>'; };
+    const field = function (name, label) { return '<label class="easy-field"><span>' + label + '</span><input type="time" data-hours-time="' + name + '" value="' + hoursPick[name] + '"></label>'; };
+    hoursPick.seen = {};
+    all.forEach(function (tv) { hoursPick.seen[tv.code] = JSON.stringify(tv.hours); });
+    easyWindow(HOURS_TITLE, '<div class="easy-list easy-tvs" role="group" aria-label="TVs">' + all.map(function (tv) {
+      return '<button type="button" class="easy-choice" data-hours-tv="' + escapeHTML(tv.code) + '"><strong>' + escapeHTML(tv.name) + '</strong><small>' + escapeHTML(hoursSay(tv.hours)) + '</small></button>';
+    }).join('') + '</div><div class="easy-choices" role="group" aria-label="When">' + choice('', 'Always on') + choice('yes', 'Only some hours') + '</div>' +
+      '<div class="easy-hours" id="easyHoursSome"><div class="easy-two">' + field('start', 'On from') + field('end', 'Until') + '</div>' +
+      '<div class="easy-choices easy-days" role="group" aria-label="Days">' + AD_DAYS.map(function (name, index) { return '<button type="button" data-hours-day="' + (index + 1) + '">' + name + '</button>'; }).join('') + '</div>' +
+      '<p class="easy-line easy-under">Otherwise the picture is black, with a small clock. A TV stays on while it has a flight to show.</p></div>' +
+      '<p class="easy-line easy-under" id="easyHoursMore">They have more hours than this window shows. A change replaces them all.</p>' + errorLine(error),
+    [['Cancel', easyClose], ['Save', hoursSend, 'go']]);
+    const press = function (kind, act) { $$('#easyDialogBody [data-hours-' + kind + ']').forEach(function (button) { button.addEventListener('click', function () { act(button.getAttribute('data-hours-' + kind)); hoursShown(); }); }); };
+    const turn = function (list, value) { const at = list.indexOf(value); if (at === -1) list.push(value); else list.splice(at, 1); };
+    press('tv', function (code) {
+      turn(hoursPick.tvs, code);
+      // the one picked brings the hours it has, until somebody changes them here
+      if (hoursPick.touched || hoursPick.tvs.length !== 1) return;
+      Object.assign(hoursPick, hoursOf(all.find(function (tv) { return tv.code === hoursPick.tvs[0]; }).hours));
+      $$('#easyDialogBody [data-hours-time]').forEach(function (input) { input.value = hoursPick[input.dataset.hoursTime]; });
+    });
+    press('some', function (value) { hoursPick.touched = true; hoursPick.some = !!value; });
+    press('day', function (day) { hoursPick.touched = true; turn(hoursPick.days, Number(day)); });
+    $$('#easyDialogBody [data-hours-time]').forEach(function (input) { input.addEventListener('input', function () { hoursPick.touched = true; hoursPick[input.dataset.hoursTime] = input.value; hoursShown(); }); });
+    hoursShown();
+  }
+  // what is pressed, and what the green button says: nothing is drawn again
+  // under a hand that types a time
+  function hoursShown() {
+    const pick = hoursPick, pressed = function (kind, is) { $$('#easyDialogBody [data-hours-' + kind + ']').forEach(function (button) { button.setAttribute('aria-pressed', String(is(button.getAttribute('data-hours-' + kind)))); }); };
+    pressed('tv', function (code) { return pick.tvs.indexOf(code) !== -1; });
+    pressed('some', function (value) { return !!value === pick.some; });
+    pressed('day', function (day) { return pick.days.indexOf(Number(day)) !== -1; });
+    $('#easyHoursSome').hidden = !pick.some;
+    $('#easyHoursMore').hidden = pick.touched || pick.whole.length < 2;
+    const go = $('#easyDialogBody .easy-foot .easy-go');
+    go.textContent = pick.tvs.length ? 'Save for ' + tvCount(pick.tvs.length) : 'Pick a TV first';
+    go.disabled = !pick.tvs.length;
+  }
+  function hoursSend() {
+    const pick = hoursPick, days = pick.days.slice().sort(), one = Object.assign({ start: pick.start, end: pick.end }, days.length < 7 ? { days: days } : {});
+    const wrong = !pick.touched || !pick.some ? '' : !pick.start || !pick.end ? 'Type both times.' : pick.start === pick.end ? 'The two times are the same.' : !days.length ? 'Pick at least one day.' : '';
+    if (wrong) { hoursWindow(wrong); return; }
+    const hours = !pick.touched ? pick.whole : pick.some ? [one] : [], again = function () { hoursAgain(''); };
+    easyBusy('Saving…');
+    // (what somebody else saved while this window was open is not undone unseen)
+    loadScreensList().then(function () {
+      const all = screensHere();
+      if (!all) { hoursNoAnswer(again); return; }
+      const now = pick.tvs.map(function (code) { return all.find(function (tv) { return tv.code === code; }); });
+      if (now.indexOf(undefined) !== -1) { hoursAgain('A TV was taken off the list. Look again, then save.'); return; }
+      if (now.some(function (tv) { return JSON.stringify(tv.hours) !== pick.seen[tv.code]; })) { hoursWindow('Somebody else just changed these hours. Look again, then save.'); return; }
+      const screens = {};
+      pick.tvs.forEach(function (code) { screens[code] = hours.length ? hours : null; });
+      apiNow('PUT', '/api/screen-hours/' + encodeURIComponent(airportContext.iata), { screens: screens }).then(function (answer) {
+        if (answer.status === 401) { hoursNoAnswer(again); return; }
+        if (answer.status !== 200) { hoursAgain(plainRefusal(answer, 'The hours were not saved')); return; }
+        all.forEach(function (tv) { if (answer.data.hours[tv.code]) tv.hours = Hours.clean(answer.data.hours[tv.code]); });
+        easyWindow('Saved', '<p>' + (hours.length ? hoursSay(hours) + '. The TVs follow within a minute.' : tvCount(pick.tvs.length) + ' always on.') + '</p>', [['Close', easyClose, 'go']]);
+      });
+    });
   }
 
   // the design picked becomes the one that is open: the newest copy of it
@@ -6173,6 +6291,7 @@
     });
     $('#easyAccount').addEventListener('click', accountClick);
     $('#easyAlarm').addEventListener('click', openAlarm);
+    $('#easyHours').addEventListener('click', openHours);
     setInterval(function () { if (cloud.signedIn && !document.hidden) readAlarm(); }, ALARM_MS);
     $('#easyEmergency').addEventListener('click', function () { makeNew('emergency'); });
     $('#easyBlank').addEventListener('click', askPurpose);

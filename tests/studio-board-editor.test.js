@@ -1222,7 +1222,7 @@ return {scrolls:b.scrollHeight>b.clientHeight+40,count:all.length,under:all.filt
   // somebody says what it is. Files of the site itself are not listed, nor are
   // its tables of gates and taxiways (which city: that of the example flight).
   // (/api/emergency: whether the emergency screen is on the TVs, v24318)
-  const MAY_ASK = ['/api/airport-config/YQM', '/api/emergency/YQM', '/api/airline-override/YQM', '/api/me', '/api/studio/designs/YQM', '/api/studio/kit/YQM', '/api/studio/sections/YQM', '/api/studio/templates/YQM', '/api/screens', '/api/media-library', '/api/media-assignments', '/api/dry-dock'].map((p) => 'fids-proxy.n-leblanc1984.workers.dev' + p)
+  const MAY_ASK = ['/api/airport-config/YQM', '/api/emergency/YQM', '/api/screen-hours/YQM', '/api/airline-override/YQM', '/api/me', '/api/studio/designs/YQM', '/api/studio/kit/YQM', '/api/studio/sections/YQM', '/api/studio/templates/YQM', '/api/screens', '/api/media-library', '/api/media-assignments', '/api/dry-dock'].map((p) => 'fids-proxy.n-leblanc1984.workers.dev' + p)
     .concat(['fonts.googleapis.com/css2', 'fonts.gstatic.com', 'cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js', '/fids', '/gids', '/bids', '/studio/index.html', '/menu.html', '/assets/asset-manifest.json',
       // the weather of the example cities and the pictures of a city on the gate board
       '/wxcurrent', '/wxsun', '/wxdaily', 'api.openverse.org/v1/images/', 'images.unsplash.com']);

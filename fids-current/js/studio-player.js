@@ -484,7 +484,7 @@
     const namesReady = new Promise(function (done) {
       if (window.FIDS_SHARED_OFF_BOARD) { done(); return; }
       const names = document.createElement('script');
-      names.src = '../js/shared-names.js?v=24318';
+      names.src = '../js/shared-names.js?v=24319';
       names.async = true;
       names.addEventListener('load', function () { done(); });
       names.addEventListener('error', function () { done(); });
@@ -492,7 +492,7 @@
     });
     pilotRouterPromise = new Promise(function (resolve, reject) {
       const script = document.createElement('script');
-      script.src = '../js/feed-router.js?v=24318';
+      script.src = '../js/feed-router.js?v=24319';
       script.async = true;
       script.addEventListener('load', function () {
         if (typeof window.adbFetch === 'function') namesReady.then(function () { resolve(window.adbFetch); });
@@ -581,6 +581,8 @@
       const back = emergencyOn() && !line.emergency;
       if (line.emergency && !emergencyOn()) keepOwn(line);
       tvLine = line;
+      // v24319 - its hours, when it stays here (none while the emergency screen is on)
+      if (window.OrionScreenHours) window.OrionScreenHours.take(line);
       const langs = line.choices && Array.isArray(line.choices.langs) ? line.choices.langs.filter(function (code) { return BoardStrings.isLang(code); }) : [];
       tvLanguages = langs.length ? langs : null;
       // a design made on the real board is never played here: straight to the
@@ -790,8 +792,25 @@
     }).catch(function () {});
   }
 
+  // v24319 - THE HOURS OF THIS TV (js/screen-hours.js): the flights it has to
+  // show, its own ones (due, in that file, says which are still to be shown);
+  // null when nobody knows (readLately). The gate is that of the feed: in the
+  // rows of a screen a flight without one has its terminal there.
+  function hoursFlights() {
+    const family = documentModel && documentModel.family;
+    if (!family || family !== 'bids' && !readLately('departures') || family !== 'checkin' && !readLately('arrivals')) return null;
+    const gate = ownPlace('gids', 'gate'), belt = ownPlace('bids', 'belt');
+    const none = window.OrionScreenHours.noPlace, facts = function (flight) { return flight._facts || { gate: flight.gate }; };
+    const mine = function (flight) { return (!gate || none(facts(flight).gate) || StudioData.samePlace(facts(flight).gate, gate)) && (!belt || none(flight.belt) || StudioData.samePlace(flight.belt, belt)); };
+    return (family === 'bids' ? [] : flightRows).concat(family === 'checkin' ? [] : arrivalRows).filter(mine).map(function (flight) {
+      const row = facts(flight);
+      return { at: row._revTs || row._sortTs || flight.at || 0, sched: row._sortTs || 0, revised: !!row._revTs, status: flight.status, held: flight.held === true };
+    });
+  }
+
   async function startLive() {
     $('#playerSetup').hidden = true;
+    if (tvMode && window.OrionScreenHours) window.OrionScreenHours.start({ zone: function () { return airport.timezone || ''; }, flights: hoursFlights, turned: turnedBy });
     if (tvMode) {
       // offline at the start: the design alone, and the line on the next turn
       await followLine('now');
