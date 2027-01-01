@@ -3532,6 +3532,48 @@ function studioRow(v, type, where) {
 }
 __name(studioRow, "studioRow");
 
+// v24315 — WHEN A PICTURE OF AN ADVERT SHOWS (adTimes): its first and last day,
+// its days of the week (1 is Monday) and its hours, at the airport. The same rule
+// as the editor's (studio-schema.js advertTimes); tests/studio-advert-times.test.js
+// keeps them equal. What is not a day or an hour is refused and said, never
+// dropped: a campaign that staff ended would go on.
+const STUDIO_AD_TIMES_MOST = 104;
+function studioAdTimes(v, at) {
+  if (!Array.isArray(v)) studioRefuse(at + " must be a list");
+  if (v.length > STUDIO_AD_TIMES_MOST) studioRefuse(at + " can hold " + STUDIO_AD_TIMES_MOST + " at most");
+  const out = [];
+  const given = (x) => x !== undefined && x !== null && x !== "";
+  const day = (x, what) => {
+    const d = typeof x === "string" && /^2\d{3}-\d{2}-\d{2}$/.test(x) ? new Date(x + "T00:00:00Z") : null;
+    if (!d || !Number.isFinite(d.getTime()) || d.toISOString().slice(0, 10) !== x) studioRefuse(at + ": the " + what + " day of an advert must be a day like 2027-01-31");
+    return x;
+  };
+  for (const one of v) {
+    if (!one || typeof one !== "object" || Array.isArray(one)) studioRefuse(at + " must hold the times of pictures");
+    const src = studioPicture(one.src, at);
+    if (!src) studioRefuse(at + ": a time without its picture");
+    if (out.some((other) => other.src === src)) studioRefuse(at + ": a picture has its times twice");
+    const time = { src };
+    if (given(one.from)) time.from = day(one.from, "first");
+    if (given(one.until)) time.until = day(one.until, "last");
+    if (time.from && time.until && time.until < time.from) studioRefuse(at + ": the last day of an advert is before its first day");
+    if (given(one.days)) {
+      if (!Array.isArray(one.days) || !one.days.length || one.days.some((d) => !Number.isInteger(d) || d < 1 || d > 7)) studioRefuse(at + ": the days of an advert must be some of 1 (Monday) to 7 (Sunday)");
+      const days = [...new Set(one.days)].sort();
+      if (days.length < 7) time.days = days;
+    }
+    if (given(one.start) || given(one.end)) {
+      for (const hour of [one.start, one.end]) if (typeof hour !== "string" || !/^([01]\d|2[0-3]):[0-5]\d$/.test(hour)) studioRefuse(at + ": the hours of an advert must be from and to, like 06:00 and 22:00");
+      if (one.start === one.end) studioRefuse(at + ": an advert starts and ends at the same hour");
+      time.start = one.start;
+      time.end = one.end;
+    }
+    if (Object.keys(time).length > 1) out.push(time);
+  }
+  return out;
+}
+__name(studioAdTimes, "studioAdTimes");
+
 function studioProps(raw, type, where, family) {
   const out = {};
   if (raw === undefined || raw === null) return out;
@@ -3561,6 +3603,8 @@ function studioProps(raw, type, where, family) {
       }
     }
     if (k === "row") { if (STUDIO_ROW.lists[type] && v !== undefined && v !== null && v !== "") out.row = v === "none" ? v : studioRow(v, type, where); continue; }
+    // (an empty list is kept: in a look it lets a picture always show)
+    if (k === "adTimes") { if (type === "advertisement" && v !== undefined && v !== null && v !== "") out.adTimes = studioAdTimes(v, at); continue; }
     const rule = STUDIO_PROP_RULES[k];
     if (!rule) continue;                      // an unknown setting is left out
     if (v === undefined || v === null || v === "") continue;
@@ -4028,6 +4072,8 @@ function studioCleanDocument(raw, ap, id) {
       const o = {};
       if (typeof e.enabled === "boolean") o.enabled = e.enabled;
       if (e.layout && typeof e.layout === "object") o.layout = studioLayout(e.layout);
+      // (v24315: the times of an advert are those of the picture, in every state)
+      if (seen[mid] === "advertisement" && e.props && typeof e.props === "object" && e.props.adTimes != null) studioRefuse("State " + (i + 1) + ": the times of an advert are the same in every state, and stand in the design itself");
       if (e.props && typeof e.props === "object") o.props = studioProps(e.props, seen[mid], "State " + (i + 1) + " module " + seen[mid], family);
       if (Object.keys(o).length) overrides[mid] = o;
     }
