@@ -27250,8 +27250,14 @@ html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_
   color: #ffffff !important;
   text-align: center !important;
 }
-html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .g8-closed-body .g8-sign-picto { display: flex !important; justify-content: center !important; line-height: 0 !important; }
-html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .g8-closed-body .g8-sign-picto .g8-picto { display: block !important; height: min(24vh, 22vw) !important; width: auto !important; aspect-ratio: 1 / 1 !important; fill: currentColor !important; }
+html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .g8-final.g8-final-closed .g8-closed-body { position: relative !important; isolation: isolate !important; }
+/* v24309 — the mark of the airport on its own colour, and its shape large and soft behind (_g8ClosedBodyHtml) */
+html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .g8-final.g8-final-closed .g8-closed-body.has-ground { background: radial-gradient(120% 140% at 50% 20%, color-mix(in srgb, var(--ap-ground) 94%, #ffffff) 0%, color-mix(in srgb, var(--ap-ground) 74%, #04182c) 45%, color-mix(in srgb, var(--ap-ground) 40%, #04182c) 100%) !important; }
+html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .g8-closed-body .g8-closed-mark { position: relative !important; display: block !important; height: min(30vh, 27vw) !important; width: auto !important; max-width: 70% !important; object-fit: contain !important; }
+html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .g8-closed-body .g8-closed-shape { position: absolute !important; right: -7% !important; top: -22% !important; height: 150% !important; width: auto !important; max-width: none !important; opacity: .1 !important; }
+html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .g8-final.g8-final-closed .g8-closed-body.has-ground.is-night { background: linear-gradient(180deg, #1b2530, #10161d) !important; }
+html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .g8-closed-body.is-night .g8-closed-shape { right: auto !important; left: -9% !important; top: -30% !important; height: 165% !important; opacity: .055 !important; }
+html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .g8-closed-body .g8-closed-msg { position: relative !important; }
 html body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .g8-closed-body .g8-sign-go { font-size: min(5vh, 3.6vw) !important; }
 
 /* ══ BOARDING SEQUENCES — A LONG LIST IN THE TWO PANELS, ONE LANGUAGE AT A TIME ══

@@ -59,6 +59,7 @@
   let languageIndex = 0;
   let flightsDown = false;
   let destinationWeather = null;
+  let ownLogo = '';
   let destinationWeatherOf = '', placeAsked = '';   // the place that reading is of, and the last one asked for
   const weatherAt = {};
   // the TV's line as its address carries it (the board, its gate or belt):
@@ -148,8 +149,32 @@
   // one the statuses turn by), on a screen that is on.
   function flightContext(rows, nowMs) {
     const clock = window.FidsStatus && typeof window.FidsStatus.now === 'function' ? window.FidsStatus.now() : nowMs;
-    return { family: documentModel.family, airport: documentModel.airport, rows: rows, nowMs: nowMs, flightNowMs: Number.isFinite(clock) ? clock : nowMs, live: true, rowsPending: !flightRowsLoaded, feedDown: flightsDown,
-      listsRead: { departures: readLately('departures'), arrivals: readLately('arrivals') } };
+    const at = Number.isFinite(clock) ? clock : nowMs;
+    return { family: documentModel.family, airport: documentModel.airport, rows: rows, nowMs: nowMs, flightNowMs: at, live: true, rowsPending: !flightRowsLoaded, feedDown: flightsDown,
+      listsRead: { departures: readLately('departures'), arrivals: readLately('arrivals') },
+      // v24308 - the photo of a city by day or after dark, the flights that
+      // left this gate for another, and the languages the band says it in
+      darkAt: function (code) { return StudioData.darkAt(code, at); }, gateMoves: movesAt(at), turns: languagesShown() };
+  }
+
+  // v24308 - THE GATE CHANGES OF A GATE SCREEN MADE FROM PIECES, by the rules
+  // and the memory of the gate boards (js/studio-flight.js watchGates and
+  // movedFrom): looked for each time the departures were read, and shown while
+  // the flight that left this gate is still to go.
+  function watchMoves() {
+    const rules = window.OrionStudioFlight;
+    if (!rules || !documentModel || !Render.saysAlways(documentModel)) return;
+    try { rules.watchGates(StudioData.boardList(flightRows)(), airport.iata, StudioData.hoursAhead(flightRows, arrivalRows)); } catch (error) {}
+  }
+  function movesAt(nowMs) {
+    const rules = window.OrionStudioFlight, gate = ownPlace('gids', 'gate');
+    if (!rules || !gate || !flightRowsLoaded || !Render.saysAlways(documentModel)) return [];
+    try {
+      return rules.movedFrom(gate, StudioData.boardList(flightRows), nowMs, StudioData.samePlace).map(function (move) {
+        const flight = flightRows.find(function (row) { return row._facts && row._facts.flight === move.f.flight && row._facts._sortTs === move.f._sortTs; });
+        return flight ? { flight: flight.flight, city: StudioData.withFacts([], flight).facts.city, to: move.to, at: move.at } : null;
+      }).filter(Boolean);
+    } catch (error) { return []; }
   }
 
   // WHEN EACH LIST WAS LAST READ WELL. A look for "no flight" is for a list
@@ -241,8 +266,8 @@
   let turnsDrawn = '';
   let partsOn = {};   // since when each part is on the screen (renderFrame)
   function turnsAt(scene, rows, nowMs) {
-    const context = flightContext(rows, nowMs);
-    return Render.effectiveModules(documentModel, scene).map(function (module) { return Render.turnOf(module, context); }).join('|');
+    const context = Object.assign(flightContext(rows, nowMs), { scene: scene });
+    return Render.effectiveModules(documentModel, scene).map(function (module) { return Render.turnOf(module, context); }).join('|') + '|' + Render.alwaysTurn(documentModel, context);
   }
 
   function followsFlight() {
@@ -278,7 +303,8 @@
   // aircraft decides that time, and is looked for on such a screen only: every
   // other design reads the lists as before.
   function followsBoarding() {
-    return !!documentModel && ((documentModel.scenes || []).some(function (scene) { return !!scene.rule && scene.rule.kind === 'data' && /^gate-/.test(scene.rule.condition); }) ||
+    // (v24308: a gate screen made from pieces says a final call by itself)
+    return !!documentModel && (Render.saysAlways(documentModel) || (documentModel.scenes || []).some(function (scene) { return !!scene.rule && scene.rule.kind === 'data' && /^gate-/.test(scene.rule.condition); }) ||
       documentModel.modules.some(function (module) { return module.type === 'flight-piece' && ['status', 'boarding', 'countdown'].indexOf((module.props || {}).shows) !== -1; }));
   }
   // The type of the aircraft of the flight of the screen, where no list names
@@ -361,6 +387,12 @@
       rows: rows,
       nextLanguage: nextLanguageLabel(),
       brandLogo: documentModel.brand && documentModel.brand.logo || '',
+      // v24308 - the logo of the company of the screens (its server keeps it for
+      // the airport, loadLiveDesign), and what flightContext reads for the photo
+      // of the city and the band of a gate
+      ownLogo: ownLogo,
+      darkAt: seen.darkAt,
+      gateMoves: seen.gateMoves,
       nowMs: nowMs,
       strictWords: true,
       selectedId: null,
@@ -400,7 +432,7 @@
     const namesReady = new Promise(function (done) {
       if (window.FIDS_SHARED_OFF_BOARD) { done(); return; }
       const names = document.createElement('script');
-      names.src = '../js/shared-names.js?v=24307';
+      names.src = '../js/shared-names.js?v=24309';
       names.async = true;
       names.addEventListener('load', function () { done(); });
       names.addEventListener('error', function () { done(); });
@@ -408,7 +440,7 @@
     });
     pilotRouterPromise = new Promise(function (resolve, reject) {
       const script = document.createElement('script');
-      script.src = '../js/feed-router.js?v=24307';
+      script.src = '../js/feed-router.js?v=24309';
       script.async = true;
       script.addEventListener('load', function () {
         if (typeof window.adbFetch === 'function') namesReady.then(function () { resolve(window.adbFetch); });
@@ -518,7 +550,13 @@
     const have = documentModel && documentVersion ? '?have=' + documentVersion : '';
     return readJson(API + '/api/studio/live/' + encodeURIComponent(airport.iata) + '/' + encodeURIComponent(liveDesign) + have).then(function (answer) {
       if (!answer) { setupWhy = 'offline'; return false; }          // offline: keep what is on screen
-      if (answer.same && documentModel && answer.version === documentVersion) return false;
+      // v24308 - the logo of the company comes with every answer, that of the
+      // same version too: it is not in the design, so a new one has no new
+      // version. An answer without it (the server could not read it) says
+      // nothing, and the TV keeps the one it has.
+      const wore = ownLogo;
+      if (typeof answer.logo === 'string') ownLogo = Render.safePicture(answer.logo) ? answer.logo : '';
+      if (answer.same && documentModel && answer.version === documentVersion) return ownLogo !== wore;
       setupWhy = answer.missing || !answer.document ? 'missing' : Schema.isRetired(answer.document.family) ? 'retired' : '';
       if (answer.missing || !answer.document) { if (tvMode) toBoard(tvLine, true); return false; }
       // v24278: a design made on a real board is played by that board, and
@@ -570,8 +608,10 @@
       dataAdapter = StudioData.operationalReadOnlyAdapter(routerFetch, airport);
     }
     let failed = 0;
+    const was = flightRows;
     try { flightRows = await dataAdapter.flights('departures'); noteList('departures'); } catch (error) { failed += 1; }
     try { arrivalRows = await dataAdapter.flights('arrivals'); noteList('arrivals'); } catch (error) { failed += 1; }
+    if (flightRows !== was) watchMoves();   // (v24308: read well, just now)
     // no rows because the feed could not be read says so (feedUnavailable)
     flightsDown = failed > 0 && !flightRows.length && !arrivalRows.length;
     flightRowsLoaded = true;
@@ -684,9 +724,10 @@
   }
 
   // the screen of a check-in design changed its shape, or the record of its
-  // airport came in (studio-render.js airportRecord)
+  // airport came in (studio-render.js airportRecord): that one is for every
+  // screen with the logo of the airport on it (v24308)
   window.addEventListener('resize', function () {
-    if (documentModel && documentModel.family === 'checkin') drawFrame();
+    if (documentModel && (documentModel.family === 'checkin' || documentModel.modules.some(function (module) { return module.type === 'logo'; }))) drawFrame();
   });
 
   // v24292 - and first the status of each row read with the status rules,

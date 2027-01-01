@@ -2,7 +2,7 @@
   "_meta": {
     "description": "Unified, browsable catalog of all static assets. Regenerable data per docs/ARCHITECTURE.md — run python3 scripts/assets/build-manifest.py fids-current; never hand-edit.",
     "generator": "scripts/assets/build-manifest.py",
-    "total": 3058,
+    "total": 3059,
     "by_category": {
       "ad": 9,
       "airline": 1258,
@@ -10,7 +10,7 @@
       "brand": 5,
       "hotel": 971,
       "livery": 96,
-      "misc": 191,
+      "misc": 192,
       "symbol": 4,
       "weather": 331
     }
@@ -29088,6 +29088,17 @@
       "iata": "",
       "country": "",
       "ext": "jpg"
+    },
+    {
+      "path": "/logos/airports/shape-CYQM-white.svg",
+      "file": "shape-CYQM-white.svg",
+      "category": "misc",
+      "subcategory": "root",
+      "group": "Uncategorized (logos root)",
+      "name": "shape CYQM white",
+      "iata": "",
+      "country": "",
+      "ext": "svg"
     },
     {
       "path": "/logos/icons/suitcase.svg",

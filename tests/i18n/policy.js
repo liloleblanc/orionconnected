@@ -84,6 +84,9 @@ const PASSENGER_SCRIPTS = [
   // v24307 - the rules of the gate boards for one flight (when it boards, its
   // final call), copied for the player: codes and times, no words
   'fids-current/js/studio-flight.js',
+  // v24308 - the photo of a city as the boards choose it: codes, file names and
+  // the names of who took them, no words
+  'fids-current/js/studio-city.js',
   'fids-current/js/studio-player.js',
   'fids-current/js/heritage-board.js',
   'fids-current/js/heritage-index.js',

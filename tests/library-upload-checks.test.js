@@ -523,6 +523,32 @@ test('who may upload is as before, and is decided before the file is looked at',
   assert.equal(w.files.has('media-library/old-mov.mov'), true);
 });
 
+// v24308 — a Manager brings a picture for an airport of theirs, and the file is
+// looked at as closely as that of an Admin: what is refused above is refused
+// here, for the same reasons, and so is every film.
+test('a picture a Manager brings passes the same checks; never a film, and 10 MB at most', async () => {
+  const w = await world(), yqm = await w.token('yqm');
+  const at = (category) => '/api/media-library/upload?label=x&airport=YQM&category=' + category;
+  for (const [name, body, said] of BAD_SVG) {
+    const r = await w.call('POST', at('airport-logo'), asBytes(body), yqm, 'image/svg+xml');
+    assert.equal(r.status, 415, name + ': ' + JSON.stringify(r.json)); assert.match(r.json.error, said, name);
+  }
+  // (one that is no logo is kept as a background, whatever it was called, and a drawing is a logo only)
+  for (const category of ['background', 'ads', 'airline-logo', 'other']) assert.equal((await w.call('POST', at(category), SVG_BYTES, yqm, 'image/svg+xml')).status, 415, category);
+  for (const [name, body, type] of REFUSED) assert.equal((await w.call('POST', at('background'), body, yqm, type)).status, 415, name);
+  for (const film of [MP4, IPHONE_MP4, WEBM]) for (const category of ['background', 'ads']) assert.equal((await w.call('POST', at(category), film, yqm, 'video/mp4')).status, 415);
+  assert.deepEqual(w.added(), [], 'none was kept');
+  assert.equal((await w.call('POST', at('airport-logo'), SVG_BYTES, yqm, 'image/svg+xml')).status, 200);
+  assert.equal((await w.call('POST', at('ads'), PNG, yqm, 'image/png')).json.item.category, 'background', 'never an ad for the boards');
+  // too big: at once by its Content-Length, and while it is read
+  for (const said of [{ 'Content-Length': String(11 * MB) }, {}]) {
+    const { stream, seen } = counted(PNG, 11 * MB + 30 * MB * (said['Content-Length'] ? 0 : 1), MB);
+    const r = await w.call('POST', at('background'), stream, yqm, 'image/png', said);
+    assert.deepEqual([r.status, r.json.error], [413, 'A picture can be 10 MB at most']);
+    assert.ok(seen.read <= (said['Content-Length'] ? 0 : 12 * MB), 'read no further: ' + seen.read);
+  }
+});
+
 // ── THE WORDS ON THE OLD STAFF MENU ────────────────────────────────────────
 // v24285 — the old staff menu kept the stock search (Stock pictures) and the
 // library picker with its upload strip until they moved to the settings page

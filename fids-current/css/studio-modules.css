@@ -148,6 +148,52 @@
 .fx-piece.is-on-pale .wx-icon{filter:drop-shadow(0 0 calc(2 * var(--dp)) rgba(11,37,69,.6))}
 .fx-piece-logo{height:100%;overflow:hidden;container-type:size;display:flex;align-items:center}
 .fx-piece-logo img{display:block;flex:none;width:min(100cqw,100cqh);height:min(100cqw,100cqh);object-fit:contain;border-radius:14.6%}
+/* v24308: a logo keeps its shape and its colours in any box. A plate behind it
+   is there only when staff ask for one; it takes the box, and the logo stands
+   in it with room around */
+.fx-company{position:relative;height:100%;overflow:hidden}
+.fx-company img{display:block;width:100%;height:100%;object-fit:contain}
+.has-plate{padding:calc(16 * var(--dp)) calc(22 * var(--dp));border-radius:calc(12 * var(--dp))}
+.has-plate.is-white{background:#fff}
+.has-plate.is-dark{background:#0c1b2d}
+/* the name of the airport stands under a logo that does not come, fitted
+   already, unseen until then */
+.fx-company-name{position:absolute;inset:0;display:grid;align-items:center;font-size:7em;font-weight:700;line-height:1.1;overflow:hidden;visibility:hidden}
+.has-plate .fx-company-name{inset:calc(16 * var(--dp)) calc(22 * var(--dp))}
+.fx-company.is-gone img{visibility:hidden;position:absolute}
+.fx-company.is-gone .fx-company-name{visibility:visible}
+.fx-company.is-own.is-gone{visibility:hidden}
+/* the photo of the city runs to the edge of its box, square like the picture
+   behind a screen */
+.canvas-module[data-module-type="city-photo"]{border-radius:0}
+.fx-city-photo{position:relative}
+/* all over the screen it is the ground of the words: a shade lies on it */
+.fx-city-photo.is-ground::after{content:"";position:absolute;inset:0;background:linear-gradient(rgba(6,16,31,.66),rgba(6,16,31,.52) 45%,rgba(6,16,31,.72))}
+.fx-city-photo .fx-photo-credit{z-index:1}
+.fx-photo-credit{position:absolute;right:calc(14 * var(--dp));bottom:calc(9 * var(--dp));max-width:80%;color:rgba(255,255,255,.86);font-size:calc(15 * var(--dp));font-weight:600;line-height:1.25;text-align:right;text-shadow:0 1px 3px rgba(0,0,0,.75)}
+/* v24308: what a gate always says (studio-render.js alwaysHTML), at the foot
+   of the picture, with the parts above it in the room that is left (.cm-room):
+   the word in the colour of its status, the flight and its city in white; for
+   a flight that has moved, where to go now. The sizes are shares of the width,
+   so a TV on its side has them larger for its width */
+.cm-always,.cm-always *{box-sizing:border-box}
+.cm-always{position:absolute;left:0;right:0;bottom:0;z-index:205;display:grid;grid-template-columns:minmax(0,36%) minmax(0,1fr);align-items:center;column-gap:2.4cqw;padding:0 4cqw;border-top:.42cqw solid var(--always);background:#081524;color:#fff;line-height:1.1;overflow:hidden;pointer-events:none}
+.cm-always.is-final{--always:#39d98f}
+.cm-always.is-cancelled{--always:#ff6b6e}
+.cm-always.is-moved{--always:#f9c20b}
+.cm-room{position:absolute;left:0;right:0;top:0}
+.cm-always-word{display:block;min-width:0;padding:.5cqw 0;color:var(--always);font-size:4.6cqw;font-weight:800;text-wrap:balance}
+.cm-always-more{min-width:0;display:grid;gap:.5cqw}
+.cm-always-flight,.cm-always-go{display:block;min-width:0;white-space:nowrap}
+.cm-always-flight{display:flex;column-gap:.6em;font-size:4.2cqw;font-weight:700}
+.cm-always.is-moved .cm-always-flight{font-size:2.8cqw}
+.cm-always-go{font-size:3.7cqw;font-weight:800}
+.cm-always.is-tall{grid-template-columns:minmax(0,1fr);align-content:center;row-gap:1.6cqw;padding:0 5cqw;border-top-width:.8cqw}
+.is-tall .cm-always-word{padding:0;font-size:9cqw;white-space:nowrap}
+.is-tall .cm-always-more{gap:1.2cqw}
+.is-tall .cm-always-flight{font-size:6.6cqw}
+.is-tall.is-moved .cm-always-flight{font-size:5cqw}
+.is-tall .cm-always-go{font-size:5.6cqw}
 /* where a piece stands that has nothing to say now: the editor alone */
 .fx-piece-none{box-sizing:border-box;height:100%;display:grid;place-items:center;padding:0 .4em;border:calc(2 * var(--dp)) dashed rgba(157,180,207,.7);border-radius:.3em;background:rgba(6,16,31,.35);color:#c7d5e4;font-size:3em;font-weight:700;line-height:1.15;text-align:center;overflow:hidden}
 .fx-boxfill{height:100%}

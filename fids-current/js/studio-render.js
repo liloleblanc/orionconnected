@@ -11,10 +11,12 @@
   const colours = root && root.OrionAirportColours || (typeof require === 'function' ? require('./airport-colours.js') : null);
   // the rules of the gate boards for one flight (js/studio-flight.js), too
   const flight = root && root.OrionStudioFlight || (typeof require === 'function' ? require('./studio-flight.js') : null);
-  const api = factory(schema, strings, root, colours, flight);
+  // and the photos of the cities (js/studio-city.js, v24308)
+  const city = root && root.OrionStudioCity || (typeof require === 'function' ? require('./studio-city.js') : null);
+  const api = factory(schema, strings, root, colours, flight, city);
   if (typeof module === 'object' && module.exports) module.exports = api;
   if (root) root.OrionStudioRender = api;
-})(typeof globalThis !== 'undefined' ? globalThis : this, function (Schema, Strings, page, Colours, Flight) {
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (Schema, Strings, page, Colours, Flight, City) {
   'use strict';
 
   // ── PASSENGER WORDS ─────────────────────────────────────────────────────
@@ -414,6 +416,7 @@
     if (!module || module.enabled === false) return '';
     const props = module.props || {};
     if (module.type === 'flight-piece') return pieceTurn(props, context);
+    if (module.type === 'city-photo') return cityPhotoOf(props, context);
     if (module.type === 'advertisement') {
       const count = adPictures(props).length;
       return count > 1 ? String(turnAt(count, adSeconds(props), context)) : '';
@@ -788,8 +791,12 @@
           const was = JSON.stringify(kept.record || {});
           kept.record = record;
           if (JSON.stringify(record) !== was) ckDrawAgain();
-        }).catch(function () { kept.next = Date.now() + 60000; });
-      } catch (error) { kept.next = Date.now() + 60000; }
+        }).catch(function () {
+          kept.next = Date.now() + 60000;
+          // (v24308: a logo that waited for it is drawn without it, once)
+          if (!kept.record && !kept.failed) { kept.failed = true; ckDrawAgain(); }
+        });
+      } catch (error) { kept.next = Date.now() + 60000; kept.failed = true; }
     }
     return kept.record || {};
   }
@@ -2186,8 +2193,8 @@
       // clock comes the word of the airport or nothing, never "Expected" again.
       case 'status': {
         if (moment.sign === 'over') return null;
-        const key = moment.sign === 'final' ? 'stFinalCall' : moment.sign === 'boarding' ? 'stBoarding' : '';
-        return { value: key ? T(key, context) : row[4] && row[4] !== '—' ? statusText(row[4], context) : '', tint: key ? 'status-good' : statusClass(row[4]), label: TU('colStatus', context) };
+        const key = moment.sign === 'final' ? 'stFinalCall' : moment.sign === 'boarding' ? 'stBoarding' : moment.sign === 'closed' ? 'stGateClosed' : '';
+        return { value: key ? T(key, context) : row[4] && row[4] !== '—' ? statusText(row[4], context) : '', tint: key ? (moment.sign === 'closed' ? 'status-warn' : 'status-good') : statusClass(row[4]), label: TU('colStatus', context) };
       }
       case 'time': return { value: displayTime(board.upd || board.time || row[3], context).replace('—', ''), old: board.upd && board.time ? displayTime(board.time, context) : '', label: TU(arrivals ? 'appArrTime' : 'appDepTime', context) };
       case 'boarding': return { value: pieceTime(moment.boardTs, pieceZone(context), context), label: TU('pieceBoarding', context) };
@@ -2234,7 +2241,7 @@
     const align = props.align === 'center' || props.align === 'right' || props.align === 'left' ? props.align : context.direction === 'rtl' ? 'right' : 'left';
     // (a square with the corners it has in the rows of the lists: a tile, and
     // not a picture stuck on, where its colour is not that of the screen)
-    if (fact.art) return '<div class="fx-piece-logo" dir="ltr" style="justify-content:' + ({ left: 'flex-start', center: 'center', right: 'flex-end' })[align] + '"><img src="' + escapeHTML(fact.art) + '" alt="' + escapeHTML(airlineFromFlight(flightOf(context, side)[0]).name) + '" onerror="this.style.visibility=\'hidden\'"></div>';
+    if (fact.art) return '<div class="fx-piece-logo' + plateClass(props) + '" dir="ltr" style="justify-content:' + ({ left: 'flex-start', center: 'center', right: 'flex-end' })[align] + '"><img src="' + escapeHTML(fact.art) + '" alt="' + escapeHTML(airlineFromFlight(flightOf(context, side)[0]).name) + '" onerror="this.style.visibility=\'hidden\'"></div>';
     const whole = function (word) { return escapeHTML(word).replace(/\S*-\S*/g, function (part) { return '<span class="fx-whole">' + part + '</span>'; }); };
     const ink = pieceInk(context.screenGround, props);
     const title = fact.label && pieceLabelled(props) ? escapeHTML(fact.label) : '';
@@ -2254,6 +2261,76 @@
       return moment.name + moment.sign + (moment.boardTs || '') + (props.shows === 'countdown' ? ':' + minutesToBoard(moment, context) : '');
     }
     return props.shows === 'localtime' ? String(Math.floor(flightClock(context) / 60000)) : '';
+  }
+
+  // ── LOGOS (v24308) ──────────────────────────────────────────────────────
+  // The logo of the airport, which fills in by itself, or the logo of the
+  // company that runs the screens (props.whose, studio-schema.js LOGO_OWNERS):
+  // one picture for the whole airport, chosen once, that the page hands over
+  // (context.ownLogo: the live design brings it to a TV). A logo keeps its
+  // shape in any box, at the side it is lined up on, and its own colours. For
+  // one that cannot be read on the background staff may put a white or a dark
+  // plate behind it (props.plate); nothing is behind it until they do.
+  function plateOf(props) { return props && (props.plate === 'white' || props.plate === 'dark') ? props.plate : ''; }
+  function plateClass(props) { return plateOf(props) ? ' has-plate is-' + plateOf(props) : ''; }
+  // The airport's logo as the boards choose it: the one of the design, else
+  // the one of the airport's record, else the one its name stands for here.
+  // null while the record is on its way: nothing is drawn for that moment,
+  // rather than the name and then the logo.
+  function airportLogo(context) {
+    const iata = String(context.airport && context.airport.iata || '').toUpperCase();
+    if (safePicture(context.brandLogo) || /^data:image\//.test(context.brandLogo || '')) return context.brandLogo;
+    const kept = airportRecord(iata).logo, url = kept && typeof kept.url === 'string' && safePicture(kept.url) ? kept.url : '';
+    if (url) return url;
+    const asked = ckRecords[iata];
+    if (asked && asked.asked && !asked.record && !asked.failed) return null;
+    return ownValue(CK_AIRPORT_MARKS, iata) || '';
+  }
+  function logoContent(module, context) {
+    const props = module.props || {}, own = props.whose === 'own';
+    const src = own ? (safePicture(context.ownLogo) ? context.ownLogo : '') : airportLogo(context);
+    if (src === null) return '';
+    const align = props.align === 'left' || props.align === 'right' ? props.align : 'center';
+    if (own && !src) {
+      // where it stands, in the editor alone
+      const place = context.editing && context.pieceNames && ownValue(context.pieceNames, 'own-logo');
+      return place ? '<div class="fx-piece-none" data-fit data-fit-floor="0.2"><span>' + escapeHTML(place) + '</span></div>' : '';
+    }
+    // no logo of the airport, or one that does not come: its name, in its letters
+    const plate = plateOf(props), ink = plate ? (plate === 'white' ? '#0b2545' : '#ffffff') : pieceInk(context.screenGround, null);
+    const name = own ? '' : '<span class="fx-company-name" data-fit data-fit-floor="0.2" lang="' + langOf(context) + '" dir="auto" style="font-family:' + escapeHTML(ckFont(context)) + ';color:' + ink + ';text-align:' + align + '">' + escapeHTML(airportSaid(context)) + '</span>';
+    const img = src ? '<img src="' + escapeHTML(src) + '" alt="' + (own ? '' : escapeHTML(airportSaid(context))) + '" style="object-position:' + align + ' center" onerror="this.parentNode.classList.add(\'is-gone\')">' : '';
+    return '<div class="fx-company' + (own ? ' is-own' : '') + plateClass(props) + (src ? '' : ' is-gone') + '">' + img + name + '</div>';
+  }
+
+  // ── THE PHOTO OF THE CITY (v24308) ──────────────────────────────────────
+  // Where the flight of the screen goes, or comes from: the picture the boards
+  // keep of that city, by day or after dark (js/studio-city.js). With no
+  // flight, once the list says so, the airport's own city, as at a gate with
+  // no flight. A city with no picture shows nothing. The page says whether it
+  // is dark at a place (context.darkAt); without that it is day.
+  function cityPhotoOf(props, context) {
+    if (!City || context.family === 'checkin') return '';
+    const row = flightOf(context, Schema.flightSide(context.family, props));
+    if (!row && context.rowsPending) return '';
+    const code = row ? row.facts && row.facts.code : context.airport && context.airport.iata;
+    return City.photoOf(code, typeof context.darkAt === 'function' && context.darkAt(code) === true);
+  }
+  // All over the screen it is the ground of the words: a shade lies on it
+  // then, or white words were lost in a bright sky (canvasHTML photoGround).
+  function isWholePhoto(module) { const at = module.layout || {}; return module.type === 'city-photo' && at.w > 97 && at.h > 97; }
+  function cityPhotoContent(module, context) {
+    const props = module.props || {}, src = cityPhotoOf(props, context);
+    if (!src) {
+      const place = context.editing && context.pieceNames && ownValue(context.pieceNames, 'city-photo');
+      return place ? '<div class="fx-piece-none" data-fit data-fit-floor="0.2"><span>' + escapeHTML(place) + '</span></div>' : '';
+    }
+    const radius = safeNumber(props.radius, 0, 20, 0), opacity = safeNumber(props.opacity, 5, 100, 100), who = City.creditOf(src);
+    // who took it, where the licence asks for the name: in the corner, small,
+    // as on the gate boards
+    const credit = who && Strings ? '<small class="fx-photo-credit" dir="auto">' + Strings.fmt('photoCredit', langOf(context), { WHO: who.who, LIC: who.lic, VER: who.ver }) + '</small>' : '';
+    return '<div class="fx-image fx-city-photo' + (context.photoGround && isWholePhoto(module) ? ' is-ground' : '') + '" style="' + (radius ? 'border-radius:' + radius + 'cqw;' : '') + (opacity < 100 ? 'opacity:' + (opacity / 100) + ';' : '') + '">' +
+      '<img src="' + escapeHTML(src) + '" alt="" style="object-fit:cover" onerror="this.parentNode.style.visibility=\'hidden\'">' + credit + '</div>';
   }
 
   function boxBlockContent(module) {
@@ -2371,6 +2448,8 @@
       case 'image': return imageBlockContent(module, context);
       case 'clock': return clockBlockContent(module, context);
       case 'flight-piece': return flightPieceContent(module, context);
+      case 'logo': return logoContent(module, context);
+      case 'city-photo': return cityPhotoContent(module, context);
       case 'airport-header': return headerContent(module, context);
       case 'flight-table': case 'claim-table': return tableContent(module, context);
       case 'advertisement': return advertisementContent(module, context);
@@ -2471,8 +2550,8 @@
     return matches[0].id;
   }
 
-  function handlesHTML() {
-    return ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'].map(function (direction) {
+  function handlesHTML(corners) {
+    return (corners || ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w']).map(function (direction) {
       return '<i class="cm-handle cm-' + direction + '" data-handle="' + direction + '"></i>';
     }).join('');
   }
@@ -2500,9 +2579,19 @@
   // the others: it was drawn over everything while picked, so "Put behind"
   // showed nothing, and a big part hid the words that stand on it. The line
   // moves it too, for a part that is under another one.
-  function frameHTML(module) {
+  function frameHTML(module, corners) {
     return '<div class="cm-frame" data-frame="' + escapeHTML(module.id) + '" style="' + placeOf(module) + '">' +
-      ['n', 'e', 's', 'w'].map(function (side) { return '<i class="cm-edge cm-edge-' + side + '"></i>'; }).join('') + handlesHTML() + '</div>';
+      ['n', 'e', 's', 'w'].map(function (side) { return '<i class="cm-edge cm-edge-' + side + '"></i>'; }).join('') + handlesHTML(corners) + '</div>';
+  }
+  // v24308 - THINGS KEPT TOGETHER, IN THE EDITOR ALONE (studio.js marksNow).
+  // While they are chosen each has a clear line round it; the section that is
+  // picked has one frame round all of it, pulled by its corners (it grows as
+  // one), and a thin line round each thing in it.
+  function marksHTML(modules, marks) {
+    if (!marks) return '';
+    return modules.filter(function (module) { return marks.ids.indexOf(module.id) !== -1; }).map(function (module) {
+      return '<i class="cm-mark' + (marks.chosen ? ' is-chosen' : '') + '" data-mark="' + escapeHTML(module.id) + '" style="' + placeOf(module) + '"></i>';
+    }).join('') + (marks.frame ? frameHTML(marks.frame, ['nw', 'ne', 'se', 'sw']) : '');
   }
 
   // v24278 — HOW A PART COMES ON ("Comes on" in its panel): it fades in or
@@ -2560,7 +2649,86 @@
       (picture ? 'background-image:url(&quot;' + escapeHTML(picture) + '&quot;);background-position:center;' + BACKDROP_FITS[fit] + ';' : '') + '"></div>';
   }
 
-  const OWN_PARTS = ['text', 'image', 'clock', 'box', 'flight-piece'];
+  // ── WHAT A GATE ALWAYS SAYS (v24308) ────────────────────────────────────
+  // A gate screen built from pieces shows what staff put on it. Three things
+  // a passenger at the door must not miss are said even so, in a band at the
+  // foot of the picture: the final call and a cancelled flight, unless a part
+  // of the screen says it already, and a flight that has moved to another
+  // gate, always, for as long as the gate boards keep their notice
+  // (js/studio-flight.js movedFrom; the page hands the moves over,
+  // context.gateMoves). The words are those of the gate boards, in the
+  // language on screen. It is no part of the design: nobody can take it off.
+  // The ready gate designs of before are drawn as they were.
+  function saysAlways(documentModel) { return documentModel.family === 'gids' && Schema.madeFromEmpty(documentModel); }
+  // the shape of the band: how much of the picture it takes, from the foot up
+  function bandShape(canvas) {
+    const wide = Number(canvas && canvas.width) || 1920, high = Number(canvas && canvas.height) || 1080, tall = high > wide;
+    return { tall: tall, part: Math.min(45, (tall ? 330 / 1080 : 190 / 1920) * wide / high * 100) };
+  }
+  // whether a part of the screen tells it: a Status piece, or a ready part
+  // that prints the word of the row, on the picture and not under something
+  // that hides it. A list of flights does not count: it is small, and the
+  // flight can be on its next page.
+  function partSays(name, modules, context) {
+    const row = flightOf(context, 'departures'), word = row && ownValue(MOMENT_OF_STATUS, ownValue(STATUS_KEYS, row[4]));
+    const shown = modules.filter(function (module) { return module.enabled !== false; });
+    const box = function (module) { return Object.assign({ x: 30, y: 30, w: 40, h: 30 }, module.layout); };
+    const hides = function (module) {
+      const props = module.props || {};
+      if (module.type === 'box') return safeNumber(props.opacity, 5, 100, 100) === 100 && !/^#[0-9a-f]{8}$/i.test(String(props.fill || '')) && !safeNumber(props.skew, -45, 45, 0);
+      return module.type === 'image' && !!props.src && props.fit === 'cover' && safeNumber(props.opacity, 5, 100, 100) === 100 || module.type === 'city-photo' && !!cityPhotoOf(props, context) && safeNumber(props.opacity, 5, 100, 100) === 100;
+    };
+    return shown.some(function (module, index) {
+      const props = module.props || {};
+      if (module.type === 'flight-piece') { if (props.shows !== 'status' || Schema.flightSide(context.family, props) !== 'departures' || !(pieceFact('status', 'departures', context) || {}).value) return false; }
+      else if (['gate-flight', 'boarding-state'].indexOf(module.type) === -1 || word !== name) return false;
+      const at = box(module);
+      return !shown.some(function (other, place) {
+        if (other === module || !hides(other)) return false;
+        const mine = Number(module.order) || 0, its = Number(other.order) || 0;
+        if (its < mine || its === mine && place < index) return false;
+        const over = box(other);
+        return over.x <= at.x && over.y <= at.y && over.x + over.w >= at.x + at.w && over.y + over.h >= at.y + at.h;
+      });
+    });
+  }
+  // what there is to say now, a moved flight first: { name, flight, city, gate }
+  function alwaysSaid(documentModel, context) {
+    if (!saysAlways(documentModel)) return [];
+    context = Object.assign({}, context, { family: 'gids', airport: context.airport || documentModel.airport });
+    const out = (Array.isArray(context.gateMoves) ? context.gateMoves : []).filter(function (move) { return move && move.flight && move.to; }).map(function (move) {
+      return { name: 'moved', flight: String(move.flight), city: String(move.city || ''), gate: String(move.to) };
+    });
+    const row = flightOf(context, 'departures'), moment = row ? momentOfRow(row, context).name : '';
+    if ((moment === 'final' || moment === 'cancelled') && !partSays(moment, effectiveModules(documentModel, context.scene), context)) {
+      out.push({ name: moment, flight: row[0] && row[0] !== '—' ? String(row[0]) : '', city: (pieceFact('city', 'departures', context) || {}).value || '', gate: '' });
+    }
+    return out;
+  }
+  // several take turns, each for one round of the languages of the screen
+  function alwaysNow(documentModel, context) {
+    const said = alwaysSaid(documentModel, context);
+    if (said.length < 2) return said[0] || null;
+    const each = Math.max(8, (Number(documentModel.languages && documentModel.languages.rotationSeconds) || 12) * Math.max(1, (context.turns || languagesOf(documentModel, context.airport && context.airport.iata) || []).length));
+    return said[turnAt(said.length, each, context)];
+  }
+  // what the band says now, for the page: it draws again when this changes
+  function alwaysTurn(documentModel, context) {
+    const now = alwaysNow(documentModel, context);
+    return now ? [now.name, now.flight, now.city, now.gate].join('/') : '';
+  }
+  function alwaysHTML(documentModel, context) {
+    const now = alwaysNow(documentModel, context);
+    if (!now) return '';
+    const shape = bandShape(documentModel.canvas), moved = now.name === 'moved';
+    const word = TU(moved ? 'gateChange' : now.name === 'final' ? 'stFinalCall' : 'stCancelled', context);
+    const who = '<span class="cm-always-flight" data-fit data-fit-floor="0.3">' + (now.flight ? '<bdi>' + escapeHTML(now.flight) + '</bdi>' : '') + (now.city ? '<bdi>' + escapeHTML(now.city) + '</bdi>' : '') + '</span>';
+    return '<div class="cm-always is-' + now.name + (shape.tall ? ' is-tall' : '') + '" lang="' + langOf(context) + '" dir="' + (context.direction === 'rtl' ? 'rtl' : 'ltr') + '" style="height:' + shape.part.toFixed(2) + '%;font-family:' + escapeHTML(ckFont(context)) + '">' +
+      '<b class="cm-always-word" data-fit data-fit-floor="0.3">' + escapeHTML(word) + '</b><div class="cm-always-more">' + who +
+      (moved ? '<span class="cm-always-go" data-fit data-fit-floor="0.3">' + escapeHTML(TF('gateMovedProceed', context, { GATE: now.gate })) + '</span>' : '') + '</div></div>';
+  }
+
+  const OWN_PARTS = ['text', 'image', 'clock', 'box', 'flight-piece', 'logo', 'city-photo'];
   const LISTS_AND_ADS = ['flight-table', 'claim-table', 'advertisement'];
   function canvasHTML(documentModel, context) {
     const modules = effectiveModules(documentModel, context.scene).sort(function (a, b) { return (a.order || 0) - (b.order || 0); });
@@ -2575,12 +2743,23 @@
     // a list on it too, Schema.madeFromEmpty); beside the drawn parts of an
     // older design, words keep the letters of those
     else if (visible.length && (Schema.madeFromEmpty(documentModel) || visible.every(function (module) { return OWN_PARTS.indexOf(module.type) !== -1; }))) context = Object.assign({}, context, { ownOnly: true });
-    context = Object.assign({}, context, { screenGround: documentModel.canvas });   // (pieceInk)
+    // (pieceInk; v24308: with the photo of a city all over it, the screen is
+    // that photo and no longer the colour under it)
+    const photo = visible.some(function (module) { return isWholePhoto(module) && !!cityPhotoOf(module.props || {}, context); });
+    context = Object.assign({}, context, { screenGround: photo ? {} : documentModel.canvas, photoGround: photo && visible.length > 1 });
     const picked = context.editing && visible.find(function (module) { return module.id === context.selectedId; });
-    let html = backdropHTML(documentModel.canvas) + ground + visible.map(function (module) { return moduleHTML(module, context); }).join('') + (picked ? frameHTML(picked) : '');
+    let html = visible.map(function (module) { return moduleHTML(module, context); }).join('') + (picked ? frameHTML(picked) : '') + (context.editing ? marksHTML(visible, context.marks) : '');
+    // v24308: a gate change can stay for an hour, so what always shows covers
+    // nothing: the parts of the screen stand closer together above it, each
+    // with its share of the height that is left, and take their place again
+    // when it goes
+    const always = alwaysHTML(documentModel, context);
+    if (always) html = '<div class="cm-room" style="height:' + (100 - bandShape(documentModel.canvas).part).toFixed(2) + '%">' + html + '</div>';
+    html = backdropHTML(documentModel.canvas) + ground + html;
     if (!visible.length && context.editing) {
       html += '<div class="cm-blank"><b>An empty screen</b><span>Pick something under “Add” to put it here.</span></div>';
     }
+    html += always;
     if (context.scene === 'emergency') html += emergencyOverlayHTML(context);
     return html;
   }
@@ -2688,6 +2867,12 @@
     pieceLabelled,
     pieceInk,
     COUNT_MOST,
+    airportLogo,
+    cityPhotoOf,
+    saysAlways,
+    alwaysSaid,
+    alwaysTurn,
+    bandShape,
     backdropHTML,
     moduleContent,
     moduleHTML,

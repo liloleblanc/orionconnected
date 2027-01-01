@@ -262,6 +262,8 @@ test('an ad: its pictures in turn, by the clock, with the words typed for them',
   // the player and the editor turn it (Render.turnOf, below)
   assert.match(read('fids-current', 'js', 'studio-player.js'), /return Render\.effectiveModules\(documentModel, scene\)\.map\(function \(module\) \{ return Render\.turnOf\(module, context\); \}\)/);
   assert.match(STUDIO, /const turns = modules\.map\(function \(module\) \{ return Render\.turnOf\(module, context\); \}\)\.join\('\|'\);/);
+  // (v24308: and the messages that always show, one after the other)
+  assert.match(STUDIO, /const always = turns \+ '\|' \+ Render\.alwaysTurn\(documentModel, context\);/);
 });
 
 // ═══ REVIEW FIXES (v24238) ═══════════════════════════════════════════════
@@ -310,7 +312,7 @@ test('the player and the editor draw again only when a page or a picture changes
   // (v24307: and when a look that follows the flight comes on or goes off)
   assert.match(PLAYER, /if \(turnsAt\(sceneDrawn, rows, Date\.now\(\)\) !== turnsDrawn \|\| followsFlight\(\) && Render\.evaluateStateRules\([^\n]+\) !== sceneDrawn\) drawFrame\(\);\n  \}, 1000\);/);
   assert.doesNotMatch(PLAYER, /if \(paging\) drawFrame\(\);/, 'no longer drawn on every tick');
-  assert.match(STUDIO, /if \(turns === turnsShown\) return;\n    turnsShown = turns;\n    renderCanvas\(\);/);
+  assert.match(STUDIO, /if \(always === turnsShown\) return;\n    turnsShown = always;\n    renderCanvas\(\);/);
   assert.doesNotMatch(STUDIO, /if \(paging\) renderCanvas\(\);/);
 });
 
@@ -591,7 +593,8 @@ test('what was dropped on purpose stays out: no map, no per-element font, no ren
   const faces = RENDER.match(/(?:fontFamily|font-family).{0,32}/g);
   assert.deepEqual([...new Set(faces)], ["font-family:' + escapeHTML(ckFont(context))"], 'the boards\' own fonts, so every language has its letters');
   // (v24307: a piece of the flight too, and the lists of a screen made from empty)
-  assert.equal(faces.length, 5, 'the check-in screen, words, a clock, a piece of the flight, a list');
+  // (v24308: the name of an airport that has no logo, and a message that always shows)
+  assert.equal(faces.length, 7, 'the check-in screen, words, a clock, a piece of the flight, a list, the name of the airport, a message that always shows');
   // Since v24287 a check-in screen may name one of those same typefaces for
   // the whole screen (canvas.font, the Letters page of a board design); with
   // none it is the airport's. Still never a font of a part.

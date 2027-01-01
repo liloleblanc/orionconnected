@@ -198,6 +198,9 @@ const ALLOW = [
   [/studio\.css$/, /^\.board-logo$/, 'the Studio editor shows the picked logo on the light middle of the top band, the ground it has on the board'],
   [/app\.html$/, /^\.fcard\.light \.chip(?:\.gate)?$/, 'the phone app\'s light flight card: a text chip'],
   [/studio-modules\.css$/, /^\.fx-brand$/, 'the Studio header\'s brand panel: a Light or Dark panel the designer chooses, carrying the airport name in its ink'],
+  // (v24308: the page gives it only for props.plate "white", which nothing
+  // but that choice of staff writes: tests/studio-logos.test.js)
+  [/studio-modules\.css$/, /^\.has-plate\.is-white$/, 'the white plate staff put behind a dark logo of a Studio screen (Behind it: White), never there by itself'],
 ];
 const allowed = (f, sel) => ALLOW.some(([fr, sr]) => fr.test(f) && sr.test(sel));
 

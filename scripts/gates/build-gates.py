@@ -491,6 +491,8 @@ SITE_OVERRIDE = {
         'headings': {'1A': 240.0, '1B': 270.0, '2': 270.0, '5': 335.0, '6A': 70.0, '6B': 45.0},
         'kind': {'BR1': 'pad', 'BR2': 'pad'},
         'bridged': ['BR1', 'BR2'],
+        # Airlines that park to the side and walk, never on a bridge.
+        'side_airlines': ['TS'],
     },
 }
 
@@ -671,6 +673,8 @@ def build(iata, coords, details=None):
         # How to read a stand point that is not the nose's stop: "pad" = the
         # centre of the pad the aircraft parks on (see SITE_OVERRIDE).
         f['stand_kind'] = dict(sorted(site['kind'].items()))
+    if site.get('side_airlines'):
+        f['side_airlines'] = list(site['side_airlines'])
     return f
 
 

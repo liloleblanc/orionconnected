@@ -5,9 +5,9 @@
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Orion Airport Display Studio</title>
-  <link rel="stylesheet" href="../css/studio.css?v=24307">
-  <link rel="stylesheet" href="../css/studio-modules.css?v=24307">
-  <link rel="stylesheet" href="../css/studio-canvas.css?v=24307">
+  <link rel="stylesheet" href="../css/studio.css?v=24309">
+  <link rel="stylesheet" href="../css/studio-modules.css?v=24309">
+  <link rel="stylesheet" href="../css/studio-canvas.css?v=24309">
 </head>
 <body>
   <!-- v24278: what the page opens on: what to make, and the designs there are -->
@@ -25,6 +25,11 @@
         <button type="button" class="easy-kind easy-slim" id="easyEmergency"></button>
         <button type="button" class="easy-kind easy-slim" id="easyBlank">Empty screen</button>
       </div>
+      <!-- v24308: whole screens the airport keeps to start others from; there when it has some -->
+      <section id="easyTemplates" hidden>
+        <h2>Your templates</h2>
+        <div class="easy-grid" id="easyTemplateCards"></div>
+      </section>
       <h2>Your designs</h2>
       <div id="easyDesigns"></div>
     </main>
@@ -39,6 +44,7 @@
       <button type="button" class="easy-button" id="easyUndo" disabled>Undo</button>
       <button type="button" class="easy-button" id="easyRedo" disabled>Redo</button>
       <button type="button" class="easy-button" id="easyFull">Full screen</button>
+      <button type="button" class="easy-button" id="easyKeep" hidden>Keep as a template</button>
       <button type="button" class="easy-button easy-go" id="easyPutOn">Put it on the board</button>
       <!-- not saved: why, and what to do -->
       <p class="easy-problem" id="easyProblem" role="alert" hidden><span id="easyProblemText"></span> <button type="button" class="easy-link" id="easyProblemGo" hidden>Try now</button></p>
@@ -49,6 +55,8 @@
     <div class="studio-workspace">
       <main class="studio-main">
         <section class="canvas-area">
+          <!-- v24308: while things are chosen to be kept together -->
+          <div class="easy-choosing" id="easyChoosing" role="status" hidden><span>Click the other things, then Done</span><button type="button" class="easy-button easy-go" id="easyChooseDone">Done</button><button type="button" class="easy-button" id="easyChooseStop">Cancel</button></div>
           <div class="display-canvas" id="studioCanvas"></div>
           <!-- a design on the real board: the board itself, in a frame -->
           <div class="board-stage" id="boardStage" hidden></div>
@@ -76,24 +84,25 @@
   <div class="studio-toast" id="studioToast" role="status"></div>
 
   <!-- the one store for passenger words: a screen speaks the language it shows -->
-  <script src="../js/board-strings.js?v=24307"></script>
-  <script src="../js/studio-airports.js?v=24307"></script>
+  <script src="../js/board-strings.js?v=24309"></script>
+  <script src="../js/studio-airports.js?v=24309"></script>
   <!-- the example flights of the previews: the airport's own airlines, cities and gates (a TV never loads them) -->
-  <script src="../js/studio-examples.js?v=24307"></script>
+  <script src="../js/studio-examples.js?v=24309"></script>
   <!-- the rules of the gate boards for one flight: when it boards, its final call (before the flights and the renderer) -->
-  <script src="../js/studio-flight.js?v=24307"></script>
-  <script src="../js/studio-data.js?v=24307"></script>
-  <script src="../js/studio-schema.js?v=24307"></script>
+  <script src="../js/studio-flight.js?v=24309"></script>
+  <script src="../js/studio-data.js?v=24309"></script>
+  <script src="../js/studio-schema.js?v=24309"></script>
   <!-- the tables of the boards (fids-core.js AIRLINE_NAME and the art of its rows): a Studio row names its airline as the boards do -->
-  <script src="../js/shared-names.js?v=24307"></script>
+  <script src="../js/shared-names.js?v=24309"></script>
   <!-- the places of the boards (fids-core.js COORDS), for the example weather of the airport -->
-  <script src="../js/airport-coords.js?v=24307"></script>
-  <script src="../js/airport-colours.js?v=24307"></script>
-  <script src="../js/studio-render.js?v=24307"></script>
+  <script src="../js/airport-coords.js?v=24309"></script>
+  <script src="../js/airport-colours.js?v=24309"></script>
+  <script src="../js/studio-city.js?v=24309"></script>
+  <script src="../js/studio-render.js?v=24309"></script>
   <!-- the editor of the designs on the real boards -->
-  <script src="../js/studio-board.js?v=24307"></script>
+  <script src="../js/studio-board.js?v=24309"></script>
   <!-- the sign-in of the boards: designs are saved for the airport (v24254) -->
-  <script src="../js/auth.js?v=24307"></script>
-  <script src="../js/studio.js?v=24307"></script>
+  <script src="../js/auth.js?v=24309"></script>
+  <script src="../js/studio.js?v=24309"></script>
 </body>
 </html>

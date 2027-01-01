@@ -62,6 +62,7 @@ button,input,select,textarea{font:inherit}
 .easy-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .easy-line{margin:0;color:var(--muted);font-size:14px;line-height:1.45}
 .easy-line .easy-link{white-space:normal}
+.easy-line + .easy-row{margin-top:10px}
 .easy-line.is-bad,.easy-error{color:#a52a2a}
 .easy-error{margin:12px 0 0;font-size:14px;font-weight:650;line-height:1.4}
 .easy-error:empty{display:none}
@@ -96,7 +97,7 @@ button,input,select,textarea{font:inherit}
 .easy-status{margin:4px 0 12px;color:var(--muted);font-size:14px}
 .easy-status.is-on{color:#157a43;font-weight:650}
 .easy-why{margin:-6px 0 12px;color:#a52a2a;font-size:14px;line-height:1.4;overflow-wrap:anywhere}
-.easy-menu-at{position:relative;margin-left:auto}
+.easy-menu-at,.easy-at-end{position:relative;margin-left:auto}
 .easy-dots{min-width:42px;padding:7px 10px;font-size:17px}
 .easy-menu{position:absolute;right:0;bottom:calc(100% + 6px);z-index:20;display:grid;width:max-content;min-width:130px;padding:6px;border:1px solid var(--line-strong);border-radius:10px;background:var(--panel);box-shadow:0 14px 34px rgba(23,35,58,.22)}
 .easy-menu button{max-width:230px;overflow-wrap:anywhere;min-height:38px;padding:6px 12px;border:0;border-radius:6px;background:transparent;color:var(--text);font-size:14px;font-weight:650;text-align:left;cursor:pointer}
@@ -118,6 +119,22 @@ button,input,select,textarea{font:inherit}
 .easy-under-picture .easy-choices{flex-wrap:wrap;max-width:100%}
 .easy-under-picture .easy-choices button{flex:none;min-height:34px;padding:4px 14px;overflow-wrap:anywhere}
 .easy-example{margin:0;color:var(--muted);font-size:13px;text-align:center}
+/* v24308 — things kept together: what to do while they are chosen, at the top
+   of the picture's side, so that the picture stays where it is */
+.easy-choosing{position:absolute;z-index:25;top:8px;left:50%;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px 10px;width:max-content;max-width:calc(100% - 16px);padding:7px 8px 7px 16px;border-radius:12px;background:#17233a;color:#fff;font-size:16px;font-weight:650;box-shadow:0 10px 28px rgba(23,35,58,.35);transform:translateX(-50%)}
+.easy-chosen{margin:0;padding:0;list-style:none}
+.easy-chosen li{margin:0 0 6px;padding:8px 12px;border:1px solid var(--line);border-left:4px solid #ffc21a;border-radius:8px;font-size:15px}
+.easy-together{margin:0 0 14px}
+/* a section the airport keeps: its picture, its name under it */
+.easy-keeps{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,240px),1fr));gap:8px}
+.easy-kept{position:relative;min-width:0}
+.easy-kept-put{display:flex;flex-direction:column;width:100%;height:100%;padding:6px;border:1px solid var(--line-strong);border-radius:10px;background:var(--panel);color:var(--text);text-align:left;cursor:pointer}
+.easy-kept-put:hover{border-color:var(--blue)}
+.easy-kept-put:focus-visible{outline:3px solid rgba(47,141,244,.45);outline-offset:1px}
+.easy-kept-put strong{display:block;margin:7px 40px 1px 2px;font-size:14px;line-height:1.25;overflow-wrap:anywhere}
+.easy-shelf{display:grid;place-items:center;padding:6px;border-radius:6px;background:#0b1626}
+.easy-cut{display:block;position:relative;overflow:hidden;border-radius:4px}
+.easy-kept .easy-dots{position:absolute;right:5px;bottom:4px;min-width:34px;min-height:0;padding:1px 6px}
 .easy-panel{display:flex;flex-direction:column;min-height:0;overflow:auto;background:var(--panel);border-left:1px solid var(--line)}
 .easy-panel-main{flex:1 0 auto;padding:18px}
 .easy-panel h2{margin:0 0 14px;font-size:20px}
@@ -128,6 +145,7 @@ button,input,select,textarea{font:inherit}
 .easy-add{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 .easy-add .easy-button{padding:7px 4px;white-space:normal}
 .easy-add-group{margin-bottom:14px}
+.easy-add+.easy-add-group{margin-top:14px}
 .easy-add-group h4{margin:0 0 6px;color:var(--muted);font-size:14px;font-weight:650}
 .easy-field{display:block;margin:0 0 14px}
 .easy-field label,.easy-field>span{display:block;margin-bottom:5px;font-size:14px;font-weight:650}
@@ -232,6 +250,10 @@ button,input,select,textarea{font:inherit}
 #studioDialogContent .picker-grid{grid-template-columns:repeat(auto-fill,minmax(100px,1fr));max-height:min(420px,52vh)}
 #studioDialogContent .picker-item{min-width:0}
 #studioDialogContent .picker-item small{font-size:11px}
+/* v24308: a picture a Manager brought, with the way to take it out again */
+#studioDialogContent .picker-own{display:flex;flex-direction:column;align-items:stretch;min-width:0}
+#studioDialogContent .picker-own .picker-item{flex:1}
+#studioDialogContent .picker-own .easy-link{align-self:center;font-size:12px}
 #easyDialogBody .easy-done{font-size:19px;font-weight:650}
 
 @media(max-width:1180px){.easy-saved{display:none}.easy-saved.is-bad,.easy-saved.is-look{display:inline}.easy-kinds{gap:14px}}
@@ -245,6 +267,7 @@ button,input,select,textarea{font:inherit}
   .easy-bar .easy-go{margin-left:auto}
   .studio-workspace,.studio-main{display:block}
   .canvas-area{padding:12px}
+  .easy-choosing{position:static;width:auto;margin:0 0 10px;transform:none}
   .easy-panel{display:block;overflow:visible;border-top:1px solid var(--line);border-left:0}
   .studio-toast{bottom:20px;max-width:calc(100vw - 24px)}
 }

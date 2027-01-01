@@ -193,6 +193,34 @@ test('everything else stays with an Admin: people, media, airline logos, dry doc
   }
 });
 
+// v24308 — what a Manager brings for the Studio of an airport of theirs: a
+// picture of its own, and the logo of the company that runs its screens. Both
+// name the airport, and are refused for another one; an upload that names none
+// stays with an Admin (ADMIN_ROUTES, above).
+test('pictures and the company logo of an airport: its Managers and an Admin; never a User or another Manager', async () => {
+  const routes = [];
+  for (const airport of ['YQM', 'YHZ']) {
+    routes.push({ what: 'the company logo of ' + airport, airport, method: 'PUT', path: '/api/studio/kit/' + airport, body: { logo: '/logos/a.png' } });
+    // v24308 — a section kept for its other screens, a screen kept as a template
+    const box = (id, x) => ({ id, type: 'box', enabled: true, order: 1, props: {}, layout: { x, y: 5, w: 20, h: 20 } }), canvas = { width: 1920, height: 1080 };
+    routes.push({ what: 'a section kept by ' + airport, airport, method: 'PUT', path: '/api/studio/sections/' + airport + '/first', body: { name: 'Two', family: 'gids', canvas, modules: [box('box-a', 5), box('box-b', 40)] } });
+    routes.push({ what: 'a template of ' + airport, airport, method: 'PUT', path: '/api/studio/templates/' + airport + '/first', body: { name: 'Ours', document: { name: 'x', family: 'gids', canvas, modules: [box('box-a', 5)] } } });
+    routes.push({ what: 'a picture for ' + airport, airport, method: 'POST', path: '/api/media-library/upload?label=x&category=background&airport=' + airport, body: PNG, type: 'image/png' });
+  }
+  for (const who of ['admin', 'yqm', 'yhz', 'bare', 'wall']) for (const r of routes) {
+    const w = await world(), t = await w.token(who), before = JSON.stringify([...w.kv.m.entries()]);
+    const res = await w.call(r.method, r.path, r.body, t, r.type);
+    assert.equal(res.status, allowed(who, r) ? 200 : 403, `${who}: ${r.what} — ${JSON.stringify(res.json)}`);
+    if (!allowed(who, r)) { assert.equal(JSON.stringify([...w.kv.m.entries()]), before, `${who}: ${r.what} — nothing changed`); assert.equal(w.files.size, 0); }
+  }
+  // the account says which airports, on every request: taken away, the next one is refused
+  const w = await world(), t = await w.token('yqm'), admin = await w.token('admin');
+  assert.equal((await w.call('PUT', '/auth/users/yqm', { airports: ['YHZ'] }, admin)).status, 200);
+  assert.equal((await w.call('POST', routes.find((r) => r.type).path, PNG, t, 'image/png')).status, 403);
+  // a sign-in that claims the airport without having it
+  assert.equal((await w.call('PUT', '/api/studio/kit/YQM', { logo: '' }, forge(w.env.JWT_SECRET, { sub: 'yhz', role: 'operator', airports: ['YQM'] }))).status, 403);
+});
+
 test('the list of screens: an Admin sees every one, a Manager only those of their airports, a User none', async () => {
   const w = await world();
   const ids = async (who) => { const r = await w.call('GET', '/api/screens', undefined, await w.token(who)); return r.status === 200 ? Object.keys(r.json.screens).sort() : r.status; };

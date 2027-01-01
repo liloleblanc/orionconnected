@@ -185,15 +185,26 @@
   // of its airline).
   //   flight-piece   one fact of the flight of the screen, big: which one is
   //                  its props.shows, one of FLIGHT_FACTS
+  //   logo           (v24308) the logo of the airport, which fills in by
+  //                  itself, or that of the company that runs the screens,
+  //                  chosen once for the airport and the same on every screen:
+  //                  whose it is, is its props.whose, one of LOGO_OWNERS. A
+  //                  check-in screen takes it too
+  //   city-photo     (v24308) the photo of the city of the flight
   // OPEN_PARTS: what a kind of screen can hold beside its own parts (the list
   // of a gate is that of its own flights). The server holds the same lists
   // (workers/fids-proxy.js STUDIO_OPEN_TYPES, and `shows` in its
   // STUDIO_PROP_RULES; tests/studio-live-pieces.test.js keeps them equal).
   const OPEN_PARTS = Object.freeze({
-    fids: Object.freeze(['flight-piece', 'claim-table']),
-    gids: Object.freeze(['flight-piece', 'flight-table']),
-    bids: Object.freeze(['flight-piece', 'flight-table', 'advertisement'])
+    fids: Object.freeze(['flight-piece', 'claim-table', 'logo', 'city-photo']),
+    gids: Object.freeze(['flight-piece', 'flight-table', 'logo', 'city-photo']),
+    bids: Object.freeze(['flight-piece', 'flight-table', 'advertisement', 'logo', 'city-photo']),
+    checkin: Object.freeze(['logo'])
   });
+  const LOGO_OWNERS = Object.freeze(['airport', 'own']);
+  // the kinds of screen built from the pieces of a flight: an empty one of
+  // these starts in the letters of the boards (madeFromEmpty)
+  function hasPieces(family) { return (OPEN_PARTS[family] || []).indexOf('flight-piece') !== -1; }
   const FLIGHT_FACTS = Object.freeze(['logo', 'airline', 'flight', 'city', 'gate', 'belt', 'status', 'time', 'boarding', 'countdown', 'weather', 'localtime']);
   // The flight of a screen: the next departure of its gate on a gate screen,
   // the arrival of its belt on a belt screen, and on a flight list the next
@@ -273,17 +284,45 @@
     return layout;
   }
 
+  // v24308 — THINGS KEPT TOGETHER (a section). Its parts carry its mark
+  // (`section`, their last key) and the design its name (`sections`, its last
+  // key): both only when there is one, so a design with none is kept byte for
+  // byte as it was. A part is in one section at most, and a section of one is
+  // none. Nothing that draws a screen reads either: they are for whoever moves
+  // the parts about. (The server holds the same: workers/fids-proxy.js
+  // studioSections.)
+  const SECTIONS_MOST = 20;
+  const SECTION_ID = /^s[1-9]\d{0,3}$/;
+  /** Drops a section of fewer than two parts, and a mark with no section. */
+  function tidySections(doc) {
+    const parts = doc.modules || [];
+    const named = Array.isArray(doc.sections) ? doc.sections : [];
+    const kept = named.filter(function (section, index) {
+      return !!section && SECTION_ID.test(section.id || '') &&
+        named.findIndex(function (other) { return !!other && other.id === section.id; }) === index &&
+        parts.filter(function (part) { return part.section === section.id; }).length > 1;
+    }).slice(0, SECTIONS_MOST).map(function (section) {
+      return { id: section.id, name: String(section.name || '').trim().slice(0, 40) || 'Section ' + section.id.slice(1) };
+    });
+    parts.forEach(function (part) {
+      if (part.section && !kept.some(function (section) { return section.id === part.section; })) delete part.section;
+    });
+    delete doc.sections;
+    if (kept.length) doc.sections = kept;
+    return doc;
+  }
+
   function normalizeModule(value, family, index) {
     const source = value && typeof value === 'object' ? value : {};
     const type = typeof source.type === 'string' && source.type ? source.type : 'text';
-    return {
+    return Object.assign({
       id: typeof source.id === 'string' && source.id ? source.id : id('module'),
       type: type,
       enabled: source.enabled !== false,
       order: Number.isFinite(Number(source.order)) ? Number(source.order) : index,
       props: source.props && typeof source.props === 'object' ? clone(source.props) : {},
       layout: normalizeLayout(source.layout, family, type)
-    };
+    }, SECTION_ID.test(source.section || '') ? { section: source.section } : {});
   }
 
   function normalizeSceneRule(value, sceneId) {
@@ -504,7 +543,7 @@
     }
     merged.compatibility = Object.assign(base.compatibility, source.compatibility || {});
     merged.updatedAt = new Date().toISOString();
-    return merged;
+    return tidySections(merged);
   }
 
   function validateDocument(value) {
@@ -554,6 +593,8 @@
     BUILDING_BLOCKS,
     OPEN_PARTS,
     FLIGHT_FACTS,
+    LOGO_OWNERS,
+    hasPieces,
     flightSide,
     flightFacts,
     normalizeFlightRow,
@@ -563,6 +604,8 @@
     moduleLayoutDefaults,
     normalizeLayout,
     normalizeModule,
+    SECTIONS_MOST,
+    tidySections,
     normalizeScene,
     airportStorageKey,
     adoptStrandedDesigns,

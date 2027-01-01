@@ -1211,10 +1211,10 @@ test('the status bar: NOW BOARDING for the whole of boarding, FINAL CALL and GAT
   // German keeps the board's JETZT BOARDING: plain "Boarding" was the same
   // word as the Boarding time tile right above the bar (Boarding 15:00)
   assert.notEqual(GATE_LBL.nowBoarding.de, GATE_LBL.boarding.de, 'the German status is not the time tile\'s word');
-  // gate closed: the closed symbol, big, and where to turn
+  // gate closed: the mark of the airport, big, and where to turn (v24309: no padlock)
   const closed = UXG.slice(UXG.indexOf("finalHtml = '<div class=\"g8-final active g8-final-closed\">'"), UXG.indexOf("} else {", UXG.indexOf("finalHtml = '<div class=\"g8-final active g8-final-closed\">'")));
-  assert.match(closed, /_g8Picto\('closed'\)/);
-  assert.match(closed, /_g8SignGo\('seeAgent'\)/);
+  assert.match(closed, /_g8ClosedBodyHtml\(iata\)/);
+  assert.doesNotMatch(CORE, /g8-picto-closed|_g8Picto\('closed'\)/);
   assert.equal(STORE.bs('seeAgent', 'fr'), 'Veuillez vous adresser à un agent', '« à un agent », not a calque');
   assert.equal(STORE.bs('seeAgent', 'es'), 'Por favor, diríjanse al personal de tierra', 'the plural, as on every other line');
 });
@@ -1927,4 +1927,20 @@ test('every new list passes the rendered-word check in its own language, and the
     for (const set of [['en', 'fr'], ['fr', 'en']]) problems.push(...judge(set.map((l) => rec(STORE.bs(k, l), l)), set).map((x) => `${k} ${set.join('+')}: ${x}`));
   }
   assert.deepEqual(problems, []);
+});
+
+test('v24309: gate closed shows the mark of the airport, blue by day and dark after sunset; an airport with none shows the words alone', () => {
+  const from = CORE.indexOf('  var _G8_CLOSED_MARKS = {'), to = CORE.indexOf('  function _g8Picto(kind) {', from);
+  assert.ok(from > 0 && to > from);
+  const body = (iata, night) => new Function('_wxNightAt', '_g8SignGo', CORE.slice(from, to) + '\nreturn _g8ClosedBodyHtml(' + JSON.stringify(iata) + ');')(() => night, (id) => '[' + id + ']');
+  const day = body('YQM', false), dark = body('yqm', true);
+  assert.match(day, /^<div class="g8-closed-body has-ground" style="--ap-ground:#066fb6"><img class="g8-closed-shape" [^>]*><img class="g8-closed-mark" [^>]*><div class="g8-sign-go g8-closed-msg">\[seeAgent\]<\/div><\/div>$/);
+  assert.match(dark, /class="g8-closed-body has-ground is-night"/);
+  assert.match(body('SYD', false), /^<div class="g8-closed-body"><img class="g8-closed-mark" src="\/logos\/airports\/mark-YSSY-white\.svg"/);
+  for (const none of ['YHZ', '', 'constructor']) assert.equal(body(none, true), '<div class="g8-closed-body"><div class="g8-sign-go g8-closed-msg">[seeAgent]</div></div>', none);
+  // the files are there, and the shape is the drawing of the mark, unaltered
+  const art = (name) => fs.readFileSync(path.join(ROOT, 'fids-current', 'logos', 'airports', name), 'utf8');
+  const shape = /<path d="([^"]+)"/.exec(art('shape-CYQM-white.svg'))[1];
+  assert.ok(art('mark-CYQM-white.svg').includes(shape));
+  art('mark-YSSY-white.svg');
 });

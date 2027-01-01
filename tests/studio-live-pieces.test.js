@@ -88,11 +88,13 @@ function table(src, name) {
 test('the rules of the gate boards are copied word for word, and their tables say the same', () => {
   const tokens = (code) => tokenize(code).toks.map((t) => t.t + ':' + t.v).join(' ');
   const copies = ['getAircraftCategory', 'getBoardingLeadMins', '_porterSeriesEquipment', '_gateBoardsByClock', '_feedSaysGateWords', '_gateCloseCarrier', 'adbTs', '_gateRawStatus', '_gateRawAirborne',
-    '_gatePushLeft', '_gateOutboundAtGate', '_gateDepLeft', '_gateDelayHasTime', '_gateDepDisplayState', '_gateBoardingFloorTs', '_gateBoardingTimes', '_schedBoardingOn', '_gateFinalCallTs', '_gateSignPhase',
-    '_gateIsProp', '_gateMinTurnMs', 'fidsInboundHasArrived', '_gateInbLateNotice', 'aircraftCodeToIata', 'fidsAdbStatusKey', '_yqmCacheAircraftMerge'];
+    '_gatePushLeft', '_gateOutboundAtGate', '_gateDepLeft', '_gateDelayHasTime', '_gateDepDisplayState', '_gateBoardingFloorTs', '_gateBoardingTimes', '_schedBoardingOn', '_gateClosedOnTime', '_gateFinalCallTs', '_gateSignPhase',
+    '_gateIsProp', '_gateMinTurnMs', 'fidsInboundHasArrived', '_gateInbLateNotice', 'aircraftCodeToIata', 'fidsAdbStatusKey', '_yqmCacheAircraftMerge',
+    // (v24308: and those of a flight that moved to another gate)
+    'getGateHistory', 'setGateHistory', '_gateLegacyRecord', '_gateServedSkew', 'fidsServedGateMove', '_gateSameSet', '_gateServedRecord', '_gateRecordKept', 'trackGateChanges', '_gcGate', '_gateRowKey', '_gateOverrideWord', '_gateBoardingBeganHere', '_gateFlightLive', '_gateCsPick', '_gateMovedAway'];
   for (const name of copies) assert.equal(tokens(lift(FLIGHT, name)), tokens(lift(CORE, name)), name + ' is the one of the boards');
   // nothing else in the file passes for a copy
-  const own = ['_gateCloseRouteOk', 'zoneOf', 'typeEntry', 'typeOf', 'typeToAsk', 'typeSaid', 'boardingKnown', 'lastIn', 'seenOf', 'finalOn', 'momentOf'];
+  const own = ['_gateCloseRouteOk', 'zoneOf', 'typeEntry', 'typeOf', 'typeToAsk', 'typeSaid', 'boardingKnown', 'lastIn', 'seenOf', 'finalOn', 'momentOf', '_pageAirport', 'watchGates', 'movedFrom'];
   assert.deepEqual([...FLIGHT.matchAll(/\n  (?:async )?function (\w+)\(/g)].map((m) => m[1]).sort(), copies.concat(own).sort());
   assert.deepEqual(plain(Flight.AIRCRAFT_CATEGORY), table(CORE, 'AIRCRAFT_CATEGORY'));
   const feed = table(CORE, 'FEED_SAYS_GATE_WORDS'), clock = table(CORE, 'GATE_BOARDS_BY_CLOCK');
@@ -100,6 +102,8 @@ test('the rules of the gate boards are copied word for word, and their tables sa
   assert.deepEqual(Object.keys(Flight.GATE_BOARDS_BY_CLOCK).sort(), Object.keys(clock).sort());
   assert.deepEqual(plain(Flight.GATE_CLOSE_ALIAS), table(CORE, '_GATE_CLOSE_ALIAS'));
   assert.equal(Flight.GATE_FINAL_DEFAULT_MIN, table(CORE, 'GATE_FINAL_DEFAULT_MIN'));
+  // (v24308: how long a gate change is kept, and how it is counted)
+  for (const name of ['_GATE_MOVE_V', 'BOARDING_HOLD_MIN', 'GATE_GRACE_MIN', 'DELAY_HOLD_MIN', 'DEPART_TRAIL_HRS', 'GATE_LATER_MAX']) assert.equal(table(FLIGHT, name), table(CORE, name), name);
   assert.deepEqual(table(FLIGHT, '_WEBHOOK_PUSH_ENABLED'), table(CORE, '_WEBHOOK_PUSH_ENABLED'));
   // (of the closing times, what the final call reads)
   const close = table(CORE, 'GATE_CLOSE_POLICY'), short = (all) => Object.fromEntries(Object.entries(all).map(([code, p]) => [code, [p.min, p.kind, p.route || '']]));
@@ -372,7 +376,7 @@ test('a flight never goes back: after the final call of the clock comes the word
       const now = [says(html('status', c)), Render.gateMoment(c)].join('/');
       if (seen[seen.length - 1] !== now) seen.push(now);
     }
-    assert.deepEqual(seen, ['Expected/waiting', 'Expected/countdown', 'Boarding/boarding', 'Final Call/final', '/'].map((s) => s.replace('Final Call', Strings.bs('stFinalCall', 'en'))), iata);
+    assert.deepEqual(seen, ['Expected/waiting', 'Expected/countdown', 'Boarding/boarding', 'Final Call/final', iata === 'YQM' ? 'Gate Closed/closed' : '/'].map((s) => s.replace('Final Call', Strings.bs('stFinalCall', 'en')).replace('Gate Closed', Strings.bs('stGateClosed', 'en'))), iata);
   }
   // the word of the airport stands, whatever the time
   const word = (status, iata, given) => { const c = tv('gids', [depart(Object.assign({ inMinutes: -4, status }, given))], { airport: Object.assign({}, AIR, { iata: iata || 'YQM' }) }); return [says(html('status', c)), Render.gateMoment(c)]; };
@@ -490,7 +494,7 @@ const STARTS = Object.fromEntries([...STUDIO.matchAll(/\n  let ([a-zA-Z]+) = ([^
 const constant = (name) => new RegExp('\\n  const ' + name + ' = [\\s\\S]*?;\\n').exec(STUDIO)[0];
 function studio(names, given) {
   const box = Object.assign({ NINE, Schema, Render, Boards, StudioData: Data, JSON, Promise, URLSearchParams, setTimeout, clearTimeout, console, window: Object.assign({ BoardStrings: Strings, OrionStudioFlight: Flight }, SHARED),
-    airportContext: AIR, selectedScene: 'default', selectedModuleId: null, view: 'simple', boardEditor: null, SAFE_INSET: 4, onBoard: () => Boards.isBoard(box.documentModel), renderCanvas() {}, render() {}, renderEasyPanel() {}, saveDraft() {}, toast() {}, selectModule(id) { box.selectedModuleId = id; },
+    airportContext: AIR, cloud: { signedIn: false, kit: { logo: '', pictures: [] }, sections: [], templates: [] }, selectedScene: 'default', selectedModuleId: null, view: 'simple', boardEditor: null, SAFE_INSET: 4, onBoard: () => Boards.isBoard(box.documentModel), renderCanvas() {}, render() {}, renderEasyPanel() {}, saveDraft() {}, toast() {}, selectModule(id) { box.selectedModuleId = id; },
     openAssetPicker: (then) => then('/logos/a.png'), flightRowsLoaded: true, flightRows: Data.PREVIEW_FLIGHTS.departures, arrivalRows: Data.PREVIEW_FLIGHTS.arrivals }, given);
   const run = [], tables = [];
   const need = (code) => {
@@ -530,13 +534,14 @@ test('the list Add: groups with plain names, the pieces that make sense for the 
   const groups = (family) => {
     const markup = studio(['addList'], { documentModel: family === 'checkin' ? Schema.newDocument({ airport: AIR, family }) : empty(family) }).addList();
     assert.doesNotMatch(markup.replace(/<[^>]*>/g, ' '), STAFF);
-    return Object.fromEntries(markup.split('<h4>').slice(1).map((part) => [part.slice(0, part.indexOf('<')), [...part.matchAll(/data-easy-add="([\w-]+)"(?: data-shows="(\w+)")?/g)].map((m) => m[2] || m[1])]));
+    return Object.fromEntries(markup.split('<h4>').slice(1).map((part) => [part.slice(0, part.indexOf('<')), [...part.matchAll(/data-easy-add="([\w-]+)"(?: data-shows="(\w+)")?/g)].map((m) => (m[1] === 'logo' ? m[2] + ' logo' : m[2] || m[1]))]));
   };
-  assert.deepEqual(groups('gids'), { Flight: ['logo', 'airline', 'flight', 'city', 'gate', 'status', 'time', 'boarding', 'countdown'], Lists: ['flight-table'], 'Pictures and words': ['text', 'image', 'advertisement', 'box'], 'Time and weather': ['clock', 'weather', 'localtime'] });
-  assert.deepEqual(groups('bids'), { Flight: ['logo', 'airline', 'flight', 'city', 'belt', 'status', 'time'], Lists: ['claim-table', 'flight-table'], 'Pictures and words': ['text', 'image', 'advertisement', 'box'], 'Time and weather': ['clock'] });
+  // (v24308: the logos stand together, on a check-in screen too)
+  assert.deepEqual(groups('gids'), { Flight: ['airline', 'flight', 'city', 'gate', 'status', 'time', 'boarding', 'countdown'], Logos: ['airport logo', 'logo', 'own logo'], Lists: ['flight-table'], 'Pictures and words': ['text', 'image', 'city-photo', 'advertisement', 'box'], 'Time and weather': ['clock', 'weather', 'localtime'] });
+  assert.deepEqual(groups('bids'), { Flight: ['airline', 'flight', 'city', 'belt', 'status', 'time'], Logos: ['airport logo', 'logo', 'own logo'], Lists: ['claim-table', 'flight-table'], 'Pictures and words': ['text', 'image', 'city-photo', 'advertisement', 'box'], 'Time and weather': ['clock'] });
   assert.deepEqual(groups('fids').Lists, ['flight-table', 'claim-table']);
-  assert.deepEqual(groups('fids').Flight, ['logo', 'airline', 'flight', 'city', 'gate', 'belt', 'status', 'time', 'boarding', 'countdown']);
-  assert.deepEqual(groups('checkin'), {}, 'no groups: the four it had');
+  assert.deepEqual(groups('fids').Flight, ['airline', 'flight', 'city', 'gate', 'belt', 'status', 'time', 'boarding', 'countdown']);
+  assert.deepEqual(groups('checkin'), { Logos: ['airport logo', 'own logo'] }, 'the four it had, and the logos');
 });
 
 test('the emergency screen, and an empty screen of before, take the four things they took, and never turn into an older kind', () => {
@@ -575,8 +580,9 @@ test('what is added is on the picture, in a free place, picked, and the server k
     for (const [type, shows] of adds) {
       const fresh = empty(family, 'one-' + family), one = studio(['easyAdd'], { documentModel: fresh });
       one.easyAdd(type, shows);
+      await settle();
       const made = fresh.modules[0];
-      assert.equal(fresh.modules.length, 1, type); assert.deepEqual([made.type, made.props.shows, one.selectedModuleId], [type, shows, made.id]);
+      assert.equal(fresh.modules.length, 1, type); assert.deepEqual([made.type, type === 'logo' ? made.props.whose || 'airport' : made.props.shows, one.selectedModuleId], [type, shows, made.id]);
       const at = made.layout;
       assert.ok(at.x >= 0 && at.y >= 0 && at.x + at.w <= 100.01 && at.y + at.h <= 100.01 && at.w >= 8 && at.h >= 6, type + ' ' + shows + ' ' + JSON.stringify(at));
       // it says something at once, with the example flight
@@ -609,7 +615,9 @@ test('the panel of each piece speaks plainly: which flight, its title, its look;
     assert.equal(markup.includes('data-onoff="showLabel"'), shows !== 'logo', shows + ': its title on or off');
     assert.doesNotMatch(markup, /data-easy-word/, shows + ': no words to write nine times');
     assert.doesNotMatch(seen, /does not name the aircraft/);
-    assert.match(box.exactControls(module), /data-choice="surface"/, 'none, glass or solid behind it');
+    // (v24308: a logo has a white or a dark plate instead)
+    assert.equal(/data-choice="surface"/.test(box.exactControls(module)), shows !== 'logo', 'none, glass or solid behind it');
+    assert.equal(has('plate'), shows === 'logo');
   }
 });
 
@@ -629,8 +637,9 @@ test('"Only to look": each moment of a gate and of a belt is the one it says, an
   const box = studio(['momentsOf', 'momentNow', 'baseRows', 'exampleClock', 'lookAtMoment', 'renderContext'], { documentModel: doc, clockNow: () => ({ minutes: 610 }), renderContext: undefined });
   delete box.renderContext;
   const seen = (family, moment) => { box.previewMoment = moment; return { family, airport: AIR, rows: { departures: box.baseRows('departures'), arrivals: box.baseRows('arrivals') }, flightNowMs: box.exampleClock(), nowMs: Date.now(), languages: ['en'], language: 'en' }; };
-  assert.deepEqual(plain(box.momentsOf(doc)).map((m) => m[0]), ['waiting', 'countdown', 'boarding', 'final', 'closed', 'delayed', 'cancelled', 'none']);
-  for (const [moment] of box.momentsOf(doc)) assert.equal(Render.gateMoment(seen('gids', moment)), moment);
+  assert.deepEqual(plain(box.momentsOf(doc)).map((m) => m[0]), ['waiting', 'countdown', 'boarding', 'final', 'closed', 'delayed', 'cancelled', 'moved', 'none']);
+  // (v24308: a flight that moved is no longer the one of the gate: the next is)
+  for (const [moment] of box.momentsOf(doc)) if (moment !== 'moved') assert.equal(Render.gateMoment(seen('gids', moment)), moment);
   box.documentModel = put(empty('bids'), { type: 'flight-piece', props: { shows: 'status' } });
   assert.deepEqual(plain(box.momentsOf(box.documentModel)).map((m) => m[0]), ['bags', 'coming', 'none']);
   const belt = (moment, condition) => Render.evaluateStateRules({ family: 'bids', scenes: [{ id: 'it', priority: 1, rule: { kind: 'data', condition } }] }, seen('bids', moment)) === 'it';
@@ -647,7 +656,7 @@ const settle = async () => { for (let i = 0; i < 40; i++) await new Promise((r) 
 // the scripts of the player, in the order its page has them, as far as they
 // draw; the answers are handed in, the timers run by hand
 const PAGE = read('fids-current/studio/player.html');
-const FILES = ['board-strings.js', 'studio-airports.js', 'studio-flight.js', 'studio-data.js', 'studio-schema.js', 'shared-names.js', 'airport-coords.js', 'studio-render.js', 'studio-player.js'];
+const FILES = ['board-strings.js', 'studio-airports.js', 'studio-flight.js', 'studio-data.js', 'studio-schema.js', 'shared-names.js', 'airport-coords.js', 'studio-city.js', 'studio-render.js', 'studio-player.js'];
 // (more: what else is on the page; skew(ms) puts its clock forward)
 async function playerTv(search, answers, rows, more) {
   const nodes = {}, timers = [], asked = [];
@@ -760,7 +769,8 @@ test('the step of the boards that adds the aircraft runs for a screen that needs
   const merge = async (doc) => { const t = await gateTv(doc, null, answers, { adbFetch: undefined }), rows = [{ number: 'AC7997', departure: { scheduledTime: { utc: home } } }]; await t.win._yqmCacheAircraftMerge(rows, 'Departure', 'CYQM'); return [plain(rows[0].aircraft || {}).model, t.asked.filter((u) => /cached|acinfo/.test(u)).length]; };
   assert.deepEqual(await merge(put(empty('gids', 'needs-one'), { type: 'flight-piece', props: { shows: 'boarding' } })), ['Embraer 175', 1]);
   assert.deepEqual(await merge(look(empty('gids', 'needs-two'), 'gate-boarding')), ['Embraer 175', 1]);
-  assert.deepEqual(await merge(put(empty('gids', 'plain-one'), { type: 'flight-piece', props: { shows: 'city' } })), [undefined, 0]);
+  assert.deepEqual(await merge(put(empty('gids', 'plain-one'), { type: 'flight-piece', props: { shows: 'city' } })), ['Embraer 175', 1], 'every gate screen made from pieces: it says a final call by itself (v24308), and the aircraft decides that time');
+  assert.deepEqual(await merge(put(empty('bids', 'plain-two'), { type: 'flight-piece', props: { shows: 'city' } })), [undefined, 0]);
   assert.deepEqual(await merge(Schema.newDocument({ airport: AIR, family: 'gids', name: 'Old', id: 'old-one' })), [undefined, 0]);
 });
 

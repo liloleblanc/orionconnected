@@ -810,8 +810,13 @@ test('copies and pins: the gate of a row, the adapters, the calls', async () => 
   const ask = track.indexOf('fidsServedGateMove(f, curGate)'), first = track.indexOf('// No history: first time');
   assert.ok(ask > 0 && first > ask, 'trackGateChanges asks the worker before its own first sighting');
   assert.ok(track.indexOf("if (st === 'departed' || st === 'cancelled' || st === 'canceled')") < ask, 'after departed and cancelled end the record');
-  // the Studio reads no field
-  for (const f of ['studio-data.js', 'studio-player.js', 'studio-board.js', 'studio-render.js', 'studio.js'].map((x) => 'fids-current/js/' + x)) {
+  // the Studio reads no field, but for the gate screens made from pieces
+  // (v24308): one line of studio-data.js keeps it on a departure, on the terms
+  // of fidsGateMoveSource, and the copies of the boards' own rules in
+  // studio-flight.js read it (tests/studio-live-pieces holds them equal)
+  const kept = read('fids-current/js/studio-data.js').split('\n').filter((line) => /\b_gt(Src)?\b/.test(line));
+  assert.deepEqual(kept.map((line) => line.trim()), ["_gtSrc: !arrival && flight._gt && typeof flight._gt === 'object' && !Array.isArray(flight._gt) ? flight._gt : null };"]);
+  for (const f of ['studio-player.js', 'studio-board.js', 'studio-render.js', 'studio.js'].map((x) => 'fids-current/js/' + x)) {
     assert.equal(/\b_gt(Src)?\b/.test(read(f)), false, f);
   }
   // v24297 - the phone reads it on the page of a gate (decision of

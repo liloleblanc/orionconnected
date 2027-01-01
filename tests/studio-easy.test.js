@@ -1711,15 +1711,23 @@ test('the emergency starter is the red screen, its words whole in nine languages
   assert.equal(blank.modules.filter((m) => m.enabled !== false).length, 0);
 });
 
-test('a picture of this computer goes in the media library, for an Admin alone; anybody else is told what to do', async () => {
+test('a picture of this computer goes in the media library, for an Admin and for a Manager of the airport; anybody else is told what to do', async () => {
   const sent = [], said = [];
-  const up = (cloud) => studio(['uploadPicture'], [], { cloud, toast: (t) => said.push(t), encodeURIComponent, mediaLibrary: [], cloudRefusal: () => '', api: (m, p) => { sent.push(m + ' ' + p); return Promise.resolve({ status: 200, data: { item: { url: '/x.png' } } }); } });
+  const up = (cloud) => studio(['uploadPicture'], [], { cloud, toast: (t) => said.push(t), encodeURIComponent, mediaLibrary: [], documentModel: { airport: { iata: 'YQM' } }, cloudRefusal: () => '', api: (m, p) => { sent.push(m + ' ' + p); return Promise.resolve({ status: 200, data: { item: { url: '/x.png' } } }); } });
   const png = { type: 'image/png', size: 10 };
   assert.equal(await up({ signedIn: false }).uploadPicture(png, 'a'), '');
-  assert.equal(await up({ signedIn: true, role: 'manager' }).uploadPicture(png, 'a'), '');
+  assert.equal(await up({ signedIn: true, role: 'operator', canChange: false }).uploadPicture(png, 'a'), '');
   assert.equal(sent.length, 0); assert.equal(said.length, 2, 'and each is told what to do');
   assert.equal(await up({ signedIn: true, role: 'admin' }).uploadPicture(png, 'Sand & sea', 'background'), '/x.png');
   assert.deepEqual(sent, ['POST /api/media-library/upload?category=background&label=Sand%20%26%20sea']);
+  // v24308 - a Manager: for the airport of the design, 10 MB at most, an SVG as a logo
+  const manager = up({ signedIn: true, role: 'operator', canChange: true, kit: { logo: '', pictures: [] } });
+  sent.length = said.length = 0;
+  assert.equal(await manager.uploadPicture(png, 'A', 'background'), '/x.png');
+  assert.equal(await manager.uploadPicture({ type: 'image/svg+xml', size: 10 }, 'B', 'background'), '/x.png');
+  assert.equal(await manager.uploadPicture({ type: 'image/png', size: 11 * 1048576 }, 'C'), '');
+  assert.deepEqual(sent, ['POST /api/media-library/upload?category=background&label=A&airport=YQM', 'POST /api/media-library/upload?category=airport-logo&label=B&airport=YQM']);
+  assert.deepEqual(said, ['That picture is too big. It can be 10 MB at most.']);
 });
 
 test('the picture has its clock and its date in the language it is shown in, as the TV writes them', () => {
@@ -2154,7 +2162,7 @@ test('v24287: the whole check-in screen: its layout, corners, letters and colour
     const doc = design(family, 'A', 'a');
     if (change) change(doc);
     if (scene) doc.scenes.push({ id: scene, label: 'Night', priority: 40, rule: { kind: 'time', from: '22:00', to: '05:00' }, overrides: {} });
-    return studio(['checkinLookControls', 'screenPanel'], [], { documentModel: doc, escapeHTML: Render.escapeHTML, window: Object.assign({ BoardStrings: Strings }, SHARED), selectedScene: scene || 'default', foldsOpen: { 'ck-letters': true, 'ck-colours': true }, previewLanguage: 'en', airportContext: AIR }).screenPanel([]);
+    return studio(['checkinLookControls', 'screenPanel'], [], { documentModel: doc, escapeHTML: Render.escapeHTML, window: Object.assign({ BoardStrings: Strings }, SHARED), selectedScene: scene || 'default', foldsOpen: { 'ck-letters': true, 'ck-colours': true }, previewLanguage: 'en', airportContext: AIR, cloud: { sections: [] } }).screenPanel([]);
   };
   const desk = panel('checkin');
   assert.deepEqual(pressed(desk, 'arrange'), [['flights-top', 'Flights on top', true], ['counters-top', 'Counters on top', false], ['side', 'Side by side', false]]);

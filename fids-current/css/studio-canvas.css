@@ -15,6 +15,12 @@
 .cm-edge-e,.cm-edge-w{top:0;bottom:0;width:9px}
 .cm-edge-n{top:-5px}.cm-edge-s{bottom:-5px}.cm-edge-e{right:-5px}.cm-edge-w{left:-5px}
 
+/* v24308: things kept together. A thin line round each while the whole is
+   picked, a clear one round what is being chosen. */
+.cm-mark{position:absolute;z-index:205;pointer-events:none;border-radius:3px;outline:1px dashed rgba(255,255,255,.75);box-shadow:0 0 0 1px rgba(23,35,58,.4)}
+.cm-mark.is-chosen{outline:4px solid #ffc21a;outline-offset:1px;box-shadow:0 0 0 7px rgba(11,22,38,.55)}
+.display-canvas.is-choosing .canvas-module{cursor:pointer}
+
 .cm-handle{position:absolute;width:11px;height:11px;border:1px solid #fff;border-radius:2px;background:var(--blue)}
 .cm-nw{left:-5px;top:-5px;cursor:nwse-resize}
 .cm-n{left:calc(50% - 5px);top:-5px;cursor:ns-resize}
