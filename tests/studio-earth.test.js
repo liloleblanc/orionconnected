@@ -95,7 +95,7 @@ test('a gate has the way of its next flight and both names; the planet can be al
   // an airport whose place is not in the table of the Studio waits for the longer one
   assert.deepEqual(onIt(piece(), context('fids', { airport: { iata: 'QQQ', timezone: 'UTC' } })), { far: true });
   // no words of its own that a passenger would need in their language
-  for (const language of ['en', 'fr', 'ar', 'ja']) assert.equal(drawn(piece(), context('fids', { language })).replace(/<[^>]*>/g, ''), '');
+  for (const language of ['en', 'fr', 'ar', 'ja']) assert.doesNotMatch(drawn(piece(), context('fids', { language })), /(^|>)[^<]*[^<\s][^<]*(<|$)/);
 });
 
 test('one way is that of the flight of the screen, whatever its status; a list has the next by the clock', () => {
