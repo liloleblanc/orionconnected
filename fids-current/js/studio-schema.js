@@ -191,6 +191,11 @@
   //                  whose it is, is its props.whose, one of LOGO_OWNERS. A
   //                  check-in screen takes it too
   //   city-photo     (v24308) the photo of the city of the flight
+  //   earth-map      (v24317) the Earth as it is now, with the way of the
+  //                  flights of the screen (props.route: 'list', the usual of a
+  //                  flight list) or of its next one ('one', the usual of a
+  //                  gate and a belt), or the planet alone ('none', the usual
+  //                  all over a screen, under its other parts: earthRoute)
   //   checkin-steps  (v24310) the three steps of check-in, with a picture each:
   //                  online, the bags, security. Which of them, is its
   //                  props.stepOnline, stepBags and stepSecurity (false: not);
@@ -200,9 +205,9 @@
   // (workers/fids-proxy.js STUDIO_OPEN_TYPES, and `shows` in its
   // STUDIO_PROP_RULES; tests/studio-live-pieces.test.js keeps them equal).
   const OPEN_PARTS = Object.freeze({
-    fids: Object.freeze(['flight-piece', 'claim-table', 'logo', 'city-photo', 'checkin-steps']),
-    gids: Object.freeze(['flight-piece', 'flight-table', 'logo', 'city-photo']),
-    bids: Object.freeze(['flight-piece', 'flight-table', 'advertisement', 'logo', 'city-photo']),
+    fids: Object.freeze(['flight-piece', 'claim-table', 'logo', 'city-photo', 'checkin-steps', 'earth-map']),
+    gids: Object.freeze(['flight-piece', 'flight-table', 'logo', 'city-photo', 'earth-map']),
+    bids: Object.freeze(['flight-piece', 'flight-table', 'advertisement', 'logo', 'city-photo', 'earth-map']),
     checkin: Object.freeze(['logo', 'checkin-steps'])
   });
   const LOGO_OWNERS = Object.freeze(['airport', 'own']);
@@ -241,6 +246,8 @@
   // the moments with no flight and for an airline with no colour.
   const AIRLINE_COLOUR = 'airline';
   function followsOneFlight(family) { return family === 'gids' || family === 'bids'; }
+  const EARTH_ROUTES = Object.freeze(['list', 'one', 'none']);
+  function earthRoute(family, props, under) { const own = props && props.route; return EARTH_ROUTES.indexOf(own) !== -1 ? own : under ? 'none' : followsOneFlight(family) ? 'one' : 'list'; }
 
   // v24314 - A LIST WHOSE ROW STAFF LAY OUT THEMSELVES (props.row of a flight
   // list and of a list of belts). One row is drawn once: which facts of a
@@ -759,6 +766,8 @@
     NO_MINUTES,
     AIRLINE_COLOUR,
     followsOneFlight,
+    EARTH_ROUTES,
+    earthRoute,
     LOGO_OWNERS,
     hasPieces,
     flightSide,

@@ -547,8 +547,8 @@ test('the list Add: groups with plain names, the pieces that make sense for the 
     return Object.fromEntries(markup.split('<h4>').slice(1).map((part) => [part.slice(0, part.indexOf('<')), [...part.matchAll(/data-easy-add="([\w-]+)"(?: data-shows="(\w+)")?/g)].map((m) => (m[1] === 'logo' ? m[2] + ' logo' : m[2] || m[1]))]));
   };
   // (v24308: the logos stand together, on a check-in screen too)
-  assert.deepEqual(groups('gids'), { Flight: ['airline', 'flight', 'city', 'gate', 'status', 'time', 'boarding', 'countdown', 'todo', 'steps', 'aircraft'], Logos: ['airport logo', 'logo', 'own logo'], Lists: ['flight-table', 'later'], 'Pictures and words': ['text', 'image', 'city-photo', 'advertisement', 'box'], 'Time and weather': ['clock', 'weather', 'localtime'] });
-  assert.deepEqual(groups('bids'), { Flight: ['airline', 'flight', 'city', 'belt', 'status', 'time'], Logos: ['airport logo', 'logo', 'own logo'], Lists: ['claim-table', 'flight-table'], 'Pictures and words': ['text', 'image', 'city-photo', 'advertisement', 'box'], 'Time and weather': ['clock'] });
+  assert.deepEqual(groups('gids'), { Flight: ['airline', 'flight', 'city', 'gate', 'status', 'time', 'boarding', 'countdown', 'todo', 'steps', 'aircraft'], Logos: ['airport logo', 'logo', 'own logo'], Lists: ['flight-table', 'later'], 'Pictures and words': ['text', 'image', 'city-photo', 'earth-map', 'advertisement', 'box'], 'Time and weather': ['clock', 'weather', 'localtime'] });
+  assert.deepEqual(groups('bids'), { Flight: ['airline', 'flight', 'city', 'belt', 'status', 'time'], Logos: ['airport logo', 'logo', 'own logo'], Lists: ['claim-table', 'flight-table'], 'Pictures and words': ['text', 'image', 'city-photo', 'earth-map', 'advertisement', 'box'], 'Time and weather': ['clock'] });
   assert.deepEqual(groups('fids').Lists, ['flight-table', 'claim-table']);
   assert.deepEqual(groups('fids').Flight, ['airline', 'flight', 'city', 'gate', 'belt', 'status', 'time', 'boarding', 'countdown']);
   assert.deepEqual(groups('checkin'), { Logos: ['airport logo', 'own logo'] }, 'the four it had, and the logos');

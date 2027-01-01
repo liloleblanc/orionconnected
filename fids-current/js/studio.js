@@ -723,7 +723,7 @@
   }
 
   // "Example flights" stands under the picture where there are flights on it
-  const FLIGHT_PARTS = ['flight-table', 'claim-table', 'gate-flight', 'belt-hero', 'flight-assignment', 'flight-piece', 'city-photo'];
+  const FLIGHT_PARTS = ['flight-table', 'claim-table', 'gate-flight', 'belt-hero', 'flight-assignment', 'flight-piece', 'city-photo', 'earth-map'];
   function showsFlights(modules) {
     return modules.some(function (module) { return module.enabled !== false && (FLIGHT_PARTS.indexOf(module.type) !== -1 || JSON.stringify(module.props || {}).indexOf('{flight') !== -1); });
   }
@@ -2608,7 +2608,7 @@
     'gate-flight': 'Flight at the gate', 'destination-weather': 'Weather at the destination', 'boarding-state': 'Message',
     'claim-table': 'Baggage list', 'belt-hero': 'Next belt', 'oversize-message': 'Message',
     'airline-brand': 'Airline', 'flight-assignment': 'Flights', 'counter-status': 'Counters', 'queue-guidance': 'Queue message', 'passenger-message': 'Message',
-    text: 'Words', box: 'Colour box', image: 'Picture', clock: 'Clock', 'flight-piece': 'Flight', logo: 'Airport logo', 'city-photo': 'City photo', 'checkin-steps': 'Check-in steps'
+    text: 'Words', box: 'Colour box', image: 'Picture', clock: 'Clock', 'flight-piece': 'Flight', logo: 'Airport logo', 'city-photo': 'City photo', 'earth-map': 'The Earth', 'checkin-steps': 'Check-in steps'
   };
   // v24307 - THE PIECES OF A FLIGHT (studio-schema.js FLIGHT_FACTS), by the
   // names staff read; the ones with a title of their own to show or not, and
@@ -3734,8 +3734,18 @@
 
   // Departures or arrivals: the title of the top bar says which, so a list of
   // arrivals is not called Departures. A title somebody typed is left alone.
+  // v24317 - which flights the lists of a flight list screen show
+  function listSides() {
+    const sides = documentModel.family !== 'fids' ? [] : placed().filter(function (part) { return part.type === 'flight-table' && part.enabled !== false; }).map(function (part) { return Schema.flightSide('fids', part.props); });
+    return sides.filter(function (side, index) { return sides.indexOf(side) === index; });
+  }
   function setDirection(module, value) {
+    const before = listSides().join();
     commitProp(module, 'direction', value);
+    // (an Earth that showed the flights of the list turns with it)
+    if (listSides().join() === value) placed().forEach(function (part) {
+      if (part.type === 'earth-map' && Schema.flightSide('fids', part.props) === before) commitChoice(moduleById(part.id), 'direction', value, 'departures');
+    });
     const same = documentModel.modules.every(function (other) { return other.type !== 'flight-table' || other.enabled === false || (other.props.direction === 'arrivals' ? 'arrivals' : 'departures') === value; });
     // v24310 - the title of a template is a part with the word of the boards
     // itself: still that word, it says what the list shows
@@ -4085,7 +4095,7 @@
     if (isGatePiece(module)) { const wide = function (size) { return pieceBox(module.props.shows, size).w; }; return nearestSize({ small: wide('small'), medium: wide('medium'), large: wide('large') }, module.layout.w); }
     if (module.type === 'flight-piece' && module.props.fitBox === true) return 'box';
     if (module.type === 'logo') return nearestSize(LOGO_SIZES, sizeOfLogo(module.layout));
-    if (module.type === 'city-photo') return module.layout.w > 97 && module.layout.h > 97 ? 'whole' : nearestSize({ small: 30, medium: 48 }, module.layout.w);
+    if (module.type === 'city-photo' || module.type === 'earth-map') return module.layout.w > 97 && module.layout.h > 97 ? 'whole' : nearestSize({ small: 30, medium: 48 }, module.layout.w);
     const sizes = WORD_SIZES[module.type];
     return sizes ? nearestSize(sizes, Number(module.props.size) || (module.type === 'clock' ? 3.2 : 2)) : nearestSize(BOX_SIZES, module.layout.w);
   }
@@ -4391,6 +4401,7 @@
     if (type === 'flight-piece') html += pieceControls(module);
     if (type === 'logo') html += logoLines(module);
     if (type === 'city-photo') html += photoLines(module);
+    if (type === 'earth-map') html += earthLines(module);
     if (type === 'checkin-steps') html += deskStepLines(props);
     if (type === 'gate-flight') html += '<p class="easy-line">Shows the next flight at the gate of the TV.</p>';
     if (type === 'belt-hero') html += '<p class="easy-line">Shows the next flight with bags, and its belt.</p>';
@@ -4424,8 +4435,8 @@
     // (those that are as big as their box, however big it is)
     const filled = isGatePiece(module);
     if ((piece && !logo || type === 'text' || type === 'clock') && !card) html += behindControl(props);
-    if (['text', 'clock', 'box', 'image', 'flight-piece', 'logo', 'city-photo'].indexOf(type) !== -1 && !card) {
-      html += '<h3>Size</h3>' + choiceRow('size', type === 'city-photo' ? PHOTO_SIZES : piece && !logo && !filled ? SIZES.concat([['box', 'Fill its box']]) : SIZES, sizeNow(module));
+    if (['text', 'clock', 'box', 'image', 'flight-piece', 'logo', 'city-photo', 'earth-map'].indexOf(type) !== -1 && !card) {
+      html += '<h3>Size</h3>' + choiceRow('size', type === 'city-photo' || type === 'earth-map' ? PHOTO_SIZES : piece && !logo && !filled ? SIZES.concat([['box', 'Fill its box']]) : SIZES, sizeNow(module));
     }
     if (type === 'text' || piece && (!filled || props.shows === 'todo') || logo) html += (logo || filled ? '' : '<h3>Thickness</h3>' + choiceRow('weight', [['400', 'Thin'], ['700', 'Normal'], ['900', 'Bold']], nearest([400, 700, 900], Number(props.weight) || 700))) +
       '<h3>Line up</h3>' + choiceRow('align', [['left', 'Left'], ['center', 'Middle'], ['right', 'Right']], props.align === 'center' || props.align === 'right' || props.align === 'left' ? props.align : type === 'logo' || filled ? 'center' : 'left');
@@ -4470,6 +4481,15 @@
     return '<h3>Shows</h3>' + onOff('stepOnline', 'Check in online', props.stepOnline !== false) + onOff('stepBags', 'Drop off your bags', props.stepBags !== false) + onOff('stepSecurity', 'Go to security', props.stepSecurity !== false) +
       (props.stepOnline === false ? '' : '<h3>“From 24 hours before departure”</h3>' + choiceRow('sayHours', (known ? [['auto', 'When we know it']] : []).concat([['yes', 'Always'], ['no', 'Never']]), now) +
         '<p class="easy-line">' + (known ? 'We know it of Air Canada, PAL Airlines, Porter and WestJet. For another airline, ask them first.' : 'Ask the airlines first: not all of them open it a day before.') + '</p>');
+  }
+  // v24317 - whether the Earth is all over the screen, under its other parts
+  function earthUnder(module) { return Render.isWholeEarth(module) && placed().filter(function (other) { return other.enabled !== false; }).length > 1; }
+  // the Earth: whose way is on it, and on a flight list of which flights
+  function earthLines(module) {
+    const family = documentModel.family, side = Schema.flightSide(family, module.props), route = Schema.earthRoute(family, module.props, earthUnder(module));
+    return '<p class="easy-line">The Earth as it is now, by day and by night.</p>' +
+      '<h3>What is on it?</h3>' + choiceRow('route', [['list', 'All flights'], ['one', 'The next flight'], ['none', 'Only the Earth']], route) +
+      (family === 'fids' && route !== 'none' ? '<h3>Which flights?</h3>' + choiceRow('direction', [['departures', 'Departures'], ['arrivals', 'Arrivals']], side) : '');
   }
   function photoLines(module) {
     const family = documentModel.family, side = Schema.flightSide(family, module.props);
@@ -4625,7 +4645,7 @@
       return '<label class="easy-field"><span>' + item[1] + '</span><input type="number" inputmode="numeric" data-place="' + item[0] + '" value="' + placeNumber(item[0], module.layout) + '"></label>';
     }).join('') + '</div><p class="easy-line easy-under">In pixels. The screen is ' + documentModel.canvas.width + ' wide and ' + documentModel.canvas.height + ' high.</p>' +
       onOff('edge', 'May touch the edge of the screen', !moduleKeepsSafe(moduleById(module.id) || module)) +
-      (type === 'box' || type === 'image' || type === 'city-photo' ? slide('radius', 'Round corners', 0, 20, number(props.radius, 0), '') + slide('opacity', 'See-through', 0, 95, 100 - number(props.opacity, 100), ' percent') : '') +
+      (type === 'box' || type === 'image' || type === 'city-photo' || type === 'earth-map' ? slide('radius', 'Round corners', 0, 20, number(props.radius, 0), '') + slide('opacity', 'See-through', 0, 95, 100 - number(props.opacity, 100), ' percent') : '') +
       (type === 'box' ? slide('skew', 'Slant', -45, 45, number(props.skew, 0), ' degrees') : '');
   }
   function placeNumber(key, layout) { return pxFromPercent(layout[key], key === 'x' || key === 'w' ? 'x' : 'y'); }
@@ -4721,7 +4741,7 @@
     if (family === 'checkin') return some(four.concat([['checkin-steps', PLAIN_NAMES['checkin-steps']]])) + logos;
     return group('Flight', facts.filter(function (fact) { return fact !== 'logo' && there.indexOf(fact) === -1; }).map(piece)) + logos +
       group('Lists', family === 'bids' ? lists.reverse() : family === 'gids' ? lists.concat([['flight-table', LATER, 'later']]) : lists) +
-      group('Pictures and words', [['text', 'Words'], ['image', 'Picture'], ['city-photo', 'City photo'], ['advertisement', 'Adverts in turn'], ['box', 'Colour box']].concat(own.indexOf('checkin-steps') !== -1 ? [['checkin-steps', PLAIN_NAMES['checkin-steps']]] : [])) +
+      group('Pictures and words', [['text', 'Words'], ['image', 'Picture'], ['city-photo', 'City photo'], ['earth-map', PLAIN_NAMES['earth-map']], ['advertisement', 'Adverts in turn'], ['box', 'Colour box']].concat(own.indexOf('checkin-steps') !== -1 ? [['checkin-steps', PLAIN_NAMES['checkin-steps']]] : [])) +
       group('Time and weather', [['clock', 'Clock']].concat(facts.filter(function (fact) { return there.indexOf(fact) !== -1; }).map(piece)));
   }
 
@@ -4805,7 +4825,8 @@
     on('[data-choice]', 'click', function (button) {
       const name = button.dataset.choice, value = button.dataset.value;
       if (name.indexOf('row-') === 0) rowChoice(name.slice(4), name === 'row-weight' ? Number(value) : value);
-      else if (name === 'direction' && (module.type === 'flight-piece' || module.type === 'city-photo')) commitChoice(module, 'direction', value, 'departures');
+      else if (name === 'direction' && ['flight-piece', 'city-photo', 'earth-map'].indexOf(module.type) !== -1) commitChoice(module, 'direction', value, 'departures');
+      else if (name === 'route') commitChoice(module, 'route', value, Schema.earthRoute(documentModel.family, {}, earthUnder(now())));
       else if (name === 'direction') setDirection(module, value);
       else if (name === 'view') commitChoice(module, 'view', value, 'rows');
       else if (name === 'oneBelt') commitChoice(module, 'oneBelt', value === 'one', false);
@@ -4834,11 +4855,15 @@
         if (module.type === 'flight-piece') commitChoice(module, 'fitBox', fills, false);
         if (sizes && !fills) commitProp(module, 'size', sizes[value]);
         if (fills) { shown(); again('[data-choice="size"][data-value="box"]'); return; }
-        if (module.type === 'logo' || module.type === 'city-photo') {
+        if (module.type === 'logo' || module.type === 'city-photo' || module.type === 'earth-map') {
           // (all of the screen: to its very edge, and behind the rest)
           const whole = value === 'whole', keeps = !whole && moduleKeepsSafe(module);
           commitLayout(module, clampLayout(module.type === 'logo' ? logoBox(shapeOfBox(at), value, at) : photoBox(value, at), keeps));
-          if (whole) { module.props.keepSafe = false; putInOrder(module, false); }
+          if (whole) {
+            module.props.keepSafe = false; putInOrder(module, false);
+            // (the Earth over a photo that is all over the screen, or it was never seen)
+            if (module.type === 'earth-map') putInOrder(documentModel.modules.filter(Render.isWholePhoto), false);
+          }
         } else
         commitLayout(module, clampLayout(module.type === 'flight-piece' ? pieceBox(now().props.shows, value, now().layout) : sizedLayout(module.type, now().layout, value, documentModel.canvas.width / documentModel.canvas.height), moduleKeepsSafe(module)));
       }
@@ -5226,6 +5251,8 @@
       return;
     }
     if (type === 'city-photo') { place({}, photoBox('small')); return; }
+    // (beside a list of arrivals, the ways of those)
+    if (type === 'earth-map') { place(listSides().join() === 'arrivals' ? { direction: 'arrivals' } : {}, photoBox('medium')); return; }
     // an advert too starts from its picture: never an empty block
     if (type === 'advertisement') { openAssetPicker(function (path) { place({ images: [path] }); }); return; }
     if (type === 'flight-piece') {
@@ -5353,7 +5380,7 @@
     if (four.concat(own).indexOf(type) === -1 || STAYS_PUT.indexOf(type) !== -1) return null;
     if (from !== family && namesOtherFlight(module)) return null;
     delete props.gate;
-    if (type === 'flight-piece' || type === 'city-photo') {
+    if (type === 'flight-piece' || type === 'city-photo' || type === 'earth-map') {
       const side = Schema.flightSide(from, props);
       if (family === 'fids' && side === 'arrivals') props.direction = 'arrivals'; else delete props.direction;
       if (type === 'flight-piece' && Schema.flightFacts(Schema.flightSide(family, props), family).indexOf(props.shows) === -1) return null;

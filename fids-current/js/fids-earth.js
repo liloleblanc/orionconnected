@@ -156,7 +156,7 @@
   var BLOB_BUDGET = 8e6;            // compressed pictures kept at hand, bytes
   var RETRY_MS = 600000;            // a floor with no picture is tried again after this
   var WAIT_MS = 60000;              // a planet not up by then: the old backdrop meanwhile
-  var PLACES_URL = '/js/earth-places.js?v=24315';   // every other place's position and zone (loadPlaces)
+  var PLACES_URL = '/js/earth-places.js?v=24317';   // every other place's position and zone (loadPlaces)
   var PLACES_WAIT_MS = 6000;        // the most a floor waits for them before it is drawn without
   var HALO = '#020a1c';
 
@@ -1813,19 +1813,22 @@
   // overlayMs: laying out and drawing the routes and names)
   var stats = { slices: 0, maxSliceMs: 0, maxBlockMs: 0, cacheHits: 0, builds: 0, files: 0, fileErrors: 0, workMs: 0, overlayMs: 0, overlays: 0 };
   var disabled = false;
-  function slices(step, fin, acct) {
+  // (v24317: `of`, a planet of a Studio screen: work that fails there is told to
+  // the one who asked for it, e.lost, and nothing else stops)
+  function slices(step, fin, acct, of) {
     function tick() {
-      if (disabled) return;
+      if (disabled || of && of.dropped) return;
       if (hidden()) { setTimeout(tick, 500); return; }          // work in hand waits while the board is out of sight
       var t0 = performance.now(), done = false;
-      try { done = step(t0 + SLICE_MS); } catch (err) { fail(err); return; }
+      try { done = step(t0 + SLICE_MS); } catch (err) { lose(of, err); return; }
       var dt = performance.now() - t0;
       stats.slices++; stats.workMs += dt; if (dt > stats.maxSliceMs) stats.maxSliceMs = +dt.toFixed(1);
       if (acct) acct.ms += dt;
-      if (done) { try { fin(); } catch (err2) { fail(err2); } } else setTimeout(tick, 0);
+      if (done) { try { fin(); } catch (err2) { lose(of, err2); } } else setTimeout(tick, 0);
     }
     setTimeout(tick, 0);
   }
+  function lose(e, err) { if (e && e.lost) { stats.err = String(err && err.message || err).slice(0, 200); e.lost(); } else fail(err); }
 
   // ── the pictures: kept compressed, decoded only to be read ─────────────────
   var blobs = {}, blobOrder = [], blobBytes = 0, pending = {};
@@ -1933,7 +1936,7 @@
         if (performance.now() > end) { row++; return false; }
       }
       return true;
-    }, function () { next(0); }, acct);
+    }, function () { next(0); }, acct, e);
     function next(j) {
       if (e.dropped || disabled) return;
       if (j >= jobs.length) {
@@ -1969,8 +1972,8 @@
             if (performance.now() > end) { r2++; return false; }
           }
           return true;
-        }, function () { t = null; next(j + 1); }, acct);
-      }, function (err) { fail(err); });
+        }, function () { t = null; next(j + 1); }, acct, e);
+      }, function (err) { lose(e, err); });
     }
   }
 
@@ -1992,8 +1995,9 @@
   }
   function shade(e, done) {
     if (!e || !e.ready || !e.day) { if (done) done(); return; }
-    var at = nowFor(apTz(AP0)), ms = at.getTime(), minute = Math.floor(ms / 60000);
-    var lk = minute + '|' + ground.join(',');
+    // (v24317: a planet of a Studio screen has its own minute and its own ground: e.at, e.ground)
+    var ms = e.at || nowFor(apTz(AP0)).getTime(), minute = Math.floor(ms / 60000), under = e.ground || ground;
+    var lk = minute + '|' + under.join(',');
     if (e.litKey === lk) { if (done) done(); return; }
     if (e.shading) { (e.waiters = e.waiters || []).push(done); return; }
     e.shading = true;
@@ -2002,7 +2006,7 @@
     var c2 = e.cv.getContext('2d');
     var img = c2.createImageData(Wk, Hk), o = img.data;
     var q = Math.max(1, Math.round(((e.H >= MIN_FULL) ? 4 : 2) * Kk)), gwq = Math.ceil(Wk / q), ghq = Math.ceil(Hk / q), gsum = new Float32Array(gwq * ghq * 3);
-    var g = ground.slice(), day = e.day, night = e.night;
+    var g = under.slice(), day = e.day, night = e.night;
     var feather = featherOf(e.H), row = 0, acct = { ms: 0 };
     slices(function (end) {
       for (; row < Hk; row++) {
@@ -2035,6 +2039,10 @@
           var dr = day[k] * lit * (1.0 + 0.10 * dusk2), dg = day[k + 1] * lit * (1 - 0.14 * dusk2), db = day[k + 2] * lit * (1 - 0.30 * dusk2);
           var haze = Math.pow(1 - z, 2.4) * 0.75 * dayF;          // air seen edge-on hazes blue by day
           dr = dr + (120 - dr) * haze; dg = dg + (170 - dg) * haze; db = db + (240 - db) * haze;
+          // (v24317: under the words of a Studio screen, snow and cloud no
+          // brighter than white words can be read on; by night the ice alone,
+          // below: its lights stay as they are)
+          if (e.soft) { var top = Math.max(dr, dg, db); if (top > 88) { var less = (88 + (top - 88) * 0.2) / top; dr *= less; dg *= less; db *= less; } }
           // night: a deep blue planet, its land faintly moonlit, and its
           // lights, which come on at dusk
           var Lr = night[k], Lg = night[k + 1], Lb = night[k + 2];
@@ -2042,6 +2050,7 @@
           var dl = 0.3 * day[k] + 0.6 * day[k + 1] + 0.1 * day[k + 2];
           var nr = 3 + Lr * 0.80 + dl * 0.10, ng = 6 + Lg * 0.80 + dl * 0.14, nb = 16 + Lb * 0.92 + dl * 0.26;
           var ice = smooth(0.06, 0.16, (Lb - Lr) / 255) * (1 - smooth(0.45, 0.75, Lm));
+          if (e.soft && ice > 0) { var cold = Math.max(nr, ng, nb); if (cold > 72) { var dim = 1 - (1 - (72 + (cold - 72) * 0.2) / cold) * ice; nr *= dim; ng *= dim; nb *= dim; } }
           var lk2 = smooth(0.26, 0.86, Lm) * (1 - ice) * 1.45 * lightsF;
           if (lk2 > 0.02) { var gk = Math.min(1, lk2 * 1.4) * c, gi = (((row / q) | 0) * gwq + ((px / q) | 0)) * 3; gsum[gi] += 255 * gk; gsum[gi + 1] += 205 * gk; gsum[gi + 2] += 140 * gk; }
           var er = (dr * dayF + nr * (1 - dayF)) + 255 * lk2, eg = (dg * dayF + ng * (1 - dayF)) + 216 * lk2, eb = (db * dayF + nb * (1 - dayF)) + 158 * lk2;
@@ -2073,8 +2082,8 @@
           if (performance.now() > end) { band++; return band * BAND >= Hk; }
         }
         return true;
-      }, function () { finish(); }, acct);
-    }, acct);
+      }, function () { finish(); }, acct, e);
+    }, acct, e);
     function finish() {
       e.litKey = lk; e.shading = false; e.shadeMs = Math.round(acct.ms);
       stats.shadeMs = e.shadeMs; stats.scale = Kk;
@@ -2083,7 +2092,9 @@
       // then on (the routes and names stay sharp): after THREE re-lights in a
       // row over 150 ms of work, so one busy moment never decides it; at half
       // size, three over 400 ms re-light every 5 minutes
-      if (!K_FORCED && K === 1 && Kk === 1) {
+      if (e.at) {
+        // (not the floor of a board: its size is its piece's)
+      } else if (!K_FORCED && K === 1 && Kk === 1) {
         slowRun = e.shadeMs > 150 ? slowRun + 1 : 0;
         // (the floor on screen stays up until its half-size copy is lit)
         if (slowRun >= 3) { K = 0.5; stats.dropped = 'half'; cache.forEach(drop); cache.length = 0; curKey = ''; viewMemo = {}; }
@@ -2126,16 +2137,18 @@
   }
   // the names, routes and dots of one floor, at that floor's own size (it
   // stands at the foot of the layer, like its planet)
-  function render(L, fw, fh) {
+  // (v24317: into another drawing than the floor's, with marks of its own: into)
+  function render(L, fw, fh, into) {
+    var svg = into ? into.svg : floorSvg(), mine = into ? into.id : 'ocf';
     svg.textContent = '';
     if (!L) return;
     var W = fw, H = fh;
     svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
     svg.style.width = W + 'px'; svg.style.height = H + 'px';
     var defs = el('defs', {}, svg);
-    var sh = el('filter', { id: 'ocfSh', x: '-20%', y: '-40%', width: '140%', height: '180%' }, defs);
+    var sh = el('filter', { id: mine + 'Sh', x: '-20%', y: '-40%', width: '140%', height: '180%' }, defs);
     el('feDropShadow', { dx: 0, dy: 1, stdDeviation: 2.2, 'flood-color': HALO, 'flood-opacity': 0.85 }, sh);
-    var gR = el('g', {}, svg), gD = el('g', {}, svg), gL = el('g', { filter: 'url(#ocfSh)' }, svg);
+    var gR = el('g', {}, svg), gD = el('g', {}, svg), gL = el('g', { filter: 'url(#' + mine + 'Sh)' }, svg);
     // a name's knock-out cuts its own route away under it, and no other
     // (v24070: each route its own mask)
     var kos = {}, koN = 0;
@@ -2143,7 +2156,7 @@
     var maskFor = function (code) {
       var list = (kos[code] || []).concat(kos['*'] || []);
       if (!list.length) return null;
-      var id = 'ocfKO' + (++koN);
+      var id = mine + 'KO' + (++koN);
       var ko = el('mask', { id: id, maskUnits: 'userSpaceOnUse', x: 0, y: 0, width: W, height: H }, defs);
       el('rect', { x: 0, y: 0, width: W, height: H, fill: '#fff' }, ko);
       list.forEach(function (b) { el('rect', { x: b.x0.toFixed(1), y: b.y0.toFixed(1), width: (b.x1 - b.x0).toFixed(1), height: (b.y1 - b.y0).toFixed(1), rx: 6, fill: '#000' }, ko); });
@@ -2184,6 +2197,7 @@
   //            the rows once a new size has held SETTLE_MS, or at once when a
   //            lit floor of that size is at hand)
   //   shown    the planet on screen; it stays until the next one is lit
+  function floorSvg() { return svg; }
   var layer = null, svg = null, shown = null, W = 0, H = 0, AP0 = '', curKey = '', LSIG = '', lastBucket = -1;
   var cur = null, P = null, here = null, ground = [16, 40, 80], painted = false, retryAt = 0, lastLayout = null, bare = false, bornAt = Date.now();
   var pend = null, viewMemo = {}, shapeStore = { dep: {}, arr: {} }, shapeDay = '', spaceH = 0, fitSig = '';
@@ -2627,5 +2641,59 @@
       return { lat: +ll[0].toFixed(2), lon: +ll[1].toFixed(2), sunAlt: +sunAltitude(ll[0], ll[1], nowFor(apTz(AP0)).getTime()).toFixed(1) };
     };
   }
+  // ── THE PLANET OF A STUDIO SCREEN (v24317) ─────────────────────────────────
+  // js/studio-earth.js puts the same planet, lit the same way, with the same
+  // routes and names, in a piece of a screen made in the Studio. It asks for
+  // planets here, by size and view, and keeps them itself; the floor of the
+  // boards, its store and its clock are never touched.
+  //   planet(o, done)  o: view, W, H, K (the share of full size), month, at (ms),
+  //                    soft (words stand on it)
+  //                    → the planet, projected and lit; done(ok)
+  //                    e.patched: a square of the map could not be had, and the
+  //                    small picture of the whole Earth stands in for it
+  //   relight(e, at, done)  the same planet at another minute; done(ok)
+  //   names(o)         o: planet, here, hereTz, places (named, in their order),
+  //                    timeOf(zone), font, id → the SVG of routes and names;
+  //                    hereName: the name of the airport itself, beside its ring
+  //                    list: the places to name, as an answer of before gave them
+  //                    (choosing them again takes 17 to 31 layouts)
+  Core.planet = function (o, done) {
+    var e = { key: o.key || '', view: o.view, W: o.W, H: o.H, K: o.K, Wk: Math.max(1, Math.round(o.W * o.K)), Hk: Math.max(1, Math.round(o.H * o.K)), cv: doc.createElement('canvas'), md: 'full', month: o.month, at: o.at, soft: !!o.soft, ground: SPACE.slice() };
+    // (no memory for it, or a picture that cannot be read: done(false), once)
+    var over = false, end = function (ok) { if (over) return; over = true; e.lost = null; if (!ok) drop(e); done(ok); };
+    e.lost = function () { end(false); };
+    try {
+      e.cv.width = e.Wk; e.cv.height = e.Hk;
+      build(e, function (ok) { if (!ok) { end(false); return; } e.patched = e.world && e.tiles > 0; shade(e, function () { end(true); }); });
+    } catch (err) { lose(e, err); }
+    return e;
+  };
+  Core.relight = function (e, at, done) {
+    var over = false, end = function (ok) { if (over) return; over = true; e.lost = null; if (!ok) { e.shading = false; e.waiters = null; e.litKey = ''; } done(ok); };
+    e.lost = function () { end(false); };
+    e.at = at;
+    try { shade(e, function () { end(true); }); } catch (err) { lose(e, err); }
+  };
+  Core.letGo = function (e) { drop(e); };
+  Core.names = function (o) {
+    var e = o.planet, into = { svg: doc.createElementNS(NS, 'svg'), id: o.id }, ctx = doc.createElement('canvas').getContext('2d');
+    var measure = function (s, fs) { ctx.font = '700 ' + fs + 'px ' + o.font; return ctx.measureText(s).width + String(s).length * fs * 0.01 + fs * 0.2; };
+    var run = function (list) { return layout({ view: e.view, W: e.W, H: e.H, top: 0, here: o.here, full: e.H >= MIN_FULL, places: list, timeOf: o.timeOf, hereTz: o.hereTz, measure: measure, cap: o.cap }); };
+    var chosen = o.list || !o.places.length ? null : fillNames(o.places, o.cap, run, null), list = chosen ? chosen.list : o.list || [], found = chosen ? chosen.L : run(list);
+    render(found, e.W, e.H, into);
+    // the airport by its name: under its ring, else over it or at a side,
+    // where no other name stands and no edge is passed
+    if (o.hereName && found.hub) {
+      var hb = found.hub, fs = 22, w = measure(o.hereName, fs), r = hb.r + 6, spots = [[hb.x - w / 2, hb.y + r], [hb.x - w / 2, hb.y - r - fs], [hb.x + r, hb.y - fs / 2], [hb.x - r - w, hb.y - fs / 2]];
+      var free = spots.filter(function (s) {
+        return s[0] >= 6 && s[1] >= 6 && s[0] + w <= e.W - 6 && s[1] + fs <= e.H - 6 && !found.labels.some(function (l) { return s[0] < l.box.x1 + 4 && s[0] + w > l.box.x0 - 4 && s[1] < l.box.y1 + 4 && s[1] + fs > l.box.y0 - 4; });
+      })[0];
+      if (free) txt(el('g', { filter: 'url(#' + o.id + 'Sh)' }, into.svg), { x: free[0] + w / 2, y: free[1] + fs / 2, fs: fs, s: o.hereName, anchor: 'middle' });
+    }
+    into.svg.removeAttribute('style');
+    return { svg: into.svg, layout: found, list: list };
+  };
+  // (a page of the Studio has no floor of its own)
+  if (root.FIDS_EARTH_PIECES) return;
   if (doc.readyState === 'loading') doc.addEventListener('DOMContentLoaded', boot); else boot();
 })(typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : this));
