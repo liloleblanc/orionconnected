@@ -539,10 +539,31 @@
     return (Array.isArray(props.images) ? props.images : []).filter(safePicture).slice(0, AD_PICTURES_MAX);
   }
   function adSeconds(props) { return safeNumber(props.seconds, 3, 120, 8); }
-  function adPictureNow(props, context) {
-    const pictures = adPictures(props);
+  // v24315 - the day and the minutes at the airport of the screen, the real ones
+  // (as the hours of a look, whatever a clock on the picture says)
+  function dayThere(context) {
+    if (!Strings) return null;
+    try {
+      const zone = context && context.airport && context.airport.timezone || undefined, now = new Date(context && Number.isFinite(context.nowMs) ? context.nowMs : Date.now());
+      const part = function (name) { const only = {}; only[name] = 'numeric'; return parseInt(Strings.date(now, langOf(context || {}), only, zone), 10); };
+      const clock = Strings.time(now, langOf(context || {}), zone, { clock24: true }).split(':').map(Number), two = function (number) { return String(number).padStart(2, '0'); };
+      return { day: part('year') + '-' + two(part('month')) + '-' + two(part('day')), minutes: clock[0] * 60 + clock[1] };
+    } catch (error) { return null; }
+  }
+  // the pictures of an advert that are on now (props.adTimes, studio-schema.js
+  // advertState); the editor holds the one whose times are being set
+  function adPicturesNow(module, context) {
+    const props = module.props || {}, pictures = adPictures(props), held = context && context.heldAd;
+    if (held && held.id === module.id && pictures.indexOf(held.src) !== -1) return [held.src];
+    const times = props.adTimes ? Schema.advertTimes(props.adTimes) : [];
+    if (!times.length || !pictures.length) return pictures;
+    const now = dayThere(context);
+    return pictures.filter(function (src) { return Schema.advertState(times.find(function (time) { return time.src === src; }), now) === 'on'; });
+  }
+  function adPictureNow(module, context) {
+    const pictures = adPicturesNow(module, context);
     if (!pictures.length) return '';
-    return pictures[turnAt(pictures.length, adSeconds(props), context)];
+    return pictures[turnAt(pictures.length, adSeconds(module.props), context)];
   }
 
   // Which of `count` pages or pictures is on screen, each `seconds` long, by
@@ -564,8 +585,9 @@
     if (module.type === 'flight-piece' && props.shows === 'aircraft') return pieceTurn(props, context) + standInTurn(props, context);
     if (module.type === 'flight-piece') return pieceTurn(shownNow(module, context).props || props, context);
     if (module.type === 'advertisement') {
-      const count = adPictures(props).length;
-      return count > 1 ? String(turnAt(count, adSeconds(props), context)) : '';
+      // (a picture whose time has come or is over changes what is drawn too)
+      const now = adPicturesNow(module, context), count = now.length, turn = count > 1 ? String(turnAt(count, adSeconds(props), context)) : '';
+      return props.adTimes ? turn + now.join(' ') : turn;
     }
     if (module.type !== 'flight-table' && module.type !== 'claim-table' || onlyLater(props, context)) return '';
     const direction = props.direction || (context.family === 'bids' ? 'arrivals' : 'departures');
@@ -575,7 +597,7 @@
   }
 
   function advertisementContent(module, context) {
-    const picture = adPictureNow(module.props, context);
+    const picture = adPictureNow(module, context);
     if (picture) {
       // the picture fills the zone; words typed for it sit on it, in the
       // language on screen (no greeting over a picture nobody captioned)
@@ -588,6 +610,9 @@
     // v24310 - the place of the adverts in a ready template (props.quiet) stays
     // clear until it has a picture or words: what is behind it is seen. The
     // editor says that it is there.
+    // So does one that has pictures, none of which is on now (v24315): its
+    // words are of those pictures, and go with them.
+    if (adPictures(module.props).length) return standsHere(context, 'adverts-off');
     if (module.props.quiet === true && !module.props.headline && !module.props.body) return standsHere(context, 'adverts');
     // v23970 — an ad with no copy yet greets in the screen's language; the
     // English sample lines it carried showed on any screen left unedited.
@@ -2919,12 +2944,13 @@
     return !!now && (!beside || !!now.say);
   }
   // (an advert with no picture yet, in the place kept for it, hides nothing)
-  function emptyAdvert(module) { const props = module.props || {}; return module.type === 'advertisement' && props.quiet === true && !adPictures(props).length && !props.headline && !props.body; }
-  function coveredBy(module, index, parts) {
+  // (nor one whose pictures are not on now)
+  function emptyAdvert(module, context) { const props = module.props || {}; return module.type === 'advertisement' && (adPictures(props).length ? !adPicturesNow(module, context).length : props.quiet === true && !props.headline && !props.body); }
+  function coveredBy(module, index, parts, context) {
     const at = module.layout || {}, mine = Number(module.order) || 0;
     return parts.some(function (other, place) {
       const over = other.layout || {}, its = Number(other.order) || 0;
-      if (other === module || its < mine || its === mine && place < index || emptyAdvert(other)) return false;
+      if (other === module || its < mine || its === mine && place < index || emptyAdvert(other, context)) return false;
       return Math.min(at.x + at.w, over.x + over.w) - Math.max(at.x, over.x) > 0.1 && Math.min(at.y + at.h, over.y + over.h) - Math.max(at.y, over.y) > 0.1;
     });
   }
@@ -2943,7 +2969,7 @@
     if (module.type === 'flight-piece' && props.shows === 'countdown') return (pieceFact('countdown', 'departures', context) || {}).value ? module : as(Schema.NO_MINUTES);
     const photo = module.type === 'city-photo';
     if (!photo && !(module.type === 'flight-piece' && props.shows === 'aircraft') || !Flight) return module;
-    if (photo ? cityPhotoOf(props, context) || coveredBy(module, index, all) : aircraftOfRow(flightOf(context, 'departures'), context).name) return module;
+    if (photo ? cityPhotoOf(props, context) || coveredBy(module, index, all, context) : aircraftOfRow(flightOf(context, 'departures'), context).name) return module;
     // (nothing yet while somebody is asked which aeroplane it is)
     const row = flightOf(context, 'departures');
     if (!photo && row && !Flight.boardingKnown(row.facts && row.facts.board, context.airport && context.airport.iata || '')) return module;
@@ -3612,6 +3638,8 @@
     takesSurface,
     safePicture,
     adPictures,
+    adPicturesNow,
+    dayThere,
     turnOf,
     ownRow,
     rowSizes,

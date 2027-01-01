@@ -32,6 +32,12 @@
   const FOLLOW_MS = 30000;
   const DESIGN_MS = 60000;
   const DOCK_MS = 300000;
+  // v24315 - A NEW VERSION OF THE SITE REACHES A SCREEN THAT PLAYS FOR WEEKS, as
+  // the boards do it (fids-core.js BUILD WATCHDOG): this page is asked for every
+  // three minutes, and one that brings another version of this file is loaded.
+  const BUILD_MS = 180000;
+  const BUILD_RE = /studio-player\.js\?v=([0-9][0-9.-]*)/;
+  const BUILD = (BUILD_RE.exec(document.currentScript && document.currentScript.src || '') || [])[1] || '';
   const WX_MS = 30 * 60000;
   const WX_RETRY_MS = 5 * 60000;
   const tvScreen = SCREEN_RE.test(params.get('screen') || '') ? params.get('screen') : '';
@@ -434,7 +440,7 @@
     const namesReady = new Promise(function (done) {
       if (window.FIDS_SHARED_OFF_BOARD) { done(); return; }
       const names = document.createElement('script');
-      names.src = '../js/shared-names.js?v=24314';
+      names.src = '../js/shared-names.js?v=24315';
       names.async = true;
       names.addEventListener('load', function () { done(); });
       names.addEventListener('error', function () { done(); });
@@ -442,7 +448,7 @@
     });
     pilotRouterPromise = new Promise(function (resolve, reject) {
       const script = document.createElement('script');
-      script.src = '../js/feed-router.js?v=24314';
+      script.src = '../js/feed-router.js?v=24315';
       script.async = true;
       script.addEventListener('load', function () {
         if (typeof window.adbFetch === 'function') namesReady.then(function () { resolve(window.adbFetch); });
@@ -700,6 +706,16 @@
     }).start();
   }
 
+  function checkBuild() {
+    if (leaving || !BUILD) return;
+    fetch(location.pathname, { cache: 'no-store' }).then(function (answer) { return answer.ok ? answer.text() : ''; }).then(function (page) {
+      const there = BUILD_RE.exec(page);
+      if (!there || there[1] === BUILD || leaving) return;
+      leaving = true;
+      location.reload();
+    }).catch(function () {});
+  }
+
   async function startLive() {
     $('#playerSetup').hidden = true;
     if (tvMode) {
@@ -717,6 +733,7 @@
     drawFrame();
     await refreshLiveData();
     startBrain();
+    setInterval(checkBuild, BUILD_MS);
     if (tvMode) {
       setInterval(function () { if (!leaving) followLine(); }, FOLLOW_MS);
       setInterval(function () { if (!leaving) loadLiveDesign().then(function (fresh) { if (fresh) drawFrame(); }); }, DESIGN_MS);

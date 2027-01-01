@@ -298,6 +298,57 @@
     ['gap', 'round'].forEach(function (key) { if (ROW_CHOICES[key].indexOf(value[key]) !== -1) row[key] = value[key]; });
     return row;
   }
+  // v24315 - WHEN A PICTURE OF THE ADVERTS SHOWS (props.adTimes of an advert): a
+  // campaign has its first and last day, its days of the week and its hours, at
+  // the airport. A list of { src, from?, until?, days?, start?, end? }, one for a
+  // picture that does not always show; a picture that is not in it always does.
+  //   from, until   YYYY-MM-DD, both days included
+  //   days          1 (Monday) to 7 (Sunday), some of them
+  //   start, end    HH:MM; an end before the start is the next day's, and that
+  //                 night belongs to the day it began
+  // They are the picture's own, the same in every look, so they stand in the usual
+  // look only: a look with a copy of them would go on with a campaign that ended.
+  // (The server holds the same: workers/fids-proxy.js studioAdTimes;
+  // tests/studio-advert-times.test.js keeps them equal.)
+  const AD_TIMES_MOST = 104;   // eight pictures in the usual look and in twelve others
+  const AD_HOUR = /^([01]\d|2[0-3]):[0-5]\d$/;
+  function realDay(value) {
+    // (a year half typed, 0002, is none)
+    if (typeof value !== 'string' || !/^2\d{3}-\d{2}-\d{2}$/.test(value)) return false;
+    const at = new Date(value + 'T00:00:00Z');
+    return Number.isFinite(at.getTime()) && at.toISOString().slice(0, 10) === value;
+  }
+  /** The times as they are kept: in order, and a picture that always shows left out. */
+  function advertTimes(value) {
+    const out = [];
+    (Array.isArray(value) ? value : []).forEach(function (one) {
+      if (!one || typeof one !== 'object' || typeof one.src !== 'string' || !one.src || out.length >= AD_TIMES_MOST || out.some(function (other) { return other.src === one.src; })) return;
+      const time = { src: one.src };
+      if (realDay(one.from)) time.from = one.from;
+      if (realDay(one.until)) time.until = one.until;
+      const days = (Array.isArray(one.days) ? one.days : []).filter(function (day, index, all) { return Number.isInteger(day) && day >= 1 && day <= 7 && all.indexOf(day) === index; }).sort();
+      if (days.length && days.length < 7) time.days = days;
+      if (AD_HOUR.test(one.start) && AD_HOUR.test(one.end) && one.start !== one.end) { time.start = one.start; time.end = one.end; }
+      if (Object.keys(time).length > 1) out.push(time);
+    });
+    return out;
+  }
+  function minutesOf(hour) { const at = String(hour).split(':'); return Number(at[0]) * 60 + Number(at[1]); }
+  /** 'on', 'off' (not this day or hour), 'later' (not begun) or 'over', for the
+   *  day and the minutes at the airport ({ day: 'YYYY-MM-DD', minutes }). */
+  function advertState(time, now) {
+    if (!time) return 'on';
+    if (!now || !realDay(now.day)) return 'off';
+    const start = time.start ? minutesOf(time.start) : 0, end = time.start ? minutesOf(time.end) : 0, night = start > end;
+    const day = new Date(now.day + 'T00:00:00Z');
+    if (night && now.minutes < end) day.setUTCDate(day.getUTCDate() - 1);
+    const at = day.toISOString().slice(0, 10);
+    if (time.from && at < time.from) return 'later';
+    if (time.until && at > time.until) return 'over';
+    if (time.days && time.days.indexOf(day.getUTCDay() || 7) === -1) return 'off';
+    if (!time.start) return 'on';
+    return (night ? now.minutes >= start || now.minutes < end : now.minutes >= start && now.minutes < end) ? 'on' : 'off';
+  }
   /** Two parts of a row on the same place (a hair of it is none). */
   function rowMeets(a, b) {
     return Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x) > 0.3 && Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) > 1.5;
@@ -459,7 +510,7 @@
           };
         }
       }
-      if (entry.props && typeof entry.props === 'object') result.props = clone(entry.props);
+      if (entry.props && typeof entry.props === 'object') { result.props = clone(entry.props); delete result.props.adTimes; if (!Object.keys(result.props).length) delete result.props; }
       if (Object.keys(result).length) overrides[moduleId] = result;
     });
     return overrides;
@@ -691,6 +742,9 @@
     BUILDING_BLOCKS,
     OPEN_PARTS,
     FLIGHT_FACTS,
+    realDay,
+    advertTimes,
+    advertState,
     ROW_FACTS,
     ROW_LISTS,
     ROW_SIGNS,

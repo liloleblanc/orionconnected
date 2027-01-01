@@ -698,6 +698,9 @@
     context.since = partsOn;
     // (while its row is laid out, the lines are round the things of the row)
     if (rowNow()) { context.selectedId = null; context.heldList = rowOpen.id; }
+    // (and while the times of an advert are set, that picture is the one seen)
+    if (adPicked && adPicked.id !== selectedModuleId) adPicked = null;
+    context.heldAd = adPicked;
     canvas.innerHTML = Render.canvasHTML(documentModel, context);
     Render.fitText(canvas);
     drawRowLines(); sayRow();
@@ -2617,7 +2620,7 @@
   // the gate" with one choice made (props.later)
   const LATER = 'Later at this gate';
   // what the editor writes where a piece stands that has nothing to show now
-  const STANDS_FOR = Object.freeze(Object.assign({ 'checkin-steps': 'Check-in steps', 'own-logo': 'Your logo', 'city-photo': 'City photo', adverts: 'Your adverts', later: LATER }, PIECE_NAMES));
+  const STANDS_FOR = Object.freeze(Object.assign({ 'checkin-steps': 'Check-in steps', 'own-logo': 'Your logo', 'city-photo': 'City photo', adverts: 'Your adverts', 'adverts-off': 'No advert right now', later: LATER }, PIECE_NAMES));
   const PIECE_NOTES = {
     status: 'Its words and its colours follow the flight. They cannot be changed.',
     time: 'When it is late: the new time, the old one crossed out.',
@@ -3927,6 +3930,147 @@
   function behindChoices(items) { return Schema.followsOneFlight(documentModel.family) ? items.concat([[Schema.AIRLINE_COLOUR, 'The airline’s colour']]) : items; }
   function behindNow(value) { return value === 'glass' || value === 'solid' || value === Schema.AIRLINE_COLOUR && Schema.followsOneFlight(documentModel.family) ? value : 'none'; }
 
+  /* ── WHEN AN ADVERT SHOWS (v24315) ─────────────────────────────────────
+     Each picture of an advert can have its first and last day, its days of the
+     week and its hours (props.adTimes, studio-schema.js advertTimes). One is
+     picked in the list, and stands on the picture while its times are set.
+     They are the picture's own, the same in every look. */
+  let adPicked = null;
+  const AD_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  function adTimeOf(module, src) { const kept = selectedModuleBase(module); return Schema.advertTimes(kept.props.adTimes).find(function (time) { return time.src === src; }) || { src: src }; }
+  function selectedModuleBase(module) { return documentModel.modules.find(function (one) { return one.id === module.id; }) || module; }
+  // every picture of an advert, in any look
+  function adPlaces(module) {
+    return (documentModel.scenes || []).reduce(function (all, look) {
+      const entry = look.overrides && look.overrides[module.id];
+      return entry && entry.props ? all.concat(Render.adPictures(entry.props)) : all;
+    }, Render.adPictures(module.props));
+  }
+  function keepAdTime(module, time) {
+    const kept = selectedModuleBase(module), places = adPlaces(kept);
+    const list = Schema.advertTimes(kept.props.adTimes).filter(function (one) { return one.src !== time.src && places.indexOf(one.src) !== -1; });
+    const all = Schema.advertTimes(list.concat([time]));
+    if (all.length) kept.props.adTimes = all; else delete kept.props.adTimes;
+  }
+  function adDay(day) {
+    const at = new Date(day + 'T12:00:00Z'), year = at.getUTCFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' };
+    return window.BoardStrings.date(at, 'en', Object.assign({ month: 'long', day: 'numeric' }, year), 'UTC');
+  }
+  function adDays(days) {
+    const all = days.join('');
+    if (all === '12345') return 'Monday to Friday';
+    if (all === '67') return 'Saturday and Sunday';
+    return days.map(function (day) { return AD_DAYS[day - 1]; }).join(', ');
+  }
+  // all of it in words, and the few that stand under its picture
+  function adSays(time) {
+    const dates = time.from && time.until ? time.from === time.until ? 'On ' + adDay(time.from) : adDay(time.from) + ' to ' + adDay(time.until) : time.from ? 'From ' + adDay(time.from) : time.until ? 'Until ' + adDay(time.until) : '';
+    const said = [dates, time.days ? adDays(time.days) : '', time.start ? lookHours({ from: time.start, to: time.end }) : ''].filter(Boolean);
+    return said.length ? said.join(', ') : 'Always';
+  }
+  function adStands(time) {
+    const state = Schema.advertState(time, Render.dayThere({ airport: documentModel.airport, nowMs: Date.now() }));
+    return Object.keys(time).length < 2 ? ['', 'Always'] : { on: ['is-now', 'On now'], off: ['is-off', 'Not now'], later: ['is-off', 'From ' + adDay(time.from || '').replace(/^(\w{3})\w+/, '$1')], over: ['is-over', 'Ended'] }[state];
+  }
+  function advertPictures(module, pictures) {
+    const props = module.props, picked = adPicked && adPicked.id === module.id && pictures.indexOf(adPicked.src) !== -1 ? adPicked.src : '', time = picked ? adTimeOf(module, picked) : null;
+    const field = function (kind, name, label, more) { return '<label class="easy-field"><span>' + label + '</span><input type="' + kind + '" data-ad-time="' + name + '" value="' + (time[name] || '') + '"' + (more || '') + '></label>'; };
+    return '<h3>Pictures</h3>' + (pictures.length ? '<div class="easy-pictures">' + pictures.map(function (src, index) {
+      const stands = adStands(adTimeOf(module, src));
+      return '<div class="easy-ad' + (src === picked ? ' is-picked' : '') + '"><button type="button" data-ad-pick="' + index + '" aria-pressed="' + (src === picked) + '" aria-label="When picture ' + (index + 1) + ' shows"><img src="' + escapeHTML(src) + '" alt=""></button>' +
+        '<button type="button" class="easy-ad-out" data-ad-out="' + index + '" title="Take it out" aria-label="Take picture ' + (index + 1) + ' out">×</button><small data-ad-stands="' + index + '" class="' + stands[0] + '">' + escapeHTML(stands[1]) + '</small></div>';
+    }).join('') + '</div>' : '') + (pictures.length && !picked ? '<p class="easy-line easy-under">Click a picture to say when it shows.</p>' : '') +
+      (picked ? '<div class="easy-ad-when"><h3>When does it show?</h3><p class="easy-line" data-ad-says>' + escapeHTML(adSays(time)) + '</p>' +
+        '<div class="easy-two">' + field('date', 'from', 'First day', ' min="2000-01-01" max="2999-12-31"') + field('date', 'until', 'Last day', ' min="' + (time.from || '2000-01-01') + '" max="2999-12-31"') + '</div>' +
+        '<div class="easy-field"><span>Days</span><div class="easy-choices easy-days" role="group" aria-label="Days">' + AD_DAYS.map(function (name, index) { return '<button type="button" data-ad-day="' + (index + 1) + '" aria-pressed="' + (!time.days || time.days.indexOf(index + 1) !== -1) + '">' + name + '</button>'; }).join('') + '</div></div>' +
+        '<div class="easy-two">' + field('time', 'start', 'From') + field('time', 'end', 'To') + '</div>' +
+        '<p class="easy-line easy-under">Leave empty what does not matter. The hours are those of the airport.' + (overrideTargetScene() ? ' They are the same in every look.' : '') + '</p>' +
+        '<div class="easy-row"><button type="button" class="easy-button" data-ad-do="always"' + (Object.keys(time).length > 1 ? '' : ' hidden') + '>Always show it</button><button type="button" class="easy-button" data-ad-do="done">Done</button></div></div>' : '') +
+      '<div class="easy-row"><button type="button" class="easy-button" data-easy="ad-picture"' + (pictures.length >= 8 ? ' disabled' : '') + '>Add a picture</button></div>' +
+      (pictures.length > 1 ? '<label class="easy-field easy-seconds"><span>Seconds for each picture</span><input type="number" inputmode="numeric" min="3" max="120" data-ad-seconds value="' + (Number(props.seconds) || 8) + '"></label>' : '');
+  }
+  // What the panel says of the times, said again where it stands. The panel is
+  // not drawn again for it: a field drawn again under a hand that types starts
+  // from its first number, and a button under a click is gone before it is let go.
+  function sayAdverts() {
+    const box = $('#easyPanel'), module = selectedModule();
+    if (!box || !module || module.type !== 'advertisement') return;
+    const pictures = Render.adPictures((effectiveModuleById(module.id) || module).props);
+    $$('[data-ad-stands]', box).forEach(function (node) {
+      const src = pictures[Number(node.dataset.adStands)];
+      if (!src) return;
+      const stands = adStands(adTimeOf(module, src));
+      node.className = stands[0]; node.textContent = stands[1];
+    });
+    const says = $('[data-ad-says]', box);
+    if (!says || !adPicked || adPicked.id !== module.id) return;
+    const time = adTimeOf(module, adPicked.src);
+    says.textContent = adSays(time);
+    $('[data-ad-do="always"]', box).hidden = Object.keys(time).length < 2;
+    $$('[data-ad-day]', box).forEach(function (node) { node.setAttribute('aria-pressed', String(!time.days || time.days.indexOf(Number(node.dataset.adDay)) !== -1)); });
+    $$('[data-ad-time]', box).forEach(function (node) {
+      const value = time[node.dataset.adTime] || '';
+      if (node.dataset.adTime === 'until') node.min = time.from || '2000-01-01';
+      // (midnight alone waits for the other hour)
+      if (node === document.activeElement || node.value === value && !(node.validity && node.validity.badInput) || !value && node.value === '00:00') return;
+      node.value = value;
+    });
+  }
+  function bindAdverts(module, now, on, shown, again) {
+    const box = $('#easyPanel'), src = adPicked && adPicked.src, turn = box.dataset.turn;
+    const time = function () { return Object.assign({}, adTimeOf(module, src)); };
+    const put = function (one) { keepAdTime(module, one); renderCanvas(); sayAdverts(); saveDraft(); };
+    on('[data-ad-pick]', 'click', function (button) {
+      const pick = Render.adPictures(now().props)[Number(button.dataset.adPick)];
+      adPicked = pick === src ? null : { id: module.id, src: pick };
+      renderCanvas(); renderEasyPanel(true); again('[data-ad-pick="' + button.dataset.adPick + '"]');
+    });
+    // What stands in a field, once the hand rests or has left it. A browser says
+    // "changed" at every number typed: the 2 of 2027 is the year 2, a 0 empties it.
+    const settle = function (input, left) {
+      if (turn !== box.dataset.turn || !src) return;
+      const name = input.dataset.adTime, value = input.value, one = time(), before = JSON.stringify(one);
+      const half = input.validity && input.validity.badInput || value && input.type === 'date' && !Schema.realDay(value);
+      if (half || !value && !left) { if (left) sayAdverts(); return; }
+      if (input.type === 'date') {
+        if (value) one[name] = value; else delete one[name];
+        // (a last day before the first one is the same day)
+        if (one.from && one.until && one.until < one.from) { if (!left) return; one[name === 'from' ? 'until' : 'from'] = value; }
+      } else {
+        // one hour alone is from it to midnight, or from midnight to it
+        let start = $('[data-ad-time="start"]', box).value, end = $('[data-ad-time="end"]', box).value;
+        if (start && start === end && start !== '00:00') { if (left) { toast('From and To are the same hour.'); sayAdverts(); } return; }
+        if (start || end) { start = start || '00:00'; end = end || '00:00'; }
+        if (start !== end) { one.start = start; one.end = end; } else { delete one.start; delete one.end; }
+      }
+      if (JSON.stringify(Schema.advertTimes([one])[0] || { src: src }) !== before) put(one); else if (left) sayAdverts();
+    };
+    $$('[data-ad-time]', box).forEach(function (input) {
+      let rest = null;
+      const leave = function () { clearTimeout(rest); settle(input, true); };
+      input.addEventListener('change', function () { clearTimeout(rest); rest = setTimeout(function () { settle(input, document.activeElement !== input); }, 500); });
+      input.addEventListener('blur', leave);
+      input.addEventListener('keydown', function (event) { if (event.key === 'Enter') leave(); });
+    });
+    on('[data-ad-day]', 'click', function (button) {
+      const one = time(), day = Number(button.dataset.adDay), days = (one.days || [1, 2, 3, 4, 5, 6, 7]).slice(), at = days.indexOf(day);
+      if (at === -1) days.push(day); else days.splice(at, 1);
+      if (!days.length) { toast('Keep at least one day, or take the picture out.'); return; }
+      one.days = days;
+      put(one);
+    });
+    on('[data-ad-do]', 'click', function (button) {
+      if (button.dataset.adDo === 'always') { keepAdTime(module, { src: src }); shown(); again('[data-ad-do="done"]'); return; }
+      adPicked = null; renderCanvas(); renderEasyPanel(true);
+    });
+    on('[data-ad-seconds]', 'change', function (input) {
+      const seconds = Math.min(120, Math.max(3, Math.round(Number(input.value)) || 8));
+      input.value = seconds;
+      commitChoice(module, 'seconds', seconds, 8);
+      renderCanvas(); saveDraft();
+    });
+  }
+
   function choiceRow(name, items, now) {
     return '<div class="easy-choices" role="group">' + items.map(function (item) {
       return '<button type="button" data-choice="' + name + '" data-value="' + item[0] + '" aria-pressed="' + (item[0] === now) + '">' + item[1] + '</button>';
@@ -4265,9 +4409,7 @@
     if (type === 'advertisement') {
       const pictures = Render.adPictures(props);
       if (!pictures.length && props.quiet === true) html += '<p class="easy-line">With no picture yet, the TV shows what is behind it.</p>';
-      html += '<h3>Pictures</h3>' + (pictures.length ? '<div class="easy-pictures">' + pictures.map(function (src, index) {
-        return '<button type="button" data-ad-out="' + index + '" title="Take it out" aria-label="Take picture ' + (index + 1) + ' out"><img src="' + escapeHTML(src) + '" alt=""><i>×</i></button>';
-      }).join('') + '</div>' : '') + '<div class="easy-row"><button type="button" class="easy-button" data-easy="ad-picture"' + (pictures.length >= 8 ? ' disabled' : '') + '>Add a picture</button></div>';
+      html += advertPictures(module, pictures);
     }
     if (type === 'image') html += '<div class="easy-row"><button type="button" class="easy-button" data-easy="picture">Choose another picture</button></div><h3>In its place</h3>' + choiceRow('fit', [['contain', 'Show all of it'], ['cover', 'Fill the place']], props.fit === 'cover' ? 'cover' : 'contain');
     if (type === 'airport-header' && !look) html += logoControl();
@@ -4511,6 +4653,7 @@
     const hand = box.dataset.module === key && box.contains(document.activeElement) ? ['[data-counter-from]', '[data-counter-to]'].find(function (name) { return document.activeElement.matches(name); }) : '';
     if (box.dataset.module && box.dataset.module.split('|')[0] !== key.split('|')[0]) foldsOpen = {};
     box.dataset.module = key;
+    box.dataset.turn = (Number(box.dataset.turn) || 0) + 1;
     box.dataset.pair = !picked && documentModel.family === 'checkin' ? checkinPair(documentModel).join() : '';
     const hidden = picked ? [] : hiddenParts();
     box.innerHTML = '<div class="easy-panel-main">' + (choosing ? choosingPanel() : line ? rowPanel(line) : module ? partPanel(module) : section ? sectionPanel(section) : screenPanel(hidden)) + '</div>';
@@ -4758,11 +4901,14 @@
     on('[data-airline]', 'change', function (select) { setAirline(select.value); $('[data-no-flights]', box).textContent = noFlightsLine(select.value); renderCanvas(); saveDraft(); });
     if (module) bindCounters(box, module, shown);
     on('[data-ad-out]', 'click', function (button) {
-      const pictures = Render.adPictures(now().props);
-      pictures.splice(Number(button.dataset.adOut), 1);
+      const pictures = Render.adPictures(now().props), gone = pictures.splice(Number(button.dataset.adOut), 1)[0];
+      if (pictures.indexOf(gone) === -1 && adPicked && adPicked.src === gone) adPicked = null;
       commitProp(module, 'images', pictures.length || overrideTargetScene() && Render.adPictures(module.props).length ? pictures : null);
+      // (its times go with it, once no look has it: put in again, it always shows)
+      if (adPlaces(module).indexOf(gone) === -1) keepAdTime(module, { src: gone });
       shown();
     });
+    if (module && module.type === 'advertisement') bindAdverts(module, now, on, shown, again);
     on('[data-easy-add]', 'click', function (button) { easyAdd(button.dataset.easyAdd, button.dataset.shows); });
     on('[data-show-part]', 'click', function (button) { if (showAgain(hidden[Number(button.dataset.showPart)])) shown(); });
     on('[data-part]', 'click', function (button) { selectModule(button.dataset.part); });
@@ -4778,7 +4924,7 @@
       if (what === 'front' || what === 'behind') { putInOrder(module, what === 'front'); shown(); again('[data-easy="' + what + '"]'); return; }
       if (what === 'hide') { closeUp(module); commitEnabled(module, false); selectedModuleId = null; shown('Hidden. Show it again under “Not on the picture”.'); return; }
       if (what === 'picture') { openAssetPicker(function (path) { commitProp(module, 'src', path); shown(); }); return; }
-      if (what === 'ad-picture') { openAssetPicker(function (path) { commitProp(module, 'images', Render.adPictures(now().props).concat([path]).slice(0, 8)); shown(); }); return; }
+      if (what === 'ad-picture') { openAssetPicker(function (path) { if (adPlaces(module).indexOf(path) === -1) keepAdTime(module, { src: path }); commitProp(module, 'images', Render.adPictures(now().props).concat([path]).slice(0, 8)); shown(); }); return; }
       if (what === 'own-logo') { chooseOwnLogo(); return; }
       if (what === 'logo') { openAssetPicker(function (path) { documentModel.brand.logo = path; shown(); }); return; }
       if (what === 'no-logo') { documentModel.brand.logo = ''; shown(); return; }
@@ -6020,7 +6166,7 @@
   // the connection is back: what waits for it goes now
   window.addEventListener('online', function () { if (cloud.refused[documentModel.id] && cloudTimer) sendWaitingSave(); });
   setInterval(function () {
-    if (!pointerState.mode && view !== 'start') renderCanvas();
+    if (!pointerState.mode && view !== 'start') { renderCanvas(); sayAdverts(); }
   }, 30000);
   // v24238 — a table's next page or an ad's next picture, as on the TV,
   // drawn when it changes (Render.turnOf), not on every tick
@@ -6034,6 +6180,7 @@
     if (always === turnsShown) return;
     turnsShown = always;
     renderCanvas();
+    sayAdverts();
   }, 2000);
   historySnapshot = documentSnapshot();
   startBoardEditor();
