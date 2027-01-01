@@ -1128,7 +1128,7 @@ test('the examples of a preview are the flights of its airport, every row with i
   assert.match(seen, /Gate 4\b/); assert.match(seen, /Toronto/); assert.match(seen, /10:40 ?am/i); assert.match(seen, /11:10 ?am/i); assert.match(seen, /12:00 ?pm/i, 'the hour it arrives, at the place');
   assert.doesNotMatch(seen, /pending|unavailable|to be confirmed|—|–:/i, 'nothing waits for a detail');
   assert.match(seen, /Airbus A320/);
-  assert.equal(await inside("[].some.call(document.querySelectorAll('#gateView img'),function(i){return /\\/aircraft\\/AC\\/320\\.png/.test(i.src)&&i.complete&&i.naturalWidth>0;})"), true, 'the picture of its aircraft');
+  await w.till('the picture of its aircraft', () => inside("[].some.call(document.querySelectorAll('#gateView img'),function(i){return /\\/aircraft\\/AC\\/320\\.png/.test(i.src)&&i.complete&&i.naturalWidth>0;})"));
   w.keep('example-gate-YQM', await w.grab());
   // the belt: the arrivals of the same list
   inside = await preview(w, 'bids', 'YQM');
