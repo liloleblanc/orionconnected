@@ -6,7 +6,7 @@
 <!-- v24145 — host-airport.js first: the desktop request below builds its
      board link with fidsBoardUrl, and the note above the title says why the
      app loads this file at all. -->
-<script src="js/host-airport.js?v=24312"></script>
+<script src="js/host-airport.js?v=24313"></script>
 <script>
 /* v24139 — A PHONE THAT ASKS ITS BROWSER FOR THE DESKTOP SITE GETS THE BOARD.
    Request desktop site on the app only reloaded the app: the browser asks
@@ -52,7 +52,7 @@
      before the app resolves its airport, hence the head. -->
 <title>Airport Companion</title>
 <!-- the two faces of the hotel lists (Playfair Display, Montserrat: SIL OFL), shared with the cards of the gates -->
-<link rel="stylesheet" href="css/hotel-list-card.css?v=24312">
+<link rel="stylesheet" href="css/hotel-list-card.css?v=24313">
 <style>
   /* v24030 — the boards' own face, from this site's own files (the boards'
      font.css faces), not a face from Google. v24298 - the board face is now
@@ -948,17 +948,17 @@
 </div>
 
 <!-- v24030 — the boards' store: the clock rule (boardTime) and their words -->
-<script src="js/board-strings.js?v=24312"></script>
-<script src="js/shared-names.js?v=24312"></script>
+<script src="js/board-strings.js?v=24313"></script>
+<script src="js/shared-names.js?v=24313"></script>
 <!-- the names of the places, anywhere, that the shared names do not have (placeOf) -->
-<script src="js/earth-places.js?v=24312"></script>
-<script src="data/airline-colors.js?v=24312"></script>
-<script src="js/feed-router.js?v=24312"></script>
-<script src="js/brain-ask.js?v=24312"></script>
-<script src="js/flight-status.js?v=24312"></script>
+<script src="js/earth-places.js?v=24313"></script>
+<script src="data/airline-colors.js?v=24313"></script>
+<script src="js/feed-router.js?v=24313"></script>
+<script src="js/brain-ask.js?v=24313"></script>
+<script src="js/flight-status.js?v=24313"></script>
 <!-- the hotel lists: the lists of a city and their rules (season, areas), shared with the
      cards of the gates -->
-<script src="js/hotel-list-card.js?v=24312"></script>
+<script src="js/hotel-list-card.js?v=24313"></script>
 <script>
 const PROXY='https://fids-proxy.n-leblanc1984.workers.dev';
 const SVG={
@@ -1995,7 +1995,7 @@ function liveryByReg(folder,t,reg){
 // the paint of this registration (LIVERY_BY_REG), the type with its engines,
 // the type and its family's other picture in the carrier's folder, then the
 // same with no carrier. Each with the site's root in front and no ?v= (the
-// boards add ?v=210 for their screens that never reload; a phone reloads).
+// boards add ?v=211 for their screens that never reload; a phone reloads).
 function acPaths(airline,equip,opts){
   opts=opts||{};
   const al=String(airline||'').trim().toUpperCase(), rawStr=String(equip||'').trim();
@@ -2402,7 +2402,7 @@ function wxHtml(code){if(!WX_ON||!code)return '';const t=wxTemp(code);return '<s
 function _coords(){
   if(window.AIRPORT_COORDS)return Promise.resolve(window.AIRPORT_COORDS);
   if(!_coordsP)_coordsP=new Promise(function(ok){
-    const sc=document.createElement('script');sc.src='js/airport-coords.js?v=24312';
+    const sc=document.createElement('script');sc.src='js/airport-coords.js?v=24313';
     sc.onload=function(){ok(window.AIRPORT_COORDS||{});};sc.onerror=function(){_coordsP=null;ok({});};
     document.head.appendChild(sc);
   });
@@ -4522,7 +4522,8 @@ var MAP_PLANE_ART = {
   ws7m8: { src: '/logos/map-plane-ws-7m8.png', len: 42.75, span: 38.94 },
   ws738: { src: '/logos/map-plane-ws-738.png', len: 42.75, span: 38.90 },
   ws73g: { src: '/logos/map-plane-ws-73g.png', len: 42.75, span: 45.34 },
-  ws736: { src: '/logos/map-plane-ws-736.png', len: 41.00, span: 46.81 }
+  ws736: { src: '/logos/map-plane-ws-736.png', len: 41.00, span: 46.81 },
+  ts321: { src: '/logos/map-plane-ts-321.png', len: 42.75, span: 34.31 }
 };
 function acRegKey(reg) {
   return String(reg || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
@@ -4630,6 +4631,39 @@ function mapPlaneWsArt(code, rows) {
     return MAP_PLANE_ART[key] ? key : '';
   } catch (e) { return ''; }
 }
+function mapPlaneTsArt(code, rows) {
+  try {
+    if (!/^(319|320|321|32N|32A|32B|32S|32Q)$/.test(String(code || '').toUpperCase())) return '';
+    var list = [];
+    for (var k = 0; k < (rows || []).length; k++) { if (rows[k] && rows[k].flight) list.push(rows[k]); }
+    if (!list.length) return '';
+    for (var i = 0; i < list.length; i++) {
+      var r = list[i];
+      if (String(r.airline || '').trim().toUpperCase() !== 'TS') return '';
+      if (!/^TS\d{1,4}[A-Z]?$/.test(String(r.flight).replace(/\s+/g, '').toUpperCase())) return '';
+      var op = Object.prototype.hasOwnProperty.call(r, '_opCode') ? r._opCode
+             : ((typeof _gateOpOf === 'function') ? _gateOpOf(r) : '');
+      op = String(op || '').trim().toUpperCase();
+      if (op && op !== 'TS') return '';
+      var res = null;
+      try { res = (typeof _acResolvedGet === 'function') ? _acResolvedGet(r) : null; } catch (eR) { res = null; }
+      var seen = (res && res.seen) || {};
+      var cso = [r._feedCs, r._callSign, seen.cs];
+      for (var q = 0; q < cso.length; q++) {
+        var p = (String(cso[q] || '').replace(/\s+/g, '').toUpperCase().match(/^([A-Z]{3})\d/) || [])[1] || '';
+        if (p && p !== 'TSC') return '';
+      }
+      if (typeof LIVERY_BY_REG !== 'undefined' && typeof acRegKey === 'function') {
+        var regs = [r._reg, res && res.reg, seen.reg];
+        for (var g = 0; g < regs.length; g++) {
+          var rk = acRegKey(regs[g]);
+          if (rk && Object.prototype.hasOwnProperty.call(LIVERY_BY_REG, rk)) return '';
+        }
+      }
+    }
+    return MAP_PLANE_ART.ts321 ? 'ts321' : '';
+  } catch (e) { return ''; }
+}
 function mapPlaneSpecFor(raw, rows) {
   var r = String(raw == null ? '' : raw), code = '';
   try { code = r ? String((typeof acType === 'function' ? acType(r) : r) || '').toUpperCase() : ''; } catch (e) { code = r.toUpperCase(); }
@@ -4645,6 +4679,8 @@ function mapPlaneSpecFor(raw, rows) {
   var acArt = '';
   try { acArt = (rows && dimCode && typeof mapPlaneAcArt === 'function') ? mapPlaneAcArt(dimCode, rows) : ''; } catch (eA) { acArt = ''; }
   if (!acArt) { try { acArt = (rows && dimCode && typeof mapPlaneWsArt === 'function') ? mapPlaneWsArt(dimCode, rows) : ''; } catch (eW) { acArt = ''; } }
+  if (!acArt) { try { acArt = (rows && dimCode && typeof mapPlaneTsArt === 'function') ? mapPlaneTsArt(dimCode, rows) : ''; } catch (eT) { acArt = ''; } }
+  if (acArt === 'ts321') { dimCode = '32Q'; use = MAP_PLANE_DIMS['32Q']; }
   if (acArt) art = acArt;
   return { code: dimCode, prop: prop, known: !!dimCode, len: use[0], span: (art === 'ac320' || art === 'rv320' || art === 'rv319') ? 34.1 : (art === 'ws736') ? 35.8 : use[1], ng: use[2],
            art: MAP_PLANE_ART[art], key: dimCode || (prop ? 'prop' : 'jet') };
