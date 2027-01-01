@@ -111,6 +111,23 @@
 .fx-table.is-big .fx-row>span,.fx-table.is-big .fx-cols>span{line-height:1.25}
 .fx-table.is-big .fx-logo{width:var(--fx-mark);height:var(--fx-mark);border-radius:14%}
 .fx-table.is-big .fx-empty{background:#0e2236;border-radius:.2em;letter-spacing:0;font-size:calc(1.1 * var(--fx-row))}
+/* v24314: a list whose row staff laid out (studio-render.js ownTable): every
+   part of a row stands in its own place */
+.fx-table.is-own{background:transparent;gap:var(--fx-gap);border-radius:0}
+.fx-table.is-own .fx-cols,.fx-table.is-own .fx-row{display:block;position:relative;padding:0;border-radius:var(--fx-corner)}
+.fx-table.is-own .fx-cols{flex:0 0 var(--fx-head);background:transparent;border-radius:calc(.14 * var(--fx-head))}
+.fx-table.is-own .fx-row{letter-spacing:0;overflow:hidden}
+.fx-table.is-own.as-written .fx-row{text-transform:none}
+.fx-table.is-own .fx-part{position:absolute;display:grid;grid-template-columns:minmax(0,1fr);align-items:center;overflow:hidden}
+.fx-table.is-own .fx-part>span{min-width:0;line-height:1.25}
+.fx-table.is-own .fx-part.is-flight>span,.fx-table.is-own .fx-part.is-gate>span,.fx-table.is-own .fx-part.is-time>span,.fx-table.is-own .fx-whole{white-space:nowrap}
+.fx-table.is-own .fx-part.is-time{text-transform:none}
+.fx-table.is-own .fx-part small{font-size:.62em;font-weight:700}
+.fx-table.is-own .fx-cols .fx-part>span{font-size:calc(.56 * var(--fx-head));font-weight:800;letter-spacing:.04em;text-transform:uppercase;white-space:nowrap}
+.fx-table.is-own .fx-part.is-logo{grid-template-rows:minmax(0,1fr)}
+.fx-table.is-own .fx-logo{width:auto;height:100%;max-width:100%;min-height:0;aspect-ratio:1;justify-self:center;grid-template-rows:minmax(0,1fr);border-radius:14%}
+.fx-table.is-own .fx-cols .fx-page{inset-block:0;display:flex;align-items:center;font-size:calc(.46 * var(--fx-head));letter-spacing:.06em;text-transform:uppercase;line-height:1.05;padding:0 1em 0 1.5em;white-space:nowrap}
+.fx-table.is-own .fx-empty{background:#0e2236;letter-spacing:0;font-size:var(--fx-none)}
 .fx-page{position:absolute;inset-inline-end:0;bottom:0;background:#f9c20b;color:#101820;font-weight:900;font-size:2em;letter-spacing:.08em;padding:.43em 1.05em .43em 1.45em;clip-path:polygon(1.05em 0,100% 0,100% 100%,0 100%)}
 /* the weather strip at the foot of a board: the board's icon for the sky
    (56) beside the temperature (36) and its word (24), the line 30 */

@@ -21,6 +21,19 @@
 .cm-mark.is-chosen{outline:4px solid #ffc21a;outline-offset:1px;box-shadow:0 0 0 7px rgba(11,22,38,.55)}
 .display-canvas.is-choosing .canvas-module{cursor:pointer}
 
+/* v24314: the row of a list being laid out: a line round each thing of the
+   first flight, the rest of the screen dimmed */
+.cm-row-shade{position:absolute;inset:0;z-index:206;overflow:hidden;pointer-events:none}
+.cm-row-shade i{position:absolute;box-shadow:0 0 0 200vmax rgba(4,12,24,.55)}
+.cm-row{position:absolute;z-index:212;outline:2px solid var(--yellow,#f9c20b);outline-offset:1px}
+.cm-row-part{position:absolute;cursor:move;touch-action:none;outline:1px dashed rgba(255,255,255,.8);box-shadow:0 0 0 1px rgba(11,22,38,.45)}
+.cm-row-part:hover{outline:1.5px solid #fff}
+.cm-row-part.is-on{z-index:2;outline:2px solid var(--blue,#2f8df4)}
+.cm-row-part.is-bad{outline-color:#e5484d;background:rgba(229,72,77,.32)}
+.cm-row-part .cm-handle{width:9px;height:9px}
+.cm-row-x,.cm-row-y{position:absolute;z-index:3;pointer-events:none;background:#f43f5e}
+.cm-row-x{top:-12px;bottom:-12px;width:1px}
+.cm-row-y{left:0;right:0;height:1px}
 .cm-handle{position:absolute;width:11px;height:11px;border:1px solid #fff;border-radius:2px;background:var(--blue)}
 .cm-nw{left:-5px;top:-5px;cursor:nwse-resize}
 .cm-n{left:calc(50% - 5px);top:-5px;cursor:ns-resize}

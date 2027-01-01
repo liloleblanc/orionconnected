@@ -339,9 +339,7 @@
     switch (key) {
       case 'logo': return airlineLogoHTML(airline.code);
       case 'airline': return '<span class="fx-airline"' + field + '>' + escapeHTML(airline.name) + '</span>';
-      // a name with a hyphen in it is one word (Mont-Joli, never MONT- over
-      // JOLI): it stands whole and is made smaller whole
-      case 'destination': return '<span' + field + '>' + escapeHTML(String(row[1]).replace(/\s*\([A-Z]{3}\)$/, '')).replace(/\S*-\S*/g, function (word) { return '<span class="fx-whole">' + word + '</span>'; }) + '</span>';
+      case 'destination': return '<span' + field + '>' + wholeNames(String(row[1]).replace(/\s*\([A-Z]{3}\)$/, '')) + '</span>';
       case 'flight': return '<span' + field + '>' + escapeHTML(row[0]) + '</span>';
       case 'gate': return '<span class="fx-gate"' + field + '>' + escapeHTML(row[2]) + '</span>';
       case 'time': return '<span' + field + '>' + escapeHTML(displayTime(row[3], context)) + '</span>';
@@ -369,6 +367,103 @@
     };
   }
 
+  // v24314 - A ROW THAT STAFF LAID OUT (props.row, studio-schema.js rowOf): each
+  // fact of the flight in its place of the row, its letters as high as that
+  // place. The colours are chosen for the row and always read on it: words that
+  // would be lost on their ground are white or dark (inkOn), and a status keeps
+  // the colour of what it says. ownRow: the row, or null for the columns.
+  const ROW_GROUNDS = Object.freeze(['#0e2236', '#12293f']);
+  const ROW_SIGN = Object.freeze({ 'status-good': '#39d98f', 'status-warn': '#f9c20b', 'status-bad': '#d92d3a', gate: '#f9c20b' });
+  const ROW_HEADS = Object.freeze({ airline: 'airline', city: 'destination', flight: 'flight', gate: 'gate', time: 'time', status: 'status' });
+  const ROW_GAPS = Object.freeze({ none: 0, wide: 0.024 }), ROW_ROUND = Object.freeze({ none: 0, pill: 0.5 });
+  function rowCalm(status) { return status === 'On time' || status === 'Scheduled' || status === 'Expected' || status === 'Departed' || status === 'Arrived'; }
+  function ownRow(module, context) { return onlyLater(module.props, context) ? null : Schema.rowOf(module.type, module.props && module.props.row); }
+  // the sizes of the list, in hundredths of the width of the picture
+  function rowSizes(module, context, row, paged) {
+    const room = boxOf({ layout: module.layout }, context), perPage = listPage(module.props), title = Math.min(0.075 * room.h, 0.05 * room.w, 3.4);
+    const head = row.heads !== false ? title : paged ? 0.7 * title : 0, gap = (row.gap ? ROW_GAPS[row.gap] : 0.01) * room.h;
+    return { head: head, gap: gap, line: Math.max(0.5, (room.h - head) / perPage - gap), wide: room.w };
+  }
+  // where a part stands and how large its letters are: the editor moves it with
+  // the same (studio.js), so what is dragged is what is drawn
+  function rowPlace(part, sizes) {
+    const high = part.h / 100 * sizes.line, wide = part.w / 100 * sizes.wide;
+    return {
+      place: 'inset-inline-start:' + part.x + '%;top:' + part.y + '%;width:' + part.w + '%;height:' + part.h + '%;' +
+        (part.sign ? 'padding:0 ' + Math.min(0.16 * high, 0.06 * wide).toFixed(3) + 'cqw;border-radius:' + (0.14 * high).toFixed(3) + 'cqw;' : ''),
+      // (and never wider than it: a high narrow place has small letters)
+      size: Math.min(high / 1.25 * (part.sign ? 0.78 : 1), 1.6 * wide).toFixed(4) + 'cqw'
+    };
+  }
+  function rowPart(part, row, entry, sizes, ground, ink, module, context) {
+    const flight = entry.row, at = rowPlace(part, sizes), name = part.shows, tint = flight[4] === 'Final call' ? 'status-warn' : statusClass(flight[4]), faint = ckMix(ground, ink, 0.16);
+    const open = function (more) { return '<span class="fx-part is-' + name + (part.sign ? ' is-sign' : '') + '" data-part="' + name + '" style="' + at.place + more + '">'; };
+    if (name === 'logo') return open('') + airlineLogoHTML(airlineFromFlight(flight[0]).code) + '</span>';
+    const known = name !== 'gate' || /[A-Z0-9]/i.test(String(flight[2] || ''));
+    // (a box round nothing would be a sign that says nothing; that all is well
+    // is said quietly, so the box of a late flight is the one that is seen)
+    const calm = name === 'status' && rowCalm(flight[4]);
+    const wanted = part.sign && known && !calm ? name === 'status' ? ownValue(ROW_SIGN, tint) : part.color || ownValue(ROW_SIGN, name) : '';
+    // (a box in the colour of the row itself would be no box)
+    const sign = part.sign && known ? wanted && ckContrast(wanted, ground) >= 1.25 ? wanted : faint : '';
+    const plain = name === 'status' ? tintOn(tint, calm && sign || ground, ink) : inkOn(ground, part.color || (name === 'gate' && ckContrast('#6cc7ff', ground) >= 4.5 ? '#6cc7ff' : ink));
+    const arrivals = listSide(module, context) === 'arrivals';
+    const words = {
+      airline: function () { return escapeHTML(airlineFromFlight(flight[0]).name); },
+      city: function () { return wholeNames(String(flight[1]).replace(/\s*\([A-Z]{3}\)$/, '')); },
+      flight: function () { return escapeHTML(flight[0]); },
+      gate: function () { return (part.word && known ? '<small>' + escapeHTML(T(arrivals ? 'colBelt' : 'gateWord', context)) + '</small> ' : '') + bdi(flight[2]); },
+      time: function () { return escapeHTML(displayTime(flight[3], context)); },
+      status: function () { return escapeHTML(statusText(flight[4], context)); }
+    }[name]();
+    return open((sign ? 'background:' + sign + ';' : '') + 'color:' + (sign && !calm ? inkOn(sign, ink) : plain) + ';text-align:' + ({ center: 'center', right: 'end' }[part.align] || 'start') + ';') +
+      '<span data-field="' + name + '" data-fit data-fit-floor="0.04" data-fit-group="' + escapeHTML(module.id + ':row-' + name) + '" style="font-size:' + at.size + ';font-weight:' + (part.weight || 700) + '">' + words + '</span></span>';
+  }
+  // The titles stand over the topmost part of each place of the row, as far as
+  // the next one where there is room.
+  function rowHeads(row, arrivals, context, module, pager, sizes) {
+    const facts = row.parts.filter(function (part) { return part.shows !== 'logo'; });
+    const over = facts.filter(function (part) {
+      return !facts.some(function (other) { return other !== part && other.y + other.h <= part.y + 1.5 && Math.min(part.x + part.w, other.x + other.w) - Math.max(part.x, other.x) > 0.3; });
+    }).sort(function (a, b) { return a.x - b.x; });
+    const end = pager ? 100 - Math.min(30, (ckEms(pager) * 1.15 + 3) * 0.46 * sizes.head / sizes.wide * 100) : 100;
+    return over.map(function (part, index) {
+      const next = over[index + 1], before = over[index - 1];
+      let from = part.x, to = part.x + part.w;
+      if (part.align === 'right') from = before ? Math.min(from, before.x + before.w + 0.8) : 0;
+      else if (part.align !== 'center') to = !next ? 100 : next.align === 'right' ? to : Math.max(to, next.x - 0.8);
+      const label = TABLE_COLUMNS.find(function (column) { return column.key === ROW_HEADS[part.shows]; }).label(arrivals, context);
+      // (the one beside the number of the page is as small as it must be, and
+      // not there at all where it would be cut: the others keep their size)
+      const beside = to > end, need = ckEms(label.toUpperCase()) * 1.1 * 0.56 * 0.45 * sizes.head / sizes.wide * 100;
+      to = Math.min(to, end);
+      if (to - from < (beside ? Math.max(2, need) : 2)) return '';
+      return '<span class="fx-part" style="inset-inline-start:' + from.toFixed(2) + '%;top:0;width:' + (to - from).toFixed(2) + '%;height:100%;text-align:' + ({ center: 'center', right: 'end' }[part.align] || 'start') + '">' +
+        '<span data-fit data-fit-floor="0.45"' + (beside ? '' : ' data-fit-group="' + escapeHTML(module.id + ':heads') + '"') + '>' + escapeHTML(label) + '</span></span>';
+    }).join('');
+  }
+  // The corners of a row are as round as was chosen, and never so round that they
+  // cut what stands in a corner (letters have a little air over them).
+  function rowCorner(row, sizes) {
+    return row.parts.reduce(function (round, part) {
+      const side = Math.max(0, Math.min(part.x, 100 - part.x - part.w)) / 100 * sizes.wide;
+      const up = Math.max(0, Math.min(part.y, 100 - part.y - part.h) + (part.sign || part.shows === 'logo' ? 0 : 0.1 * part.h)) / 100 * sizes.line;
+      return Math.min(round, side + up + Math.sqrt(2 * side * up));
+    }, Math.min(0.5, row.round ? ROW_ROUND[row.round] : 0.09) * sizes.line);
+  }
+  function ownTable(module, context, row, source, pages, page, empty) {
+    const arrivals = listSide(module, context) === 'arrivals', sizes = rowSizes(module, context, row, pages > 1), perPage = listPage(module.props);
+    const pager = pages > 1 ? (row.heads === false ? TU('colPage', context) + ' ' : '') + (page + 1) + ' / ' + pages : '', corner = rowCorner(row, sizes);
+    const top = ckMix(row.ground || ROW_GROUNDS[0], '#000000', 0.28), at = function (size) { return size.toFixed(3) + 'cqw'; };
+    const head = sizes.head ? '<div class="fx-cols" style="' + (row.heads === false ? '' : 'background:' + top + ';') + 'color:' + inkOn(top, '#8ecae6') + '">' + (row.heads === false ? '' : rowHeads(row, arrivals, context, module, pager, sizes)) +
+      (pager ? '<span class="fx-page">' + escapeHTML(pager) + '</span>' : '') + '</div>' : '';
+    const body = source.map(function (entry, index) {
+      const ground = row.ground || ROW_GROUNDS[index % 2], ink = inkOn(ground, row.ink || '#ffffff');
+      return '<div class="fx-row" style="background:' + ground + ';color:' + ink + '">' + row.parts.map(function (part) { return rowPart(part, row, entry, sizes, ground, ink, module, context); }).join('') + '</div>';
+    }).join('') + (source.length ? '<div class="fx-row fx-row-blank"></div>'.repeat(Math.max(0, perPage - source.length)) : empty);
+    return '<div class="fx-table is-own' + (row.caps === false ? ' as-written' : '') + '" style="--fx-head:' + at(sizes.head) + ';--fx-gap:' + at(sizes.gap) + ';--fx-corner:' + at(corner) + ';--fx-none:' + at(Math.min(4, 0.4 * sizes.line, 0.07 * sizes.wide)) + '">' + head + body + '</div>';
+  }
+
   // v24310 - THE FLIGHTS OF A LIST. On a belt screen that says one belt large
   // (the piece "Belt") a list of every belt would put bags on it that are not
   // there: staff can keep the list to the flights of that belt (props.oneBelt).
@@ -382,13 +477,18 @@
     const down = its.filter(function (row) { return row[4] === 'Landed' || row[4] === 'Arrived'; });
     return down.length > most ? down : its.slice(0, most);
   }
+  function listSide(module, context) { return module.props.direction || (context.family === 'bids' ? 'arrivals' : 'departures'); }
+  function listPage(props) { return Math.min(12, Math.max(3, Number(props.maxRows) || 5)); }
+  // a name with a hyphen in it is one word (Mont-Joli, never MONT- over JOLI):
+  // it stands whole and is made smaller whole
+  function wholeNames(name) { return escapeHTML(name).replace(/\S*-\S*/g, function (word) { return '<span class="fx-whole">' + word + '</span>'; }); }
   function tableContent(module, context) {
     if (onlyLater(module.props, context)) return laterContent(module, context);
-    const direction = module.props.direction || (context.family === 'bids' ? 'arrivals' : 'departures');
-    const arrivals = direction === 'arrivals';
+    const direction = listSide(module, context);
+    const arrivals = direction === 'arrivals', own = ownRow(module, context);
     const hidden = module.props.columns && typeof module.props.columns === 'object' ? module.props.columns : {};
     const columns = TABLE_COLUMNS.filter(function (column) { return hidden[column.key] !== false; });
-    const perPage = Math.min(12, Math.max(3, Number(module.props.maxRows) || 5));
+    const perPage = listPage(module.props);
     const big = module.props.big === true ? bigTable(module, context, columns, perPage) : null;
     const grid = big ? big.grid : 'grid-template-columns:' + columns.map(function (column) { return column.track; }).join(' ') + ';';
     let indexed = listRows(module.props, direction, context).map(function (row, index) { return { row: row, index: index }; });
@@ -403,8 +503,12 @@
       });
     }
     const pages = Math.max(1, Math.ceil(indexed.length / perPage));
-    const page = turnAt(pages, tablePageSeconds(module.props), context);
+    // (the editor holds the first page while the row is laid out on it)
+    const page = context.heldList === module.id ? 0 : turnAt(pages, tablePageSeconds(module.props), context);
     const source = indexed.slice(page * perPage, page * perPage + perPage);
+    // no rows because the feed could not be read is said so, not "no flights"
+    const empty = '<div class="fx-empty" data-fit>' + escapeHTML(T(context.feedDown ? 'feedUnavailable' : 'noScheduled', context)) + '</div>';
+    if (own) return ownTable(module, context, own, source, pages, page, empty);
     // the airline's head stands over its logo and its name (the logo's own
     // head is empty): Fluggesellschaft whole at the size of the others
     const heads = [];
@@ -421,8 +525,7 @@
         columns.map(function (column) { return tableCell(column.key, row, context, module.id); }).join('') + '</div>';
     }).join('');
     for (let filler = source.length; source.length && filler < perPage; filler += 1) body += '<div class="fx-row fx-row-blank"></div>';
-    // no rows because the feed could not be read is said so, not "no flights"
-    if (!source.length) body = '<div class="fx-empty" data-fit>' + escapeHTML(T(context.feedDown ? 'feedUnavailable' : 'noScheduled', context)) + '</div>';
+    if (!source.length) body = empty;
     if (big) return '<div class="fx-table is-big' + listGround(module, context) + '"' + big.style + '>' + header + body + '</div>';
     return '<div class="fx-table' + (surfaceClass(module) || listGround(module, context)) + '">' + header + body + pager + '</div>';
   }
@@ -3473,7 +3576,7 @@
       // v24307 - a piece that is one big word goes down further before it is
       // cut (data-fit-floor), in as many steps as that takes
       const least = Number(el.getAttribute('data-fit-floor')) || FIT_FLOOR;
-      const floor = size * least, steps = least < FIT_FLOOR ? 24 : 12;
+      const floor = size * least, steps = least < FIT_FLOOR ? Math.max(24, Math.ceil(Math.log(least) / Math.log(FIT_STEP))) : 12;
       for (let step = 0; step < steps && size > floor && fitOverflows(el, size); step += 1) {
         size = Math.max(floor, size * FIT_STEP);
         el.style.fontSize = (size / width * 100).toFixed(4) + 'cqw';
@@ -3510,6 +3613,9 @@
     safePicture,
     adPictures,
     turnOf,
+    ownRow,
+    rowSizes,
+    rowPlace,
     momentOfRow,
     gateMoment,
     pieceFact,
