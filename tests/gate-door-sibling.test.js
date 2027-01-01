@@ -52,7 +52,7 @@ function lineSource(prefix) {
 const FNS = [
   '_gateRefNorm', '_gateLegGone', '_gateFamily', '_gateTodayReg', '_gateIsProp', '_gateMinTurnMs', '_gateAcFamily',
   '_gateHereTz', '_gateLocalHour', '_gateNightStop', '_gateCouldTurn', '_gateDepOwnInbound', '_gateArrivalClaimed',
-  '_gateTurnedByPattern', '_gateInboundForDeparture', '_gateOpOf', '_gateOpClash', '_gateMatchIsNew', '_gateDepSchedTs', 'adbTs', '_gcNm',
+  '_gateTurnedByPattern', '_gateNightBack', '_gateNightPairOn', '_gateNightPairOf', '_gateNightPairElse', '_gateNightFlew', '_gateNightOther', '_gateInboundForDeparture', '_gateOpOf', '_gateOpClash', '_gateMatchIsNew', '_gateDepSchedTs', 'adbTs', '_gcNm',
   '_gateDoorBase', '_gateDoorOwn', '_gateSameDoor', '_gateDoorFold', '_gateOwnGateRef',
   // v24211 — the turn across two doors (Moncton) and its lookup guard
   '_gateSplitDoorTurn', '_gateSplitDoorAirport', '_gateRowKey',
@@ -68,7 +68,7 @@ function engine(ctx) {
   ctx = ctx || {};
   const window = Object.assign({ _gateIata: ctx.ap || 'YOW' }, ctx.window || {});
   const files = ctx.files || {};
-  const src = [lineSource('var _GATE_DOOR_SIBLING_M = ')].concat(FNS.map(fnSource))
+  const src = [lineSource('var _GATE_DOOR_SIBLING_M = '), lineSource('var _GATE_NIGHT_PAIR = ')].concat(FNS.map(fnSource))
     .concat(['return { ' + FNS.map((n) => n + ': ' + n).join(', ') + ' };']).join('\n');
   const mod = new Function('window', 'AP', 'aircraftCodeToIata', '_apGatesFor', 'subScreenVal', src)(
     window, { YOW: { tz: 'America/Toronto' }, YHZ: { tz: 'America/Halifax' }, YQM: { tz: 'America/Moncton' } },

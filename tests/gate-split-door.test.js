@@ -86,7 +86,7 @@ const FNS = [
   '_gateOutboundAtGate', '_gateTodayReg', '_gateIsProp', '_gateMinTurnMs', '_gateDepSchedTs',
   '_gateAcFamily', '_gateHereTz', '_gateLocalHour', '_gateNightStop', '_gateCouldTurn',
   '_gateDepOwnInbound', '_gateArrivalClaimed', '_gateTurnedByPattern', '_gateTurnConsumed', '_gateLandedAt', '_gateLandedInfo', '_gateSeenLand',
-  '_gateSeenOnly', '_gateStandVerdict', '_gateLegUp', '_gateAirEstProg', '_gateFixCheck', '_gateFixFor', '_gateDepsSeen',
+  '_gateSeenOnly', '_gateStandVerdict', '_gateParkedStays', '_gateNightBack', '_gateNightPairOn', '_gateNightPairOf', '_gateNightFlew', '_gateNightOther', '_gateNightPairElse', '_gateUsualType', '_gateLegUp', '_gateAirEstProg', '_gateFixCheck', '_gateFixFor', '_gateDepsSeen',
   '_gateAircraftWhere', '_gateAircraftWhereIn', '_gateFeedRows', '_gateFeedKept', '_gateInboundForDeparture', '_gateOpOf', '_gateOpClash',
   '_gcNm', '_fixCanReachByEta', '_fixTooEarlyForEta', '_gateArrEarliestTs', '_gateLegSpanMs', '_estRouteFrac', '_gateRefNorm', 'adbTs', '_adbNearestDayTs', '_adbLegUpdateTs', 'adbStatus',
   'adbStatusInferred', '_gateSeenSlim', '_gateSeenLoad', '_gateSeenSave', '_gateArrsSeen', 'aircraftCodeToIata',
@@ -137,7 +137,7 @@ function engine(ctx) {
   const data = { arr: [], dep: [] };
   const names = ctx.split === false ? FNS : FNS.concat(SPLIT);
   const src = [
-    lineSource('var _GATE_DOWN_SEEN = {};'), lineSource('var _GATE_ARR_UP = '), lineSource('var _GATE_DEPLANE_MS = '), lineSource('var _GATE_HOLD_MS = '),
+    lineSource('var _GATE_DOWN_SEEN = {};'), lineSource('var _GATE_ARR_UP = '), lineSource('var _GATE_DEPLANE_MS = '), lineSource('var _GATE_STAYS = '), lineSource('var _GATE_NIGHT_PAIR = '), lineSource('var _GATE_STAYS_MS = '), lineSource('var _GATE_HOLD_MS = '),
     lineSource('var _GATE_DEP_SEEN = '), lineSource('var _GATE_SEEN_KEY = '), blockSource('var _GATE_SEEN_FIELDS = [', '];'),
     lineSource('var _GATE_ARR_SEEN = '), lineSource('var _GATE_SEEN_IDENTITY = '), lineSource('var _ADB_EXPLICIT_STATUS = '),
     lineSource('var _ADB_CLAIM_AHEAD_TIMED_MS = '), lineSource('var _ADB_CLAIM_AHEAD_UNTIMED_MS = '),

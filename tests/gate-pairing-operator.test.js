@@ -42,12 +42,12 @@ function stmtSource(prefix) {
   return CORE.slice(i, CORE.indexOf(';\n', i) + 1);
 }
 
-const VARS = ['var _GATE_DOOR_SIBLING_M = ', 'var AC_EXPRESS_OP = ', 'var _OP_LADDER_NAMES = ', 'var _AC_OP_BANDS = ',
+const VARS = ['var _GATE_DOOR_SIBLING_M = ', 'var _GATE_NIGHT_PAIR = ', 'var AC_EXPRESS_OP = ', 'var _OP_LADDER_NAMES = ', 'var _AC_OP_BANDS = ',
   'var _OP_JAZZ_ONLY_TYPE = ', 'var _OP_WS_DASH8 = ', 'var _AC_OWN_OPERATORS = ', 'var _GATE_AC_EXPRESS_OPS = '];
 const FNS = [
   '_gateRefNorm', '_gateLegGone', '_gateFamily', '_gateTodayReg', '_gateIsProp', '_gateMinTurnMs', '_gateAcFamily',
   '_gateHereTz', '_gateLocalHour', '_gateNightStop', '_gateCouldTurn', '_gateDepOwnInbound', '_gateArrivalClaimed',
-  '_gateTurnedByPattern', '_gateInboundForDeparture', '_gateDepSchedTs', 'adbTs', '_gcNm',
+  '_gateTurnedByPattern', '_gateNightBack', '_gateNightPairOn', '_gateNightPairOf', '_gateNightPairElse', '_gateNightFlew', '_gateNightOther', '_gateInboundForDeparture', '_gateDepSchedTs', 'adbTs', '_gcNm',
   '_gateDoorBase', '_gateDoorOwn', '_gateSameDoor', '_gateDoorFold', '_gateOwnGateRef',
   'acOperatorBand', '_opLadderName', '_opEvLegId', '_opEvFarGet', 'fidsResolveOperator', '_gateOpOf', '_gateOpClash',
   // v24211 — the turn across two doors (Moncton), so the pairing here is the one production runs

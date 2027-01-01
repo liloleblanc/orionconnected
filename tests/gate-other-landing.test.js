@@ -896,8 +896,8 @@ test('the kept landing is what the stand rules read: on its stand, never for one
   const T = Date.now();
   const G = build({ _gateSeenLand: () => null, _gateSeenOnly: () => false, _gateStandVerdict: () => '', _gateLegUp: () => -1,
                     _gateDoorBasis: (cf) => cf, _gateFixFor: () => G.__fix || null });
-  loadReal(G, ['_gateVisitStood', '_gateLandedInfo', '_gateLandedAt', '_gateAircraftWhereIn']);
-  vm.runInContext(lineSource('var _GATE_DOWN_SEEN = '), G);
+  loadReal(G, ['_gateVisitStood', '_gateLandedInfo', '_gateLandedAt', '_gateAircraftWhereIn', '_gateParkedStays']);
+  vm.runInContext(lineSource('var _GATE_DOWN_SEEN = ') + '\n' + lineSource('var _GATE_STAYS = '), G);
   setup(G, T);
   const r = arrival(G, T, 'AC7994', '4', 4);
   const k = G._gateRowKey(r), now = T + 300000;

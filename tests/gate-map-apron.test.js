@@ -104,7 +104,7 @@ const FNS = [
   '_gateOutboundAtGate', '_gateTodayReg', '_gateIsProp', '_gateMinTurnMs', '_gateDepSchedTs',
   '_gateAcFamily', '_gateHereTz', '_gateLocalHour', '_gateNightStop', '_gateCouldTurn',
   '_gateDepOwnInbound', '_gateArrivalClaimed', '_gateTurnedByPattern', '_gateTurnConsumed', '_gateLandedAt', '_gateLandedInfo', '_gateSeenLand',
-  '_gateSeenOnly', '_gateStandVerdict', '_gateLegUp', '_gateAirEstProg', '_gateFixCheck', '_gateFixFor', '_gateDepsSeen',
+  '_gateSeenOnly', '_gateStandVerdict', '_gateParkedStays', '_gateNightBack', '_gateNightPairOn', '_gateNightPairOf', '_gateNightFlew', '_gateNightOther', '_gateNightPairElse', '_gateUsualType', '_gateLegUp', '_gateAirEstProg', '_gateFixCheck', '_gateFixFor', '_gateDepsSeen',
   '_gateAircraftWhere', '_gateAircraftWhereIn', '_gateFeedRows', '_gateFeedKept', '_gateInboundForDeparture', '_gateOpOf', '_gateOpClash',
   '_gcNm', '_fixCanReachByEta', '_fixTooEarlyForEta', '_gateArrEarliestTs', '_gateLegSpanMs', '_estRouteFrac', '_gateRefNorm', 'adbTs', '_adbNearestDayTs', '_adbLegUpdateTs', 'adbStatus',
   'adbStatusInferred', '_gateSeenSlim', '_gateSeenLoad', '_gateSeenSave', '_gateArrsSeen', 'aircraftCodeToIata',
@@ -162,6 +162,14 @@ function mapLite(E, now) {
   };
 }
 
+// v24311 - THE RULE OF EVERY OTHER AIRPORT, tried on the same Moncton rows: a
+// landed aeroplane is drawn for its deplaning minutes and again when its
+// departure boards (v23930). Moncton itself keeps it until it leaves (the tests
+// at the end of this file), so these run with that one rule off.
+let ELSEWHERE = false;
+function testElsewhere(name, fn) {
+  test(name, async (t) => { ELSEWHERE = true; try { await fn(t); } finally { ELSEWHERE = false; } });
+}
 function engine(ctx) {
   const window = Object.assign({ _gateIata: ctx.ap || 'YQM' }, ctx.window || {});
   const data = ctx.data || { arr: [], dep: [] };
@@ -169,8 +177,9 @@ function engine(ctx) {
   const src = [
     lineSource('var _GATE_DOWN_SEEN = {};'),
     lineSource('var _GATE_ARR_UP = '),
-    lineSource('var _GATE_DEPLANE_MS = '),
+    lineSource('var _GATE_DEPLANE_MS = '), ELSEWHERE ? 'var _GATE_STAYS = {};' : lineSource('var _GATE_STAYS = '), lineSource('var _GATE_STAYS_MS = '),
     lineSource('var _GATE_HOLD_MS = '),
+    ELSEWHERE ? 'var _GATE_NIGHT_PAIR = {};' : lineSource('var _GATE_NIGHT_PAIR = '),
     lineSource('var _GATE_DEP_SEEN = '),
     lineSource('var _GATE_SEEN_KEY = '),
     blockSource('var _GATE_SEEN_FIELDS = [', '];'),
@@ -324,7 +333,7 @@ test('feed-router maps a remembered row as the raw evidence it is, and keeps it 
   assert.match(ROUTER, /const list = _split\.list;/);
 });
 
-test('09:00 on Sep 30: the Porter that landed at 21:47 is not drawn on any map until PD2370 boards (v23930)', async () => {
+testElsewhere('09:00 on Sep 30: the Porter that landed at 21:47 is not drawn on any map until PD2370 boards (v23930)', async () => {
   const now = T(9, 30, 9, 0);
   const m = await momentAt(now);
   // The worker handed back last night's landings the feed had dropped.
@@ -362,7 +371,7 @@ test('09:00 on Sep 30: the Porter that landed at 21:47 is not drawn on any map u
   assert.ok(YQM.door_stands['3'].includes(it.stand) && YQM.door_stands['4'].includes(it.stand));
 });
 
-test('04:00 on Sep 30: last night\'s landings put nothing on any map; AC2037 boarding puts its Airbus on Bridge 1', async () => {
+testElsewhere('04:00 on Sep 30: last night\'s landings put nothing on any map; AC2037 boarding puts its Airbus on Bridge 1', async () => {
   const now = T(9, 30, 4, 0);
   // Before the first wave: AC2037 and AC7753 had not left yet.
   let dep = said(MORNING.departures, 'AC2037', 30, 'OnTime', '6:35 AM');
@@ -386,7 +395,7 @@ test('04:00 on Sep 30: last night\'s landings put nothing on any map; AC2037 boa
   assert.ok(YQM.bridged.includes(jet.stand) && !jet.prop, 'a jet takes the bridge');
 });
 
-test('an aeroplane the board\'s own view rules off its stand is still drawn, lighter, when it is at another departure\'s door', async () => {
+testElsewhere('an aeroplane the board\'s own view rules off its stand is still drawn, lighter, when it is at another departure\'s door', async () => {
   // The Sep 28 schedule's shape (tests/gate-map-evidence.test.js): a 06:15
   // Porter from gate 4 flies the night-stop Porter first, so it is not
   // PD2370's aeroplane — gate 3's own view is its empty stand. v23930: it is
@@ -416,7 +425,7 @@ test('an aeroplane the board\'s own view rules off its stand is still drawn, lig
   assert.ok(!later.board('3').others().some((x) => /^PD2381/.test(x)));
 });
 
-test('10:45: Air Canada\'s AC7992 is down — the jet on Bridge 1 while it deplanes, then again when AC7995 boards', async () => {
+testElsewhere('10:45: Air Canada\'s AC7992 is down — the jet on Bridge 1 while it deplanes, then again when AC7995 boards', async () => {
   const now = T(9, 30, 10, 45);
   const arrivals = said(MORNING.arrivals, 'AC7992', 30, 'Arrived at 10:27 AM', '10:27 AM');
   const m = await momentAt(now, null, { feed: { arrivals, departures: MORNING.departures } });
@@ -444,7 +453,7 @@ test('10:45: Air Canada\'s AC7992 is down — the jet on Bridge 1 while it depla
   assert.deepEqual(m3.board('1').others(), ['AC7992@BR1']);
 });
 
-test('11:22: two Air Canada jets and the Porter at doors 3/4 — three aeroplanes, three stands', async () => {
+testElsewhere('11:22: two Air Canada jets and the Porter at doors 3/4 — three aeroplanes, three stands', async () => {
   // v23930: each one on evidence of its own — AC7992 and the Porter at the
   // door of a departure that is boarding, AC644 down 18 minutes ago.
   const now = T(9, 30, 11, 22);
@@ -474,7 +483,7 @@ test('11:22: two Air Canada jets and the Porter at doors 3/4 — three aeroplane
   assertBoardsAgree(m, '11:22');
 });
 
-test('12:10: an aeroplane the feed says has left is gone from every map', async () => {
+testElsewhere('12:10: an aeroplane the feed says has left is gone from every map', async () => {
   const now = T(9, 30, 12, 10);
   let arr = said(MORNING.arrivals, 'AC7992', 30, 'Arrived at 10:27 AM', '10:27 AM');
   arr = said(arr, 'AC644', 30, 'Arrived at 11:04 AM', '11:04 AM');
@@ -719,7 +728,7 @@ test('a row the worker remembered never wipes the tail, type and wheels-up this 
   assert.equal(d._actualDepTime, push.AC1983._actualDepTime);
 });
 
-test('the kept tail says which Airbus boards AC2037 once AC1983 has left with another one', async () => {
+testElsewhere('the kept tail says which Airbus boards AC2037 once AC1983 has left with another one', async () => {
   // The Sep 28 schedule's shape (the first wave from gate 1): AC1983 left at
   // 05:27 and its push named C-FYKW. A screen that saw AC2040 land as C-FYJP
   // knows AC1983 did not take it: AC2040 is the aeroplane AC2037 boards at
@@ -766,7 +775,7 @@ test('the kept tail says which Airbus boards AC2037 once AC1983 has left with an
   assert.deepEqual(wiped.at0605, ['->AC2037']);
 });
 
-test('one aeroplane per departure: two Airbuses down at gate 4 overnight, the first wave from gate 1', async () => {
+testElsewhere('one aeroplane per departure: two Airbuses down at gate 4 overnight, the first wave from gate 1', async () => {
   // The Sep 28 schedule's shape (the first wave boards at gate 1, which has no
   // arrivals of its own), no registrations anywhere: AC2040 in from Montréal
   // at 21:38 and AC1986 from Toronto at 00:18, both at gate 4; AC1983 leaves
@@ -812,7 +821,7 @@ test('one aeroplane per departure: two Airbuses down at gate 4 overnight, the fi
   assert.ok(m610.board('3').others().includes('AC2040@BR2'), 'at its departure\'s door');
 });
 
-test('a parked aeroplane keeps its stand when another lands, and all four boards agree', async () => {
+testElsewhere('a parked aeroplane keeps its stand when another lands, and all four boards agree', async () => {
   // v23930: every aeroplane here is on the ground on evidence that it is
   // there now — deplaning (the first 20 minutes after "Arrived at"), or at
   // the door of a departure that is boarding.
@@ -852,7 +861,7 @@ test('a parked aeroplane keeps its stand when another lands, and all four boards
   assert.equal(s4.AC7753, '5', 'the Dash 8 boarding AC7753 takes the walk-out');
 });
 
-test('the empty stand is one nobody stands on, and nothing moves when this board\'s aeroplane lands', async () => {
+testElsewhere('the empty stand is one nobody stands on, and nothing moves when this board\'s aeroplane lands', async () => {
   // Gate 4 at 11:10 on Sep 30: its own AC7995's aeroplane (AC7992) is late,
   // AC644 is already down (11:04). The empty stand's ring and label go to the
   // stand everyone on the ground leaves free — not Bridge 1 under AC644.
@@ -937,7 +946,7 @@ const EVENING_0930 = (() => {
   return { types, arrivals, departures: said(MORNING.departures, 'PD2382', 30, 'Boarding') };
 })();
 
-test('17:17 on Sep 30: the Porter boarding for PD2382 is on the other maps, whatever the push said at 17:14', async () => {
+testElsewhere('17:17 on Sep 30: the Porter boarding for PD2382 is on the other maps, whatever the push said at 17:14', async () => {
   const { types, arrivals, departures } = EVENING_0930;
   const now = T(9, 30, 17, 17);
   const m = await momentAt(now, null, { types, feed: { arrivals, departures } });
@@ -1118,7 +1127,7 @@ function boardOn(now, gate, ans, extra) {
 }
 const OCT = (d, hh, mm) => Date.UTC(2026, 9, d, hh + 3, mm);
 
-test('19:43 on Oct 2: AC7754\'s "Arrived at 6:53 PM" draws no aeroplane on any map, on any board', () => {
+testElsewhere('19:43 on Oct 2: AC7754\'s "Arrived at 6:53 PM" draws no aeroplane on any map, on any board', () => {
   const now = OCT(2, 19, 43);
   for (const g of ['1', '2', '3', '4']) {
     const b = boardOn(now, g, OCT2);
@@ -1141,7 +1150,7 @@ test('19:43 on Oct 2: AC7754\'s "Arrived at 6:53 PM" draws no aeroplane on any m
   assert.equal(g4._gateStandVerdict(r, OCT(2, 18, 53), null, [], [], now, 'America/Moncton'), 'deplaned');
 });
 
-test('as reported: AC7754 (Arrived 6:53 PM, gate 4) is on no map at 19:42 without a fresh ground fix; WS812 (Arrived 4:46 PM, gate 1) on none at 19:33', () => {
+testElsewhere('as reported: AC7754 (Arrived 6:53 PM, gate 4) is on no map at 19:42 without a fresh ground fix; WS812 (Arrived 4:46 PM, gate 1) on none at 19:33', () => {
   // Gate 4 at 19:42, the screen in the report.
   const at42 = OCT(2, 19, 42);
   const g4 = boardOn(at42, '4', OCT2);
@@ -1187,7 +1196,7 @@ test('as reported: AC7754 (Arrived 6:53 PM, gate 4) is on no map at 19:42 withou
   assert.ok(boardOn(OCT(2, 17, 40), '4', boarding).others().some((x) => /@BR2$/.test(x)), 'and lighter on gate 4\'s map, at door 1\'s bridge');
 });
 
-test('AC7754 is on the apron while it deplanes, and only then: 18:55 to 19:13, gone at 19:14', () => {
+testElsewhere('AC7754 is on the apron while it deplanes, and only then: 18:55 to 19:13, gone at 19:14', () => {
   for (const [hh, mm, on] of [[18, 55, true], [19, 5, true], [19, 13, true], [19, 14, false], [21, 0, false], [22, 52, false]]) {
     const now = OCT(2, hh, mm);
     for (const g of ['1', '2', '3', '4']) {
@@ -1201,7 +1210,7 @@ test('AC7754 is on the apron while it deplanes, and only then: 18:55 to 19:13, g
   assert.ok(YQM.door_stands['4'].includes(s.AC7754), 'at door 4: ' + s.AC7754);
 });
 
-test('tonight\'s last arrivals: on the apron for their deplaning only, never all night, back when their departure boards', () => {
+testElsewhere('tonight\'s last arrivals: on the apron for their deplaning only, never all night, back when their departure boards', () => {
   // PD2381 lands at 21:35, AC2040 at 21:44.
   let arrivals = saidOn(OCT2.arrivals, 'PD2381', 'Oct 2', 'Arrived at 9:35 PM', '9:35 PM');
   arrivals = saidOn(arrivals, 'AC2040', 'Oct 2', 'Arrived at 9:44 PM', '9:44 PM');
@@ -1231,7 +1240,7 @@ test('tonight\'s last arrivals: on the apron for their deplaning only, never all
   assert.ok(boardOn(OCT(3, 11, 25), '4', boarding).others().some((x) => /@5$/.test(x)), 'the Porter on its walk-out, on gate 4\'s map');
 });
 
-test('a "Boarding" this screen saved before the feed dropped the row is not an aeroplane at the door now', () => {
+testElsewhere('a "Boarding" this screen saved before the feed dropped the row is not an aeroplane at the door now', () => {
   // A screen that saw WS813 boarding at 17:40 keeps that row (fids_gate_seen_v1).
   // At 20:30 the feed lists the 5:55 PM departure no more, and the worker kept
   // no row for it. Its saved "Boarding" draws nothing.
@@ -1247,7 +1256,7 @@ test('a "Boarding" this screen saved before the feed dropped the row is not an a
   assert.deepEqual(b2.others(), []);
 });
 
-test('the same screen, no reload: a "Boarding" row the feed drops is a memory at once, and draws nothing', () => {
+testElsewhere('the same screen, no reload: a "Boarding" row the feed drops is a memory at once, and draws nothing', () => {
   // The screen's seen-memory held the dropped row as it was, without the
   // "remembered" mark a reload gives it, so its "Boarding" stood for 30 hours.
   const before = { arrivals: OCT2.arrivals, departures: saidOn(OCT2.departures, 'WS813', 'Oct 2', 'Boarding') };
@@ -1287,7 +1296,7 @@ test('a fresh live ground fix is drawn where it is; once it is 3 minutes old onl
   assert.equal(b._gateAircraftWhere(inb, null, now - 2.5 * 60000 + 21 * 60000).kind, 'none', '20 minutes after the fix: nothing');
 });
 
-test('the map\'s door word is the gate sign\'s: boarding began at this gate, then "Delayed" — the aeroplane stays until it leaves', () => {
+testElsewhere('the map\'s door word is the gate sign\'s: boarding began at this gate, then "Delayed" — the aeroplane stays until it leaves', () => {
   // v23925's rule for the sign: once the airport has said Boarding at this
   // gate, a later Delayed keeps the sign up. The maps say the same.
   const storage = store();
@@ -1334,7 +1343,7 @@ test('17:58 on Dec 31: an arrival filed with no gate is the aeroplane of the fli
   assert.equal(but({ airportCode: 'PUJ', airportCity: 'Punta Cana' }).inb, null, 'another city');
 });
 
-test('17:58 on Dec 31: Air Transat keeps its side stand while it waits, WestJet has the bridge, nobody on top of anybody', () => {
+testElsewhere('17:58 on Dec 31: Air Transat keeps its side stand while it waits, WestJet has the bridge, nobody on top of anybody', () => {
   const now = DEC(17, 58);
   for (const g of ['1', '2', '3', '4']) {
     const b = boardOn(now, g, NYE);
@@ -1355,7 +1364,7 @@ test('17:58 on Dec 31: Air Transat keeps its side stand while it waits, WestJet 
   assert.deepEqual(boardOn(now, '4', gone).others(), ['PD2371@5', 'WS812@BR2']);
 });
 
-test('the side is a word in the gate file: without it the first one down has the bridge and the next goes to the side', () => {
+testElsewhere('the side is a word in the gate file: without it the first one down has the bridge and the next goes to the side', () => {
   const gates = { YQM: NO_SIDE };
   assert.deepEqual(YQM.side_airlines, ['TS']);
   const boarding = { arrivals: NYE.arrivals, departures: saidOn(NYE.departures, 'TS682', 'Dec 31', 'Boarding') };
@@ -1366,16 +1375,120 @@ test('the side is a word in the gate file: without it the first one down has the
   assert.match(py, /'side_airlines': \['TS'\],/);
 });
 
-test('a turn that waits holds its bridge from the next jet at its doors; a night stop holds nothing', () => {
+testElsewhere('a turn that waits holds its bridge from the next jet at its doors; a night stop holds nothing', () => {
   // AC7894, down at 17:30, leaves as AC7897 at 18:20. AC7754 comes in early at 18:00.
+  // (the Ottawa aeroplane taken for a jet here: what matters is who has the bridge)
+  const gates = { YQM: Object.assign({}, YQM, { usual_types: undefined }) };
   const early = { arrivals: saidOn(NYE.arrivals, 'AC7754', 'Dec 31', 'Arrived at 6:00 PM', '6:00 PM'), departures: NYE.departures };
-  const got = boardOn(DEC(18, 5), '1', early).others().find((x) => /^AC7754@/.test(x));
+  const got = boardOn(DEC(18, 5), '1', early, { gates }).others().find((x) => /^AC7754@/.test(x));
   assert.ok(got && got !== 'AC7754@BR1', String(got));
   const left = { arrivals: early.arrivals, departures: saidOn(NYE.departures, 'AC7897', 'Dec 31', 'Departed at 5:59 PM', '5:59 PM') };
-  assert.ok(boardOn(DEC(18, 5), '1', left).others().includes('AC7754@BR1'), 'the bridge is free once AC7897 has gone');
+  assert.ok(boardOn(DEC(18, 5), '1', left, { gates }).others().includes('AC7754@BR1'), 'the bridge is free once AC7897 has gone');
   const E = engine({ now: DEC(18, 5) });
   const dep = { flight: 'AC1983', status: 'ontime', _sortTs: DEC(18, 5) + 11 * 3600000 };
   assert.equal(E._gateHeldTurn({ flight: 'AC1986' }, dep, DEC(17, 0), 'deplaned', DEC(18, 5)), false);
   assert.equal(E._gateHeldTurn({ flight: 'AC1986' }, Object.assign({}, dep, { _sortTs: DEC(20, 0) }), DEC(17, 0), 'deplaned', DEC(18, 5)), true);
   assert.equal(E._gateHeldTurn({ flight: 'AC1986' }, Object.assign({}, dep, { _sortTs: DEC(20, 0) }), DEC(17, 0), 'turn-flown', DEC(18, 5)), false);
+});
+
+// ═══ v24311 - AT MONCTON A PARKED AEROPLANE STAYS UNTIL IT LEAVES ═══════════
+// The night of 2026-12-31: three aeroplanes down, three departures before
+// breakfast, all from gate 4. AC7754 came in at 18:59 and the feed has dropped
+// it: the worker remembers it. AC7994 came in at gate 3.
+const NIGHT = (() => {
+  const kept = (r) => Object.assign({}, r, { remembered: true });
+  let a = saidOn(NYE.arrivals, 'AC7994', 'Dec 31', 'Arrived at 10:37 PM', '10:37 PM');
+  a = saidOn(saidOn(a, 'AC1986', 'Dec 31', 'Arrived at 11:39 PM', '11:39 PM'), 'AC7754', 'Dec 31', 'Arrived at 6:59 PM', '6:59 PM');
+  const gone = { PD2294: '6:09 PM', TS682: '6:31 PM', AC7897: '6:28 PM', WS813: '7:04 PM', PB9182: '4:30 PM' };
+  const d = NYE.departures.map((r) => (r.displayDate === 'Dec 31'
+    ? kept(Object.assign({}, r, { status: 'Departed at ' + gone[r.flightId], actualTime: gone[r.flightId] })) : r));
+  // (the two the feed still lists are in the worker's memory as well)
+  const still = (r) => r.displayDate === 'Dec 31' && /^AC(7994|1986)$/.test(r.flightId);
+  return { arrivals: a.filter(still).map(kept).concat(a.map((r) => (r.displayDate === 'Dec 31' && !still(r) ? kept(r) : r))), departures: d };
+})();
+const USUAL = { AC7753: 'DH4', AC7754: 'DH4' };
+const leaves = (ans, flight, at) => ({ arrivals: ans.arrivals, departures: saidOn(ans.departures, flight, 'Jan 1', 'Departed at ' + at, at) });
+const flies = (b) => b.plan().items.map((it) => it.flight + '>' + it.dflight).sort();
+
+test('01:00 on Jan 1: the three aeroplanes that sleep here are on every map, each with the flight it leaves as', () => {
+  assert.deepEqual(YQM.usual_types, USUAL);
+  const now = DEC(25, 0), all = ['AC1986>AC1983', 'AC7754>AC7753', 'AC7994>AC7993'];
+  const places = {};
+  for (const g of ['1', '2', '3']) {
+    const b = boardOn(now, g, NIGHT);
+    assert.deepEqual(flies(b), all, 'gate ' + g);
+    b.plan().items.forEach((it) => { places[it.flight] = places[it.flight] || it.stand; assert.equal(it.stand, places[it.flight], 'gate ' + g + ' ' + it.flight); });
+    assert.ok(b.plan().items.every((it) => it.door === '4'), 'the gate over each is the one its flight leaves from');
+  }
+  assert.equal(new Set(Object.values(places)).size, 3, JSON.stringify(places));
+  // The Ottawa pair is a Dash 8: it stands on a walk-out, a jet has the bridge.
+  const b3 = boardOn(now, '3', NIGHT), pal = b3.plan().items.find((it) => it.flight === 'AC7754');
+  assert.ok(pal.prop && pal.spec.key === 'DH4' && !YQM.bridged.includes(pal.stand), pal.stand + ' ' + pal.spec.key);
+  assert.ok(YQM.bridged.includes(places.AC7994));
+  // Gate 4 draws its own, on the same stand, and the two others round it.
+  const g4 = boardOn(now, '4', NIGHT);
+  assert.equal(g4.inb.flight, 'AC1986');
+  assert.equal(g4.window._gateMapWhere.kind, 'stand'); assert.equal(g4.window._gateMapWhere.why, 'parked');
+  assert.equal(g4.ownStand(), places.AC1986);
+  assert.deepEqual(flies(g4), all.slice(1));
+});
+
+test('each leaves the map when its flight leaves, the others keep their stands through the boarding calls', () => {
+  const at = (now, ans) => Object.fromEntries(boardOn(now, '1', ans).others().map((x) => x.split('@')));
+  const before = at(DEC(25, 0), NIGHT);
+  const call = { arrivals: NIGHT.arrivals, departures: saidOn(NIGHT.departures, 'AC1983', 'Jan 1', 'Boarding') };
+  assert.deepEqual(at(DEC(28, 40), call), before, '04:40, AC1983 boarding: nobody moves');
+  const one = leaves(NIGHT, 'AC1983', '5:04 AM');
+  assert.deepEqual(Object.keys(at(DEC(29, 10), one)).sort(), ['AC7754', 'AC7994'], '05:10');
+  const two = leaves(one, 'AC7993', '6:02 AM');
+  assert.deepEqual(Object.keys(at(DEC(30, 10), two)), ['AC7754'], '06:10');
+  assert.equal(boardOn(DEC(30, 10), '4', two).inb.flight, 'AC7754');
+  assert.deepEqual(at(DEC(31, 20), leaves(two, 'AC7753', '7:12 AM')), {}, '07:20: all gone');
+  // Out of order too: the Ottawa one first, then the Montreal one.
+  const ott = leaves(NIGHT, 'AC7753', '4:30 AM');
+  assert.deepEqual(Object.keys(at(DEC(28, 45), ott)).sort(), ['AC1986', 'AC7994']);
+  assert.deepEqual(Object.keys(at(DEC(28, 55), leaves(ott, 'AC7993', '4:50 AM'))), ['AC1986']);
+});
+
+test('by day it stays too: Air Transat waits in sight on its side stand, and goes when it has gone', () => {
+  const now = DEC(17, 58), b = boardOn(now, '4', NYE);
+  assert.ok(b.others().includes('TS683@1A') && b.others().includes('WS812@BR2'), b.others().join(' '));
+  const g1 = boardOn(now, '1', NYE);
+  assert.equal(g1.window._gateMapWhere.why, 'parked'); assert.equal(g1.ownStand(), '1A');
+  const gone = { arrivals: NYE.arrivals, departures: saidOn(NYE.departures, 'TS682', 'Dec 31', 'Departed at 5:57 PM', '5:57 PM') };
+  assert.ok(!boardOn(now, '4', gone).others().some((x) => /^TS683/.test(x)));
+});
+
+test('it stays only for a listed flight that has not left: no flight, a remembered or cancelled one, or one long past its time without a word', () => {
+  const E = engine({ now: DEC(25, 0) }), land = DEC(23, 39), inb = { flight: 'AC1986', airline: 'AC', _sortTs: land };
+  const dep = (o) => Object.assign({ flight: 'AC1983', airline: 'AC', status: 'ontime', _sortTs: DEC(29, 0) }, o);
+  const stays = (d, why, now, ap) => E._gateParkedStays(ap || 'YQM', inb, d, land, why || 'deplaned', now || DEC(25, 0));
+  assert.equal(stays(dep()), true); assert.equal(stays(dep(), 'remembered'), true);
+  assert.equal(stays(dep(), '', 0, 'YHZ'), false, 'Moncton only');
+  assert.equal(stays(null), false); assert.equal(stays(dep({ _remembered: true })), false); assert.equal(stays(dep({ _feedKept: true })), false);
+  assert.equal(stays(dep({ status: 'cancelled' })), false); assert.equal(stays(dep({ status: 'departed' })), false);
+  assert.equal(stays(dep(), 'turn-flown'), false, 'it left on another flight'); assert.equal(stays(dep(), 'another-airframe'), false);
+  assert.equal(stays(dep(), '', DEC(29, 59)), true); assert.equal(stays(dep(), '', DEC(30, 1)), false, 'an hour past, no word');
+  assert.equal(stays(dep({ status: 'delayed' }), '', DEC(30, 30)), true, 'Delayed is a word');
+  assert.equal(stays(dep({ _revTs: DEC(31, 0) }), '', DEC(31, 30)), true, 'a new time counts');
+  assert.equal(stays(dep({ _sortTs: land + 21 * 3600000 })), false);
+  // (a landing nobody flies out again keeps its 20 minutes: AC7754 with no AC7753 listed)
+  const alone = { arrivals: NIGHT.arrivals, departures: NIGHT.departures.filter((r) => r.flightId !== 'AC7753') };
+  assert.ok(!boardOn(DEC(25, 0), '1', alone).others().some((x) => /^AC7754/.test(x)));
+});
+
+test('the night pair is a night pair: never Porter by day, never an aeroplane an earlier flight takes', () => {
+  const E = engine({ now: DEC(25, 0) }), tz = 'America/Moncton';
+  const row = (flight, city, gate, t, o) => Object.assign({ flight, airline: flight.slice(0, 2), _locIata: city, gate, _sortTs: t, status: 'ontime' }, o);
+  const back = (d, a) => E._gateNightBack(d, a, tz);
+  assert.equal(back(row('AC7993', 'YUL', '4', DEC(30, 0)), row('AC7994', 'YUL', '3', DEC(22, 30))), true);
+  assert.equal(back(row('PD2294', 'YTZ', '3', DEC(42, 0)), row('PD2293', 'YTZ', '3', DEC(37, 27))), false, 'by day');
+  assert.equal(back(row('PD2294', 'YTZ', '3', DEC(42, 0)), row('PD2293', 'YTZ', '3', DEC(34, 0))), false, 'eight hours, but out in the evening');
+  assert.equal(back(row('AC7993', 'YYZ', '4', DEC(30, 0)), row('AC7994', 'YUL', '3', DEC(22, 30))), false, 'another city');
+  assert.equal(back(row('AC7995', 'YUL', '4', DEC(30, 0)), row('AC7992', 'YUL', '3', DEC(22, 30))), false, 'numbers apart');
+  // AC1984 in at 17:29 is AC1987 at 18:35; AC1983 in the morning is AC1986.
+  const arrs = [row('AC1984', 'YYZ', '4', DEC(17, 29), { status: 'arrived' }), row('AC1986', 'YYZ', '4', DEC(23, 59), { status: 'arrived' })];
+  const am = row('AC1983', 'YYZ', '4', DEC(29, 0)), deps = [row('AC1987', 'YYZ', '4', DEC(18, 35), { status: 'departed' }), am];
+  assert.equal(E._gateNightPairOf(am, arrs, deps), null);
+  assert.equal(E._gateInboundForDeparture(am, '4', arrs, deps).flight, 'AC1986');
 });

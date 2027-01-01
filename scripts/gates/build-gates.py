@@ -493,6 +493,9 @@ SITE_OVERRIDE = {
         'bridged': ['BR1', 'BR2'],
         # Airlines that park to the side and walk, never on a bridge.
         'side_airlines': ['TS'],
+        # Flights the airport names no aircraft for, and what flies them
+        # (the PAL Dash 8-400 that sleeps here under Air Canada numbers).
+        'usual_types': {'AC7753': 'DH4', 'AC7754': 'DH4'},
     },
 }
 
@@ -675,6 +678,8 @@ def build(iata, coords, details=None):
         f['stand_kind'] = dict(sorted(site['kind'].items()))
     if site.get('side_airlines'):
         f['side_airlines'] = list(site['side_airlines'])
+    if site.get('usual_types'):
+        f['usual_types'] = dict(sorted(site['usual_types'].items()))
     return f
 
 
