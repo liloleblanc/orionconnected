@@ -43472,7 +43472,7 @@ try { if (typeof window !== 'undefined') { window._gateLbl = _gateLbl; window._G
 
 // On-screen BUILD TAG (bottom-left, faint) — ends the 'which build am I
 // looking at' guessing during preview reviews. Bump with the cache token.
-var FIDS_BUILD_TAG = 'v24310';
+var FIDS_BUILD_TAG = 'v24311';
 // v23333 — THE SECOND STREAM MOVES TO THE AIRPORT TOUR. The stream box loads
 // rotate.html?ap=MIA&stream=2 once and keeps that page for weeks; only the
 // boards inside it reload on a build-tag change (this line). Miami has had
@@ -56139,6 +56139,25 @@ function _mapPlaneSpecFor(raw, rows) {
 // Bridge 2 pad while the panel said Dash 8-400. The first source that names a
 // type we know the size of wins; failing that, any source that says
 // turboprop; failing that, the first thing any source said.
+// v24311 - THE TYPE A FLIGHT IS KNOWN TO BE FLOWN WITH, for the shape on the map
+// and the stand it is dealt, when no row names one: `usual_types` in the gate
+// file, by flight number. Moncton names no aircraft, and the Ottawa pair
+// (AC7754 in, AC7753 out) is a PAL Dash 8-400 under Air Canada numbers: it was
+// drawn as a jet, on the bridge, all night. Only the map: no words say a type
+// from this. '' when the file is not here yet or says nothing.
+function _gateUsualType(rows) {
+  try {
+    var k = String((typeof window !== 'undefined' && window._gateIata) || '').toUpperCase();
+    var f = (k && typeof _AP_GATES !== 'undefined' && Object.prototype.hasOwnProperty.call(_AP_GATES, k)) ? _AP_GATES[k] : null;
+    var u = f && f.usual_types;
+    if (!u || typeof u !== 'object') return '';
+    for (var i = 0; i < rows.length; i++) {
+      var fl = String((rows[i] && rows[i].flight) || '').replace(/\s+/g, '').toUpperCase();
+      if (fl && Object.prototype.hasOwnProperty.call(u, fl)) return String(u[fl] || '');
+    }
+  } catch (e) {}
+  return '';
+}
 function _mapPlaneSpec() {
   try {
     // (another arrival landing at this door, followed by the map: its own
@@ -56164,6 +56183,8 @@ function _mapPlaneSpec() {
       if (!first) first = s;
       if (s.prop && !firstProp) firstProp = s;
     }
+    var _usual = _gateUsualType(_rows);
+    if (_usual) return _mapPlaneSpecFor(_usual, _rows);
     if (firstProp || first) return firstProp || first;
   } catch (e) {}
   return _mapPlaneSpecFor('');
@@ -57914,6 +57935,8 @@ function _gateArrivalClaimed(a, cf, deps, arrs) {
     if (d._sortTs >= cf._sortTs || d._sortTs < a._sortTs + _gateMinTurnMs(d, a)) continue;
     var dReg = _gateTodayReg(d);
     if (aReg && dReg) { if (aReg === dReg) return d; continue; }
+    if (_gateNightFlew(d, a)) return d;     // v24311
+    if (_gateNightOther(d, a, arrs)) continue;
     if (!_gateCouldTurn(d, a, arrs)) continue;
     if (_gateDepOwnInbound(d, a, arrs)) continue;
     return d;
@@ -57947,6 +57970,8 @@ function _gateTurnConsumed(inb, landTs, cf, deps, arrs, now) {
     var dReg = _gateTodayReg(d);
     if (iReg && dReg) { if (iReg === dReg) return d; continue; }
     if (paired) continue;
+    if (_gateNightFlew(d, inb)) return d;   // v24311 - whatever door it slept at
+    if (_gateNightOther(d, inb, arrs)) continue;
     if (!_gateCouldTurn(d, inb, arrs, landTs)) continue;
     if (_gateDepOwnInbound(d, inb, arrs)) continue;
     return d;
@@ -58460,8 +58485,78 @@ function _gateTailAskOpen(inb, now) {
     return t >= dep - 30 * 60000 && t <= arr + 20 * 60000;
   } catch (e) { return false; }
 }
+// v24311 - THE AEROPLANE THAT SLEEPS HERE FLIES BACK WHERE IT CAME FROM.
+// Moncton, 2027-01-01 at 00:56, three aeroplanes down for the night: AC7994
+// from Montreal (gate 3), AC7754 from Ottawa and AC1986 from Toronto (gate 4),
+// for AC7993 to Montreal at 06:00, AC7753 to Ottawa at 07:10 and AC1983 to
+// Toronto at 05:00, all from gate 4. The door rule gave the Ottawa aeroplane to
+// Montreal (the one left at gate 4), and the aeroplane from Montreal to nobody.
+// An out and back with numbers side by side (one airline code, the same city
+// at the far end) that spends the night here is one aeroplane. Only over a
+// night, and at least six hours: by day the same shape is two aeroplanes
+// (PD2293 in from Toronto at 13:27 leaves as PD2370; PD2294 to Toronto at
+// 18:00 is the one that came in as PD2371). Never one that an earlier
+// departure takes (AC1984 down at 17:29 leaves as AC1987 at 18:35, not as
+// AC1983), never across two tails or two operators. Moncton only.
+var _GATE_NIGHT_PAIR = { YQM: true };
+function _gateNightBack(dep, arr, tz) {
+  if (!dep || !arr || !dep._sortTs || !arr._sortTs) return false;
+  var sit = dep._sortTs - arr._sortTs;
+  if (sit < 6 * 3600000 || sit > 20 * 3600000) return false;
+  var x1 = /^([A-Z0-9]{2})(\d{1,4})$/.exec(String(dep.flight || '')), x2 = /^([A-Z0-9]{2})(\d{1,4})$/.exec(String(arr.flight || ''));
+  var c1 = String(dep._locIata || '').toUpperCase(), c2 = String(arr._locIata || '').toUpperCase();
+  if (!x1 || !x2 || x1[1] !== x2[1] || Math.abs(Number(x1[2]) - Number(x2[2])) !== 1 || !c1 || c1 !== c2) return false;
+  // out before noon, after a night: in the afternoon or evening, or past midnight
+  var hIn = _gateLocalHour(arr._sortTs, tz), hOut = _gateLocalHour(dep._sortTs, tz);
+  return hOut >= 0 && hOut < 12 && (hIn >= 15 || (hIn >= 0 && hIn < 5 && hIn < hOut));
+}
+function _gateNightPairOn() {
+  return _GATE_NIGHT_PAIR[String((typeof window !== 'undefined' && window._gateIata) || '').toUpperCase()] === true;
+}
+// Is `dep` the flight back of an aeroplane that slept here (_gateNightBack), by
+// one operator? The claim and the turn rules ask it before they read doors.
+function _gateNightFlew(dep, arr) {
+  return _gateNightPairOn() && _gateNightBack(dep, arr, _gateHereTz()) && !_gateOpClash(_gateOpOf(dep), _gateOpOf(arr));
+}
+// And is `dep` one that cannot have taken `arr`: another operator flies it, or
+// it flies back another aeroplane that slept here. Without it the Ottawa Dash 8
+// leaving first took the Rouge jet of a late AC1983 off the map with it.
+function _gateNightOther(dep, arr, arrs) {
+  if (!_gateNightPairOn()) return false;
+  if (_gateOpClash(_gateOpOf(dep), _gateOpOf(arr))) return true;
+  return (arrs || []).some(function (x) { return !!x && x !== arr && !(x.flight === arr.flight && x._sortTs === arr._sortTs) && !_gateLegGone(x) && _gateNightFlew(dep, x); });
+}
+// The arrival that flies `cf` back after its night here, or null.
+function _gateNightPairOf(cf, arrs, deps) {
+  if (!cf || _gateLegGone(cf) || !_gateNightPairOn()) return null;
+  var tz = _gateHereTz(), cReg = _gateTodayReg(cf);
+  for (var i = 0; i < (arrs || []).length; i++) {
+    var a = arrs[i];
+    if (!a || a.status === 'departed' || _gateLegGone(a) || !_gateNightBack(cf, a, tz)) continue;
+    var aReg = _gateTodayReg(a);
+    if (aReg && cReg && aReg !== cReg) continue;
+    if (_gateOpClash(_gateOpOf(cf), _gateOpOf(a))) continue;
+    if (_gateArrivalClaimed(a, cf, deps, arrs)) continue;
+    return a;
+  }
+  return null;
+}
+// Is this arrival the night aeroplane of another departure than `cf`?
+function _gateNightPairElse(a, cf, arrs, deps) {
+  if (!a || !_gateNightPairOn()) return false;
+  var tz = _gateHereTz();
+  return (deps || []).some(function (d) {
+    return !!d && d !== cf && !(cf && d.flight === cf.flight && d._sortTs === cf._sortTs) && _gateNightBack(d, a, tz) && _gateNightPairOf(d, arrs, deps) === a;
+  });
+}
 function _gateInboundForDeparture(cf, gateVal, arrs, deps, doorOnly) {
   if (!cf) return null;
+  // v24311 - a night here first: it went to bed at whatever door it had
+  var slept = _gateNightPairOf(cf, arrs, deps);
+  if (slept) {
+    slept._gateSplitFor = _gateSameDoor(slept.gate, gateVal || cf.gate) ? '' : _gateRowKey(cf);
+    return slept;
+  }
   var depTs = cf._sortTs || Date.now();
   var lookback = depTs - 20 * 3600000;
   var depFamily = _gateFamily(cf.airline);
@@ -58484,6 +58579,7 @@ function _gateInboundForDeparture(cf, gateVal, arrs, deps, doorOnly) {
     if (!_gateSameDoor(f.gate, gateVal)) return false;
     if (depTs - f._sortTs < _gateMinTurnMs(cf, f)) return false;
     if (_gateTurnedByPattern(f, cf, deps, arrs)) return false;
+    if (_gateNightPairElse(f, cf, arrs, deps)) return false;   // v24311
     return !_gateArrivalClaimed(f, cf, deps, arrs);
   }).sort(function (a, b) { return (rank(b) - rank(a)) || (typeOk(b) - typeOk(a)) || (b._sortTs - a._sortTs); })[0] || null;
   // v24211 — what the door rule finds is never a turn across two doors, so an
@@ -59057,6 +59153,8 @@ function _gateAircraftWhereIn(inb, cf, t, ap, deps, arrs, tz) {
                  onGround: true, alt: fx2.alt, spd: fx2.spd, at: fx2.at, src: fx2.src, why: fx2.src };
       }
     }
+    // v24311 - at Moncton it stands there until it leaves (_gateParkedStays)
+    if (_gateParkedStays(ap, inb, cf, land, why, t)) return out('stand', 'parked');
     return why ? out('none', why) : out('stand', 'landed');
   }
   var up = _gateLegUp(inb, t);
@@ -60098,6 +60196,8 @@ function _gateApronSpec(inb, dep) {
       if (!first) first = s;
       if (s.prop && !firstProp) firstProp = s;
     }
+    var usual = _gateUsualType(rows);
+    if (usual) return _mapPlaneSpecFor(usual, rows);
     if (firstProp || first) return firstProp || first;
   } catch (e) {}
   return _mapPlaneSpecFor('');
@@ -60137,7 +60237,32 @@ function _gateHeldTurn(inb, dep, land, why, now) {
   if (_gateSeenOnly(dep) || _gateLegGone(dep) || _gateDepLeft(dep, now)) return false;
   return dep._sortTs - land <= _GATE_HOLD_MS;
 }
-function _gateApronSince(inb, dep, now, deps, arrs, tz) {
+// v24311 - AT MONCTON A PARKED AEROPLANE STAYS ON THE MAP UNTIL IT LEAVES.
+// Decision of 2027-01-01, in place of the 20 deplaning minutes of 2026-10-02
+// (v23930) for this airport. What was wrong in October was an aeroplane drawn
+// with nothing that could take it away: no departure was known to fly it, and
+// one that left on another number stayed for hours. Both are answered now. It
+// is drawn only for a departure the feed still lists and that has not left
+// (the airport own word, or the take-off our receiver heard, folded into the
+// row by the worker), and a departure of its airline that took it first takes
+// it off too (_gateStandVerdict, turn-flown). A landing that no listed
+// departure flies out again keeps the 20 minutes, here as everywhere else:
+// nothing would ever say that it had gone. So does one whose departure is an
+// hour past its time with no word, unless the airport says Delayed.
+// A night stop counts: the first wave stands there all night. 20 hours is the
+// reach of the gate-match itself (v23303).
+var _GATE_STAYS = { YQM: true };
+var _GATE_STAYS_MS = 20 * 3600000, _GATE_STAYS_LATE_MS = 60 * 60000;
+function _gateParkedStays(ap, inb, dep, land, why, now) {
+  if (_GATE_STAYS[String(ap || '').toUpperCase()] !== true) return false;
+  if (why !== 'deplaned' && why !== 'remembered') return false;
+  if (!inb || !dep || !land || !dep._sortTs || land > now) return false;
+  if (_gateSeenOnly(dep) || _gateLegGone(dep) || _gateDepLeft(dep, now)) return false;
+  var due = Math.max(dep._revTs || 0, dep._sortTs);
+  if (dep._sortTs <= land || dep._sortTs - land > _GATE_STAYS_MS) return false;
+  return now - due <= _GATE_STAYS_LATE_MS || _gateRawStatus(dep) === 'delayed';
+}
+function _gateApronSince(inb, dep, now, deps, arrs, tz, ap) {
   var land = 0;
   try { land = inb ? (_gateLandedAt(inb, now) || 0) : 0; } catch (e) { land = 0; }
   var board = (dep && dep._sortTs) ? dep._sortTs - 30 * 60000 : 0;
@@ -60148,7 +60273,7 @@ function _gateApronSince(inb, dep, now, deps, arrs, tz) {
       var why = 'x';
       try { why = _gateStandVerdict(inb, land, dep, deps, arrs, at, tz); } catch (e) { why = 'x'; }
       // (its stand was held for it all along: here since it landed)
-      if (why && !_gateHeldTurn(inb, dep, land, why, at)) land = 0;
+      if (why && !_gateHeldTurn(inb, dep, land, why, at) && !_gateParkedStays(ap, inb, dep, land, why, at)) land = 0;
     }
   }
   return land || board || 0;
@@ -60196,7 +60321,9 @@ function _gateApronCollect(ap, now, arrs, deps, tz, held) {
     try { ib = _gateInboundForDeparture(open[i], open[i].gate, arrs, all); } catch (e) { ib = null; }
     inbOf.push(ib);
     // v24211 — a turn across two doors (_gateSplitDoorTurn), read while its mark is fresh
-    splitOf.push(!!(ib && ib._gateSplitFor && ib._gateSplitFor === _gateRowKey(open[i])));
+    // (v24311 - one that sleeps here stands at the door it leaves from: the
+    // name over it is the morning flight, and its gate goes with it)
+    splitOf.push(!!(ib && ib._gateSplitFor && ib._gateSplitFor === _gateRowKey(open[i]) && !_gateNightBack(open[i], ib, tz)));
     if (ib && !firstFor[_gateRowKey(ib)]) firstFor[_gateRowKey(ib)] = open[i];
   }
   for (var j = 0; j < open.length; j++) {
@@ -60217,7 +60344,7 @@ function _gateApronCollect(ap, now, arrs, deps, tz, held) {
     // departure door: one airframe, one stand, the same on every screen.
     var dr = (splitOf[j] && res.why !== 'boarding') ? _gateApronDoor(inb.gate, d.gate) : _gateApronDoor(d.gate, inb && inb.gate);
     byKey[k] = { id: k, inb: inb, dep: d, door: dr, why: res.why,
-                 since: _gateApronSince(inb, d, now, all, arrs, tz) };
+                 since: _gateApronSince(inb, d, now, all, arrs, tz, ap) };
     out.push(byKey[k]);
   }
   // Each arrival down on evidence that the gate-match gave to no departure,
@@ -60260,12 +60387,12 @@ function _gateApronCollect(ap, now, arrs, deps, tz, held) {
         // Its departure is boarding and the gate-match had found it no
         // aeroplane: this is that aeroplane, at that departure's door.
         byKey[dk].id = ak; byKey[dk].inb = a; byKey[dk].door = _gateApronDoor(next.gate, a.gate);
-        byKey[dk].since = _gateApronSince(a, next, now, left, arrs, tz);
+        byKey[dk].since = _gateApronSince(a, next, now, left, arrs, tz, ap);
         byKey[ak] = byKey[dk]; delete byKey[dk];
         continue;
       }
       byKey[ak] = { id: ak, inb: a, dep: next, door: _gateApronDoor(a.gate, next.gate), why: r2.why,
-                    since: _gateApronSince(a, next, now, left, arrs, tz) };
+                    since: _gateApronSince(a, next, now, left, arrs, tz, ap) };
       out.push(byKey[ak]);
       continue;
     }
