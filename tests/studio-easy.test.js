@@ -1834,7 +1834,7 @@ test('the exact place and size: pixels of the screen, the finish, and the edge, 
   assert.deepEqual(slides('box'), ['radius 0 20 0', 'opacity 0 95 0', 'skew -45 45 0']);
   assert.deepEqual(slides('image', { opacity: 40, radius: 6 }), ['radius 0 20 6', 'opacity 0 95 60'], 'see-through, the other way round from what the design keeps');
   assert.deepEqual(slides('text'), []);
-  assert.deepEqual(pressed(panelOf('text', { surface: 'solid' }), 'surface'), [['none', 'Nothing', false], ['glass', 'Half dark', false], ['solid', 'Dark', true]]);
+  assert.deepEqual(pressed(panelOf('text', { surface: 'solid' }), 'surface'), [['none', 'Nothing', false], ['glass', 'Half dark', false], ['solid', 'Dark', true], ['colour', 'A colour', false], ['picture', 'A picture', false]]);
   // the numbers typed there are the place, kept inside the screen and, unless it may touch the edge, off its rim
   const { percentFromPx, clampLayout } = studio(['percentFromPx', 'clampLayout'], ['SAFE_INSET'], { documentModel: design('fids', 'A', 'a') });
   assert.equal(percentFromPx(960, 'x'), 50); assert.equal(percentFromPx(270, 'y'), 25); assert.equal(percentFromPx('', 'x'), 0);

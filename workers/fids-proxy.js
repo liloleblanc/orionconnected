@@ -2494,7 +2494,8 @@ __name(logoUsesOf, "logoUsesOf");
 async function studioUsesOf(env, item) {
   const screens = [], logos = [], kept = [];
   let failed = false;
-  for (const kind of item.airport ? ["kit", "doc", "live", "hist", "sections", "tpl"] : ["kit", "sections", "tpl"]) {
+  // (v24322: one an Admin brought too: it can be the logo of a screen now, or stand behind its words)
+  for (const kind of ["kit", "doc", "live", "hist", "sections", "tpl"]) {
     const airports = kind === "kit" ? logos : kind === "sections" || kind === "tpl" ? kept : screens;
     for (const r of await recordsUnder(env, "studio:" + kind + ":")) {
       const ap = String(r.code).split(":")[0];
@@ -3835,6 +3836,34 @@ function studioRow(v, type, where) {
 }
 __name(studioRow, "studioRow");
 
+// v24322 — WHAT STAFF PUT BEHIND A PART (props.behind): a colour, or a picture
+// with how much it is darkened and which part of it stays. The same lists as the
+// editor's (studio-schema.js BEHIND; tests/studio-behind.test.js keeps them
+// equal). How dark it is at least under words, the TV sees to (behindOf there).
+const STUDIO_BEHIND = { types: ["box", "text", "clock", "flight-piece", "logo"], focus: ["nw", "n", "ne", "w", "c", "e", "sw", "s", "se"], shade: 90, pictures: 8 };
+function studioBehind(v, type, where) {
+  if (STUDIO_BEHIND.types.indexOf(type) === -1) studioRefuse(where + " cannot have a colour or a picture behind it");
+  if (v === "none") return v;
+  if (typeof v !== "object" || Array.isArray(v)) studioRefuse(where + ": behind it can be a colour or a picture");
+  const set = (k) => v[k] !== undefined && v[k] !== null && v[k] !== "";
+  if (set("picture")) {
+    const out = { picture: studioPicture(v.picture, where + ": the picture behind it") };
+    if (set("shade")) {
+      if (typeof v.shade !== "number" || !Number.isFinite(v.shade)) studioRefuse(where + ": how dark the picture is must be a number");
+      out.shade = Math.round(Math.min(STUDIO_BEHIND.shade, Math.max(0, v.shade)));
+    }
+    if (set("focus")) {
+      if (STUDIO_BEHIND.focus.indexOf(v.focus) === -1) studioRefuse(where + ": the part of the picture that shows cannot be " + String(v.focus).slice(0, 20));
+      out.focus = v.focus;
+    }
+    return out;
+  }
+  if (type === "box") studioRefuse(where + ": a box has its own colour, and can have a picture in it");
+  if (typeof v.colour !== "string" || !STUDIO_ROW_COLOUR_RE.test(v.colour)) studioRefuse(where + ": the colour behind it must be a colour like #0b2545");
+  return { colour: v.colour.toLowerCase() };
+}
+__name(studioBehind, "studioBehind");
+
 // v24315 — WHEN A PICTURE OF AN ADVERT SHOWS (adTimes): its first and last day,
 // its days of the week (1 is Monday) and its hours, at the airport. The same rule
 // as the editor's (studio-schema.js advertTimes); tests/studio-advert-times.test.js
@@ -3906,6 +3935,7 @@ function studioProps(raw, type, where, family) {
       }
     }
     if (k === "row") { if (STUDIO_ROW.lists[type] && v !== undefined && v !== null && v !== "") out.row = v === "none" ? v : studioRow(v, type, where); continue; }
+    if (k === "behind") { if (v !== undefined && v !== null && v !== "") out.behind = studioBehind(v, type, where); continue; }
     // (an empty list is kept: in a look it lets a picture always show)
     if (k === "adTimes") { if (type === "advertisement" && v !== undefined && v !== null && v !== "") out.adTimes = studioAdTimes(v, at); continue; }
     const rule = STUDIO_PROP_RULES[k];
@@ -4383,6 +4413,8 @@ function studioCleanDocument(raw, ap, id) {
     const sceneName = studioText(sc.label, 60, "State " + (i + 1) + " name") || sid;
     return { id: sid, label: sceneName, priority: Math.round(studioNum(sc.priority, 0, 1000, 50)), rule, overrides };
   });
+  const pictured = (p) => !!p && !!p.behind && typeof p.behind === "object" && !!p.behind.picture;
+  if (modules.filter((m) => pictured(m.props) || scenes.some((s) => s.overrides[m.id] && pictured(s.overrides[m.id].props))).length > STUDIO_BEHIND.pictures) studioRefuse("Eight parts can have a picture behind them. Take one off first");
   // the editor's own test flights: kept for the editor, never shown on a TV
   const d = raw.data && typeof raw.data === "object" ? raw.data : {};
   const flights = (Array.isArray(d.flights) ? d.flights : []).slice(0, 40).map((f, i) => {

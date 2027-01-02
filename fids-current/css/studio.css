@@ -198,6 +198,16 @@ button,input,select,textarea{font:inherit}
 .easy-choices button{flex:1;min-height:38px;padding:6px 4px;border:0;border-left:1px solid var(--line);background:var(--panel);color:var(--text);font-size:14px;font-weight:650;cursor:pointer}
 .easy-choices button:first-child{border-left:0}
 .easy-choices button[aria-pressed="true"]{background:#1668c4;color:#fff}
+/* v24322: five or six choices stand in rows of three */
+.easy-choices.is-many{display:grid;grid-template-columns:repeat(3,1fr);gap:1px;background:var(--line)}
+.easy-choices.is-many button{border:0}
+.easy-choices.is-many button:last-child:nth-child(3n+2){grid-column:span 2}
+.easy-choices.is-many+h3,.easy-choices.is-many+.easy-row{margin-top:12px}
+/* which part of a picture shows: nine places */
+.easy-focus{display:grid;grid-template-columns:repeat(3,44px);gap:3px}
+.easy-focus button{position:relative;height:32px;padding:0;border:1px solid var(--line-strong);border-radius:5px;background:var(--panel);cursor:pointer}
+.easy-focus button[aria-pressed="true"]{border-color:#1668c4;background:#1668c4}
+.easy-focus button:focus-visible{outline:3px solid #7cc0ff;outline-offset:2px}
 .easy-count{display:flex;align-items:center;gap:8px}
 .easy-count button{width:42px;height:38px;border:1px solid var(--line-strong);border-radius:8px;background:var(--panel);color:var(--text);font-size:19px;cursor:pointer}
 .easy-count output{min-width:36px;font-size:18px;font-weight:750;text-align:center}
