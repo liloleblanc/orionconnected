@@ -743,18 +743,26 @@
 
   // THE NAME UNDER A PICTURE, as a person reads it: the files are named for the
   // boards (a code, a size, a running number, the words of the trade).
-  const AIRPORT_LOGO_FILE = /^\/logos\/airports\/(?:mark-|shape-)?([A-Z]{4})-/;
+  const AIRPORT_LOGO_FILE = /^\/logos\/airports\/(mark-|shape-)?([A-Z]{4})-/;
+  // (v24322: a white bar with the sign cut out of it, and a smaller copy of the
+  // white one: neither is offered)
+  const PICTURES_LEFT_OUT = ['/logos/airports/CYQM-white.svg', '/logos/airports/mark-CYQM-white.png'];
+  function airportOfLogo(item) { const its = AIRPORT_LOGO_FILE.exec(item.path || ''); return !its ? '' : its[2] === 'YSSY' ? 'SYD' : its[2].replace(/^C(?=[A-Z]{3}$)/, ''); }
+  function cityName(code) {
+    const its = code === 'NYC' ? 'New York' : (window.FIDS_SHARED_CITY || {})[code];
+    return !its ? '' : its.toLowerCase().replace(/(^|[^a-zà-ÿ'])([a-zà-ÿ])/g, function (all, before, first) { return before + first.toUpperCase(); }).replace(/-(De|La)(?=-)/g, function (word) { return word.toLowerCase(); });
+  }
   const PICTURE_NAMES = { 'adverttfs': 'Air Canada map', 'airnova spread': 'Air Nova pages', 'CDNDC10': 'Canadian DC-10', 'met hero on va vous mr p': 'Mr. Porter on a cloud', 'met mr porter drink': 'Mr. Porter with a drink' };
   const FILE_WORDS = [[/[_\s-]+/g, ' '], [/\.(svg|png|jpe?g|webp|gif)$/i, ''], [/\s*\d{2,5} ?[x×] ?\d{2,5}( ?px)?\b/gi, ''], [/^\d{3} (?=[A-Z])/, ''], [/ \d{5,}$/, ''], [/ (rgb|cmyk)\b.*$|@\S+/i, '']];
   const LOGO_WORDS = [[/ wordmark\b/gi, ' name'], [/ colou?r$/i, ', in colour'], [/ mono(chrome)?$/i, ', one colour'], [/(?: monochrome)? (light|dark|black|white)$/i, function (all, word) { return ', ' + word.toLowerCase(); }]];
   function pictureName(item) {
     const raw = String(item.name || ''), tidy = function (text, word) { return text.replace(word[0], word[1]); };
     if (Object.prototype.hasOwnProperty.call(PICTURE_NAMES, raw)) return PICTURE_NAMES[raw];
-    const airport = AIRPORT_LOGO_FILE.exec(item.path || '');
-    if (airport) return LOGO_WORDS.reduce(tidy, 'Airport logo ' + raw.replace(/^(mark|shape) /, '').replace(/^C(?=[A-Z]{3}\b)/, ''));
+    const airport = airportOfLogo(item);
+    if (airport) return LOGO_WORDS.reduce(tidy, (cityName(airport) || airport) + ' airport ' + (/\/shape-/.test(item.path) ? 'sign alone' : 'logo') + raw.replace(/^((mark|shape) )?[A-Z]{4}/, ''));
     // a photo of a city of the boards: by its city
-    const city = /^\/logos\/cities\/([A-Z]{3})(-night)?\./.exec(item.path || ''), its = city && (city[1] === 'NYC' ? 'New York' : (window.FIDS_SHARED_CITY || {})[city[1]]);
-    if (its) return its.toLowerCase().replace(/(^|[^a-zà-ÿ'])([a-zà-ÿ])/g, function (all, before, first) { return before + first.toUpperCase(); }).replace(/-(De|La)(?=-)/g, function (word) { return word.toLowerCase(); }) + (city[2] ? ', by night' : '');
+    const city = /^\/logos\/cities\/([A-Z]{3})(-night)?\./.exec(item.path || ''), its = city && cityName(city[1]);
+    if (its) return its + (city[2] ? ', by night' : '');
     const airline = /^(airline|livery)$/.test(item.category || '') && /^[A-Z0-9]{2}( |$)/.test(raw) && (window.FIDS_SHARED_AIRLINE || {})[raw.slice(0, 2)];
     const name = FILE_WORDS.reduce(tidy, airline ? airline + raw.slice(2) : raw).trim().replace(/(^| )([a-z]+)(?![a-z])/g, function (all, space, word, at) {
       return at && /^(of|the|and|on|by|with|de|la|le|in|a)$/.test(word) ? all : space + word.charAt(0).toUpperCase() + word.slice(1);
@@ -805,12 +813,20 @@
     if (path.indexOf('/logos/airports/') === 0) return path.indexOf('C' + iata + '-') !== -1 || path.indexOf('-' + iata + '-') !== -1 ? 0 : 1;
     return path.indexOf('/logos/past/') === 0 ? 4 : /^(airline|brand|hotel|livery)$/.test(item.category || '') ? 2 : 3;
   }
+  // as people type it: without the accents, the dots and the apostrophes (st johns,
+  // montreal), every word of it somewhere, a short one where a word begins
+  function plainWords(text) { return String(text || '').normalize('NFD').replace(/[\u0300-\u036f.'\u2019]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(); }
+  function wordsFit(query, texts) {
+    const all = ' ' + texts.map(plainWords).join(' '), words = plainWords(query).split(' ').filter(Boolean);
+    return !!words.length && words.every(function (word) { return all.indexOf(word.length < 3 ? ' ' + word : word) !== -1; });
+  }
   // two letters that are the code of an airline find that airline, not every
   // name with those letters in it
   function pictureFits(item, query) {
     const airline = /^[a-z0-9]{2}$/.test(query) && (window.FIDS_SHARED_AIRLINE || {})[query.toUpperCase()];
     if (airline) return new RegExp('^' + query + '( |-|_|$)', 'i').test(item.name || '') || pictureName(item).toLowerCase().indexOf(String(airline).toLowerCase()) !== -1;
-    return [pictureName(item), item.name, item.file, item.iata, item.group, item.category].some(function (value) { return String(value || '').toLowerCase().includes(query); });
+    const airport = airportOfLogo(item);
+    return wordsFit(query, [pictureName(item), item.name, item.file, item.iata, item.group, item.category, airport, airport && airport === documentModel.airport.iata ? documentModel.airport.name : '']);
   }
   function openAssetPicker(onPick, requestedQuery, allowed, about, most) {
     const query = String(requestedQuery || '').trim().toLowerCase(), shown = most || PICKER_STEP;
@@ -822,10 +838,11 @@
         // a film in the library is not a picture: it showed as an empty tile
         if (!/\.(svg|png|jpe?g|webp|gif)$/i.test(item.path)) return false;
         if (allowed && !allowed(item.path)) return false;
+        if (PICTURES_LEFT_OUT.indexOf(item.path) !== -1 || window.OrionStudioCity && !window.OrionStudioCity.isOffered(item.path)) return false;
         return !query || pictureFits(item, query);
       });
       // (what begins with the word that was typed stands before what only has it)
-      const begins = function (item) { return !query || pictureName(item).toLowerCase().indexOf(query) === 0 ? 0 : 1; };
+      const begins = function (item) { return !query || plainWords(pictureName(item)).indexOf(plainWords(query)) === 0 ? 0 : 1; };
       if (query || about && about.logo) found.sort(function (a, b) { return begins(a) - begins(b) || (about && about.logo ? logoRank(a) - logoRank(b) : 0); });
       const items = found.slice(0, shown);
       // (v24322: the newest of their own first)
@@ -833,8 +850,7 @@
       // (v24308: first those of the airport, which its Managers brought)
       const brought = cloud.kit.pictures.slice().sort(newest).concat((mediaLibrary || []).slice().sort(newest)).filter(function (item) {
         if (allowed && !allowed(item.url)) return false;
-        if (!query) return true;
-        return [item.label, item.category].some(function (value) { return String(value || '').toLowerCase().includes(query); });
+        return !query || wordsFit(query, [item.label, item.category]);
       }), library = brought.slice(0, shown / 2);
       more = found.length - items.length + brought.length - library.length;
       if (!items.length && !library.length) return '<div class="section-empty">' + 'No picture has that word. Try another one.' + '</div>';
@@ -890,6 +906,7 @@
 
   function duplicateModule(module) {
     const look = overrideTargetScene(), was = look ? effectiveModuleById(module.id) || module : module;
+    if (!roomForPictures([was])) return;
     const room = makesRoom() ? checkinRoom(placed(), module.type) : null;
     if (!room && makesRoom() && roomGivers(placed()).length) { toast(NO_ROOM); return; }
     if (room) moveAll(room.moves);
@@ -1189,11 +1206,18 @@
   /* copied, hidden, deleted as one */
 
   // the most things a screen holds (the server's number)
-  const PARTS_MOST = 60;
+  const PARTS_MOST = 60, PICTURES_MOST = 'Eight parts can have a picture. Take one off first.';
   function roomFor(count) {
     if (documentModel.modules.length + count > PARTS_MOST) { toast('A screen holds ' + PARTS_MOST + ' things at most. Delete some first.'); return false; }
     if (count > 1 && (documentModel.sections || []).length >= Schema.SECTIONS_MOST) { toast('This screen has ' + Schema.SECTIONS_MOST + ' sections. Let one go first.'); return false; }
     return true;
+  }
+  // (v24322: and the most parts with a picture behind them)
+  function roomForPictures(parts) {
+    const more = parts.filter(function (part) { const its = Schema.behindOf(part.type, part.props); return !!its && !!its.picture; }).length;
+    if (!more || Schema.behindPictures(documentModel).length + more <= Schema.BEHIND.pictures) return true;
+    toast(PICTURES_MOST);
+    return false;
   }
   // things made smaller, in proportion, until they stand in a place
   function fittedIn(parts, box) {
@@ -1230,7 +1254,7 @@
   }
   function copySection(section) {
     let parts = inOrder(partsOf(section.id));
-    if (!roomFor(parts.length)) return;
+    if (!roomFor(parts.length) || !roomForPictures(parts)) return;
     if (makesRoom() && roomGivers(placed()).length) {
       const room = checkinRoom(placed(), 'image');
       if (!room) { toast(NO_ROOM); return; }
@@ -2246,25 +2270,15 @@
     }, '', null, { title: cloud.kit.logo ? 'Change your logo' : 'Choose your logo', line: 'The picture you pick becomes the logo of your company on every screen of ' + iata + ' that has it, the TVs too.' });
   }
   // v24322 - ANOTHER LOGO IN THIS ONE PLACE: the part keeps its address
-  // (props.src), and its box takes the shape of it, as large as the one before
-  // looked and on the side it is lined up on. In another look, in that look only.
+  // (props.src), in the place of the one before, whole in its box: nothing beside
+  // it is covered, and back again is where it was. In another look, in that look
+  // only ('none': the logo of the airport, where the usual look has another one).
   function chooseLogoHere(module) {
     openAssetPicker(function (path) { wearLogo(module, path); }, '', null, { logo: true, title: 'Choose another logo', line: 'Only this logo changes. Other screens keep theirs.' });
   }
   function wearLogo(module, path) {
-    const here = documentModel, look = selectedScene, was = effectiveModuleById(module.id) || module, size = sizeOfLogo(was.layout);
     commitProp(module, 'src', path);
-    const now = effectiveModuleById(module.id) || module;
-    renderCanvas(); renderEasyPanel(true);
-    return shapeOf(now.props.src || (isOwnLogo(now) ? cloud.kit.logo : Render.airportLogo({ airport: airportContext, brandLogo: here.brand && here.brand.logo }))).then(function (shape) {
-      if (documentModel !== here || selectedScene !== look || !moduleById(module.id)) return;
-      if (shape) {
-        const at = was.layout, box = logoBox(shape, size, at);
-        if (now.props.align === 'left') box.x = at.x; else if (now.props.align === 'right') box.x = at.x + at.w - box.w;
-        commitLayout(module, clampLayout(box, moduleKeepsSafe(module)));
-      }
-      renderCanvas(); renderEasyPanel(true); saveDraft();
-    });
+    renderCanvas(); renderEasyPanel(true); saveDraft();
   }
   // the one it has of its own in this look, or in the usual one
   function logoHere(module) {
@@ -2280,17 +2294,17 @@
   function keepBehind(module, value) {
     if (value) {
       ['surface', 'plate'].forEach(function (key) { commitChoice(module, key, 'none', 'none'); });
-      // another look that has a ready ground of its own keeps that one
+      // another look that has a ready ground of its own, or none, stays so
       if (!overrideTargetScene()) (documentModel.scenes || []).forEach(function (scene) {
         const its = scene.overrides && scene.overrides[module.id], props = its && its.props;
-        if (props && !props.behind && [props.surface, props.plate].some(function (ground) { return !!ground && ground !== 'none'; })) props.behind = 'none';
+        if (props && !props.behind && [props.surface, props.plate].some(Boolean)) props.behind = 'none';
       });
       commitProp(module, 'behind', value);
     } else commitChoice(module, 'behind', 'none', 'none');
   }
   function pictureBehind(module) {
     const others = Schema.behindPictures(documentModel).filter(function (id) { return id !== module.id; });
-    if (others.length >= Schema.BEHIND.pictures) { toast('Eight parts can have a picture. Take one off first.'); return; }
+    if (others.length >= Schema.BEHIND.pictures) { toast(PICTURES_MOST); return; }
     openAssetPicker(function (path) {
       const now = effectiveModuleById(module.id) || module, was = Schema.behindOf(now.type, now.props);
       keepBehind(module, { picture: path, shade: was && was.picture ? was.shade : Schema.behindLeast(now.type, now.props) });
@@ -2315,7 +2329,8 @@
   }
   // words in a colour that is lost there are drawn in another one: it is said
   function inkLine(module) {
-    const wanted = module.props.color, ink = wanted && Schema.behindOf(module.type, module.props) ? Render.inkBehind(module, wanted) : wanted;
+    const wanted = module.props.color, set = function (part) { return !!Schema.behindOf(part.type, part.props); };
+    const ink = wanted && (set(module) || documentModel.modules.some(set) || looksOf(documentModel).some(function (look) { return Object.keys(look.overrides).some(function (id) { const its = look.overrides[id].props; return !!its && !!its.behind; }); })) ? Render.inkBehind(module, wanted, documentModel, renderContext()) : wanted;
     return ink === wanted ? '' : '<p class="easy-line easy-under">That colour cannot be read here. The words show in ' + (ink === '#ffffff' ? 'white' : 'a dark colour') + '.</p>';
   }
   function takeOut(id, then) {
@@ -2781,7 +2796,7 @@
   // the pieces that make their words as big as their box
   function isGatePiece(module) { return module.type === 'flight-piece' && Schema.GATE_FACTS.indexOf(module.props.shows) !== -1; }
   function partName(module) { const piece = module.type === 'flight-piece' ? pieceOfIt(module.props) : ''; return wholeName(module) + (piece ? ', ' + piece : ''); }
-  function wholeName(module) { return isDateAlone(module) ? 'Date' : module.type === 'logo' && module.props.src ? 'Logo' : isOwnLogo(module) ? STANDS_FOR['own-logo'] : isLater(module) ? LATER : module.type === 'flight-piece' && module.props.shows === 'weather' && module.props.here === true ? 'Weather here' : module.type === 'flight-piece' ? PIECE_NAMES[module.props.shows] || PLAIN_NAMES[module.type] : PLAIN_NAMES[module.type] || moduleDefinition(module).label; }
+  function wholeName(module) { return isDateAlone(module) ? 'Date' : module.type === 'logo' && Render.safePicture(module.props.src) ? 'Logo' : isOwnLogo(module) ? STANDS_FOR['own-logo'] : isLater(module) ? LATER : module.type === 'flight-piece' && module.props.shows === 'weather' && module.props.here === true ? 'Weather here' : module.type === 'flight-piece' ? PIECE_NAMES[module.props.shows] || PLAIN_NAMES[module.type] : PLAIN_NAMES[module.type] || moduleDefinition(module).label; }
   const WORD_LABELS = {
     text: 'Words', headline: 'Big words', title: 'Title', brandName: 'Airport name', ticker: 'Message', counters: 'Words for the counters', body: 'Message'
   };
@@ -4842,7 +4857,7 @@
     if (piece && !logo && (props.shows !== 'status' || !Schema.saysFact(props))) html += '<h3>Colour</h3>' + swatches('color', props.color || usual(Render.pieceInk(documentModel.canvas, props))) + inkLine(module);
     if (type === 'text' || type === 'clock') html += '<h3>Colour</h3>' + swatches('color', props.color || (card ? '' : usual(isDateAlone(module) ? '#9db4cf' : '#ffffff'))) + (card ? '' : inkLine(module));
     const theirs = type === 'box' && props.fillFrom === Schema.AIRLINE_COLOUR && Schema.followsOneFlight(documentModel.family);
-    if (type === 'box') html += '<h3>Colour</h3>' + swatches('fill', theirs ? '' : props.fill || '#f9c20b') + airlineChoice('fill', theirs) +
+    if (type === 'box') html += (behind ? '<p class="easy-line">Take the picture out to see its colour again.</p>' : '<h3>Colour</h3>' + swatches('fill', theirs ? '' : props.fill || '#f9c20b') + airlineChoice('fill', theirs)) +
       '<h3>A picture in it</h3>' + (behind ? pictureLines(module, behind) : '<div class="easy-row"><button type="button" class="easy-button" data-easy="behind-picture">Choose a picture</button></div>');
     // (those that are as big as their box, however big it is)
     const filled = isGatePiece(module);
@@ -4889,9 +4904,11 @@
   function logoLines(module) {
     const iata = escapeHTML(documentModel.airport.iata);
     // v24322 - another one, in this place only (wearLogo)
-    const back = logoHere(module) ? '<button type="button" class="easy-button" data-easy="usual-logo">' + (overrideTargetScene() ? 'As in the usual look' : module.props.whose === 'own' ? 'Back to your logo' : 'Back to the airport logo') + '</button>' : '';
+    const own = module.props.whose === 'own', chosen = Render.safePicture(module.props.src), button = function (what, label) { return '<button type="button" class="easy-button" data-easy="' + what + '">' + label + '</button>'; };
+    const back = (chosen && overrideTargetScene() ? button('first-logo', own ? 'Your logo' : 'The airport logo') : '') +
+      (logoHere(module) ? button('usual-logo', overrideTargetScene() ? 'As in the usual look' : own ? 'Back to your logo' : 'Back to the airport logo') : '');
     const other = '<div class="easy-row"><button type="button" class="easy-button" data-easy="other-logo">Choose another logo</button>' + back + '</div>';
-    if (module.props.src) return '<p class="easy-line">A logo you chose, for this place only.</p>' + other;
+    if (chosen) return '<p class="easy-line">A logo you chose, for this place only.</p>' + other;
     if (!isOwnLogo(module)) return '<p class="easy-line">The logo ' + iata + ' has on the boards. It fills in by itself.</p>' + other;
     const said = '<p class="easy-line">The logo of your company. Every screen of ' + iata + ' that has it shows the same one.</p>';
     if (!cloud.signedIn) return said + '<p class="easy-line">Sign in to choose it.</p>';
@@ -5117,7 +5134,7 @@
     const look = overrideTargetScene(), now = look ? effectiveModuleById(module.id) || module : module;
     const fixed = STAYS_PUT.indexOf(module.type) !== -1, born = look && module.enabled === false;
     const button = function (what, label, bad) { return '<button type="button" class="easy-button' + (bad ? ' easy-bad' : '') + '" data-easy="' + what + '">' + label + '</button>'; };
-    return '<button type="button" class="easy-link board-up" data-easy="up">← All parts</button><h2>' + escapeHTML(partName(module)) + '</h2>' +
+    return '<button type="button" class="easy-link board-up" data-easy="up">← All parts</button><h2>' + escapeHTML(partName(now)) + '</h2>' +
       (look ? '<p class="easy-in-look">What you change here is only in “' + escapeHTML(lookName(look)) + '”.' + (!born && moduleOverride(module.id) ? ' <button type="button" class="easy-link" data-easy="as-usual">Same as the usual look</button>' : '') + '</p>' : '') + togetherLine(module) +
       partControls(now) +
       (Apart.can(now, documentModel.family, drawnPart(module.id)) ? '<h3>What it is made of</h3><div class="easy-row">' + button('pieces', 'Take it apart') + '</div><p class="easy-line easy-under">Each piece becomes its own part, where it is now.</p>' : '') +
@@ -5395,6 +5412,7 @@
       if (what === 'own-logo') { chooseOwnLogo(); return; }
       if (what === 'other-logo') { chooseLogoHere(module); return; }
       if (what === 'usual-logo') { wearLogo(module, null); return; }
+      if (what === 'first-logo') { wearLogo(module, 'none'); return; }
       if (what === 'behind-picture') { pictureBehind(module); return; }
       if (what === 'no-behind') { keepBehind(module, null); shown(); return; }
       if (what === 'logo') { openAssetPicker(function (path) { documentModel.brand.logo = path; shown(); }); return; }
@@ -5897,7 +5915,7 @@
   // free place that is found for anything new, smaller where it must be.
   function addKept(id) {
     const one = keptOffered().find(function (item) { return item.item.id === id; });
-    if (!one || !roomFor(one.here.parts.length)) return;
+    if (!one || !roomFor(one.here.parts.length) || !roomForPictures(one.here.parts)) return;
     // (a photo or a colour all over the screen is behind it)
     const there = onPicture(placed()).filter(function (part) { return part.layout.w < 97 || part.layout.h < 97; }), was = rowOf(one.here.parts), edge = one.here.same ? 0 : SAFE_INSET;
     const inside = was.x >= edge - 0.01 && was.y >= edge - 0.01 && was.x + was.w <= 100.01 - edge && was.y + was.h <= 100.01 - edge;

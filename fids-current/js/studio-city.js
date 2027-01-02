@@ -134,6 +134,8 @@
   return {
     photoOf,
     creditOf: _wxPicCredit,
+    // (v24322: nor is it offered among the pictures, for the same reason)
+    isOffered: function (src) { const its = /^\/logos\/cities\/([A-Z]{3})-night\./.exec(String(src || '')); return !(its && NO_NIGHT[its[1]]); },
     codes: Object.freeze(Object.keys(_WX_CITY_PICS))
   };
 });

@@ -58,6 +58,8 @@ const part = (type, props, more) => Object.assign({ id: 'p-' + type, type, enabl
 const drawn = (type, props, more) => Render.moduleHTML(part(type, props), context(more));
 const empty = (family, id, modules) => Object.assign(Schema.newDocument({ airport: AIR, family, fromEmpty: true, name: 'New', id }), { modules: modules || [] });
 const light = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4))).reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0);
+const ratio = (a, b) => { const [x, y] = [light(a), light(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); };
+const mixed = (a, b, part) => '#' + [1, 3, 5].map((i) => Math.round(parseInt(a.slice(i, i + 2), 16) * (1 - part) + parseInt(b.slice(i, i + 2), 16) * part).toString(16).padStart(2, '0')).join('');
 const contrast = (a, b) => { const x = light(a), y = light(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
 // white under the shade: the brightest a photo can be there
 const brightest = (shade) => '#' + [6, 16, 31].map((dark) => Math.round(255 + (dark - 255) * shade / 100).toString(16).padStart(2, '0')).join('');
@@ -128,10 +130,41 @@ test('a picture in a box lies over its colour, as dark as staff want it, with it
 test('the name of who took a photo goes with it, wherever staff put it', () => {
   const City = require('../fids-current/js/studio-city.js'), owed = Object.keys(SHARED.FIDS_SHARED_CITY).map((code) => '/logos/cities/' + code + '.jpg').find((src) => City.creditOf(src));
   assert.ok(owed, 'some photos ask for the name');
-  for (const [type, props] of [['image', { src: owed }], ['box', { behind: { picture: owed } }], ['text', { text: { en: 'Hello' }, behind: { picture: owed } }], ['flight-piece', { shows: 'flight', behind: { picture: owed } }]]) {
+  for (const [type, props] of [['image', { src: owed }], ['box', { behind: { picture: owed } }], ['text', { text: { en: 'Hello' }, behind: { picture: owed } }], ['clock', { behind: { picture: owed } }], ['flight-piece', { shows: 'flight', behind: { picture: owed } }],
+    ['logo', { behind: { picture: owed } }], ['logo', { src: owed }], ['flight-piece', { shows: 'logo', behind: { picture: owed } }], ['advertisement', { images: [owed] }], ['advertisement', { images: [owed], headline: { en: 'Sun' } }]]) {
     const html = drawn(type, props); assert.equal(html.split('fx-photo-credit').length, 2, type); assert.ok(html.includes(City.creditOf(owed).who), type);
   }
   assert.doesNotMatch(drawn('image', { src: '/logos/brand/orion-connected-color.svg' }), /credit/);
+  // behind the whole screen; and a name keeps its own direction in Arabic
+  const screen = empty('fids', 'credit'); screen.canvas.backgroundImage = owed; assert.match(Render.canvasHTML(screen, context({ family: 'fids' })), /cm-backdrop[^>]*><small class="fx-photo-credit/);
+  assert.ok(drawn('image', { src: owed }, { language: 'ar', direction: 'rtl' }).includes('<bdi>' + City.creditOf(owed).who + '</bdi>'));
+  // it has a line of its own: words keep off it, and a card works its sizes out without it
+  assert.match(drawn('text', { text: { en: 'Hello' }, behind: { picture: owed } }), /class="canvas-module[^"]* has-credit/); assert.doesNotMatch(drawn('text', { text: { en: 'Hello' }, behind: { picture: PHOTO } }), City.creditOf(PHOTO) ? /nothing/ : /has-credit/);
+  const size = (picture) => Number(/fx-piece-value"[^>]*font-size:([\d.]+)cqw/.exec(drawn('flight-piece', { shows: 'gate', fitBox: true, behind: { picture } }))[1]); assert.ok(size(owed) < size('/logos/brand/orion-connected-color.svg'));
+  // the one photo whose name the Studio does not have is not offered
+  assert.deepEqual(['YYT-night', 'YYT', 'YUL-night'].map((code) => City.isOffered('/logos/cities/' + code + '.jpg')), [false, true, true]);
+});
+
+test('what stands on a picture or a colour that staff put under it is read there too', () => {
+  const on = (background, under, props, row, more) => Render.canvasHTML(Object.assign(empty('gids', 'under', [Object.assign(under, { id: 'under', order: 1, layout: { x: 5, y: 5, w: 60, h: 60 } }), part('flight-piece', props, { id: 'over', order: 2, layout: { x: 10, y: 10, w: 40, h: 20 } })]), { canvas: Object.assign({ width: 1920, height: 1080 }, background) }), context(Object.assign({ rows: { departures: row || gate(), arrivals: [] } }, more)));
+  const ink = (html) => /data-module-id="over"[\s\S]*?;color:(#[0-9a-f]{6})/i.exec(html)[1].toLowerCase(), tint = (html) => (/data-module-id="over"[\s\S]*?fx-piece-value[^>]*style="color:(#[0-9a-f]{6})/i.exec(html) || [])[1];
+  const dark = (least) => mixed('#ffffff', '#06101f', least), photo = (shade) => part('box', { behind: { picture: PHOTO, shade } });
+  // on a pale screen, over a dark picture: light words, and the light colours of a status
+  assert.equal(ink(on({ background: '#f2f4f7' }, photo(85), { shows: 'city' })), '#ffffff');
+  for (const [status, colour] of [['Cancelled', '#ff6b6e'], ['Final call', '#39d98f']]) { const html = on({ background: '#f2f4f7' }, photo(85), { shows: 'status' }, gate(status)); assert.equal(tint(html), colour); assert.doesNotMatch(html, /cm-always/); }
+  // as dark as words can bear, no colour of a status is: it is in the colour of the words
+  assert.equal(tint(on({ background: '#f2f4f7' }, photo(60), { shows: 'status' }, gate('Cancelled'))), '#ffffff'); assert.ok(ratio('#ffffff', dark(0.6)) >= 4.5);
+  // and behind the screen the colour of a pale airline: the same
+  const pale = on({ background: '#0b2545', backgroundFrom: 'airline' }, photo(85), { shows: 'city' }, [['SQ 21', 'Toronto (YYZ)', '4', '2:00 PM', 'On time']]); assert.equal(ink(pale), '#ffffff');
+  // over words with white behind them
+  const white = () => part('text', { text: { en: ' Hello' }, behind: { colour: '#ffffff' } });
+  assert.equal(ink(on({ background: '#0b2545' }, white(), { shows: 'city' })), '#0b2545'); assert.equal(tint(on({ background: '#0b2545' }, white(), { shows: 'status' }, gate('Cancelled'))), '#b3202a');
+  // a colour they gave it is kept where it can be read, and the editor says so where it cannot
+  assert.equal(ink(on({ background: '#0b2545' }, photo(85), { shows: 'city', color: '#f9c20b' })), '#f9c20b'); assert.equal(ink(on({ background: '#0b2545' }, white(), { shows: 'city', color: '#f9c20b' })), '#0b2545');
+  const doc = empty('gids', 'asked', [Object.assign(white(), { id: 'under', order: 1 }), part('flight-piece', { shows: 'city', color: '#f9c20b' }, { id: 'over', order: 2 })]), asked = (id, wanted) => Render.inkBehind({ id }, wanted, doc, context({ scene: 'default' }));
+  assert.deepEqual([asked('over', '#f9c20b'), asked('over', '#0b2545')], ['#0b2545', '#0b2545']); doc.modules.shift(); assert.equal(asked('over', '#0b2545'), '#0b2545', 'with nothing under it, what staff see is what they chose');
+  // on a picture that is not dark nobody can say: a cancelled flight is said across the screen
+  for (const [under, props, band] of [[photo(0), { shows: 'status' }, true], [photo(0), { shows: 'status', surface: 'solid' }, false], [photo(0), { shows: 'status', surface: 'glass' }, false], [photo(60), { shows: 'status' }, false], [part('box', { fill: '#0b2545' }), { shows: 'status' }, false]]) assert.equal(/cm-always is-cancelled/.test(on({ background: '#0b2545' }, under, props, gate('Cancelled'))), band, JSON.stringify([under.props, props]));
 });
 
 test('another logo in one place: that picture, white only for the airport, and nothing at all when it does not come', () => {
@@ -151,6 +184,10 @@ test('a status that is covered by what staff put behind a part is said across th
   assert.equal(say(null), false); assert.equal(say(part('box', { fill: '#0b2545', opacity: 50 })), false, 'seen through');
   assert.equal(say(part('box', { fill: '#0b254500' })), false, 'a box with no colour hides nothing'); assert.equal(say(part('box', { fill: '#0b254500', behind: { picture: PHOTO } })), true, 'but a picture in it does');  assert.equal(say(part('box', { behind: { picture: PHOTO } })), true); assert.equal(say(part('text', { text: { en: 'Hello' }, behind: { picture: PHOTO } })), true);
   assert.equal(say(part('text', { text: { en: 'Hello' }, behind: { colour: '#0b2545' } })), true); assert.equal(say(part('text', { text: { en: 'Hello' } })), false);
+  // a logo they chose can be a photo; a plate and the dark ground hide as well
+  assert.equal(say(part('logo', {})), false); assert.equal(say(part('logo', { src: PHOTO })), true); assert.equal(say(part('logo', { plate: 'white' })), true); assert.equal(say(part('flight-piece', { shows: 'logo', plate: 'dark' })), true); assert.equal(say(part('clock', { surface: 'solid' })), true);
+  // what is not drawn hides nothing: no minutes are left of a flight that is cancelled
+  assert.equal(say(part('flight-piece', { shows: 'countdown', behind: { colour: '#0b2545' } })), false); assert.equal(say(part('flight-piece', { shows: 'gate', behind: { colour: '#0b2545' } })), true);
 });
 
 // ═══ THE SERVER ═══════════════════════════════════════════════════════════
@@ -210,9 +247,9 @@ test('by hand: a logo is changed by a double click, a box and a flight number ge
   await p.click('#easyPanel [data-easy-add="logo"][data-shows="airport"]'); let doc = await p.doc((d) => !!one(d, 'logo')); const was = one(doc, 'logo').layout;
   const at = await p.js(`(function(){var r=document.querySelector('#studioCanvas .canvas-module').getBoundingClientRect();return [r.left+r.width/2,r.top+r.height/2];})()`);
   for (const clickCount of [1, 2]) for (const type of ['mousePressed', 'mouseReleased']) await p.send('Input.dispatchMouseEvent', { type, x: at[0], y: at[1], button: 'left', buttons: type === 'mousePressed' ? 1 : 0, clickCount });
-  assert.match(await p.js(`document.querySelector('#studioDialogContent').innerText`), /Choose another logo/); await pick('porter name'); doc = await p.doc((d) => !!one(d, 'logo').props.src && one(d, 'logo').layout.w !== was.w);
-  const now = one(doc, 'logo'), area = (l) => l.w * l.h; assert.match(now.props.src, /porter/i); assert.ok(area(now.layout) / area(was) > 0.8 && area(now.layout) / area(was) < 1.25, 'as large as the one before looked');
-  await p.click('#easyPanel [data-easy="usual-logo"]'); doc = await p.doc((d) => !one(d, 'logo').props.src); await p.click('#easyPanel [data-easy="other-logo"]'); await pick('porter name'); doc = await p.doc((d) => !!one(d, 'logo').props.src);
+  await p.until('the pictures, for a logo', `/Choose another logo/.test(document.querySelector('#studioDialogContent').innerText)`); await pick('porter name'); doc = await p.doc((d) => !!one(d, 'logo').props.src);
+  assert.match(one(doc, 'logo').props.src, /porter/i); assert.deepEqual(one(doc, 'logo').layout, was, 'in the place of the one before');
+  await p.click('#easyPanel [data-easy="usual-logo"]'); doc = await p.doc((d) => !one(d, 'logo').props.src); assert.deepEqual(one(doc, 'logo').layout, was); await p.click('#easyPanel [data-easy="other-logo"]'); await pick('porter name'); doc = await p.doc((d) => !!one(d, 'logo').props.src);
   await up(); await p.click('#easyPanel [data-easy-add="box"]'); await p.click('#easyPanel [data-easy="behind-picture"]'); await pick('ottawa'); doc = await p.doc((d) => one(d, 'box') && one(d, 'box').props.behind);
   await p.click('#easyPanel [data-choice="shade"][data-value="72"]'); await p.click('#easyPanel [data-choice="focus"][data-value="se"]'); doc = await p.doc((d) => one(d, 'box').props.behind.focus); assert.deepEqual([one(doc, 'box').props.behind.shade, one(doc, 'box').props.behind.focus], [72, 'se']);
   await up(); await p.click('#easyPanel [data-easy-add="flight-piece"][data-shows="flight"]'); await p.click('#easyPanel [data-choice="surface"][data-value="glass"]'); await p.click('#easyPanel [data-choice="surface"][data-value="picture"]'); await pick('vancouver');
@@ -220,5 +257,41 @@ test('by hand: a logo is changed by a double click, a box and a flight number ge
   await up(); await p.click('#easyPanel [data-easy-add="text"]'); await p.click('#easyPanel [data-choice="surface"][data-value="colour"]'); await p.click('#easyPanel [data-swatch="behind"][data-colour="#ffffff"]'); await p.click('#easyPanel [data-swatch="color"][data-colour="#ffffff"]');
   assert.match(await p.js(`document.querySelector('#easyPanel').innerText`), /That colour cannot be read here/); doc = await p.doc((d) => one(d, 'text') && one(d, 'text').props.color); assert.deepEqual(one(doc, 'text').props.behind, { colour: '#ffffff' });
   await p.click('#easyPanel [data-choice="surface"][data-value="solid"]'); doc = await p.doc((d) => !one(d, 'text').props.behind); assert.equal(one(doc, 'text').props.surface, 'solid');
+  // and a TV shows it
+  await p.saved(); await p.click('#easyPutOn'); await p.until('the window of the TVs', `document.querySelector('#easyDialog').open&&!!document.querySelector('[data-tv-code="GATE44"]')`);
+  await p.click('[data-tv-code="GATE44"]'); await p.click('#easyDialog .easy-go'); await p.title('Done');
+  const wall = await s.tv('GATE44', '10:00:00');
+  await wall.until('the logo somebody chose, and the picture in the box', `location.pathname==='/studio/player.html'&&/porter/i.test((document.querySelector('#playerFrame .canvas-module[data-module-type="logo"] img')||{}).src||'')&&/cities/.test((document.querySelector('#playerFrame .fx-boxfill')||{style:{}}).style.background||'')`, 40000);
+  assert.deepEqual(s.errors, []);
+});
+
+test('by hand: the pictures are found as people type them, eight is the most, and each look keeps its own', { timeout: 240000 }, async (t) => {
+  const s = await open(t);
+  if (!s) return;
+  const p = s.studio, of = (doc, type) => doc.modules.filter((m) => m.type === type && m.id !== 'gate0-band'), toast = () => p.js(`document.querySelector('#studioToast').innerText`), panel = () => p.js(`document.querySelector('#easyPanel').innerText`);
+  const names = async (word) => { await p.type('#pickerSearch', word); return p.js(`[].map.call(document.querySelectorAll('[data-pick-src]'),function(b){return b.title;})`); };
+  const pick = async (word) => { await p.until('the pictures', `!!document.querySelector('#pickerSearch')&&document.querySelector('#studioDialog').open`); await names(word); await p.click('[data-pick-src]'); }, up = () => p.click('#easyPanel [data-easy="up"]');
+  await p.goto('/studio/?ap=YQM'); await p.start(); await p.click('[data-template="gate-one"]'); await p.editor();
+  await p.click('#studioCanvas .canvas-module[data-module-id="gate0-airport"]'); await p.click('#easyPanel [data-easy="other-logo"]'); await p.until('the pictures', `document.querySelectorAll('[data-pick-src]').length>0`);
+  assert.deepEqual((await names('moncton airport')).slice().sort(), ['Moncton airport logo, in colour', 'Moncton airport logo, white', 'Moncton airport sign alone, white']);
+  assert.equal((await names('moncton'))[0], 'Moncton airport logo, in colour'); for (const word of ['montreal', 'quebec', 'québec', 'st johns', "st. john's"]) assert.ok((await names(word)).length, word);
+  assert.ok((await names('montreal')).some((name) => /^Montr/.test(name))); assert.equal((await names('john night')).some((name) => /St\. John's/.test(name)), false, 'whose photographer we cannot name');
+  await pick('porter name'); await p.doc((d) => !!of(d, 'logo')[0].props.src);
+  // another look: the logo of the airport there alone, and back to what the usual look has, in its place
+  await p.click('.easy-under-picture button', 'Cancelled'); await p.click('#studioCanvas .canvas-module[data-module-type="logo"]'); await p.click('#easyPanel [data-easy="first-logo"]');
+  const there = (d) => ((d.scenes.find((one) => one.id === 'gate-cancelled').overrides || {})['gate0-airport'] || {}).props || {}; let doc = await p.doc((d) => !!there(d).src);
+  assert.equal(there(doc).src, 'none'); assert.match(await p.js(`document.querySelector('#studioCanvas .canvas-module[data-module-type="logo"] img').src`), /mark-CYQM/); assert.match(await panel(), /Airport logo/);
+  await p.saved(); const sent = await s.staff('GET', '/api/studio/designs/YQM/' + doc.id); assert.ok(JSON.stringify(sent.json).includes('"src":"none"'), 'the server keeps it');
+  await p.click('#easyPanel [data-easy="usual-logo"]'); doc = await p.doc((d) => !('src' in there(d))); assert.match(await p.js(`document.querySelector('#studioCanvas .canvas-module[data-module-type="logo"] img').src`), /porter/i);
+  // words with nothing behind them in that look stay so when the usual look gets a picture
+  await p.click('.easy-under-picture button', 'The usual look'); await up(); await p.click('#easyPanel [data-easy-add="text"]'); await p.click('#easyPanel [data-choice="surface"][data-value="glass"]');
+  await p.click('.easy-under-picture button', 'Cancelled'); await p.click('#studioCanvas .canvas-module[data-module-type="text"]'); await p.click('#easyPanel [data-choice="surface"][data-value="none"]');
+  await p.click('.easy-under-picture button', 'The usual look'); await p.click('#studioCanvas .canvas-module[data-module-type="text"]'); await p.click('#easyPanel [data-choice="surface"][data-value="picture"]'); await pick('ottawa');
+  doc = await p.doc((d) => of(d, 'text')[0].props.behind); assert.deepEqual(doc.scenes.map((one) => one.overrides && one.overrides[of(doc, 'text')[0].id]).filter(Boolean), [{ props: { surface: 'none', behind: 'none' } }]);
+  // a Colour box: its colour is not offered while a picture hides it. Copies: eight, and not nine
+  await up(); await p.click('#easyPanel [data-easy-add="box"]'); assert.equal(await p.js(`!!document.querySelector('#easyPanel [data-swatch="fill"]')`), true); await p.click('#easyPanel [data-easy="behind-picture"]'); await pick('ottawa');
+  doc = await p.doc((d) => of(d, 'box').length === 1 && of(d, 'box')[0].props.behind); assert.equal(await p.js(`!!document.querySelector('#easyPanel [data-swatch="fill"]')`), false);
+  for (let n = 2; n <= 7; n += 1) { await p.click('#easyPanel [data-easy="copy"]'); doc = await p.doc((d) => of(d, 'box').length === n); }
+  await p.click('#easyPanel [data-easy="copy"]'); assert.equal(await toast(), 'Eight parts can have a picture. Take one off first.'); await p.saved(); doc = await p.doc(() => true); assert.equal(of(doc, 'box').length, 7);
   assert.deepEqual(s.errors, []);
 });

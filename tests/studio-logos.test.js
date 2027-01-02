@@ -174,7 +174,7 @@ test('the city photo is that of the flight of the screen, by day or after dark, 
   assert.match(full, /object-fit:cover/);
   const [code, who] = Object.entries(table(CORE, '_WX_CITY_CREDIT')).find(([key]) => !/night/.test(key) && City.photoOf(key));
   const named = Render.moduleContent(part('city-photo'), tv('gids', [depart({ code, city: 'X' })], { gate: '4', language: 'fr', languages: ['fr'] }));
-  assert.ok(named.includes(Strings.fmt('photoCredit', 'fr', { WHO: who[0], LIC: who[1], VER: who[2] })), named);
+  assert.ok(named.includes(Strings.fmt('photoCredit', 'fr', { WHO: '<bdi>' + who[0] + '</bdi>', LIC: who[1], VER: who[2] }, true)), named);
 });
 
 test('a photo all over the screen is its ground: a shade under the words, and the words are white on it', () => {
