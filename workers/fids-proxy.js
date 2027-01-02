@@ -4363,7 +4363,7 @@ function studioCleanDocument(raw, ap, id) {
   if (onBoard && Array.isArray(raw.scenes) && raw.scenes.length) studioRefuse("A design on the real board has no states of its own: the board follows the flights");
   if (raw.modules !== undefined && !Array.isArray(raw.modules)) studioRefuse("The modules must be a list");
   const rawModules = Array.isArray(raw.modules) && !onBoard ? raw.modules : [];
-  if (rawModules.length > 60) studioRefuse("A design can have 60 modules at most");
+  if (rawModules.length > 60) studioRefuse("A screen holds 60 things at most. Delete some first.");
   const named = studioSections(raw.sections);
   if (onBoard && named.length) studioRefuse("A design on the real board has no sections: its parts have their own places");
   const set = studioSet(raw.set);

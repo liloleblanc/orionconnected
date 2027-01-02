@@ -82,11 +82,11 @@
   // ── The recipes ─────────────────────────────────────────────────────────
   const RECIPES = {
     // ground, number, and over it the title, under it the small words, beside it the weather
-    'flight-piece': function (drawn, module, read, ground) {
+    'flight-piece': function (drawn, module, read, ground, inked) {
       const piece = drawn.querySelector('.fx-piece');
       if (!piece || piece.getAttribute('data-fact') !== module.props.shows) return null;
       const props = module.props, whole = read.box(drawn), inside = read.inside(piece), was = Schema.pieceOnly(props);
-      const its = Object.assign(some(props, ['shows', 'direction', 'here', 'align'].concat(COMES)), ground ? { color: read.ink(piece) } : some(props, ['color']));
+      const its = Object.assign(some(props, ['shows', 'direction', 'here', 'align'].concat(COMES)), inked ? { color: read.ink(piece) } : some(props, ['color']));
       const one = function (role, only, node, at, more) {
         return { role: role, type: 'flight-piece', at: Object.assign({ left: inside.left, right: inside.right }, at), props: Object.assign({}, its, { only: only, size: read.size(node, Schema.lettersMost({ only: only })), weight: read.weight(node) }, more) };
       };
@@ -115,10 +115,10 @@
       return out;
     },
     // ground, the time, the date
-    clock: function (drawn, module, read, ground) {
+    clock: function (drawn, module, read, ground, inked) {
       const time = drawn.querySelector('.fx-clockblock b'), date = drawn.querySelector('.fx-clockblock small');
       if (!time && !date) return null;
-      const props = module.props, whole = read.box(drawn), inside = read.inside(drawn), ink = ground ? { color: read.ink(time || date) } : some(props, ['color']);
+      const props = module.props, whole = read.box(drawn), inside = read.inside(drawn), ink = inked ? { color: read.ink(time || date) } : some(props, ['color']);
       const one = function (role, node, above, below, more) {
         return { role: role, type: 'clock', at: Object.assign({ left: inside.left, right: inside.right }, round(read.box(node), above, below)), props: Object.assign({}, some(props, ['clock24'].concat(COMES)), ink, { size: read.size(node) }, more) };
       };
@@ -128,25 +128,31 @@
       return out;
     },
     // ground, words
-    text: function (drawn, module, read, ground) {
+    // (in a look with nothing behind them: the words alone)
+    text: function (drawn, module, read, ground, inked, usual) {
       const words = drawn.querySelector('.fx-text');
-      if (!words || !ground) return null;
+      if (!words || !ground && !usual) return null;
       const props = Object.assign({}, module.props, { color: read.ink(words) }), inside = read.inside(drawn);
       ['surface', 'behind'].forEach(function (key) { delete props[key]; });
       return [{ role: 'words', type: 'text', at: inside, props: props }];
     },
     // the picture, the dark line on it, the words of it
-    advertisement: function (drawn, module, read) {
-      const band = drawn.querySelector('.fx-ad-picture .mod-band'), props = module.props;
-      if (!band) return null;
-      const line = read.box(band), only = Object.assign({}, props);
+    advertisement: function (drawn, module, read, ground, inked, usual) {
+      const pictured = drawn.querySelector('.fx-ad-picture'), band = pictured && pictured.querySelector('.mod-band'), props = module.props, only = Object.assign({}, props);
+      if (!band && !usual) return null;
       ['headline', 'body'].forEach(function (key) { delete only[key]; });
-      const out = [{ role: 'picture', type: 'advertisement', at: read.box(drawn), props: only }, { role: 'band', type: 'box', at: line, props: Object.assign({ fill: BAND }, some(props, COMES)) }];
+      const picture = { role: 'picture', type: 'advertisement', at: read.box(drawn), props: only };
+      // (a look with no picture: its words stay where they are)
+      if (!pictured) return usual.filter(function (piece) { return piece.type === 'text' ? props[piece.role] : piece.role !== 'picture' && (props.headline || props.body); }).map(function (piece) { return piece.type === 'text' ? Object.assign({}, piece, { props: Object.assign({}, piece.props, { text: props[piece.role] }) }) : piece; });
+      if (!band) return [picture];
+      const line = read.box(band), room = read.inside(band), out = [picture, { role: 'band', type: 'box', at: line, props: Object.assign({ fill: BAND }, some(props, COMES)) }];
       [['headline', 'b'], ['body', 'span']].forEach(function (pair) {
         const node = band.querySelector(pair[1]);
         if (!node) return;
-        const at = read.box(node), more = (at.bottom - at.top) * 0.15;
-        out.push({ role: pair[0], type: 'text', at: Object.assign({ left: at.left - more, right: at.right + more }, round(at, at.top, at.bottom)),
+        // (alone on its lines it is as wide as the band: they break where they did, in
+        // every language. Beside the other one it is one short line)
+        const at = read.box(node), other = band.querySelector(pair[0] === 'body' ? 'b' : 'span'), its = other && read.box(other), beside = !!its && its.top < at.bottom && its.bottom > at.top, more = (at.bottom - at.top) * 0.15;
+        out.push({ role: pair[0], type: 'text', at: Object.assign(beside ? { left: at.left - more, right: at.right + more } : { left: room.left, right: room.right }, round(at, at.top, at.bottom)),
           props: Object.assign(some(props, COMES), { text: props[pair[0]], size: read.size(node), weight: read.weight(node), color: read.ink(node), align: 'center', uppercase: false }) });
       });
       return out;
@@ -183,10 +189,12 @@
   // THE PIECES OF A PART IN ONE LOOK of the screen, or null where there is
   // nothing to read. contexts: what the screen is drawn with, the first of which
   // the part has something to show in is taken
-  function pieces(documentModel, id, scene, contexts, page) {
+  // (usual: what the usual look gave. Where the part has a ground there and none
+  // in this look, the colour of its letters is written down for both)
+  function pieces(documentModel, id, scene, contexts, page, usual) {
     const canvas = documentModel.canvas, module = Render.effectiveModules(documentModel, scene).find(function (part) { return part.id === id; });
     if (!module || !RECIPES[module.type]) return null;
-    const ground = groundOf(module.type, module.props, canvas), host = page.createElement('div');
+    const ground = groundOf(module.type, module.props, canvas), host = page.createElement('div'), inked = !!ground || !!usual && usual.some(function (piece) { return piece.role === 'box'; });
     host.className = 'display-canvas';
     host.setAttribute('aria-hidden', 'true');
     host.style.cssText = 'position:fixed;left:-30000px;top:0;margin:0;max-width:none;aspect-ratio:auto;visibility:hidden;pointer-events:none;width:' + canvas.width + 'px;height:' + canvas.height + 'px';
@@ -202,11 +210,18 @@
         // (the cards of a flight share the size of their letters: they stay)
         all.forEach(function (node) { if (node !== drawn && node.getAttribute('data-module-type') !== 'flight-piece') node.remove(); });
         Render.fitText(host);
-        const read = reader(page.defaultView, host), found = RECIPES[module.type](drawn, module, read, ground);
+        const read = reader(page.defaultView, host), found = RECIPES[module.type](drawn, module, read, ground, inked, usual);
         if (!found) continue;
         const under = ground ? [{ role: 'box', type: 'box', at: read.box(drawn), props: Object.assign({}, ground, some(module.props, COMES)) }] : [];
         return under.concat(found).map(function (piece) {
-          const layout = placeOf(piece.at, canvas), out = { role: piece.role, type: piece.type, props: JSON.parse(JSON.stringify(piece.props)), layout: layout };
+          const layout = piece.layout || placeOf(piece.at, canvas), out = { role: piece.role, type: piece.type, props: JSON.parse(JSON.stringify(piece.props)), layout: layout };
+          // (the card beside it was taken apart before: two alike stay of one size,
+          // and letters are made to fit in steps of 8 in a hundred)
+          const twin = ['value', 'bare'].indexOf(out.props.only) !== -1 && documentModel.modules.find(function (part) {
+            const its = part.props || {};
+            return part.id !== id && its.only === out.props.only && Math.abs(part.layout.w - layout.w) < 0.05 && Math.abs(part.layout.h - layout.h) < 0.05 && Math.abs(its.size / out.props.size - 1) < 0.09;
+          });
+          if (twin) out.props.size = twin.props.size;
           if (out.props.keepSafe !== false && (layout.x < EDGE || layout.y < EDGE || layout.x + layout.w > 100 - EDGE || layout.y + layout.h > 100 - EDGE)) out.props.keepSafe = false;
           return out;
         });
@@ -236,7 +251,7 @@
     (documentModel.scenes || []).forEach(function (scene) {
       const its = scene.overrides && scene.overrides[id];
       if (!its) return;
-      const mine = looks[scene.id] = {}, off = its.enabled === false, now = off ? null : pieces(documentModel, id, scene.id, contextsOf(scene.id), page);
+      const mine = looks[scene.id] = {}, off = its.enabled === false, now = off ? null : pieces(documentModel, id, scene.id, contextsOf(scene.id), page, usual);
       if (off) { usual.forEach(function (piece) { mine[piece.role] = { enabled: false }; }); return; }
       if (!now) { if (its.enabled === true) usual.forEach(function (piece) { mine[piece.role] = { enabled: true }; }); return; }
       now.forEach(function (piece, index) {

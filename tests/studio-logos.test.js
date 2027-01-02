@@ -478,7 +478,9 @@ test('a piece that says it keeps the band away, as long as passengers can see th
   const status = (more) => ['flight-piece', { shows: 'status' }, Object.assign({ id: 'st' }, more)];
   assert.equal(has(gateOf(status())), false); assert.equal(has(gateOf(status({ enabled: false }))), true, 'hidden');
   const cover = (props, layout, more) => gateOf(status(), ['box', Object.assign({ fill: '#102030' }, props), Object.assign({ layout: layout || { x: 0, y: 0, w: 60, h: 40 }, order: 9 }, more)]);
-  assert.equal(has(cover()), true, 'under a colour box'); assert.equal(has(cover({ opacity: 40 })), false, 'seen through it'); assert.equal(has(cover({}, { x: 0, y: 0, w: 30, h: 40 })), false, 'half of it seen');
+  assert.equal(has(cover()), true, 'under a colour box'); assert.equal(has(cover({ opacity: 40 })), false, 'seen through it'); // (half a word is no word; something at its edge takes nothing away)
+  const its = gateOf(status()).modules[0].layout, left = (share) => ({ x: its.x - 2, y: its.y - 2, w: 2 + its.w * share, h: its.h + 4 });
+  assert.equal(has(cover({}, left(0.5))), true, 'half of it under the box'); assert.equal(has(cover({}, left(0.1))), false, 'its edge');
   const under = cover(); under.modules[1].order = -1; assert.equal(has(under), false, 'the box is behind it');
   // taken off in the look that is on
   const doc = gateOf(status()); doc.scenes.push({ id: 'gone', label: 'Gone', priority: 20, rule: { kind: 'data', condition: 'gate-cancelled' }, overrides: { st: { enabled: false } } });

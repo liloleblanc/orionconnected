@@ -91,7 +91,7 @@ test('the title of a status does not say the status: a final call is still said 
     const props = Object.assign({ shows, surface: 'solid' }, only ? { only } : {}), now = Object.assign({}, context(more));
     // (a status is the message itself, and "What to do now" says it too; an airline logo has a plate, no ground)
     if (['status', 'todo', 'logo'].indexOf(shows) !== -1) continue;
-    const inside = Render.moduleHTML(part(props), now).replace(/^<div[^]*?>/, ''), seen = inside !== '</div>' && inside.indexOf('fx-piece-none') === -1, covers = Render.alwaysSaid(Object.assign(screen({}), { modules: [part({ shows: 'status' }), part(props, { id: 'over', order: 2 })] }), now).length > 0;
+    const html = Render.moduleHTML(part(props), now), inside = html.slice(html.indexOf('>') + 1), seen = inside !== '</div>' && inside.indexOf('fx-piece-none') === -1, covers = Render.alwaysSaid(Object.assign(screen({}), { modules: [part({ shows: 'status' }), part(props, { id: 'over', order: 2 })] }), now).length > 0;
     if (seen) drawn += 1; else empty += 1;
     if (seen !== covers) odd.push([shows, only || 'all', seen, covers, more === bare]);
   }
@@ -103,6 +103,70 @@ test('its colours follow the letters it has: on a dark box the bright ones, on a
   assert.equal(seen({}), true);
   assert.equal(seen({ only: 'value' }), true, 'with no box behind it');
   assert.equal(seen({ only: 'value', color: '#ffffff' }), false, 'the white letters it had on its dark ground');
+});
+
+// how well one colour is read on another (1 to 21)
+const contrast = (a, b) => { const light = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0), [x, y] = [light(a), light(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); };
+const FILLS = ['#ffffff', '#f9c20b', '#8ecae6', '#2f8df4', '#1fa65a', '#d64545', '#0b2545', '#000000'];
+const box = (fill, more) => Object.assign({ id: 'ground', type: 'box', enabled: true, order: 0, section: 's1', props: { fill }, layout: { x: 2, y: 2, w: 46, h: 46 } }, more);
+const gateScreen = (modules) => Object.assign(Schema.newDocument({ airport: AIR, family: 'gids', fromEmpty: true, name: 'New', id: 'say' }), { modules });
+const late = (status, more) => context(Object.assign({ rows: { departures: gate(status), arrivals: [] } }, more));
+
+test('a piece is drawn as the card it was on: a time that holds no more is struck, its letters are read on the colour of its box, and its word is made smaller before it is cut', () => {
+  const html = (props, more, modules) => Render.moduleHTML(part(Object.assign({ shows: 'time' }, props)), late('Cancelled', more));
+  assert.match(html({ only: 'value' }), /<s class="is-off"/); assert.match(html({ only: 'bare' }), /<s class="is-off"/); assert.match(html({ fitBox: true }), /<s class="is-off"/);
+  assert.doesNotMatch(html({}), /is-off/, 'a piece that is no card is as it was'); assert.doesNotMatch(html({ only: 'title' }), /is-off/);
+  // on each of the colours staff can choose for its box
+  const word = part({ shows: 'status', only: 'value', color: '#ffffff' }), on = (fill, status, more) => { const ground = box(fill, more); return Render.moduleHTML(word, late(status, { screenParts: [ground, word] })); };
+  const inks = (seen) => [/;color:(#[0-9a-f]{6})/i.exec(seen)[1], (/<span class="fx-piece-value[^>]*style="color:(#[0-9a-f]{6})/i.exec(seen) || [])[1]];
+  for (const fill of FILLS) for (const status of ['Final call', 'Cancelled', 'Delayed']) { const [ink, tint] = inks(on(fill, status)); assert.ok(tint, fill + ' ' + status); assert.ok(contrast(ink, fill) >= 3 && contrast(tint, fill) >= 3, [fill, status, ink, tint].join(' ')); }
+  assert.match(on('#ffffff', 'Final call'), /is-on-brand/, 'whole words, no paler ones');
+  // the dark grounds it had from the start, and one most of which is clear: as they were
+  for (const [fill, more] of [['#0c1b2d'], ['#0c1b2d8c'], ['#ffffff', { props: { fill: '#ffffff', opacity: 30 } }]]) assert.deepEqual([inks(on(fill, 'Final call', more))[1], /is-on-brand/.test(on(fill, 'Final call', more))], [undefined, false], fill);
+  // (a whole Status on a Colour box of staff is drawn as it always was)
+  const whole = part({ shows: 'status' }); assert.equal(Render.moduleHTML(whole, late('Final call', { screenParts: [box('#f9c20b'), whole] })), Render.moduleHTML(whole, late('Final call')));
+  const floor = (size) => Number(/data-fit-floor="([\d.]+)"/.exec(Render.moduleHTML(part({ shows: 'status', only: 'value', size }), context()))[1]) * size;
+  for (const size of [4, 12, 24, 60]) assert.ok(floor(size) <= 1.05, size + ' down to ' + floor(size));
+  // two cards alike: their times share one size, and no other does
+  const held = (props, layout) => (/data-fit-group="([^"]+)"/.exec(Render.moduleHTML(part(Object.assign({ only: 'value', size: 5 }, props), layout && { layout }), context())) || [])[1];
+  assert.equal(held({ shows: 'time' }), held({ shows: 'gate' })); assert.ok(held({ shows: 'time' }));
+  assert.notEqual(held({ shows: 'time' }), held({ shows: 'time', size: 6 })); assert.notEqual(held({ shows: 'time' }), held({ shows: 'time' }, { x: 5, y: 5, w: 30, h: 40 }));
+  assert.deepEqual([held({ shows: 'city' }), held({ shows: 'time', only: 'title' })], [undefined, undefined]);
+});
+
+test('a final call and a cancelled flight are said across the screen wherever their word cannot be read', () => {
+  const said = (modules, status) => Render.alwaysSaid(gateScreen(modules), late(status || 'Final call')).map((one) => one.name);
+  const word = part({ shows: 'status' }), over = (fill, layout, more) => box(fill, Object.assign({ id: 'over', order: 5, section: undefined, layout }, more));
+  // a whole Status that staff put on a Colour box in the colour of its letters
+  assert.deepEqual([said([box('#f9c20b'), word]), said([box('#1fa65a'), word]), said([box('#ffffff'), word]), said([box('#d64545'), word], 'Cancelled')], [['final'], ['final'], ['final'], ['cancelled']]);
+  assert.deepEqual([said([box('#000000'), word]), said([box('#0b2545'), word]), said([box('#0c1b2d'), word]), said([word])], [[], [], [], []]);
+  // a piece goes by the colour of its box, so it is read on all of them
+  for (const fill of FILLS) assert.deepEqual(said([box(fill), part({ shows: 'status', only: 'value', color: '#ffffff' })]), [], fill);
+  // under something: half of it is enough to take the word away, its edge is not
+  assert.deepEqual([said([word, over('#f9c20b', { x: 0, y: 0, w: 60, h: 25 })]), said([word, over('#f9c20b', { x: 0, y: 0, w: 60, h: 8 })])], [['final'], []]);
+  assert.deepEqual(said([word, over('#f9c20b', { x: 0, y: 0, w: 60, h: 60 }, { enabled: false })]), []);
+  // the minutes say it in place of the Status: with the minutes covered, nobody does
+  const minutes = part({ shows: 'countdown', instead: true }, { id: 'minutes', layout: { x: 50, y: 5, w: 40, h: 40 } });
+  assert.deepEqual([said([word, minutes]), said([word, minutes, over('#f9c20b', { x: 50, y: 5, w: 40, h: 40 })]), said([word, minutes, over('#f9c20b', { x: 50, y: 5, w: 40, h: 40 })], 'Cancelled')], [[], ['final'], ['cancelled']]);
+});
+
+test('on a TV the card of the minutes is one again when they are gone, and a box whose words are silent is not there', () => {
+  const at = (html, id) => { const style = new RegExp('data-module-id="' + id + '"[^>]*style="([^"]*)"').exec(html); return style && ['left', 'top', 'width', 'height'].map((key) => Number(new RegExp('(?:^|;)' + key + ':([\\d.]+)%').exec(style[1])[1])); };
+  const ground = box('#0c1b2d', { id: 'm__box' }), value = part({ shows: 'countdown', only: 'value', instead: true }, { id: 'm__value', section: 's1', order: 1, layout: { x: 4, y: 20, w: 42, h: 24 } }), title = part({ shows: 'countdown', only: 'title' }, { id: 'm__title', section: 's1', order: 2, layout: { x: 4, y: 6, w: 42, h: 8 } });
+  const shown = (modules, status, more) => Render.canvasHTML(gateScreen(modules), late(status, more));
+  const card = at(shown([ground, value, title], 'Final call'), 'm__value');
+  assert.ok(card[1] < 6 && card[1] + card[3] > 44 && card[0] > 2 && card[0] + card[2] < 48, 'all of the card, with room round it: ' + card);
+  assert.match(shown([ground, value, title], 'Final call'), /Final call/);
+  // loose, with something else on the card, or with no ground: the place of the number
+  const loose = [ground, value, title].map((one) => Object.assign({}, one, { section: undefined })), more = [ground, value, title, { id: 'note', type: 'text', enabled: true, order: 3, section: 's1', props: { text: { en: 'Hi' } }, layout: { x: 4, y: 36, w: 20, h: 8 } }];
+  for (const modules of [loose, more, [value, title]]) assert.deepEqual(at(shown(modules, 'Final call'), 'm__value'), [4, 20, 42, 24]);
+  // the box of a Status the minutes speak for, and that of a city that is not known
+  const state = [box('#0c1b2d', { id: 's__box', section: 's2', layout: { x: 60, y: 5, w: 20, h: 12 } }), part({ shows: 'status', only: 'value' }, { id: 's__value', section: 's2', order: 4, layout: { x: 61, y: 6, w: 18, h: 10 } })];
+  const there = (modules, status, given) => at(shown(modules, status, given), 's__box') !== null;
+  assert.deepEqual([there([ground, value, title].concat(state), 'Final call'), there(state, 'Final call'), there([ground, value, title].concat(state), 'Final call', { editing: true })], [false, true, true]);
+  const words = { id: 'w', type: 'text', enabled: true, order: 6, section: 's2', props: { text: { en: 'Hi' } }, layout: { x: 62, y: 7, w: 10, h: 8 } };
+  assert.equal(there([ground, value, title].concat(state, words), 'Final call'), true, 'words of staff stand on it');
+  assert.equal(there([ground, value, title, state[0]], 'Final call'), true, 'a Colour box alone is a Colour box');
 });
 
 test('what can be taken apart has the button, and what is one thing has none', () => {
@@ -225,6 +289,17 @@ test('every part of every ready template, taken apart alone: nothing moves and n
     var doc = designOf(window.OrionStudioTemplates.find('gate-one'), 0, 'wide'), context = ctx('gids', 'en');
     doc.scenes = []; doc.modules = [{ id: 'advert', type: 'advertisement', enabled: true, order: 0, props: { images: [photo], headline: { en: 'Winter sun', fr: 'Soleil' }, body: { en: 'From 399 dollars', fr: 'De 399 dollars' }, seconds: 9 }, layout: { x: 20, y: 30, w: 50, h: 50 } }];
     var before = draw(doc, context), its = apart(doc, 'advert', context);
+    // long words on an advert: on as many lines, each as it was
+    out.lines = [['A very long headline about winter sun in the south of the world', 'From 399 dollars', 44, 50], ['Enjoy a warm meal before your flight in our restaurant', 'Level 2, beside gate 4', 36, 60], ['Harbour tours every day', 'Ask at the desk', 30, 50]].map(function (one) {
+      var ad = JSON.parse(JSON.stringify(doc)), lines = function () {
+        var host = document.createElement('div'); host.className = 'display-canvas'; host.style.cssText = 'position:fixed;left:0;top:0;margin:0;max-width:none;aspect-ratio:auto;width:1920px;height:1080px'; host.style.setProperty('--canvas-w', '1920'); document.body.appendChild(host);
+        host.innerHTML = window.OrionStudioRender.canvasHTML(ad, context); window.OrionStudioRender.fitText(host);
+        var said = []; host.querySelectorAll('.mod-band b,.mod-band span,.fx-text').forEach(function (words) { var text = document.createTreeWalker(words, 4).nextNode(), range = document.createRange(), top = null, line = ''; if (!text) return; for (var i = 0; i < text.data.length; i++) { if (text.data[i] === ' ') { line += ' '; continue; } range.setStart(text, i); range.setEnd(text, i + 1); var y = range.getBoundingClientRect().top; if (top !== null && y - top > 4) { said.push(line.trim()); line = ''; } top = y; line += text.data[i]; } said.push(line.trim()); });
+        host.remove(); return said.join(' / ');
+      };
+      ad.modules = [{ id: 'advert', type: 'advertisement', enabled: true, order: 0, props: { images: [photo], headline: { en: one[0] }, body: { en: one[1] } }, layout: { x: 4, y: 4, w: one[2], h: one[3] } }];
+      var whole = lines(); apart(ad, 'advert', context); return [whole, lines()];
+    });
     // while a message stands across the foot of the screen, and everything above it is
     // closer together: the places are still those of the whole screen
     var placed = function (moment) {
@@ -244,6 +319,8 @@ test('every part of every ready template, taken apart alone: nothing moves and n
     assert.ok(radius > 0, type);
   }
   assert.deepEqual([more.boxes['colour text'].fill, more.boxes['airline clock'].fillFrom, more.boxes['glass flight-piece'].fill], ['#ffffff', 'airline', '#0c1b2d8c']);
+  for (const [whole, pieces] of more.lines) assert.equal(pieces, whole);
+  assert.ok(more.lines.every(([whole]) => whole.split(' / ').length > 2), 'they are of several lines: ' + JSON.stringify(more.lines));
   assert.deepEqual([more.calm[0], more.final[0], more.calm[1].length], [false, true, 3]);
   assert.deepEqual(more.final[1], more.calm[1], 'taken apart while a final call stands across the screen');
   assert.deepEqual(more.advert, { ids: 'picture band headline body', moved: [], props: { images: ['/logos/cities/YOW.jpg'], seconds: 9 } });
@@ -275,6 +352,38 @@ test('the looks of the screen: each has its own of the pieces, as it had of the 
   assert.deepEqual([look('away').time__box, look('away').time__value], [{ enabled: false }, { enabled: false }]);
   assert.deepEqual(look('bare').time__box, { enabled: false });
   assert.deepEqual(look('photo').time__box.props.behind, { picture: '/logos/cities/YOW.jpg', shade: 72 });
+  // letters that were written in the dark of a ground, in a look with nothing behind them on a
+  // pale screen; words and adverts whose look has other words, no ground, no picture
+  const kinds = await p.js(`(function () {
+    var photo = '/logos/cities/YOW.jpg', none = { surface: 'none' }, out = {};
+    var tries = {
+      'gate, pale': ['#f4f7fb', { type: 'flight-piece', props: { shows: 'gate', size: 6, surface: 'solid' } }, { bare: { props: none }, other: { props: { surface: 'none', color: '#1fa65a' } } }],
+      'status, pale': ['#f4f7fb', { type: 'flight-piece', props: { shows: 'status', size: 6, surface: 'solid' } }, { bare: { props: none } }],
+      'clock, pale': ['#f4f7fb', { type: 'clock', props: { size: 5, surface: 'solid' } }, { bare: { props: none }, nodate: { props: { showDate: false } } }],
+      'words': ['#0b2545', { type: 'text', props: { text: { en: 'Welcome' }, size: 4, surface: 'solid' } }, { bare: { props: none }, late: { props: { surface: 'none', size: 6, text: { en: 'Flight delayed, new time soon' } }, layout: { x: 50, y: 60, w: 44, h: 26 } } }],
+      'advert': ['#0b2545', { type: 'advertisement', props: { images: [photo], headline: { en: 'Sun' }, body: { en: 'From 399' }, seconds: 9 } }, { other: { props: { headline: { en: 'Snow in the mountains all winter long, from Moncton' } } }, place: { props: { images: ['/logos/cities/YUL.jpg'] }, layout: { x: 50, y: 50, w: 44, h: 40 } } }],
+      'advert with no picture': ['#0b2545', { type: 'advertisement', props: { images: [photo], headline: { en: 'Sun' }, body: { en: 'From 399' }, seconds: 9 } }, { away: { props: { images: [] } } }]
+    };
+    Object.keys(tries).forEach(function (name) {
+      var its = tries[name], doc = designOf(window.OrionStudioTemplates.find('gate-one'), 0, 'wide'), before = {};
+      doc.canvas.background = its[0]; delete doc.canvas.backgroundFrom; delete doc.canvas.backgroundImage;
+      doc.modules = [Object.assign({ id: 'one', enabled: true, order: 0, layout: { x: 20, y: 30, w: 44, h: 30 } }, its[1])];
+      doc.scenes = Object.keys(its[2]).map(function (id) { return { id: id, label: id, rule: { kind: 'none' }, overrides: { one: its[2][id] } }; });
+      var looks = ['default'].concat(Object.keys(its[2]));
+      looks.forEach(function (look) { before[look] = draw(doc, ctx('gids', 'en', 'waiting', look)); });
+      apart(doc, 'one', ctx('gids', 'en')); doc = window.OrionStudioSchema.normalizeDocument(JSON.parse(JSON.stringify(doc)));
+      out[name] = {}; looks.forEach(function (look) { var seen = draw(doc, ctx('gids', 'en', 'waiting', look)); out[name][look] = look === 'away' ? seen.map(function (one) { return one.says; }).concat(Object.keys(doc.scenes.find(function (one) { return one.id === 'away'; }).overrides)) : moved(before[look], seen); });
+    });
+    // two cards alike share the size of the longer time: taken apart one after the other, still
+    var two = designOf(window.OrionStudioTemplates.find('gate-one'), 0, 'wide'), card = function (id, shows, x, order) { return { id: id, type: 'flight-piece', enabled: true, order: order, props: { shows: shows, size: 9, surface: 'solid', align: 'center', fitBox: true }, layout: { x: x, y: 30, w: 20, h: 24 } }; };
+    two.modules = [card('a', 'time', 10, 0), card('b', 'boarding', 50, 1)]; two.scenes = [];
+    var size = function (id) { return two.modules.find(function (part) { return part.id === id + '__value'; }).props.size; };
+    apart(two, 'a', ctx('gids', 'en', 'final')); apart(two, 'b', ctx('gids', 'en', 'final')); out.alike = [size('a'), size('b')];
+    return out;
+  })()`);
+  assert.equal(kinds.alike[0], kinds.alike[1]); assert.ok(kinds.alike[0] < 9, 'smaller than asked for, to fit: ' + kinds.alike[0]); delete kinds.alike;
+  assert.deepEqual(kinds['advert with no picture'].away, ['Sun', 'From 399', 'one__picture'], 'its words stay, the picture that staff took out is out'); delete kinds['advert with no picture'].away;
+  for (const name of Object.keys(kinds)) for (const look of Object.keys(kinds[name])) assert.deepEqual(kinds[name][look], [], name + ', ' + look);
   // in the order it had: its ground, its number, its title, and what was over it
   assert.deepEqual(its.doc.modules.slice().sort((a, b) => a.order - b.order).map((m) => m.id), ['time__box', 'time__value', 'time__title', 'over']);
   assert.deepEqual(s.errors, []);
@@ -295,6 +404,34 @@ test('the screen turned for a tall TV and back: the pieces go where the part goe
   assert.deepEqual(at('mine__value').layout, first[2].layout, 'a part of no template keeps its share of the picture');
   const back = Templates.turn(turned, 'wide');
   first.slice(0, 2).forEach((was) => near(back.modules.find((m) => m.id === was.id).layout, was.layout));
+});
+
+test('turned with looks of their own, and the pieces of a part that staff added themselves', () => {
+  const wide = { width: 1920, height: 1080 }, box = ([x, y, w, h]) => ({ x, y, w, h }), near = (a, b, by) => ['x', 'y', 'w', 'h'].forEach((key) => assert.ok(Math.abs(a[key] - b[key]) < (by || 0.06), key + ' ' + a[key] + ' ' + b[key]));
+  // the Cancelled look of the ready screen has its own place for the departure, in both shapes
+  const found = Templates.partOf('gate0-time'), look = found.looks.find((one) => one.parts['gate0-time'] && one.parts['gate0-time'].wide && one.parts['gate0-time'].tall), places = look.parts['gate0-time'];
+  const value = (at) => ({ x: at[0], y: at[1] + at[3] / 2, w: at[2], h: at[3] / 2 });
+  const doc = { canvas: wide, modules: [{ id: 'gate0-time__box', type: 'box', order: 0, props: {}, layout: box(found.part.wide) }, { id: 'gate0-time__value', type: 'flight-piece', order: 1, props: { shows: 'time', only: 'value', size: 5 }, layout: value(found.part.wide) }],
+    scenes: [{ id: look.id, overrides: { 'gate0-time__box': { layout: box(places.wide) }, 'gate0-time__value': { layout: value(places.wide), props: { size: 6 } } } }, { id: 'mine', overrides: { 'gate0-time__value': { props: { size: 10, color: '#f9c20b' } } } }] };
+  const first = plain(doc), were = Templates.places(doc), turned = Templates.turn(doc, 'tall'), its = (id) => turned.scenes.find((one) => one.id === id).overrides;
+  near(its(look.id)['gate0-time__box'].layout, box(places.tall)); near(its(look.id)['gate0-time__value'].layout, value(places.tall));
+  const now = turned.modules[1].props.size; assert.ok(now !== 5 && Math.abs(its('mine')['gate0-time__value'].props.size / now - Math.min(2, 12 * 5 / now)) < 0.02, 'twice as large as in the usual look, there too');
+  assert.deepEqual([its('mine')['gate0-time__value'].layout, its('mine')['gate0-time__value'].props.color], [undefined, '#f9c20b']);
+  Templates.turn(doc, 'wide'); Templates.putBack(doc, were); assert.deepEqual(plain(doc), first, 'and back, as staff had it');
+  // a part of staff's own on its ground: the title stays as close to the number as it was
+  const own = (section, more) => [{ id: 'a__box', type: 'box', order: 0, section, props: {}, layout: { x: 10, y: 20, w: 30, h: 40 } }, { id: 'b', type: 'flight-piece', order: 1, section, props: { shows: 'gate', only: 'value', size: 8 }, layout: { x: 11, y: 36, w: 28, h: 18 } }, { id: 'c', type: 'flight-piece', order: 2, section, props: { shows: 'gate', only: 'title', size: 2 }, layout: { x: 11, y: 28, w: 28, h: 6 } }].slice(more || 0);
+  const middle = (m) => m.layout.y + m.layout.h / 2, gap = (d) => (middle(d.modules.find((m) => m.id === 'b')) - middle(d.modules.find((m) => m.id === 'c'))) / 100 * d.canvas.height / (d.modules.find((m) => m.id === 'b').props.size * d.canvas.width);
+  for (const from of [0, 1]) {
+    const mine = { canvas: plain(wide), scenes: [], modules: own('s1', from) }, was = gap(mine), tall = Templates.turn(mine, 'tall');
+    assert.ok(Math.abs(gap(tall) - was) < 0.02, from + ': ' + was + ' ' + gap(tall)); if (!from) assert.deepEqual(tall.modules[0].layout, { x: 10, y: 20, w: 30, h: 40 }, 'its ground keeps its share of the picture');
+    for (const m of tall.modules) assert.ok(m.layout.h >= 4 && m.layout.y >= 0 && m.layout.y + m.layout.h <= 100, JSON.stringify(m.layout));
+    const back = Templates.turn(tall, 'wide'); assert.ok(Math.abs(gap(back) - was) < 0.15, 'back: ' + was + ' ' + gap(back));
+  }
+  // in no section, or words of staff: each keeps its share, as every other part
+  const apart = { canvas: plain(wide), scenes: [], modules: own(undefined) }, same = plain(apart.modules); assert.deepEqual(plain(Templates.turn(apart, 'tall').modules), same);
+  // (moved in a look: as close there)
+  const moved = { canvas: plain(wide), modules: own('s1'), scenes: [{ id: 'late', overrides: { a__box: { layout: { x: 50, y: 50, w: 30, h: 40 } }, b: { layout: { x: 51, y: 66, w: 28, h: 18 } }, c: { layout: { x: 51, y: 58, w: 28, h: 6 } } } }] };
+  const there = Templates.turn(moved, 'tall').scenes[0].overrides, usual = moved.modules; near({ x: 0, w: 0, h: 0, y: there.b.layout.y - there.c.layout.y }, { x: 0, w: 0, h: 0, y: usual[1].layout.y - usual[2].layout.y }); assert.equal(there.b.layout.x, 51);
 });
 
 // ═══ BY HAND ══════════════════════════════════════════════════════════════
@@ -318,6 +455,48 @@ test('by hand: the picture of the weather is as large as its box, and its panel 
   for (const [key, value] of [['w', is.layout.w * 19.2 * 2], ['h', is.layout.h * 10.8 * 2]]) { await p.type(`[data-place="${key}"]`, String(Math.round(value))); await p.key('Tab'); }
   await p.doc((d) => d.modules.find((m) => m.id === 'gate0-weather__icon').layout.h > is.layout.h * 1.9);
   assert.ok(Math.abs(await wide() / before - 2) < 0.05, 'twice the box, twice the picture');
+  assert.deepEqual(s.errors, []);
+});
+
+test('by hand: in any moment of the flight, its number bigger and smaller without end, its ground put behind again, an advert with its first words, and no 61st thing', { timeout: 240000 }, async (t) => {
+  const s = await open(t);
+  if (!s) return;
+  const p = s.studio, panel = () => p.js(`document.querySelector('#easyPanel').innerText`), toast = () => p.js(`document.querySelector('#studioToast').innerText`), part = (id) => '#studioCanvas .canvas-module[data-module-id="' + id + '"]';
+  const up = () => p.js(`(function(){var u=document.querySelector('#easyPanel [data-easy="up"],#easyPanel [data-together="up"]');if(u)u.click();})()`), moment = (words) => p.click('.easy-under-picture button', words), ids = (d, id) => d.modules.filter((m) => m.id.startsWith(id + '__')).sort((a, b) => a.order - b.order).map((m) => m.id.slice(id.length + 2));
+  const one = (d, id) => d.modules.find((m) => m.id === id), apart = async (id) => { await up(); await p.click(part(id)); await p.click('#easyPanel [data-easy="pieces"]'); return p.doc((d) => ids(d, id).length > 1); };
+  await p.goto('/studio/?ap=YQM'); await p.start(); await p.click('[data-template="gate-one"]'); await p.editor();
+  // with the final call on the picture the minutes and the Status say other words, and come apart all the same
+  await moment('Final call'); let doc = await apart('gate0-countdown'); assert.deepEqual(ids(doc, 'gate0-countdown').sort(), ['box', 'title', 'under', 'value'].filter((role) => role !== 'under' || one(doc, 'gate0-countdown__under')));
+  doc = await apart('gate0-status'); assert.deepEqual(ids(doc, 'gate0-status'), ['box', 'value']);
+  // and no letters are small for good because the flight was late when it was done
+  await moment('Late'); doc = await apart('gate0-time'); const size = one(doc, 'gate0-time__value').props.size; assert.ok(size > 5, 'the size it has on time: ' + size);
+  doc = await apart('gate0-boarding'); assert.equal(one(doc, 'gate0-boarding__value').props.size, size, 'two cards alike');
+  assert.match(await panel(), /In “Boarding time”/); await p.click('#easyPanel [data-together="whole"]'); assert.match(await panel(), /Kept together: Colour box, Boarding time, Title of Boarding time\./);
+  // all of it smaller: its small title is no lower than a part can be, and holds nothing back
+  const was = one(doc, 'gate0-boarding__value').props.size; await p.click('#easyPanel [data-together="smaller"]'); doc = await p.doc((d) => one(d, 'gate0-boarding__value').props.size < was * 0.92); assert.ok(one(doc, 'gate0-boarding__title').layout.h >= 4);
+  await up(); await p.click(part('gate0-boarding__value')); await p.click(part('gate0-boarding__value'));
+  assert.equal(await p.js(`document.querySelectorAll('#easyPanel [data-choice="size"]').length`), 0);
+  for (let i = 0; i < 3; i++) await p.click('#easyPanel [data-easy="bigger"]'); doc = await p.doc((d) => one(d, 'gate0-boarding__value').props.size > was * 1.15);
+  await p.js(`(function(){for(var i=0;i<60&&document.querySelector('#studioToast').innerText!=='It is as small as it can be.';i++)document.querySelector('#easyPanel [data-easy="smaller"]').click();})()`);
+  assert.equal(await toast(), 'It is as small as it can be.'); doc = await p.doc((d) => one(d, 'gate0-boarding__value').props.size === 1); assert.ok(one(doc, 'gate0-boarding__value').layout.h >= 4);
+  // its ground in front, and behind again: under its own number, over the photo; a second time behind everything
+  const corner = await p.js(`(function(){var r=document.querySelector('${part('gate0-time__box')}').getBoundingClientRect(),n=document.querySelector('${part('gate0-time__value')}').getBoundingClientRect();return [(r.left+n.left)/2+2,r.top+r.height*.7];})()`);
+  await up(); await p.press(corner[0], corner[1]); await p.press(corner[0], corner[1] - 9); assert.match(await panel(), /^← All parts\s+Colour box/);
+  const line = (d) => d.modules.slice().sort((a, b) => a.order - b.order).map((m) => m.id);
+  await p.click('#easyPanel [data-easy="front"]'); doc = await p.doc((d) => line(d).pop() === 'gate0-time__box');
+  await p.click('#easyPanel [data-easy="behind"]'); doc = await p.doc((d) => line(d).pop() !== 'gate0-time__box'); assert.deepEqual(ids(doc, 'gate0-time'), ['box', 'value', 'title']); assert.ok(line(doc).indexOf('gate0-time__box') > line(doc).indexOf('gate0-photo'));
+  await p.click('#easyPanel [data-easy="behind"]'); doc = await p.doc((d) => line(d)[0] === 'gate0-time__box');
+  // an advert has nothing to take apart until it has words
+  await up(); await p.click('#easyPanel [data-easy-add="advertisement"]'); await p.until('pictures', `document.querySelectorAll('[data-pick-src]').length>0`); await p.click('[data-pick-src]');
+  doc = await p.doc((d) => d.modules.some((m) => m.type === 'advertisement')); const can = () => p.js(`!!document.querySelector('#easyPanel [data-easy="pieces"]')`);
+  assert.equal(await can(), false); await p.type('[data-easy-word="headline"]', 'Harbour tours'); assert.equal(await can(), true);
+  await p.type('[data-easy-word="headline"]', ''); assert.equal(await can(), false); await p.type('[data-easy-word="headline"]', 'Harbour tours');
+  await p.click('#easyPanel [data-easy="pieces"]'); doc = await p.doc((d) => !d.modules.some((m) => m.type === 'advertisement' && m.props.headline)); assert.equal(doc.modules.filter((m) => m.type === 'advertisement').length, 1);
+  // sixty things, and the next one is not put on
+  await up(); await p.click('#easyPanel [data-easy-add="box"]'); const room = 60 - (await p.doc((d) => d.modules.length > doc.modules.length)).modules.length;
+  await p.js(`(function(){for(var i=0;i<${Number(room)};i++)document.querySelector('#easyPanel [data-easy="copy"]').click();})()`);
+  await p.doc((d) => d.modules.length === 60); await up(); await p.click('#easyPanel [data-easy-add="flight-piece"][data-shows="flight"]');
+  assert.equal(await toast(), 'A screen holds 60 things at most. Delete some first.'); assert.equal((await p.doc((d) => true)).modules.length, 60);
   assert.deepEqual(s.errors, []);
 });
 
@@ -357,7 +536,8 @@ test('by hand: a card is taken apart, its pieces are parts like any other, one u
   assert.match(await panel(), /In “Gate”/); assert.equal(await p.js(`!!document.querySelector('#easyPanel [data-onoff="showLabel"]')||!!document.querySelector('#easyPanel [data-easy="pieces"]')||!!document.querySelector('#easyPanel [data-value="box"]')`), false);
   await p.click('#easyPanel [data-swatch="color"][data-colour="#f9c20b"]'); doc = await p.doc((d) => of(d)[1].props.color === '#f9c20b'); assert.notEqual(of(doc)[2].props.color, '#f9c20b', 'the title keeps its own');
   const high = of(doc)[1].layout, middle = (l) => l.y + l.h / 2;
-  await p.click('#easyPanel [data-choice="size"][data-value="small"]'); doc = await p.doc((d) => of(d)[1].props.size === 2.8); assert.ok(Math.abs(middle(of(doc)[1].layout) - middle(high)) < 0.02, 'round the same middle');
+  const size = of(doc)[1].props.size;
+  await p.click('#easyPanel [data-easy="bigger"]'); doc = await p.doc((d) => of(d)[1].props.size > size * 1.09); assert.ok(Math.abs(middle(of(doc)[1].layout) - middle(high)) < 0.02, 'round the same middle'); assert.ok(of(doc)[1].layout.w > high.w * 1.09);
   // one undo each, and the third makes it one part again, letter for letter
   const undo = () => p.js(`(function(){[].find.call(document.querySelectorAll('button'),function(b){return b.textContent.trim()==='Undo';}).click();})()`);
   await undo(); await undo(); await undo(); doc = await p.doc((d) => of(d).length === 1);

@@ -2491,7 +2491,10 @@
   // ground: that colour. staff: it is what staff put behind this part, or behind
   // the one under it. lost: it is a picture that is not dark, so nobody can say
   // what is read on it.
-  function underOf(module, context) {
+  // plain: whoever asks wants to know the colour of a plain Colour box too. A part
+  // taken from a piece (v24323) always does: that box was its own ground.
+  function flatFill(its) { const fill = safeColor(its.fill, '#f9c20b'); return ckRgb(fill) && fill.toLowerCase() !== DARK_GROUND ? fill : ''; }
+  function underOf(module, context, plain) {
     const brand = context.airlineGround || '', props = module.props || {}, set = module.type === 'box' ? null : behindNow(module, context), none = { ground: '' };
     if (set) return { ground: behindGround(set), staff: true, picture: !!set.picture };
     const own = module.type === 'flight-piece' && props.shows === 'logo' ? props.plate : props.surface;
@@ -2518,6 +2521,8 @@
       if (colour) { ground = ckMix(back || (ckRgb(screen.background) ? screen.background : '#061326'), colour, clear); break; }
       // (what lets most of it through is no ground, nor a word with none of its own)
       if (clear < 0.5 || takesSurface(other.type) && !its.surface) continue;
+      const flat = other.type === 'box' && (plain || Schema.pieceOnly(props)) ? flatFill(its) : '';
+      if (flat) { ground = ckMix(back || (ckRgb(screen.background) ? screen.background : '#061326'), flat, clear); staff = true; break; }
       if (!brand) return none;
       // (the Earth is dark by itself: no dark words of a pale airline on it)
       if (other.type === 'earth-map') { ground = DARK_GROUND; break; }
@@ -2950,8 +2955,8 @@
     const words = props.shows === 'city' || props.shows === 'airline' || props.shows === 'status';
     const tint = fact.tint && under ? ' style="color:' + tintOn(fact.tint, under, ink) + '"' : '';
     const value = '<span class="fx-piece-value' + (fact.tint ? ' ' + fact.tint : '') + '"';
-    // (a card strikes the time that holds no more)
-    const off = fact.off === true && props.fitBox === true, said = words ? whole(fact.value) : '<bdi>' + escapeHTML(fact.value) + '</bdi>', old = off ? '' : fact.old;
+    // (a card strikes the time that holds no more, and so does a part taken from one)
+    const off = fact.off === true && (props.fitBox === true || !!only), said = words ? whole(fact.value) : '<bdi>' + escapeHTML(fact.value) + '</bdi>', old = off ? '' : fact.old;
     const icon = fact.weather && only !== 'bare' ? wxIconHTML(fact.weather) : '', beside = fact.unit && only !== 'bare' ? ' <small>' + escapeHTML(fact.unit) + '</small>' : '';
     const print = icon + (old ? '<s>' + escapeHTML(old) + '</s> ' : '') +
       (off ? '<s class="is-off">' + said + '</s>' : said) + beside + '</span>';
@@ -2966,8 +2971,12 @@
       const inner = only === 'title' ? title && '<small class="fx-piece-label">' + title + '</small>' :
         only === 'under' ? small && '<small class="fx-piece-sub">' + escapeHTML(small) + '</small>' :
         value + tint + '>' + print + (only === 'value' && fact.sub ? '<small class="fx-piece-sub">' + escapeHTML(fact.sub) + '</small>' : '');
+      // (large letters go down as far as small ones before a word is cut; the
+      // times of two cards alike are one size, as on the cards)
+      const size = safeNumber(props.size, 1, Schema.lettersMost(props), 4), at = module.layout || {};
+      const held = !words && (only === 'value' || only === 'bare') ? ' data-fit-group="piece:' + safeNumber(at.w, 0, 100, 0).toFixed(1) + 'x' + safeNumber(at.h, 0, 100, 0).toFixed(1) + ':' + size + '"' : '';
       if (!inner) return only === 'value' || only === 'bare' ? standsHere(context, props.shows) : '';
-      return '<div class="' + classes + ' is-only is-only-' + only + '" dir="' + (context.direction === 'rtl' ? 'rtl' : 'ltr') + '" data-fact="' + escapeHTML(props.shows) + '" data-fit data-fit-floor="0.2" style="' + face + 'font-size:' + safeNumber(props.size, 1, Schema.lettersMost(props), 4) + 'cqw;' + look + '">' + inner + '</div>';
+      return '<div class="' + classes + ' is-only is-only-' + only + '" dir="' + (context.direction === 'rtl' ? 'rtl' : 'ltr') + '" data-fact="' + escapeHTML(props.shows) + '" data-fit data-fit-floor="' + Math.min(0.2, 1 / size).toFixed(3) + '"' + held + ' style="' + face + 'font-size:' + size + 'cqw;' + look + '">' + inner + '</div>';
     }
     // v24310 - A CARD ("Fill its box"): the small word and the fact take their
     // sizes from the box and not from each other, so that two boxes of one size
@@ -3052,6 +3061,19 @@
   function wearsAirline(parts, canvas) {
     return !!canvas && canvas.backgroundFrom === Schema.AIRLINE_COLOUR || parts.some(function (part) { const props = part.props || {}; return [props.fillFrom, props.surface, props.plate].indexOf(Schema.AIRLINE_COLOUR) !== -1; });
   }
+  // v24323 - WHERE WHAT STANDS IN FOR THE MINUTES STANDS, once they are taken
+  // apart: on the whole of the card they were on, as before, and not on the
+  // line of the number alone. Only on their own ground, in the same section,
+  // with nothing else of the screen on it.
+  function cardPlace(module, parts, canvas) {
+    const at = module.layout;
+    if (!at || !module.section || !Schema.pieceOnly(module.props)) return at;
+    const card = parts.filter(function (part) { return part.type === 'box' && part.section === module.section && partsOn(part, parts).indexOf(module) !== -1; }).sort(function (a, b) { return a.layout.w * a.layout.h - b.layout.w * b.layout.h; })[0];
+    if (!card || partsOn(card, parts).some(function (part) { return part.type !== 'flight-piece' || part.props.shows !== module.props.shows; })) return at;
+    // (with the room round it that a card has, boxOf)
+    const ratio = (Number(canvas && canvas.height) || 1080) / (Number(canvas && canvas.width) || 1920), box = card.layout, pad = Math.min(2, 0.09 * Math.min(box.w, box.h * ratio) + 0.4), side = Math.max(1.2, pad);
+    return { x: box.x + side, y: box.y + pad / ratio, w: box.w - 2 * side, h: box.h - 2 * pad / ratio };
+  }
   function shownNow(module, context, parts, said) {
     const props = module.props || {}, all = parts || [module], index = all.indexOf(module);
     const as = function (shows, more) { const its = Object.assign({}, props, { shows: shows }, more); delete its.color; return Object.assign({}, module, { type: 'flight-piece', props: its }); };
@@ -3061,7 +3083,7 @@
       return drawn || !airline.name ? module : as('airline', { fitBox: true, showLabel: false, weight: 900, plate: '', surface: props.plate === Schema.AIRLINE_COLOUR ? Schema.AIRLINE_COLOUR : '' });
     }
     if (props.instead !== true || context.family !== 'gids') return module;
-    if (module.type === 'flight-piece' && props.shows === 'countdown') return (pieceFact('countdown', 'departures', context) || {}).value ? module : as(Schema.NO_MINUTES);
+    if (module.type === 'flight-piece' && props.shows === 'countdown') return (pieceFact('countdown', 'departures', context) || {}).value ? module : Object.assign(as(Schema.NO_MINUTES), { layout: cardPlace(module, all, context.canvas) });
     const photo = module.type === 'city-photo';
     if (!photo && !(module.type === 'flight-piece' && props.shows === 'aircraft') || !Flight) return module;
     if (photo ? cityPhotoOf(props, context) || coveredBy(module, index, all, context) : aircraftOfRow(flightOf(context, 'departures'), context).name) return module;
@@ -3087,7 +3109,20 @@
       return its;
     });
     const large = context.family === 'gids' && now.some(function (module, index) { return module !== parts[index] && parts[index].props.shows === 'countdown'; }) && SAID_LARGE.indexOf((todoNow(context) || {}).name) !== -1;
-    return !large ? now : now.map(function (module) { return module.type === 'flight-piece' && module.props.shows === 'status' ? Object.assign({}, module, { saidBeside: true }) : module; });
+    const all = !large ? now : now.map(function (module) { return module.type === 'flight-piece' && module.props.shows === 'status' ? Object.assign({}, module, { saidBeside: true }) : module; });
+    return context.editing ? all : all.filter(function (module) { return !emptyGround(module, all, context); });
+  }
+  // v24323 - A piece of the flight with nothing to say has no ground (moduleHTML):
+  // nor has one that was taken apart. Its box is there when a word of it is.
+  function emptyGround(module, parts, context) {
+    if (module.type !== 'box' || !module.section) return false;
+    const on = partsOn(module, parts);
+    return on.length > 0 && on.every(function (part) { return part.section === module.section && part.type === 'flight-piece' && !!Schema.pieceOnly(part.props) && !isDrawn(part, context); });
+  }
+  // what stands on a box: in front of it, with its middle in it
+  function partsOn(box, parts) {
+    const at = box.layout || {}, mine = Number(box.order) || 0;
+    return parts.filter(function (part) { const its = part.layout || {}, x = its.x + its.w / 2, y = its.y + its.h / 2; return part !== box && (Number(part.order) || 0) > mine && x > at.x && x < at.x + at.w && y > at.y && y < at.y + at.h; });
   }
   // (whichever of the two it is that stands there)
   function standInTurn(props, context) { return props.instead === true && context.family === 'gids' ? STANDS_IN.photo.map(function (shows) { return gatePieceTurn({ shows: shows }, context); }).join('|') : ''; }
@@ -3649,22 +3684,35 @@
       if (module.type === 'flight-piece' && props.shows === 'todo') { if (!isGatePiece(props, context) || (todoNow(context) || {}).name !== name) return false; }
       else if (module.type === 'flight-piece') { if (name === 'moved' || !Schema.saysFact(props) || props.shows !== 'status' || Schema.flightSide(context.family, props) !== 'departures' || !(pieceFact('status', 'departures', context) || {}).value) return false; }
       else if (['gate-flight', 'boarding-state'].indexOf(module.type) === -1 || word !== name) return false;
-      // (v24322: on a picture that is not dark nobody can say that it is read)
-      if (module.type === 'flight-piece' && underOf(module, seen).lost) return false;
+      if (module.type === 'flight-piece') {
+        // (v24323: a Status that leaves the word to the place of the minutes says nothing)
+        if (module.saidBeside && props.shows === 'status') return false;
+        // (v24322: on a picture that is not dark nobody can say that it is read)
+        // (v24323: nor on a Colour box in the colour of its letters)
+        const under = underOf(module, seen), flat = under.ground ? '' : underOf(module, seen, true).ground;
+        if (under.lost || flat && !readThere(module, flat, seen)) return false;
+      }
       const at = box(module);
       return !shown.some(function (other, place) {
         if (other === module || !hides(other)) return false;
         const mine = Number(module.order) || 0, its = Number(other.order) || 0;
         if (its < mine || its === mine && place < index) return false;
-        const over = box(other);
-        return over.x <= at.x && over.y <= at.y && over.x + over.w >= at.x + at.w && over.y + over.h >= at.y + at.h;
+        // (v24323: a fifth of it is enough to take the word away)
+        const over = box(other), wide = Math.min(at.x + at.w, over.x + over.w) - Math.max(at.x, over.x), high = Math.min(at.y + at.h, over.y + over.h) - Math.max(at.y, over.y);
+        return wide > 0 && high > 0 && wide * high >= 0.2 * at.w * at.h;
       });
     });
+  }
+  // whether the word of the moment is read on a ground it knows nothing of, in
+  // the colour it is drawn in
+  function readThere(module, ground, context) {
+    const inks = gateInks(module, context), tint = module.props.shows === 'todo' ? (todoNow(context) || {}).tint : (pieceFact('status', 'departures', context) || {}).tint;
+    return ckContrast(tint ? inks.tint(tint) : inks.ink, ground) >= 2.5;
   }
   // what there is to say now, a moved flight first: { name, flight, city, gate }
   function alwaysSaid(documentModel, context) {
     if (!saysAlways(documentModel)) return [];
-    context = Object.assign({}, context, { family: 'gids', airport: context.airport || documentModel.airport });
+    context = Object.assign({}, context, { family: 'gids', airport: context.airport || documentModel.airport, screenGround: context.screenGround || documentModel.canvas });
     const out = (Array.isArray(context.gateMoves) ? context.gateMoves : []).filter(function (move) { return move && move.flight && move.to; }).map(function (move) {
       return { name: 'moved', flight: String(move.flight), city: String(move.city || ''), gate: String(move.to) };
     });
