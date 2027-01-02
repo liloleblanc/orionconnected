@@ -4322,8 +4322,9 @@
   // airline that flies here. Pressed, a template is a new screen like every
   // other, kept from its first change.
   // (the names staff read: of each template, and of the looks it comes with)
-  const TEMPLATE_NAMES = Object.freeze({ 'gate-set': 'Gate, 3 screens', 'gate-one': 'Gate, one screen', 'flight-list': 'Flight list', baggage: 'Baggage', 'check-in': 'Check-in' });
-  const TEMPLATE_LOOKS = Object.freeze({ 'gate-boarding': 'Boarding', 'gate-closed': 'Gate closed', 'gate-none': 'No flight', 'gate-delayed': 'Late', 'gate-cancelled': 'Cancelled', 'gate-no-boarding': 'No boarding time', 'gate-last': 'Nothing later' });
+  const TEMPLATE_NAMES = Object.freeze({ 'gate-set': 'Gate, 3 screens', 'gate-one': 'Gate, one screen', 'gate-board': 'Gate, as on our boards', 'flight-list': 'Flight list', baggage: 'Baggage', 'check-in': 'Check-in' });
+  const TEMPLATE_SECTIONS = Object.freeze({ cardtop: 'The top', cardgate: 'Gate', cardflight: 'Flight', cardcity: 'Destination', cardstatus: 'Status', cardboarding: 'Boarding', cardtime: 'Departure', cardmiddle: 'The middle', cardlater: 'Later at this gate', cardplane: 'Your aircraft' });
+  const TEMPLATE_LOOKS = Object.freeze({ 'gate-boarding': 'Boarding', 'gate-final': 'Final call', 'gate-closed': 'Gate closed', 'gate-none': 'No flight', 'gate-delayed': 'Late', 'gate-cancelled': 'Cancelled', 'gate-no-boarding': 'No boarding time', 'gate-last': 'Nothing later' });
   function templateScreens(template, names) {
     const said = function (key) { return readyWords(key, airportContext.iata, window.BoardStrings, window.FIDS_SHARED_CITY); };
     const set = template.screens.length > 1 ? newId().replace('doc', 'set') : '', airline = template.family === 'checkin' ? airlinesOf(airportContext.iata)[0] || '' : '';
@@ -4333,6 +4334,7 @@
       Object.assign(doc.canvas, made.canvas);
       doc.modules = made.modules;
       doc.scenes = doc.scenes.concat(made.scenes.map(function (look) { return Object.assign({ label: TEMPLATE_LOOKS[look.rule.condition] }, look); }));
+      if (made.sections.length) doc.sections = made.sections.map(function (one) { return { id: one.id, name: TEMPLATE_SECTIONS[one.name] }; });
       if (set) doc.set = { id: set, at: index + 1, of: template.screens.length };
       return wordsToMaps(Schema.normalizeDocument(doc));
     });
