@@ -50,7 +50,7 @@ const says = (props, more) => words(Render.moduleHTML(part(props), context(more)
 test('the page and the server know the same things of a piece, and how large its letters can be', () => {
   const rules = vm.runInNewContext('(' + /const STUDIO_PROP_RULES = (\{[\s\S]*?\n\});\n/.exec(WORKER)[1] + ')');
   assert.deepEqual(plain(rules.only.one), [''].concat(Schema.PIECE_ONLY));
-  assert.equal(rules.showTime.yes, true);
+  assert.deepEqual([rules.showTime.yes, rules.card.yes], [true, true]);
   assert.equal(rules.size.max, Schema.lettersMost({ only: 'bare' }), 'the number of a card that fills its box');
   assert.equal(Schema.lettersMost({}), 12);
   const size = (props) => Number(/font-size:([\d.]+)cqw/.exec(Render.moduleHTML(part(Object.assign({ shows: 'gate' }, props)), context()))[1]);
@@ -152,21 +152,25 @@ test('a final call and a cancelled flight are said across the screen wherever th
 
 test('on a TV the card of the minutes is one again when they are gone, and a box whose words are silent is not there', () => {
   const at = (html, id) => { const style = new RegExp('data-module-id="' + id + '"[^>]*style="([^"]*)"').exec(html); return style && ['left', 'top', 'width', 'height'].map((key) => Number(new RegExp('(?:^|;)' + key + ':([\\d.]+)%').exec(style[1])[1])); };
-  const ground = box('#0c1b2d', { id: 'm__box' }), value = part({ shows: 'countdown', only: 'value', instead: true }, { id: 'm__value', section: 's1', order: 1, layout: { x: 4, y: 20, w: 42, h: 24 } }), title = part({ shows: 'countdown', only: 'title' }, { id: 'm__title', section: 's1', order: 2, layout: { x: 4, y: 6, w: 42, h: 8 } });
+  const card = (module) => { module.props.card = true; return module; }, ground = card(box('#0c1b2d', { id: 'm__box' })), value = part({ shows: 'countdown', only: 'value', instead: true }, { id: 'm__value', section: 's1', order: 1, layout: { x: 4, y: 20, w: 42, h: 24 } }), title = part({ shows: 'countdown', only: 'title' }, { id: 'm__title', section: 's1', order: 2, layout: { x: 4, y: 6, w: 42, h: 8 } });
   const shown = (modules, status, more) => Render.canvasHTML(gateScreen(modules), late(status, more));
-  const card = at(shown([ground, value, title], 'Final call'), 'm__value');
-  assert.ok(card[1] < 6 && card[1] + card[3] > 44 && card[0] > 2 && card[0] + card[2] < 48, 'all of the card, with room round it: ' + card);
+  const all = at(shown([ground, value, title], 'Final call'), 'm__value');
+  assert.ok(all[1] < 6 && all[1] + all[3] > 44 && all[0] > 2 && all[0] + all[2] < 48, 'all of the card, with room round it: ' + all);
   assert.match(shown([ground, value, title], 'Final call'), /Final call/);
   // loose, with something else on the card, or with no ground: the place of the number
   const loose = [ground, value, title].map((one) => Object.assign({}, one, { section: undefined })), more = [ground, value, title, { id: 'note', type: 'text', enabled: true, order: 3, section: 's1', props: { text: { en: 'Hi' } }, layout: { x: 4, y: 36, w: 20, h: 8 } }];
   for (const modules of [loose, more, [value, title]]) assert.deepEqual(at(shown(modules, 'Final call'), 'm__value'), [4, 20, 42, 24]);
   // the box of a Status the minutes speak for, and that of a city that is not known
-  const state = [box('#0c1b2d', { id: 's__box', section: 's2', layout: { x: 60, y: 5, w: 20, h: 12 } }), part({ shows: 'status', only: 'value' }, { id: 's__value', section: 's2', order: 4, layout: { x: 61, y: 6, w: 18, h: 10 } })];
+  const state = [card(box('#0c1b2d', { id: 's__box', section: 's2', layout: { x: 60, y: 5, w: 20, h: 12 } })), part({ shows: 'status', only: 'value' }, { id: 's__value', section: 's2', order: 4, layout: { x: 61, y: 6, w: 18, h: 10 } })];
   const there = (modules, status, given) => at(shown(modules, status, given), 's__box') !== null;
   assert.deepEqual([there([ground, value, title].concat(state), 'Final call'), there(state, 'Final call'), there([ground, value, title].concat(state), 'Final call', { editing: true })], [false, true, true]);
   const words = { id: 'w', type: 'text', enabled: true, order: 6, section: 's2', props: { text: { en: 'Hi' } }, layout: { x: 62, y: 7, w: 10, h: 8 } };
   assert.equal(there([ground, value, title].concat(state, words), 'Final call'), true, 'words of staff stand on it');
   assert.equal(there([ground, value, title, state[0]], 'Final call'), true, 'a Colour box alone is a Colour box');
+  // a Colour box that staff put under them is no card: it stays, and the words keep to the place they had
+  const own = [box('#0c1b2d', { id: 'mine', section: 's1' }), value, title], mine = (status, moment) => at(Render.canvasHTML(gateScreen(own), late(status, moment)), 'mine');
+  assert.ok(mine('Boarding') && mine('Final call') && mine('On time')); assert.deepEqual(at(shown(own, 'Final call'), 'm__value'), [4, 20, 42, 24]);
+  const silent = [box('#0c1b2d', { id: 'mine', section: 's2', layout: { x: 60, y: 5, w: 20, h: 12 } }), state[1]]; assert.ok(at(shown([ground, value, title].concat(silent), 'Final call'), 'mine'));
 });
 
 test('what can be taken apart has the button, and what is one thing has none', () => {
@@ -315,7 +319,7 @@ test('every part of every ready template, taken apart alone: nothing moves and n
   // the picture is as dark as it was drawn: darker under a status than under words
   for (const [type, shade] of [['text', 72], ['clock', 72], ['flight-piece', 85]]) {
     const { radius, ...picture } = more.boxes['picture ' + type];
-    assert.deepEqual(picture, { fill: '#0c1b2d', behind: { picture: '/logos/cities/YOW.jpg', shade, focus: 'se' } }, type);
+    assert.deepEqual(picture, { card: true, fill: '#0c1b2d', behind: { picture: '/logos/cities/YOW.jpg', shade, focus: 'se' } }, type);
     assert.ok(radius > 0, type);
   }
   assert.deepEqual([more.boxes['colour text'].fill, more.boxes['airline clock'].fillFrom, more.boxes['glass flight-piece'].fill], ['#ffffff', 'airline', '#0c1b2d8c']);
@@ -417,21 +421,50 @@ test('turned with looks of their own, and the pieces of a part that staff added 
   near(its(look.id)['gate0-time__box'].layout, box(places.tall)); near(its(look.id)['gate0-time__value'].layout, value(places.tall));
   const now = turned.modules[1].props.size; assert.ok(now !== 5 && Math.abs(its('mine')['gate0-time__value'].props.size / now - Math.min(2, 12 * 5 / now)) < 0.02, 'twice as large as in the usual look, there too');
   assert.deepEqual([its('mine')['gate0-time__value'].layout, its('mine')['gate0-time__value'].props.color], [undefined, '#f9c20b']);
-  Templates.turn(doc, 'wide'); Templates.putBack(doc, were); assert.deepEqual(plain(doc), first, 'and back, as staff had it');
+  Templates.turn(doc, 'wide'); its(look.id)['gate0-time__value'].props.size = 2.5; delete its('mine')['gate0-time__value'].props.size; Templates.putBack(doc, were); assert.deepEqual(plain(doc), first, 'and back, as staff had it');
   // a part of staff's own on its ground: the title stays as close to the number as it was
-  const own = (section, more) => [{ id: 'a__box', type: 'box', order: 0, section, props: {}, layout: { x: 10, y: 20, w: 30, h: 40 } }, { id: 'b', type: 'flight-piece', order: 1, section, props: { shows: 'gate', only: 'value', size: 8 }, layout: { x: 11, y: 36, w: 28, h: 18 } }, { id: 'c', type: 'flight-piece', order: 2, section, props: { shows: 'gate', only: 'title', size: 2 }, layout: { x: 11, y: 28, w: 28, h: 6 } }].slice(more || 0);
+  const own = (section, more) => [{ id: 'a__box', type: 'box', order: 0, section, props: { card: true }, layout: { x: 10, y: 20, w: 30, h: 40 } }, { id: 'b', type: 'flight-piece', order: 1, section, props: { shows: 'gate', only: 'value', size: 8 }, layout: { x: 11, y: 36, w: 28, h: 18 } }, { id: 'c', type: 'flight-piece', order: 2, section, props: { shows: 'gate', only: 'title', size: 2 }, layout: { x: 11, y: 28, w: 28, h: 6 } }].slice(more || 0);
   const middle = (m) => m.layout.y + m.layout.h / 2, gap = (d) => (middle(d.modules.find((m) => m.id === 'b')) - middle(d.modules.find((m) => m.id === 'c'))) / 100 * d.canvas.height / (d.modules.find((m) => m.id === 'b').props.size * d.canvas.width);
-  for (const from of [0, 1]) {
-    const mine = { canvas: plain(wide), scenes: [], modules: own('s1', from) }, was = gap(mine), tall = Templates.turn(mine, 'tall');
-    assert.ok(Math.abs(gap(tall) - was) < 0.02, from + ': ' + was + ' ' + gap(tall)); if (!from) assert.deepEqual(tall.modules[0].layout, { x: 10, y: 20, w: 30, h: 40 }, 'its ground keeps its share of the picture');
-    for (const m of tall.modules) assert.ok(m.layout.h >= 4 && m.layout.y >= 0 && m.layout.y + m.layout.h <= 100, JSON.stringify(m.layout));
-    const back = Templates.turn(tall, 'wide'); assert.ok(Math.abs(gap(back) - was) < 0.15, 'back: ' + was + ' ' + gap(back));
+  {
+    const mine = { canvas: plain(wide), scenes: [], modules: own('s1') }, was = gap(mine), tall = Templates.turn(mine, 'tall');
+    assert.ok(Math.abs(gap(tall) - was) < 0.02, was + ' ' + gap(tall)); assert.deepEqual(tall.modules[0].layout, { x: 10, y: 20, w: 30, h: 40 }, 'its ground keeps its share of the picture'); assert.deepEqual(tall.modules.map((m) => m.props.size), [undefined, 8, 2]);
+    for (const m of tall.modules) assert.ok(m.layout.h >= 4 && m.layout.y >= 20 && m.layout.y + m.layout.h <= 60, JSON.stringify(m.layout));
+    const back = Templates.turn(tall, 'wide'); assert.ok(Math.abs(gap(back) - was) < 0.02, 'back: ' + was + ' ' + gap(back));
   }
+  // with no ground of its own, or on a Colour box of staff's: as everything else
+  for (const modules of [own('s1', 1), own('s1').map((m) => Object.assign(m, { props: Object.assign({}, m.props, { card: undefined }) }))]) { const same = plain(modules); assert.deepEqual(plain(Templates.turn({ canvas: plain(wide), scenes: [], modules }, 'tall').modules), same); }
   // in no section, or words of staff: each keeps its share, as every other part
   const apart = { canvas: plain(wide), scenes: [], modules: own(undefined) }, same = plain(apart.modules); assert.deepEqual(plain(Templates.turn(apart, 'tall').modules), same);
   // (moved in a look: as close there)
   const moved = { canvas: plain(wide), modules: own('s1'), scenes: [{ id: 'late', overrides: { a__box: { layout: { x: 50, y: 50, w: 30, h: 40 } }, b: { layout: { x: 51, y: 66, w: 28, h: 18 } }, c: { layout: { x: 51, y: 58, w: 28, h: 6 } } } }] };
   const there = Templates.turn(moved, 'tall').scenes[0].overrides, usual = moved.modules; near({ x: 0, w: 0, h: 0, y: there.b.layout.y - there.c.layout.y }, { x: 0, w: 0, h: 0, y: usual[1].layout.y - usual[2].layout.y }); assert.equal(there.b.layout.x, 51);
+});
+
+test('turned and turned back, as often as staff like: nothing gets smaller, nothing leaves its card, and what was never taken apart is as it was', () => {
+  const size = { wide: { width: 1920, height: 1080 }, tall: { width: 1080, height: 1920 } }, other = { wide: 'tall', tall: 'wide' };
+  const at = (x, y, w, h) => ({ x, y, w, h }), fact = (id, only, letters, layout, more) => Object.assign({ id, type: 'flight-piece', enabled: true, section: 's1', props: { shows: 'time', only, size: letters }, layout }, more);
+  const round = (shape, modules, scenes) => { const doc = { canvas: plain(size[shape]), scenes: scenes || [], modules: modules.map((m, order) => Object.assign({ order, enabled: true, section: 's1' }, plain(m))) }, first = plain(doc); Templates.turn(doc, other[shape]); const there = plain(doc); for (let i = 0; i < 3; i++) { Templates.turn(doc, shape); if (i < 2) Templates.turn(doc, other[shape]); } return { first, there, back: plain(doc) }; };
+  const close = (a, b, by) => a.modules.forEach((m, i) => { const was = b.modules[i]; assert.equal(m.props.size, was.props.size, m.id); for (const key of ['x', 'y', 'w', 'h']) assert.ok(Math.abs(m.layout[key] - was.layout[key]) <= by, m.id + ' ' + key + ' ' + m.layout[key] + ' ' + was.layout[key]); });
+  // every part of every ready screen: the letters of its pieces
+  let seen = 0;
+  for (const template of Templates.LIST) for (const screen of template.screens) for (const one of screen.parts.filter((its) => its.wide && its.tall)) for (const shape of ['wide', 'tall']) {
+    const box = one[shape], its = round(shape, [fact(one.id + '__value', 'value', 6, at(box[0], box[1] + box[3] / 2, box[2], box[3] / 2))]); seen += 1;
+    assert.ok(Math.abs(its.back.modules[0].props.size - 6) < 0.05, one.id + ' ' + shape + ' ' + its.back.modules[0].props.size);
+  }
+  assert.ok(seen > 60);
+  // a card made on a tall screen has no room for its words as large as before: they keep their share, and have it back
+  const card = { id: 'a__box', type: 'box', props: { card: true }, layout: at(20, 40, 45, 11) }, tall = [card, fact('a__value', 'value', 9.64, at(22, 43.07, 41, 7.33)), fact('a__title', 'title', 2.88, at(22, 40.1, 41, 4))];
+  let its = round('tall', tall); assert.deepEqual(its.back, its.first); assert.deepEqual(its.there.modules, its.first.modules);
+  // made on a wide one: close together there, and back; also the piece that one look has moved a little
+  const wide = [{ id: 'a__box', type: 'box', props: { card: true }, layout: at(30, 30, 28, 24) }, fact('a__value', 'value', 5.82, at(31, 36.92, 26, 15.32)), fact('a__title', 'title', 1.9, at(31, 32.62, 26, 4.54))], look = (x) => [{ id: 'late', overrides: { a__value: { layout: at(x, 36.92, 26, 15.32) } } }];
+  its = round('wide', wide, look(32)); close(its.back, its.first, 0.3);
+  const usual = its.there.modules[1].layout; assert.ok(usual.h < 6); assert.deepEqual(its.there.scenes[0].overrides, { a__value: { layout: Object.assign({}, usual, { x: 32 }) } }, 'as in the usual look, one to the right');
+  // (moved alone in a look, where it alone would have room: with the others all the same)
+  const roomy = [{ id: 'a__box', type: 'box', props: { card: true }, layout: at(20, 40, 45, 22) }, fact('a__value', 'value', 5, at(22, 48.5, 41, 5)), fact('a__title', 'title', 2, at(22, 41, 41, 4))];
+  its = round('tall', roomy, [{ id: 'late', overrides: { a__value: { layout: at(23, 48.5, 41, 5) } } }]); assert.deepEqual(its.there.modules, its.first.modules); assert.deepEqual(its.there.scenes, its.first.scenes);
+  // two cards on one panel of staff's, and a clock without its date, never apart: where they were
+  const panel = { id: 'panel', type: 'box', props: {}, layout: at(4, 4, 92, 92) }, clock = { id: 'clock', type: 'clock', props: { showDate: false, size: 9 }, layout: at(6, 8.5, 56, 7) };
+  for (const shape of ['wide', 'tall']) { its = round(shape, [panel, fact('b__value', 'value', 6, at(8, 13, 40, 13)), fact('b__title', 'title', 2, at(8, 8, 40, 5)), fact('c__value', 'value', 6, at(8, 77, 40, 13)), clock]); assert.deepEqual(its.there.modules, its.first.modules); assert.deepEqual(its.back, its.first); }
 });
 
 // ═══ BY HAND ══════════════════════════════════════════════════════════════
@@ -479,6 +512,13 @@ test('by hand: in any moment of the flight, its number bigger and smaller withou
   for (let i = 0; i < 3; i++) await p.click('#easyPanel [data-easy="bigger"]'); doc = await p.doc((d) => one(d, 'gate0-boarding__value').props.size > was * 1.15);
   await p.js(`(function(){for(var i=0;i<60&&document.querySelector('#studioToast').innerText!=='It is as small as it can be.';i++)document.querySelector('#easyPanel [data-easy="smaller"]').click();})()`);
   assert.equal(await toast(), 'It is as small as it can be.'); doc = await p.doc((d) => one(d, 'gate0-boarding__value').props.size === 1); assert.ok(one(doc, 'gate0-boarding__value').layout.h >= 4);
+  // a word across the whole screen goes on growing until it fills it, and no further
+  await p.js(`document.querySelector('#easyPanel details[data-fold="exact"]').open=true`); await p.type('#easyPanel [data-place="w"]', '1800'); await p.key('Tab'); await p.doc((d) => one(d, 'gate0-boarding__value').layout.w > 93);
+  const shown = () => p.js(`(function(){var n=document.querySelector('${part('gate0-boarding__value')}'),w=n.querySelector('[data-fit]'),r=document.createRange();r.selectNodeContents(w);var b=r.getBoundingClientRect(),c=document.querySelector('#studioCanvas').getBoundingClientRect();return [parseFloat(getComputedStyle(w).fontSize)/c.width*100,b.width/c.width*100,b.height/c.height*100];})()`);
+  const small = await shown(); await p.js(`(function(){for(var i=0;i<60&&document.querySelector('#studioToast').innerText!=='It is as big as it can be.';i++)document.querySelector('#easyPanel [data-easy="bigger"]').click();})()`);
+  assert.equal(await toast(), 'It is as big as it can be.'); const large = await shown(); assert.ok(large[0] > small[0] * 5 && (large[1] > 80 || large[2] > 80), 'from ' + small + ' to ' + large);
+  doc = await p.doc((d) => one(d, 'gate0-boarding__value').props.size > 5); assert.ok(one(doc, 'gate0-boarding__value').props.size < large[0] * 1.15, 'what is written is what is seen: ' + one(doc, 'gate0-boarding__value').props.size + ' ' + large[0]);
+  for (let i = 0; i < 12; i++) await p.click('#easyPanel [data-easy="smaller"]');
   // its ground in front, and behind again: under its own number, over the photo; a second time behind everything
   const corner = await p.js(`(function(){var r=document.querySelector('${part('gate0-time__box')}').getBoundingClientRect(),n=document.querySelector('${part('gate0-time__value')}').getBoundingClientRect();return [(r.left+n.left)/2+2,r.top+r.height*.7];})()`);
   await up(); await p.press(corner[0], corner[1]); await p.press(corner[0], corner[1] - 9); assert.match(await panel(), /^← All parts\s+Colour box/);

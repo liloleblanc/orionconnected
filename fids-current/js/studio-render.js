@@ -3063,12 +3063,13 @@
   }
   // v24323 - WHERE WHAT STANDS IN FOR THE MINUTES STANDS, once they are taken
   // apart: on the whole of the card they were on, as before, and not on the
-  // line of the number alone. Only on their own ground, in the same section,
-  // with nothing else of the screen on it.
+  // line of the number alone. Only on the ground that came from the card
+  // (props.card), in the same section, with nothing else of the screen on it: a
+  // Colour box of staff's own under them was never their card.
   function cardPlace(module, parts, canvas) {
     const at = module.layout;
     if (!at || !module.section || !Schema.pieceOnly(module.props)) return at;
-    const card = parts.filter(function (part) { return part.type === 'box' && part.section === module.section && partsOn(part, parts).indexOf(module) !== -1; }).sort(function (a, b) { return a.layout.w * a.layout.h - b.layout.w * b.layout.h; })[0];
+    const card = parts.filter(function (part) { return isCard(part) && part.section === module.section && partsOn(part, parts).indexOf(module) !== -1; }).sort(function (a, b) { return a.layout.w * a.layout.h - b.layout.w * b.layout.h; })[0];
     if (!card || partsOn(card, parts).some(function (part) { return part.type !== 'flight-piece' || part.props.shows !== module.props.shows; })) return at;
     // (with the room round it that a card has, boxOf)
     const ratio = (Number(canvas && canvas.height) || 1080) / (Number(canvas && canvas.width) || 1920), box = card.layout, pad = Math.min(2, 0.09 * Math.min(box.w, box.h * ratio) + 0.4), side = Math.max(1.2, pad);
@@ -3113,9 +3114,11 @@
     return context.editing ? all : all.filter(function (module) { return !emptyGround(module, all, context); });
   }
   // v24323 - A piece of the flight with nothing to say has no ground (moduleHTML):
-  // nor has one that was taken apart. Its box is there when a word of it is.
+  // nor has one that was taken apart. Its box is there when a word of it is. (A
+  // Colour box that staff put there themselves is always there.)
+  function isCard(module) { return module.type === 'box' && !!module.props && module.props.card === true; }
   function emptyGround(module, parts, context) {
-    if (module.type !== 'box' || !module.section) return false;
+    if (!isCard(module) || !module.section) return false;
     const on = partsOn(module, parts);
     return on.length > 0 && on.every(function (part) { return part.section === module.section && part.type === 'flight-piece' && !!Schema.pieceOnly(part.props) && !isDrawn(part, context); });
   }

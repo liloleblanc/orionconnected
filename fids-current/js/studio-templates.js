@@ -252,7 +252,9 @@
   function lettersIn(size, by, module) { return Math.round(Math.min(module.props.only ? 60 : 12, Math.max(1, size * by)) * 100) / 100; }
   function carryOver(module, from, to, was, shape) {
     const at = module.layout, before = SIZES[was], after = SIZES[shape], size = Number(module.props.size);
-    const by = Math.min(to.w * after.width / (from.w * before.width), to.h * after.height / (from.h * before.height));
+    // (to a tall screen no letter larger than its place allows; back again the
+    // same the other way, or they would be smaller after every turn)
+    const by = Math[shape === 'tall' ? 'min' : 'max'](to.w * after.width / (from.w * before.width), to.h * after.height / (from.h * before.height));
     const line = function (start, size, old, now) {
       const long = Math.min(100, Math.max(4, size / old[1] * now[1])), middle = now[0] + (start + size / 2 - old[0]) / old[1] * now[1];
       return [Math.round(Math.min(100 - long, Math.max(0, middle - long / 2)) * 100) / 100, Math.round(long * 100) / 100];
@@ -260,25 +262,29 @@
     const x = line(at.x, at.w, [from.x, from.w], [to.x, to.w]), y = line(at.y, at.h, [from.y, from.h], [to.y, to.h]);
     return Object.assign({ layout: { x: x[0], y: y[0], w: x[1], h: y[1] } }, size ? { size: lettersIn(size, by * before.width / after.width, module) } : {});
   }
-  // THE PIECES OF A PART OF STAFF'S OWN, kept together: the part would keep its
-  // share of the picture with its words close together in the middle of it. So
-  // do they: what is on one ground, or is of one thing, stays as close as it was.
-  function asClose(loose, parts, was, shape) {
-    const out = {}, before = SIZES[was], after = SIZES[shape], by = before.height / after.height * after.width / before.width, groups = {};
+  // THE PIECES OF A CARD OF STAFF'S OWN (studio-apart.js marks its ground): the
+  // card keeps its share of the picture, with its words close together in the
+  // middle of it. So do they, while they stay on it. Where they have no room for
+  // that they keep their share too, as everything else does: then nothing is
+  // lost when the screen is turned back. times: what was done in the usual look.
+  function asClose(parts, was, shape, times) {
+    const out = {}, before = SIZES[was], after = SIZES[shape], by = before.height / after.height * after.width / before.width;
     const middle = function (at) { return { x: at.x + at.w / 2, y: at.y + at.h / 2 }; };
-    loose.forEach(function (part) {
-      const at = middle(part.layout), ground = parts.filter(function (other) { const its = other.layout; return other.type === 'box' && other.section === part.section && at.x > its.x && at.x < its.x + its.w && at.y > its.y && at.y < its.y + its.h; }).sort(function (a, b) { return a.layout.w * a.layout.h - b.layout.w * b.layout.h; })[0];
-      const name = ground ? ground.id : [part.section, part.type, part.props.shows, part.props.here, part.props.direction].join(' ');
-      (groups[name] = groups[name] || { ground: ground, parts: [] }).parts.push(part);
-    });
-    Object.keys(groups).forEach(function (name) {
-      const its = groups[name], ground = its.ground && its.ground.layout;
-      if (!ground && its.parts.length < 2) return;
-      const top = Math.min.apply(null, its.parts.map(function (part) { return part.layout.y; })), foot = Math.max.apply(null, its.parts.map(function (part) { return part.layout.y + part.layout.h; }));
-      const times = by * Math.min(1, (ground ? 0.96 * ground.h : 96) / ((foot - top) * by)), about = ground ? middle(ground).y : (top + foot) / 2;
-      its.parts.forEach(function (part) {
-        const at = part.layout, high = Math.min(100, Math.max(4, at.h * times)), y = about + (middle(at).y - about) * times - high / 2;
-        out[part.id] = Object.assign({ layout: { x: at.x, y: Math.round(Math.min(100 - high, Math.max(0, y)) * 100) / 100, w: at.w, h: Math.round(high * 100) / 100 } }, Number(part.props.size) ? { size: lettersIn(Number(part.props.size), times / by, part) } : {});
+    // (how high the letters of a part are, in hundredths of the picture)
+    const letters = function (part, screen) { return (Number(part.props.size) || 0) * screen.width / screen.height; };
+    parts.filter(function (part) { return part.type === 'box' && part.props.card === true && part.section && !cameFrom(part.id); }).sort(function (a, b) { return a.layout.w * a.layout.h - b.layout.w * b.layout.h; }).forEach(function (ground) {
+      const on = ground.layout, its = parts.filter(function (part) { const at = middle(part.layout); return !out[part.id] && part.section === ground.section && isPiece(part) && !cameFrom(part.id) && at.x > on.x && at.x < on.x + on.w && at.y > on.y && at.y < on.y + on.h; });
+      const moved = function (part, now) {
+        const at = part.layout, size = letters(part, after), h = now === 1 ? at.h : now > 1 && at.h <= 4.01 && size ? Math.max(4, size * 1.3) : Math.max(4, at.h * now);
+        return { y: middle(on).y + (middle(at).y - middle(on).y) * now - h / 2, h: h };
+      };
+      const fits = function (now) { return its.every(function (part) { const at = moved(part, now); return at.y > on.y - 1 && at.y + at.h < on.y + on.h + 1; }); };
+      // (letters much higher than their place: they had no room on the way here)
+      const held = its.some(function (part) { return letters(part, before) > 1.5 * part.layout.h; });
+      if (!times[ground.id]) times[ground.id] = !fits(1) || !fits(by) || by < 1 && held ? 1 : by;
+      its.forEach(function (part) {
+        const at = part.layout, now = moved(part, times[ground.id]), low = Math.min(on.y, 100 - now.h), y = Math.max(low, Math.min(Math.max(low, on.y + on.h - now.h), now.y));
+        out[part.id] = { layout: times[ground.id] === 1 ? at : { x: at.x, y: Math.round(y * 100) / 100, w: at.w, h: Math.round(now.h * 100) / 100 } };
       });
     });
     return out;
@@ -286,25 +292,25 @@
   // where all of them go: { layout, size } of each, in the usual look and, where
   // a look has places or letters of its own for them, there: { usual, looks }
   function turned(doc, was, shape) {
-    const loose = [], usual = {}, looks = {};
+    const usual = {}, looks = {}, times = {};
     doc.modules.forEach(function (module) {
       const its = partOf(module.id) ? null : cameFrom(module.id);
       if (its) usual[module.id] = carryOver(module, box(its.part[was]), box(its.part[shape]), was, shape);
-      else if (module.section && isPiece(module)) loose.push(module);
     });
-    Object.assign(usual, asClose(loose, doc.modules, was, shape));
+    Object.assign(usual, asClose(doc.modules, was, shape, times));
     (doc.scenes || []).forEach(function (scene) {
-      const overrides = scene.overrides || {}, mine = looks[scene.id] = {}, apart = [];
+      const overrides = scene.overrides || {}, mine = looks[scene.id] = {};
       const there = doc.modules.map(function (module) { const its = overrides[module.id] || {}; return Object.assign({}, module, { layout: its.layout || module.layout, props: Object.assign({}, module.props, its.props) }); });
       there.forEach(function (module) {
         const entry = overrides[module.id], own = entry && entry.layout, size = Number(module.props.size), now = usual[module.id];
         if (!entry || !own && !(entry.props && entry.props.size)) return;
         const its = partOf(module.id) ? null : cameFrom(module.id), look = its && its.looks.find(function (one) { return one.id === scene.id; }), place = look && look.parts[its.part.id];
         if (own && place && place[shape]) mine[module.id] = carryOver(module, box(place[was] || its.part[was]), box(place[shape]), was, shape);
-        else if (own && module.section && isPiece(module)) apart.push(module);
         else if (!own && now && now.size) mine[module.id] = { size: lettersIn(size, now.size / Number(doc.modules.find(function (one) { return one.id === module.id; }).props.size), module) };
       });
-      Object.assign(mine, asClose(apart, there, was, shape));
+      // (as in the usual look, whether staff moved all of them there or one)
+      const close = asClose(there, was, shape, times);
+      Object.keys(close).forEach(function (id) { if (overrides[id] && overrides[id].layout) mine[id] = close[id]; });
     });
     return { usual: usual, looks: looks };
   }
