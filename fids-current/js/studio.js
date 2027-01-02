@@ -3170,6 +3170,7 @@
     if (!cloud.docs[documentModel.id] && !createdHere[documentModel.id] && !cloud.refused[documentModel.id]) return;
     clearTimeout(cloudTimer);
     cloudTimer = setTimeout(function () { cloudTimer = null; cloudSave(documentModel); }, SAVE_DELAY_MS);
+    updateSaveState();
   }
 
   // v24278 — a change still waiting its moment is sent now, before another
@@ -3393,7 +3394,8 @@
     const look = !refused && !!saved && !cloud.canChange;
     $('#easyKeep').hidden = !cloud.canChange;
     const easy = $('#easySaved');
-    easy.textContent = untouched() ? 'Nothing changed yet' : refused ? 'Not saved' : cloud.saving ? 'Saving…' : look ? 'Look only' : saved ? 'Saved' : 'Saved on this computer';
+    // (a change that waits its moment is not with the server yet)
+    easy.textContent = untouched() ? 'Nothing changed yet' : refused ? 'Not saved' : cloud.saving || cloudTimer ? 'Saving…' : look ? 'Look only' : saved ? 'Saved' : 'Saved on this computer';
     easy.title = look ? 'What you change goes in a copy of your own, on this computer.' : '';
     easy.classList.toggle('is-bad', !!refused);
     easy.classList.toggle('is-look', look);
