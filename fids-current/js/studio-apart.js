@@ -85,7 +85,8 @@
       said: function (node) { const range = host.ownerDocument.createRange(); range.selectNodeContents(node); return box(range.getBoundingClientRect()); },
       shown: function (node) { const its = node && node.getBoundingClientRect(); return !!its && its.width > 0.5 && its.height > 0.5; },
       // without all of its padding
-      inner: function (node) { const its = box(node.getBoundingClientRect()), css = view.getComputedStyle(node); return { left: its.left + parseFloat(css.paddingLeft), right: its.right - parseFloat(css.paddingRight), top: its.top + parseFloat(css.paddingTop), bottom: its.bottom - parseFloat(css.paddingBottom) }; },
+      // (nor the edge it has: words that just fit in it, or just do not, stand on as many lines)
+      inner: function (node) { const its = box(node.getBoundingClientRect()), css = view.getComputedStyle(node), by = function (side) { return parseFloat(css['padding' + side]) + (parseFloat(css['border' + side + 'Width']) || 0); }; return { left: its.left + by('Left'), right: its.right - by('Right'), top: its.top + by('Top'), bottom: its.bottom - by('Bottom') }; },
       px: function (node) { return parseFloat(view.getComputedStyle(node).fontSize); },
       // (how far its letters stand from each other, as a share of their size)
       airy: function (node) { const css = view.getComputedStyle(node); return Math.round((parseFloat(css.letterSpacing) || 0) / parseFloat(css.fontSize) * 1000) / 1000; },
