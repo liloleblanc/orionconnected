@@ -172,6 +172,18 @@ test('beside the words of What to do now a step keeps its own name; beside its s
   assert.deepEqual([step('icon'), step('under'), step('value')], [alone, alone, beside]);
 });
 
+test('words of staff on a box of theirs keep their colour on a screen in the colour of the airline', () => {
+  const ink = (code, fill, color, more) => {
+    const doc = Schema.newDocument({ airport: AIR, family: 'gids', blank: true, fromEmpty: true, id: 'gate', name: 'Gate' }), rows = rowsAt('waiting'); rows[0][0] = code + ' 7995'; doc.canvas.backgroundFrom = Schema.AIRLINE_COLOUR;
+    doc.modules = [{ id: 'box', type: 'box', enabled: true, order: 1, props: { fill }, layout: { x: 10, y: 10, w: 50, h: 30 } }, { id: 'words', type: 'text', enabled: true, order: 2, props: { text: { en: 'Hello' }, color }, layout: Object.assign({ x: 15, y: 15, w: 40, h: 20 }, more) }];
+    return /fx-text"[^>]*?[; ]color:(#\w+)/.exec(Render.canvasHTML(Schema.normalizeDocument(doc), context({ rows: { departures: rows, arrivals: [] } })).split('data-module-id="words"')[1])[1];
+  };
+  // (white words on a white box were nothing at all)
+  for (const code of ['TR', 'AC', 'WS']) for (const [fill, color] of [['#0b2545', '#ffffff'], ['#ffffff', '#0b2545'], ['#f9c20b', '#0b2545']]) assert.equal(ink(code, fill, color), color, code + ' ' + fill);
+  // (beside it they stand on that colour: there they are read)
+  assert.deepEqual([ink('TR', '#0b2545', '#ffffff', { y: 60 }), ink('AC', '#ffffff', '#0b2545', { y: 60 })], ['#0b2545', '#ffffff']);
+});
+
 // ═══ THE PICTURE ══════════════════════════════════════════════════════════
 // In the page of the Studio, at the size of a TV. Everything below is fixed
 // text: nothing of a test is written into it.
@@ -264,7 +276,7 @@ test('the lists, the steps of a flight, what to do now and the aeroplane, whole 
         var whole = designOf(template, index, shape), context = ctx(template.family, language);
         whole.modules.forEach(function (one) { if (/table/.test(one.type) && !one.props.later && !S.rowOf(one.type, one.props.row)) one.props.row = T.readyRow('line', shape, []); });
         if (way === 'pale') { Object.assign(whole.canvas, { background: '#eef2f6', backgroundImage: '' }); delete whole.canvas.backgroundFrom; whole.modules.forEach(function (one) { if (['box', 'image', 'city-photo'].indexOf(one.type) !== -1) one.enabled = false; }); } if (way === 'narrow') whole.modules.forEach(function (one) { if (one.props.shows === 'aircraft') one.layout.w *= 0.5; });
-        if (way === 'yellow') { context.turns = [language]; context.rows.departures[0][0] = 'NK 7995'; whole.modules.forEach(function (one) { if (['todo', 'steps', 'aircraft'].indexOf(one.props.shows) !== -1) one.props.surface = 'glass'; }); }
+        if (way === 'yellow') { context.turns = [language]; context.rows.departures[0][0] = 'TR 7995'; whole.modules.forEach(function (one) { if (['todo', 'steps', 'aircraft'].indexOf(one.props.shows) !== -1) one.props.surface = 'glass'; }); }
         var before = draw(whole, context);
         whole.modules.forEach(function (part) {
           if (way === 'narrow' && part.props.shows !== 'aircraft') return;

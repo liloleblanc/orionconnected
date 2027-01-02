@@ -2802,11 +2802,17 @@
   // v24331 - what a thing of What to do now, of the steps or of the plane stands on
   // where that had the half dark ground: the see-through box it became. It is read
   // there as the whole was.
+  // (v24331: a part whose words were put in the language of the screen is a copy
+  // of itself: its place among the others goes by its name)
+  function standsAs(parts, module) {
+    const place = parts.indexOf(module);
+    return place !== -1 || !module.id ? place : parts.findIndex(function (other) { return other.id === module.id; });
+  }
   function veilUnder(module, context) {
     const props = module.props || {}, at = module.layout;
     if (!at || !(module.type === 'box' && props.joins) && (module.type !== 'flight-piece' || Schema.GATE_FACTS.indexOf(props.shows) === -1 || !(Schema.ofAPart(props) || module.wasPart) || props.surface)) return null;
     const x = at.x + at.w / 2, y = at.y + at.h / 2, parts = context.screenParts || [];
-    return parts.slice(0, Math.max(0, parts.indexOf(module))).reverse().find(function (other) { const its = other.layout; return isCard(other) && !!other.section && other.section === module.section && /^#0c1b2d[0-9a-f]{2}$/i.test(other.props.fill || '') && x > its.x && x < its.x + its.w && y > its.y && y < its.y + its.h; }) || null;
+    return parts.slice(0, Math.max(0, standsAs(parts, module))).reverse().find(function (other) { const its = other.layout; return isCard(other) && !!other.section && other.section === module.section && /^#0c1b2d[0-9a-f]{2}$/i.test(other.props.fill || '') && x > its.x && x < its.x + its.w && y > its.y && y < its.y + its.h; }) || null;
   }
   function underOf(module, context, plain) {
     const brand = context.airlineGround || '', props = module.props || {}, set = module.type === 'box' ? null : behindNow(module, context), none = { ground: '' };
@@ -2815,7 +2821,7 @@
     if (own === Schema.AIRLINE_COLOUR) return { ground: brand };
     if (own === 'solid' || own === 'white' || own === 'dark') return none;
     const screen = context.screenGround || {}, back = screen.backgroundFrom === Schema.AIRLINE_COLOUR && !safePicture(screen.backgroundImage) ? brand : '';
-    const parts = context.screenParts || [], place = parts.indexOf(module), at = module.layout;
+    const parts = context.screenParts || [], place = standsAs(parts, module), at = module.layout;
     let ground = back, staff = false, picture = false;
     for (let index = place - 1; at && index >= 0; index -= 1) {
       const other = parts[index], over = other.layout, its = other.props || {};
