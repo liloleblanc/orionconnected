@@ -3306,14 +3306,15 @@
     if (context.family === 'checkin') return ckClockCard(module, context);
     const props = module.props;
     const size = safeNumber(props.size, 1, 12, 3.2);
+    const letters = context.ownOnly ? 'font-family:' + escapeHTML(ckFont(context)) + ';' : '';
     // v24323 - the date alone, a part of its own: in its own size and colour
-    if (props.showTime === false) return '<div class="fx-clockblock" style="' + (context.ownOnly ? 'font-family:' + escapeHTML(ckFont(context)) + ';' : '') + 'color:' + inkOf(module, context, safeColor(props.color, '#9db4cf')) + '"><small data-fit style="margin:0;color:inherit;font-size:' + size + 'cqw">' + escapeHTML(context.clock.date) + '</small></div>';
+    if (props.showTime === false) return '<div class="fx-clockblock" style="' + letters + 'color:' + inkOf(module, context, safeColor(props.color, '#9db4cf')) + '"><small data-fit style="margin:0;color:inherit;font-size:' + size + 'cqw">' + escapeHTML(context.clock.date) + '</small></div>';
     const date = props.showDate === false ? '' : '<small>' + escapeHTML(context.clock.date) + '</small>';
     // v24238 — a 24-hour clock on any language when staff choose it (the
     // retired Template Designer's 12/24 choice); otherwise the language on
     // screen decides, as on the boards (5:35pm in English, 17:35 in the rest)
     const time = props.clock24 === true && context.clock.time24 ? context.clock.time24 : context.clock.time;
-    return '<div class="fx-clockblock" style="' + (context.ownOnly ? 'font-family:' + escapeHTML(ckFont(context)) + ';' : '') + 'color:' + inkOf(module, context, safeColor(props.color, '#ffffff')) + '"><b data-fit style="font-size:' + size + 'cqw">' + escapeHTML(time) + '</b>' + (brandUnder(module, context) ? date.replace('<small>', '<small style="color:inherit">') : date) + '</div>';
+    return '<div class="fx-clockblock" style="' + letters + 'color:' + inkOf(module, context, safeColor(props.color, '#ffffff')) + '"><b data-fit style="font-size:' + size + 'cqw">' + escapeHTML(time) + '</b>' + (brandUnder(module, context) ? date.replace('<small>', '<small style="color:inherit">') : date) + '</div>';
   }
 
   // ── WORDS STAFF TYPE (v24237) ───────────────────────────────────────────

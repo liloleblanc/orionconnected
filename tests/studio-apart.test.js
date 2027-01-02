@@ -202,7 +202,7 @@ test('every part of every ready template, taken apart alone: nothing moves and n
           doc.canvas.background = background; delete doc.canvas.backgroundFrom; doc.scenes = []; doc.modules = [{ id: 'one', type: type, enabled: true, order: 0, props: Object.assign({}, kinds[type], grounds[ground]), layout: { x: 20, y: 30, w: 44, h: 26 } }];
           var before = draw(doc, context), its = apart(doc, 'one', context), bad = its ? moved(before, draw(doc, context)) : ['nothing'];
           if (bad.length) out.wrong.push([background, ground, type, bad[0]]);
-          if (its) out.boxes[ground] = doc.modules[0].props;
+          if (its) out.boxes[ground + ' ' + type] = doc.modules[0].props;
         });
       });
     });
@@ -213,9 +213,13 @@ test('every part of every ready template, taken apart alone: nothing moves and n
     return out;
   })()`);
   assert.deepEqual(more.wrong, []);
-  const { radius, ...picture } = more.boxes.picture;
-  assert.deepEqual(picture, { fill: '#0c1b2d', behind: { picture: '/logos/cities/YOW.jpg', shade: 72, focus: 'se' } });
-  assert.deepEqual([more.boxes.colour.fill, more.boxes.airline.fillFrom, more.boxes.glass.fill, radius > 0], ['#ffffff', 'airline', '#0c1b2d8c', true]);
+  // the picture is as dark as it was drawn: darker under a status than under words
+  for (const [type, shade] of [['text', 72], ['clock', 72], ['flight-piece', 85]]) {
+    const { radius, ...picture } = more.boxes['picture ' + type];
+    assert.deepEqual(picture, { fill: '#0c1b2d', behind: { picture: '/logos/cities/YOW.jpg', shade, focus: 'se' } }, type);
+    assert.ok(radius > 0, type);
+  }
+  assert.deepEqual([more.boxes['colour text'].fill, more.boxes['airline clock'].fillFrom, more.boxes['glass flight-piece'].fill], ['#ffffff', 'airline', '#0c1b2d8c']);
   assert.deepEqual(more.advert, { ids: 'picture band headline body', moved: [], props: { images: ['/logos/cities/YOW.jpg'], seconds: 9 } });
   assert.deepEqual(s.errors, []);
 });
@@ -268,6 +272,26 @@ test('the screen turned for a tall TV and back: the pieces go where the part goe
 });
 
 // ═══ BY HAND ══════════════════════════════════════════════════════════════
+
+test('a screen that is full stays as it was, and with no room for one more group the pieces are loose', () => {
+  const STUDIO = read('fids-current/js/studio.js'), lift = (name) => new RegExp('\\n  function ' + name + '\\([\\s\\S]*?\\n  \\}\\n').exec(STUDIO)[0];
+  const press = (others, sections, more) => {
+    const said = [], doc = { family: 'gids', modules: [{ id: 'card', type: 'flight-piece', order: 0, enabled: true, props: { shows: 'gate' }, layout: { x: 5, y: 5, w: 30, h: 30 } }], sections: [], scenes: [] };
+    for (let i = 0; i < others; i++) doc.modules.push({ id: 'words-' + i, type: 'text', order: i + 1, enabled: true, props: {}, layout: { x: 50, y: 50, w: 10, h: 10 } });
+    for (let i = 0; i < sections; i++) { doc.sections.push({ id: 's' + (i + 1), name: 'Group ' + i }); ['a', 'b'].forEach((one) => doc.modules.push({ id: 'in-' + i + one, type: 'text', order: 100 + i, enabled: true, section: 's' + (i + 1), props: {}, layout: { x: 50, y: 50, w: 10, h: 10 } })); }
+    const before = JSON.stringify(doc), plan = () => ({ pieces: ['value', 'title'].map((role) => ({ role, type: 'flight-piece', props: { shows: 'gate', only: role }, layout: { x: 5, y: 5, w: 20, h: 10 } })), looks: {} });
+    const box = Object.assign({ documentModel: doc, Schema, StudioData: { exampleMoment: () => [] }, airportContext: { iata: 'YQM' }, baseRows: () => [], renderContext: (c) => c, document: {}, Apart: Object.assign({}, Apart, { plan }), PARTS_MOST: Number(/PARTS_MOST = (\d+)/.exec(STUDIO)[1]),
+      overrideTargetScene: () => null, toast: (word) => said.push(word), saveDraft: (word) => said.push('saved: ' + word), partName: () => 'Gate', freeSection: () => 's99', nameSection: (id, name) => doc.sections.push({ id, name }), selectedModuleId: 'card', renderCanvas() {}, renderEasyPanel() {} }, more);
+    vm.createContext(box); vm.runInContext(lift('intoPieces'), box); box.intoPieces(doc.modules[0]);
+    return { said: said.join(' | '), kept: JSON.stringify(doc) === before, doc };
+  };
+  const full = press(59, 0), last = press(58, 0), many = press(0, Schema.SECTIONS_MOST), look = press(0, 0, { overrideTargetScene: () => ({ id: 'late' }) }), one = press(0, 0, { Apart: Object.assign({}, Apart, { plan: () => null }) });
+  assert.deepEqual([full.kept, /^A screen holds 60 things at most/.test(full.said)], [true, true], full.said);
+  assert.deepEqual([last.doc.modules.length, last.doc.modules.filter((m) => m.section === 's99').length], [60, 2], last.said);
+  assert.deepEqual([many.doc.sections.length, many.doc.modules.filter((m) => /^card__/.test(m.id)).map((m) => m.section)], [Schema.SECTIONS_MOST, [undefined, undefined]]);
+  assert.equal(many.said, 'saved: Each piece is now its own part.');
+  assert.deepEqual([look.kept, look.said, one.kept, one.said], [true, 'Go to the usual look first.', true, 'This is one piece already.']);
+});
 
 test('by hand: a card is taken apart, its pieces are parts like any other, one undo makes it one again, and a TV shows the same', { timeout: 240000 }, async (t) => {
   const s = await open(t);

@@ -243,6 +243,21 @@ test('validation: known modules only, numbers clamped, colours in hex, unknown f
   assert.deepEqual([kept.json.document.canvas.width, kept.json.document.canvas.height], [3840, 360]);
   assert.deepEqual(kept.json.document.modules[0].layout, { x: 96, y: 0, w: 4, h: 4 });
   assert.equal(kept.json.document.modules.find((m) => m.id === 'words-block').props.size, 12);
+  // v24323 — larger letters are for one piece of a fact that stands alone, in
+  // the design and in its looks (a look says only what it has of its own)
+  const pieces = design('piece-look', 'gids');
+  pieces.modules.push({ id: 'bare-piece', type: 'flight-piece', props: { shows: 'gate', only: 'bare', size: 99 }, layout: { x: 1, y: 1, w: 30, h: 30 } },
+    { id: 'whole-piece', type: 'flight-piece', props: { shows: 'gate', size: 30 }, layout: { x: 40, y: 1, w: 30, h: 30 } },
+    { id: 'date-alone', type: 'clock', props: { showTime: false, size: 30 }, layout: { x: 1, y: 60, w: 30, h: 20 } });
+  pieces.scenes = [{ id: 'piece-look-2', label: 'Another look', priority: 10, rule: { type: 'manual' }, overrides: { 'bare-piece': { props: { size: 44 } }, 'whole-piece': { props: { size: 44 } } } }];
+  const alone = await put(pieces);
+  assert.equal(alone.status, 200, JSON.stringify(alone.json));
+  const its = (id) => alone.json.document.modules.find((m) => m.id === id).props, looks = alone.json.document.scenes[0].overrides;
+  assert.deepEqual([its('bare-piece').only, its('bare-piece').size, its('whole-piece').size, its('date-alone').showTime, its('date-alone').size], ['bare', 60, 12, false, 12]);
+  assert.deepEqual([looks['bare-piece'].props.size, looks['whole-piece'].props.size], [44, 12]);
+  const half = design('half-look', 'gids');
+  half.modules.push({ id: 'half-piece', type: 'flight-piece', props: { shows: 'gate', only: 'half' }, layout: { x: 1, y: 1, w: 30, h: 30 } });
+  assert.match((await put(half)).json.error, /only cannot be half/);
   // a text block is 1 at least, as it is drawn (0.6 was 11 px on a 1920 TV)
   const small = design('small-look', 'fids');
   small.modules.find((m) => m.id === 'words-block').props.size = 0.6;

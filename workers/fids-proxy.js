@@ -4418,6 +4418,9 @@ function studioCleanDocument(raw, ap, id) {
     const sceneName = studioText(sc.label, 60, "State " + (i + 1) + " name") || sid;
     return { id: sid, label: sceneName, priority: Math.round(studioNum(sc.priority, 0, 1000, 50)), rule, overrides };
   });
+  // v24323 - letters over 12 are for one piece of a fact that stands alone, in
+  // the design and in its looks; any other part is drawn with 12 at most
+  for (const m of modules) if (!m.props.only) for (const p of [m.props, ...scenes.map((s) => (s.overrides[m.id] || {}).props)]) if (p && p.size > 12) p.size = 12;
   const pictured = (p) => !!p && !!p.behind && typeof p.behind === "object" && !!p.behind.picture;
   if (modules.filter((m) => pictured(m.props) || scenes.some((s) => s.overrides[m.id] && pictured(s.overrides[m.id].props))).length > STUDIO_BEHIND.pictures) studioRefuse("Eight parts can have a picture behind them. Take one off first");
   // the editor's own test flights: kept for the editor, never shown on a TV
