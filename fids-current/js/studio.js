@@ -3315,6 +3315,7 @@
     if (!cloud.docs[documentModel.id] && !createdHere[documentModel.id] && !cloud.refused[documentModel.id]) return;
     clearTimeout(cloudTimer);
     cloudTimer = setTimeout(function () { cloudTimer = null; cloudSave(documentModel); }, SAVE_DELAY_MS);
+    updateSaveState();
   }
 
   // v24278 — a change still waiting its moment is sent now, before another
@@ -3538,7 +3539,8 @@
     const look = !refused && !!saved && !cloud.canChange;
     $('#easyKeep').hidden = !cloud.canChange;
     const easy = $('#easySaved');
-    easy.textContent = untouched() ? 'Nothing changed yet' : refused ? 'Not saved' : cloud.saving ? 'Saving…' : look ? 'Look only' : saved ? 'Saved' : 'Saved on this computer';
+    // (a change that waits its moment is not with the server yet)
+    easy.textContent = untouched() ? 'Nothing changed yet' : refused ? 'Not saved' : cloud.saving || cloudTimer ? 'Saving…' : look ? 'Look only' : saved ? 'Saved' : 'Saved on this computer';
     easy.title = look ? 'What you change goes in a copy of your own, on this computer.' : '';
     easy.classList.toggle('is-bad', !!refused);
     easy.classList.toggle('is-look', look);
@@ -5245,7 +5247,7 @@
     return '<div class="easy-swatches" role="group">' + COLOURS.concat(own.map(function (one) { return [one, 'Your colour ' + one]; })).map(function (item) {
       return '<button type="button" class="easy-swatch" data-swatch="' + name + '" data-colour="' + item[0] + '" style="background:' + item[0] + '" title="' + item[1] + '" aria-label="' + item[1] + '" aria-pressed="' + (item[0] === colour) + '"></button>';
     }).join('') + '<label class="easy-swatch easy-any" title="Any colour"><input type="color" data-any-colour="' + name + '" aria-label="Any colour" value="' + escapeHTML(colour || '#ffffff') + '"></label></div>' +
-      (mine ? '<p class="easy-line easy-under"><button type="button" class="easy-link" data-kit-colour="' + colour + '" data-kept="' + !kept + '">' + (kept ? 'Take it out of your colours' : 'Add it to your colours') + '</button></p>' : '');
+      (mine ? '<p class="easy-line easy-under"><button type="button" class="easy-link" data-kit-colour="' + escapeHTML(colour) + '" data-kept="' + !kept + '">' + (kept ? 'Take it out of your colours' : 'Add it to your colours') + '</button></p>' : '');
   }
 
   // v24310 - one more choice under the colours of a ground, on a screen that
