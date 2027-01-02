@@ -1,0 +1,347 @@
+// ═════════════════════════════════════════════════════════════════════════
+// EVERYTHING COMES APART (v24331): what only a gate shows, each step of a flight,
+// the card of its aeroplane, the lists and the steps of check-in, in single
+// things: js/studio-apart.js (the recipes), js/studio-schema.js (only, step,
+// stand, joins), js/studio-render.js (one thing by itself), js/studio.js.
+//
+//   the rules    the page and the server know the same things; every kind of part
+//                comes apart, or is one thing and is named here
+//   on a TV      one thing says its one thing; a sign or a title alone never
+//                stands for a final call; a line goes with its steps; the number
+//                of a page goes with its list
+//   the picture  each of them, whole and apart, one level and two: nothing moves,
+//                no letter and no colour changes, and at every other moment of a
+//                flight all that was said is said
+//   by hand      a list is taken apart, turned round, undone, and is on a TV
+//
+// Nothing leaves this process. The ones that draw are skipped with no Chrome.
+// ═════════════════════════════════════════════════════════════════════════
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const { open } = require('./render/studio-browser.js');
+
+const ROOT = path.resolve(__dirname, '..');
+const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
+const WORKER = read('workers/fids-proxy.js');
+const SHARED = {};
+vm.runInNewContext(read('fids-current/js/shared-names.js'), { window: SHARED });
+globalThis.BoardStrings = require('../fids-current/js/board-strings.js');
+Object.assign(globalThis, SHARED);
+const Schema = require('../fids-current/js/studio-schema.js');
+const Render = require('../fids-current/js/studio-render.js');
+const Templates = require('../fids-current/js/studio-templates.js');
+const Data = require('../fids-current/js/studio-data.js');
+const Apart = require('../fids-current/js/studio-apart.js');
+
+const plain = (value) => JSON.parse(JSON.stringify(value));
+const AIR = { id: 'yqm', iata: 'YQM', name: 'Greater Moncton', timezone: 'America/Moncton', siteHost: 'yqm.orionconnected.com' };
+const NOW = Data.exampleNow('America/Moncton');
+const rowsAt = (moment) => Data.exampleMoment('YQM', moment).map((f) => Data.withFacts([f.flight, f.city + (f.airport ? ' (' + f.airport + ')' : ''), f.gate || '—', f.time, f.status], f, Data.exampleComing('YQM', f)));
+const MOVED = [{ flight: 'PD 2370', city: 'Ottawa', to: '6' }];
+const context = (more) => Object.assign({ family: 'gids', airport: AIR, language: 'en', languages: ['en'], direction: 'ltr', strictWords: true, nowMs: NOW, flightNowMs: NOW, screenShape: { width: 1920, height: 1080 }, screenGround: { background: '#0b2545' }, screenParts: [],
+  gate: '4', rows: { departures: rowsAt('waiting'), arrivals: [] }, clock: { time: '10:10am', time24: '10:10', date: 'Friday, January 1', minutes: 610 } }, more);
+const part = (props, more) => Object.assign({ id: 'piece', type: 'flight-piece', enabled: true, order: 1, props, layout: { x: 5, y: 5, w: 40, h: 40 } }, more);
+const words = (html) => html.replace(/>/g, '>\n').split('\n').filter((line) => line && line[0] !== '<').map((line) => line.split('<')[0].trim()).filter(Boolean).join(' ');
+const at = (moment, props, more) => words(Render.moduleHTML(part(props), context(Object.assign({ rows: { departures: rowsAt(moment), arrivals: [] } }, more))));
+
+// ═══ THE RULES ════════════════════════════════════════════════════════════
+
+const SERVER = (() => {
+  const from = WORKER.indexOf('const STUDIO_GATE_FACTS ='), end = '__name(studioLayout, "studioLayout");', to = WORKER.indexOf(end);
+  assert.ok(from > 0 && to > from, 'the worker has the rules');
+  const line = (name) => new RegExp('\\n(?:const|var) ' + name + ' = [^\\n]+').exec(WORKER)[0], fonts = /\nconst BULK_FONT_KEYS = new Set\(\[[\s\S]*?\]\);/.exec(WORKER)[0];
+  return vm.runInNewContext('(function(){function __name(f){return f;}' + fonts + line('R2_PUBLIC_BASE') + line('STUDIO_COUNTERS_MAX') + '\nvar STUDIO_WORD_PROPS={text:["text"],advertisement:["headline","body"]};function studioWords(v){return v;}\n' +
+    line('STUDIO_HEAD_FACTS') + '\n' + WORKER.slice(from, to) + 'return {props:studioProps,layout:studioLayout,rules:STUDIO_PROP_RULES};})()');
+})();
+
+test('the page and the server know the same things, and the server keeps them', () => {
+  const rules = SERVER.rules, keeps = (type, props) => plain(SERVER.props(props, type, 'Module 1', 'gids'));
+  assert.deepEqual(plain(rules.only.one), [''].concat(Schema.PIECE_ONLY));
+  assert.deepEqual([plain(rules.step.one), plain(rules.stand.one)], [plain(Schema.FLIGHT_STEPS), plain(Schema.STANDS)]);
+  // a line joins two steps, the one before the other
+  const pairs = []; Schema.FLIGHT_STEPS.forEach((one, i) => Schema.FLIGHT_STEPS.slice(i + 1).forEach((next) => pairs.push(one + ' ' + next)));
+  assert.deepEqual(plain(rules.joins.one).sort(), pairs.sort());
+  const all = { shows: 'steps', step: 'boarding', only: 'value', stand: 'over' }; assert.deepEqual(keeps('flight-piece', all), all);
+  assert.deepEqual(keeps('box', { fill: '#ffffff99', joins: 'boarding closes' }), { fill: '#ffffff99', joins: 'boarding closes' });
+  assert.deepEqual(keeps('text', { lean: true }), { lean: true }); assert.deepEqual(keeps('clock', { lean: true }), {});
+  for (const wrong of [{ step: 'landing' }, { stand: 'under' }, { joins: 'closes boarding' }, { only: 'half' }]) assert.throws(() => keeps('flight-piece', Object.assign({ shows: 'steps' }, wrong)));
+  const row = Object.assign(plain(Templates.readyRow('line', 'wide')), { heads: 'apart' });
+  assert.deepEqual([keeps('flight-table', { row }).row.heads, Schema.rowOf('flight-table', row).heads], ['apart', 'apart']);
+  for (const type of ['text', 'box', 'clock', 'flight-piece']) assert.equal(plain(SERVER.layout({ x: 5, y: 5, w: 0, h: 0 }, type)).h, Schema.leastSide(type), type);
+});
+
+// What is one thing already, each by what it is. Everything else comes apart.
+// (old: parts of older designs that can no longer be added, which have no recipe yet)
+const ONE_THING = ['box', 'logo', 'image', 'city-photo', 'earth-map', 'counter-status', 'flight-assignment'];
+const OLD = ['airport-header', 'gate-flight', 'boarding-state', 'belt-hero', 'destination-weather', 'weather', 'oversize-message', 'passenger-message', 'queue-guidance'];
+
+test('every kind of part comes apart, or is one thing and is named here', () => {
+  const kinds = new Set(Object.values(Schema.MODULE_REGISTRY).flat().concat(Schema.BUILDING_BLOCKS).map((one) => one.type).concat(Object.values(Schema.OPEN_PARTS).flat()));
+  const recipes = [...new Set([.../\n  const RECIPES = \{\n([\s\S]*?)\n  \};/.exec(read('fids-current/js/studio-apart.js'))[1].matchAll(/^    '?([a-z-]+)'?: function \(/gm)].map((one) => one[1]))];
+  assert.ok(recipes.length >= 9, recipes.join(' '));
+  assert.deepEqual([...kinds].filter((type) => recipes.indexOf(type) === -1 && ONE_THING.indexOf(type) === -1 && OLD.indexOf(type) === -1), [], 'a new kind of part needs a recipe');
+  assert.deepEqual(ONE_THING.concat(OLD).filter((type) => !kinds.has(type) || recipes.indexOf(type) !== -1), [], 'and no name here is one of the past');
+  for (const type of ONE_THING) assert.equal(Apart.can({ type, props: {} }, 'gids', null), false, type);
+  for (const shows of Schema.FLIGHT_FACTS.filter((one) => ['logo', 'airline', 'flight', 'city'].indexOf(one) === -1)) {
+    const family = shows === 'belt' ? 'bids' : 'gids', can = Apart.can({ type: 'flight-piece', props: { shows, showLabel: true } }, family, null);
+    assert.equal(can, true, shows);
+  }
+  // each step of a flight, and no further than that
+  for (const step of Schema.FLIGHT_STEPS) assert.deepEqual([Apart.can(part({ shows: 'steps', step }), 'gids', null), Apart.can(part({ shows: 'steps', step, only: 'value' }), 'gids', null)], [true, false], step);
+});
+
+// ═══ ON A TV ══════════════════════════════════════════════════════════════
+
+test('one thing of a gate part says its one thing', () => {
+  const todo = (moment, only) => at(moment, { shows: 'todo', only });
+  assert.deepEqual(['icon', 'value'].map((only) => todo('waiting', only)), ['', Render.wordsIn && at('waiting', { shows: 'todo' })]);
+  assert.match(todo('waiting', 'value'), /^Please remain seated/); assert.match(todo('final', 'value'), /^Final call /); assert.match(todo('closed', 'value'), /^Gate closed Please see an agent/);
+  assert.match(Render.moduleHTML(part({ shows: 'todo', only: 'icon' }), context()), /fx-symbol/);
+  const step = (only, name) => at('waiting', { shows: 'steps', step: name || 'boarding', only });
+  assert.deepEqual([step('icon'), step('title'), step('value'), step('light')], ['', 'Boarding', '10:35am', '']);
+  assert.deepEqual([step('title', 'closes'), step('value', 'closes'), step('title', 'departure'), step('value', 'departure')], ['Gate closes', '10:45am', 'Departure', '11:00am']);
+  // the whole step by itself: its name and its time
+  assert.match(at('waiting', { shows: 'steps', step: 'boarding' }), /Boarding.*10:35am/);
+  // the light is there while the flight is at that step, and only then
+  const light = (moment, name) => /fx-piece-light/.test(Render.moduleHTML(part({ shows: 'steps', step: name, only: 'light' }), context({ rows: { departures: rowsAt(moment), arrivals: [] } })));
+  assert.deepEqual([light('waiting', 'boarding'), light('boarding', 'boarding'), light('boarding', 'closes')], [false, true, false]);
+  const plane = (only) => at('waiting', { shows: 'aircraft', only });
+  assert.deepEqual([plane('icon'), plane('title'), plane('value')], ['', 'Your Aircraft', 'Embraer E175']); assert.match(plane('under'), /Montréal/);
+});
+
+test('a sign or a title alone never stands for a final call, a gate change or a cancelled flight', () => {
+  const now = (moment) => ({ rows: { departures: rowsAt(moment), arrivals: [] }, gateMoves: moment === 'moved' ? MOVED : [] });
+  const band = (moment, modules) => {
+    const doc = Schema.newDocument({ airport: AIR, family: 'gids', blank: true, fromEmpty: true, id: 'gate', name: 'Gate' }); doc.modules = modules;
+    const html = Render.canvasHTML(Schema.normalizeDocument(doc), context(now(moment))); return (/cm-always is-(\w+)/.exec(html) || [])[1] || '';
+  };
+  const one = (props) => [part(props, { layout: { x: 10, y: 10, w: 60, h: 50 } })];
+  for (const name of ['final', 'cancelled', 'moved']) {
+    const moment = name, alone = band(moment, [part({ shows: 'flight' })]); assert.ok(alone, name + ': said with nothing that says it');
+    for (const props of [{ shows: 'todo', only: 'icon' }, { shows: 'steps', step: 'boarding', only: 'title' }, { shows: 'steps', step: 'aircraft' }, { shows: 'aircraft', only: 'title' }]) assert.equal(band(moment, one(props)), alone, name + ' ' + JSON.stringify(props));
+    assert.equal(band(moment, []), alone, name + ': with every piece deleted');
+  }
+  for (const moment of ['final', 'cancelled', 'moved']) assert.equal(band(moment, one({ shows: 'todo', only: 'value' })), '', moment + ': the words say it');
+});
+
+test('a line between two steps is there while both are', () => {
+  const html = (moment, joins) => { const doc = Schema.newDocument({ airport: AIR, family: 'gids', blank: true, fromEmpty: true, id: 'gate', name: 'Gate' }); doc.modules = [part({ fill: '#ffffff99', joins }, { type: 'box', layout: { x: 10, y: 10, w: 0.2, h: 5 } })]; return /data-module-id="piece"/.test(Render.canvasHTML(Schema.normalizeDocument(doc), context({ rows: { departures: rowsAt(moment), arrivals: [] } }))); };
+  assert.deepEqual([html('waiting', 'boarding closes'), html('waiting', 'closes departure')], [true, true]);
+  // (at a final call the time the gate closes is said elsewhere: no step, no line)
+  assert.deepEqual([html('final', 'boarding closes'), html('final', 'closes departure')], [false, false]);
+});
+
+test('the number of a page goes with the list beside it, and is not there while that has one page', () => {
+  const flights = Data.PREVIEW_FLIGHTS.departures.map((f) => Data.withFacts([f.flight, f.city, f.gate || '—', f.time, f.status], f, []));
+  const screen = (count, more) => {
+    const doc = Schema.newDocument({ airport: AIR, family: 'fids', blank: true, fromEmpty: true, id: 'list', name: 'List' });
+    doc.modules = [{ id: 'list', type: 'flight-table', enabled: true, order: 0, props: { maxRows: 3 }, layout: { x: 2, y: 20, w: 96, h: 60 } }, part({ text: { en: '{list.page}', fr: '{list.page}' }, behind: { colour: '#f9c20b' }, lean: true }, { type: 'text', layout: { x: 85, y: 14, w: 10, h: 5 } })];
+    return Render.canvasHTML(Schema.normalizeDocument(doc), context(Object.assign({ family: 'fids', rows: { departures: flights.slice(0, count), arrivals: [] } }, more)));
+  };
+  const own = (html) => (html.split('data-module-id="piece"')[1] || '').split('data-module-id=')[0];
+  assert.match(words(own(screen(6))), /^"?.*[12] \/ 2$/); assert.match(screen(6), /is-leaned/); assert.match(screen(6), /--ground:#f9c20b/);
+  assert.equal(own(screen(3)), '', 'neither its number nor what is behind it');
+  const hint = own(screen(3, { editing: true, pieceNames: { 'list-page': 'Page number' } })); assert.match(hint, /Page number/, 'in the editor its place is seen');
+  // (the editor holds the first page while the row is laid out on it)
+  assert.match(words(own(screen(6, { heldList: 'list', flightNowMs: NOW + 9000, nowMs: NOW + 9000 }))), /1 \/ 2$/);
+});
+
+// ═══ THE PICTURE ══════════════════════════════════════════════════════════
+// In the page of the Studio, at the size of a TV. Everything below is fixed
+// text: nothing of a test is written into it.
+
+const IN_THE_PAGE = `(function () {
+  var S = window.OrionStudioSchema, R = window.OrionStudioRender, T = window.OrionStudioTemplates, D = window.OrionStudioData, A = window.OrionStudioApart;
+  var AIR = { id: 'yqm', iata: 'YQM', name: 'Greater Moncton', timezone: 'America/Moncton' };
+  var said = function (key) { return { en: 'Have a good flight', fr: 'Bon vol' }; };
+  var now = D.exampleNow('America/Moncton');
+  var row = function (flight) { return D.withFacts([flight.flight, flight.city + (flight.airport ? ' (' + flight.airport + ')' : ''), flight.belt || flight.gate || '—', flight.time, flight.status], flight, []); };
+  var departuresOf = function (moment) {
+    var first = D.exampleMoment('YQM', moment); if (!first.length) return [];
+    var rest = D.PREVIEW_FLIGHTS.departures.filter(function (flight) { return flight.flight !== first[0].flight && flight.status === 'On time'; }).slice(0, 3).map(function (flight) { return Object.assign({}, flight, { gate: first[0].gate }); });
+    return first.concat(rest).map(function (flight, index) { return D.withFacts([flight.flight, flight.city + (flight.airport ? ' (' + flight.airport + ')' : ''), flight.gate || '\u2014', flight.time, flight.status], flight, index ? [] : D.exampleComing('YQM', flight)); });
+  };
+  window.ctx = function (family, language, moment, scene) {
+    return { airport: AIR, family: family, language: language, languages: [language], turns: ['en', 'fr'], direction: language === 'ar' ? 'rtl' : 'ltr', scene: scene || 'default', clock: { time: '10:10am', time24: '10:10', date: 'Friday, January 1' },
+      weather: { temperature: -2, unit: 'C', icon: 'overcast', code: 3, condition: 'Cloudy' }, destinationWeather: { temperature: 21, unit: 'C', icon: 'overcast', code: 3, condition: 'Cloudy' }, nowMs: now, flightNowMs: now, gate: '', belt: '', darkAt: function () { return false; }, gateMoves: moment === 'moved' ? [{ flight: 'PD 2370', city: 'Ottawa', to: '6' }] : [],
+      rows: { departures: departuresOf(moment || 'waiting').concat(window.TWO ? D.PREVIEW_FLIGHTS.departures.concat(D.PREVIEW_FLIGHTS.departures).map(row) : []), arrivals: D.PREVIEW_FLIGHTS.arrivals.concat(window.TWO ? D.PREVIEW_FLIGHTS.arrivals.concat(D.PREVIEW_FLIGHTS.arrivals) : []).map(row) }, editing: false };
+  };
+  window.designOf = function (template, index, shape) {
+    var made = T.make(template.screens[index], shape, said, 'AC'), doc = S.newDocument({ airport: AIR, family: template.family, blank: true, fromEmpty: true, id: 'doc', name: 'x' });
+    Object.assign(doc.canvas, made.canvas); doc.modules = made.modules; doc.scenes = doc.scenes.concat(made.scenes.map(function (look) { return Object.assign({ label: look.id }, look); }));
+    return S.normalizeDocument(doc);
+  };
+  var seenOf = function (node, host) { var all = 1; for (; node && node !== host; node = node.parentElement) all *= Number(getComputedStyle(node).opacity); return all; };
+  // (words that do not fit the box they are in; letters reach a little under their line)
+  var clipped = function (node, part) { var fit = node.closest('[data-fit]'); if (!fit || !part.contains(fit)) return 0; return Math.max(fit.scrollWidth - fit.clientWidth, fit.scrollHeight - fit.clientHeight - parseFloat(getComputedStyle(fit).fontSize) / 3); };
+  window.draw = function (doc, context) {
+    var host = document.createElement('div'); host.className = 'display-canvas'; host.dataset.direction = context.direction;
+    host.style.cssText = 'position:fixed;left:0;top:0;margin:0;max-width:none;aspect-ratio:auto;z-index:-1;width:' + doc.canvas.width + 'px;height:' + doc.canvas.height + 'px'; host.style.setProperty('--canvas-w', String(doc.canvas.width));
+    document.body.appendChild(host); host.innerHTML = R.canvasHTML(doc, context); R.fitText(host);
+    var zero = host.getBoundingClientRect(), out = [];
+    host.querySelectorAll('.canvas-module').forEach(function (part) {
+      var walk = document.createTreeWalker(part, 4), node;
+      while ((node = walk.nextNode())) {
+        if (!node.textContent.trim()) continue;
+        var range = document.createRange(); range.selectNodeContents(node);
+        var box = range.getBoundingClientRect(), css = getComputedStyle(node.parentElement);
+        if (!box.width || css.visibility === 'hidden') continue;
+        out.push({ id: part.dataset.moduleId, says: node.textContent.trim(), x: box.left - zero.left, y: box.top - zero.top + box.height / 2, letters: parseFloat(css.fontSize), ink: css.color, weight: css.fontWeight, seen: seenOf(node.parentElement, host), high: box.height, fit: clipped(node.parentElement, part) });
+      }
+      var thing = function (says, its, ink, node) { if (its.width > 0.5 && its.height > 0.5) out.push({ id: part.dataset.moduleId, says: says, x: its.left - zero.left, y: its.top - zero.top + its.height / 2, letters: its.width, ink: ink, weight: '', seen: seenOf(node, host), high: its.height }); };
+      // what is behind it: its own colour, or the box it became
+      var ground = function (node, its) { var css = getComputedStyle(node), colour = node.classList.contains('is-leaned') ? getComputedStyle(node, '::before').backgroundColor : css.backgroundColor; if (colour && !/, 0\\)$/.test(colour) && colour !== 'transparent') thing('ground ' + colour.replace(/[\\d.]+\\)$/, function (one) { return /^rgba/.test(colour) ? Math.round(Number(one.slice(0, -1)) * 20) / 20 + ')' : one; }), its || node.getBoundingClientRect(), '', node); };
+      ground(part); part.querySelectorAll(/__line-/.test(part.dataset.moduleId) ? '.none' : '.fx-boxfill,.fx-cols,.fx-page,.fx-text,.fx-desk').forEach(function (node) { ground(node); });
+      // a sign stands in the middle of its place, as large as that lets it
+      var held = function (node, ratio) { var b = node.getBoundingClientRect(), w = Math.min(b.width, b.height * ratio), h = w / ratio, to = getComputedStyle(node).objectPosition || '', x = /^0/.test(to) ? 0 : /^100/.test(to) ? 1 : 0.5; return { left: b.left + (b.width - w) * x, top: b.top + (b.height - h) / 2, width: w, height: h }; };
+      part.querySelectorAll('.fx-symbol').forEach(function (node) { thing('sign ' + (/url\\(([^)]*)/.exec(getComputedStyle(node).maskImage || getComputedStyle(node).webkitMaskImage) || ['', node.className])[1].slice(-40), held(node, 1), getComputedStyle(node).color, node); });
+      part.querySelectorAll('.fx-craft-art img,.fx-piece-plane').forEach(function (node) { thing('plane ' + node.getAttribute('src').split('?')[0].slice(-24), held(node, node.naturalWidth / node.naturalHeight || 4), '', node); });
+      part.querySelectorAll('.fx-desk svg,.fx-desk-alone svg').forEach(function (node) { thing('art ' + node.innerHTML.length, held(node, 1), '', node); });
+      part.querySelectorAll('.fx-desk-next').forEach(function (node) { var b = node.getBoundingClientRect(); thing('arrow', { left: b.left, top: b.top + b.height / 2 - 1, width: b.width, height: 2 }, '', node); });
+      part.querySelectorAll('.fx-step.is-now,.fx-piece-light').forEach(function (node) { var css = getComputedStyle(node); thing('light', node.getBoundingClientRect(), css.backgroundColor, node); });
+      part.querySelectorAll('.fx-step').forEach(function (node) {
+        var css = getComputedStyle(node, '::after'), b = node.getBoundingClientRect(); if (css.content === 'none' || !parseFloat(css.width) || !parseFloat(css.height)) return;
+        var left = css.left !== 'auto' ? parseFloat(css.left) : b.width - parseFloat(css.right) - parseFloat(css.width), m = /matrix\\(([^)]*)/.exec(css.transform), by = m ? m[1].split(',').map(Number) : [1, 0, 0, 1, 0, 0];
+        thing('line', { left: b.left + left + by[4], top: b.top + parseFloat(css.top) + by[5], width: parseFloat(css.width), height: parseFloat(css.height) }, '', node);
+      });
+      if (part.dataset.moduleType === 'box' && /__line-/.test(part.dataset.moduleId)) { var fill = part.querySelector('.fx-boxfill'), b = part.getBoundingClientRect(), cut = (/inset\\(([^)]*)/.exec(getComputedStyle(fill).clipPath) || ['', '0 0 0 0'])[1].split(' ').map(function (one) { return parseFloat(one) / 100 || 0; }); while (cut.length < 4) cut.push(cut[cut.length - 2] || 0); thing('line', { left: b.left + b.width * cut[3], top: b.top + b.height * cut[0], width: b.width * (1 - cut[1] - cut[3]), height: b.height * (1 - cut[0] - cut[2]) }, '', part); }
+      part.querySelectorAll('.wx-icon').forEach(function (icon) { var box = icon.getBoundingClientRect(); out.push({ id: part.dataset.moduleId, says: 'the sky', x: box.left - zero.left, y: box.top - zero.top + box.height / 2, letters: box.width, ink: '', weight: '' }); });
+    });
+    host.remove();
+    return out;
+  };
+  // what is not where it was, or not as it was
+  window.moved = function (before, after, down) {
+    var left = after.slice(), out = [];
+    before.forEach(function (one) {
+      var at = left.findIndex(function (other) { if (other.says === one.says && /__(col|gateword)/.test(other.id) && one.letters < 19.2) return Math.abs(other.y - one.y) <= 2 && other.fit <= Math.max(3, one.fit) && other.letters / one.letters > 0.92 && other.letters < 19.3; return other.says === one.says && Math.abs(other.x - one.x) <= 2 && Math.abs(other.y - one.y) <= (down || 2) && (Math.abs(other.letters / one.letters - 1) <= 0.02 || /__(col|gateword)/.test(other.id) && one.letters < 19.2 && other.letters / one.letters > 0.92 && other.letters <= 19.3 || one.says === 'line' && Math.abs(other.letters - one.letters) < 1) && other.ink === one.ink && other.weight === one.weight && Math.abs(other.seen - one.seen) < 0.03 && Math.abs(other.high - one.high) <= Math.max(3, one.high * 0.02, one.letters < 19.2 ? 8 : 0) && (other.fit || 0) <= Math.max(3, one.fit || 0); });
+      if (at < 0) out.push([one, left.filter(function (other) { return other.says === one.says; })[0] || 'gone']); else left.splice(at, 1);
+    });
+    return out.concat(left.map(function (one) { return ['new', one]; }));
+  };
+  window.apart = function (doc, id, context) { var made = A.plan(doc, id, function (scene) { return [Object.assign({}, context, { scene: scene })]; }, document); if (!made) return null; var ids = A.put(doc, id, made); doc.modules.forEach(function (one) { if (!one.section && Object.keys(ids).some(function (role) { return ids[role] === one.id; })) one.section = 's1'; }); doc.sections = [{ id: 's1', name: 'x' }]; return { made: made, ids: ids }; };
+  return true;
+})()`;
+
+test('the lists, the steps of a flight, what to do now and the aeroplane, whole and apart: nothing moves and nothing changes', { timeout: 300000 }, async (t) => {
+  const s = await open(t);
+  if (!s) return;
+  const p = s.studio;
+  await p.goto('/studio/?ap=YQM'); await p.start(); await p.js(IN_THE_PAGE); await p.js('document.fonts.ready.then(function(){return true;})');
+  const found = await p.js(`(function () {
+    var out = { taken: 0, kinds: {}, wrong: [] }, T = window.OrionStudioTemplates, A = window.OrionStudioApart, S = window.OrionStudioSchema;
+    [false, true].forEach(function (two) { window.TWO = two; T.LIST.filter(function (one) { return one.family !== 'checkin' && (!two || one.family !== 'gids'); }).forEach(function (template) {
+      template.screens.forEach(function (screen, index) { ['wide', 'tall'].forEach(function (shape) { ['en', 'fr', 'ja', 'ar'].forEach(function (language) {
+        var whole = designOf(template, index, shape), context = ctx(template.family, language);
+        whole.modules.forEach(function (one) { if (/table/.test(one.type) && !one.props.later && !S.rowOf(one.type, one.props.row)) one.props.row = T.readyRow('line', shape, []); });
+        var before = draw(whole, context);
+        whole.modules.forEach(function (part) {
+          if (part.enabled === false || !(/table/.test(part.type) || ['todo', 'steps', 'aircraft'].indexOf(part.props.shows) !== -1) || !A.can(part, template.family, null)) return;
+          var doc = JSON.parse(JSON.stringify(whole)), its = apart(doc, part.id, context), name = [part.id, shape, language, two ? 'pages' : ''];
+          if (!its) { out.wrong.push(name.concat(['is one thing'])); return; }
+          out.taken += 1; var kind = part.type + ' ' + (part.props.shows || (part.props.later ? 'later' : '')), roles = Object.keys(its.ids).join(' '); if (roles.length > (out.kinds[kind] || '').length) out.kinds[kind] = roles;
+          var mine = function (one) { return one.id === part.id || one.id.indexOf(part.id + '__') === 0; }, was = before.filter(mine);
+          // (beside the number of a page the last title had a size of its own: as a part it has that of the others)
+          var same = function (level) { var bad = moved(was, draw(doc, context).filter(mine), shape === 'tall' ? 4 : 2).filter(function (one) { return !two || !/__colstatus$/.test((one[1] || {}).id || ''); }); if (bad.length) out.wrong.push(name.concat([level, bad.length, bad[0]])); };
+          same('one');
+          Object.keys(its.ids).forEach(function (role) { var one = doc.modules.find(function (m) { return m.id === its.ids[role]; }); if (/table/.test(one.type) || !A.can(one, template.family, null)) return; var more = apart(doc, one.id, context); if (!more) out.wrong.push([one.id, shape, language, 'offered, and is one thing']); else out.kinds[kind + ' > ' + role] = Object.keys(more.ids).join(' '); });
+          same('two');
+        });
+      }); }); });
+    }); });
+    return out;
+  })()`);
+  assert.deepEqual(found.wrong, []);
+  assert.ok(found.taken >= 70, 'parts taken apart: ' + found.taken);
+  assert.match(found.kinds['flight-table '], /^list ground .*colto .*gateword .*colstatus page$/);
+  assert.match(found.kinds['flight-piece steps'], /^box aircraft line-aircraft boarding line-boarding closes line-closes departure/);
+  assert.equal(found.kinds['flight-piece steps > boarding'], 'light icon title value');
+  assert.match(found.kinds['flight-piece todo'], /^box icon value/); assert.match(found.kinds['flight-piece aircraft'], /^box icon title value under/); assert.equal(found.kinds['flight-table later'], 'box list title');
+  assert.deepEqual(s.errors, []);
+});
+
+test('the steps of check-in, whole and apart: nothing moves and nothing changes', { timeout: 300000 }, async (t) => {
+  const s = await open(t);
+  if (!s) return;
+  const p = s.studio;
+  await p.goto('/studio/?ap=YQM'); await p.start(); await p.js(IN_THE_PAGE); await p.js('document.fonts.ready.then(function(){return true;})');
+  const found = await p.js(`(function () {
+    var out = { kinds: '', wrong: [], taken: 0, seen: 0 }, T = window.OrionStudioTemplates, A = window.OrionStudioApart, template = T.find('check-in');
+    [['en', 'fr'], ['fr', 'en'], ['ja', 'en'], ['ar', 'en'], ['en']].forEach(function (pair) { ['AC', ''].forEach(function (airline) { [[1920, 1080], [1080, 1920]].forEach(function (size) { [0, 1, 2].forEach(function (how) {
+      var whole = designOf(template, 0, 'wide'), context = Object.assign(ctx('checkin', pair[0]), { languages: pair, turns: pair, strictWords: true }); whole.canvas.width = size[0]; whole.canvas.height = size[1];
+      whole.modules.forEach(function (one) { if (one.type === 'airline-brand') { if (airline) one.props.airline = airline; else delete one.props.airline; } if (one.type === 'checkin-steps') { if (how === 1) one.props.stepOnline = false; if (how === 2) { one.props.stepSecurity = false; one.layout.h *= 0.8; } } });
+      var part = whole.modules.find(function (one) { return one.type === 'checkin-steps'; }), mine = function (one) { return one.id === part.id || one.id.indexOf(part.id + '__') === 0; }, was = draw(whole, context).filter(mine), doc = JSON.parse(JSON.stringify(whole)), its = apart(doc, part.id, context), name = [pair.join('+'), airline, size[0], how];
+      if (!its) { out.wrong.push(name.concat(['one thing'])); return; }
+      out.taken += 1; var roles = Object.keys(its.ids).join(' '); if (roles.length > out.kinds.length) out.kinds = roles; out.seen = Math.max(out.seen, was.length);
+      var bad = moved(was, draw(doc, context).filter(mine), 2); if (bad.length) out.wrong.push(name.concat([bad.length, bad[0]]));
+      doc.modules.forEach(function (one) { if (mine(one) && one.type !== 'box' && A.can(one, 'checkin', null)) out.wrong.push([one.id, 'offered again']); });
+    }); }); }); });
+    return out;
+  })()`);
+  assert.deepEqual(found.wrong, []);
+  assert.equal(found.taken, 60); assert.ok(found.seen >= 15, 'words, pictures and arrows: ' + found.seen);
+  assert.equal(found.kinds, 'box online online-words online-when online-next bags bags-words bags-next security security-words');
+});
+
+test('taken apart while a flight waits, all that was said is said at every other moment, in the same colour, and is not cut', { timeout: 300000 }, async (t) => {
+  const s = await open(t);
+  if (!s) return;
+  const p = s.studio;
+  await p.goto('/studio/?ap=YQM'); await p.start(); await p.js(IN_THE_PAGE); await p.js('document.fonts.ready.then(function(){return true;})');
+  const found = await p.js(`(function () {
+    var out = { wrong: [], seen: 0 }, T = window.OrionStudioTemplates, A = window.OrionStudioApart, MOMENTS = ['waiting', 'countdown', 'boarding', 'final', 'closed', 'delayed', 'cancelled', 'moved'];
+    T.LIST.filter(function (one) { return one.family === 'gids'; }).forEach(function (template) { template.screens.forEach(function (screen, index) { ['wide', 'tall'].forEach(function (shape) { [['en', 'fr'], ['fr', 'en'], ['ar'], ['ja', 'en']].forEach(function (pair) {
+      var whole = designOf(template, index, shape), at = function (moment, lang) { return Object.assign(ctx('gids', lang, moment), { languages: [lang], turns: pair }); };
+      whole.modules.forEach(function (part) {
+        if (['todo', 'steps', 'aircraft'].indexOf(part.props.shows) === -1 || !A.can(part, 'gids', null)) return;
+        var doc = JSON.parse(JSON.stringify(whole)), made = A.plan(doc, part.id, function () { var all = [at('waiting', pair[0])]; all.also = ['boarding', 'final', 'closed', 'cancelled', 'delayed'].map(function (one) { return at(one, pair[0]); }); return all; }, document);
+        if (!made) { out.wrong.push([part.id, 'one thing']); return; }
+        var ids = A.put(doc, part.id, made); doc.modules.forEach(function (one) { if (!one.section && Object.keys(ids).some(function (role) { return ids[role] === one.id; })) one.section = 's1'; }); doc.sections = [{ id: 's1', name: 'x' }];
+        var mine = function (one) { return (one.id === part.id || one.id.indexOf(part.id + '__') === 0) && one.weight !== ''; };
+        MOMENTS.forEach(function (moment) { pair.forEach(function (lang) {
+          var was = draw(whole, at(moment, lang)).filter(mine), left = draw(doc, at(moment, lang)).filter(mine), name = [part.id, shape, pair.join('+'), lang, moment]; out.seen += was.length;
+          was.forEach(function (one) {
+            var i = left.findIndex(function (other) { return other.says === one.says; }); if (i === -1) { out.wrong.push(name.concat(['not said', one.says])); return; }
+            var other = left.splice(i, 1)[0]; if (other.ink !== one.ink) out.wrong.push(name.concat(['its colour', one.says, one.ink, other.ink]));
+            if (other.letters < 0.8 * one.letters && other.letters < (shape === 'tall' ? 30 : 34)) out.wrong.push(name.concat(['small', one.says, one.letters, other.letters]));
+            if (other.fit > Math.max(2, one.fit)) out.wrong.push(name.concat(['cut', one.says, one.fit, other.fit]));
+          });
+          left.forEach(function (other) { out.wrong.push(name.concat(['new', other.says])); });
+        }); });
+      });
+    }); }); }); });
+    return out;
+  })()`);
+  assert.deepEqual(found.wrong, []); assert.ok(found.seen > 1200, 'words seen: ' + found.seen);
+});
+
+test('by hand: a list is taken apart, its titles follow it from departures to arrivals, an undo brings each step back, and a TV shows it', { timeout: 240000 }, async (t) => {
+  const s = await open(t);
+  if (!s) return;
+  const p = s.studio, panel = () => p.js(`document.querySelector('#easyPanel').innerText`), of = (doc) => doc.modules.filter((m) => m.id.startsWith('list-flights')).sort((a, b) => a.order - b.order), up = async () => { await p.js(`(function(){var b=document.querySelector('#easyPanel [data-easy="up"]');if(b)b.click();})()`); await s.sleep(500); };
+  const pick = async (id) => { await up(); await p.js(`document.querySelector('#easyPanel details[data-fold="all"]').open=true`); await p.click('#easyPanel [data-line="' + id + '"]'); };
+  const titles = (doc) => of(doc).filter((m) => m.type === 'text').map((m) => m.props.text.en);
+  await p.goto('/studio/?ap=YQM'); await p.start(); await p.click('[data-template="flight-list"]'); await p.editor();
+  await p.click('#studioCanvas [data-module-id="list-flights"]'); await p.click('#easyPanel [data-easy="pieces"]', 'Take it apart');
+  let doc = await p.doc((d) => of(d).length === 9);
+  assert.deepEqual(titles(doc), ['Airline', 'To', 'Flight', 'Gate', 'Time', 'Status', '{list.page}']);
+  assert.deepEqual([of(doc).find((m) => m.type === 'flight-table').props.row.heads, new Set(of(doc).map((m) => m.section)).size], ['apart', 1]);
+  // the list is picked: its rows are laid out here, its titles are parts of their own
+  await p.click('#easyPanel [data-row-do="open"]'); assert.match(await panel(), /The titles are parts of their own now\./); await p.click('#easyPanel [data-row-do="close"]');
+  await p.click('#easyPanel [data-choice="direction"][data-value="arrivals"]'); doc = await p.doc((d) => titles(d)[1] === 'From');
+  assert.deepEqual(titles(doc), ['Airline', 'From', 'Flight', 'Carousel', 'Time', 'Status', '{list.page}']);
+  await p.click('#easyUndo'); doc = await p.doc((d) => titles(d)[1] === 'To'); assert.equal(titles(doc)[3], 'Gate');
+  await pick('list-flights__page'); assert.match(await panel(), /Page number[\s\S]*Slanted edge/);
+  await p.click('#easyPanel [data-onoff="lean"]'); await p.doc((d) => of(d).find((m) => m.id === 'list-flights__page').props.lean !== true); await p.click('#easyUndo');
+  await p.click('#easyUndo'); doc = await p.doc((d) => of(d).length === 1); assert.equal((doc.sections || []).length, 0);
+  await p.click('#easyRedo'); await p.doc((d) => of(d).length === 9); await p.saved();
+  await p.click('#easyPutOn'); await p.until('the window of the TVs', `document.querySelector('#easyDialog').open&&!!document.querySelector('[data-tv-code="HALL22"]')`); await p.click('[data-tv-code="HALL22"]'); await p.click('#easyDialog .easy-go'); await p.title('Done');
+  const wall = await s.tv('HALL22', '10:00:00'); await wall.until('the titles', `location.pathname==='/studio/player.html'&&!!document.querySelector('#playerFrame [data-module-id="list-flights__colstatus"]')`, 40000);
+  assert.match(await wall.js(`document.querySelector('#playerFrame [data-module-id="list-flights__colto"]').textContent`), /To/); assert.equal((await wall.js(`[].map.call(document.querySelectorAll('#playerFrame .fx-table.is-own .fx-cols'),function(n){return n.textContent;}).join('')`)).trim(), '', 'the list keeps the line free');
+  assert.deepEqual(s.errors, []);
+});

@@ -236,7 +236,21 @@
   //   bare    its number or its word alone: no picture, no unit, no small words
   //   under   the small words under it, or the unit that stands there
   //   icon    the picture of the weather
-  const PIECE_ONLY = Object.freeze(['title', 'value', 'bare', 'under', 'icon']);
+  // v24331 - and of what only a gate shows: of What to do now its sign (icon),
+  // its words (value) or, of those, the word of the moment (title) and what to do
+  // (under); of the aeroplane its picture, the words over it, its name and where it
+  // comes from; of the steps one step (props.step), and of that one its sign, its
+  // name, its small line, its time and
+  //   light   the light behind it, while the flight is at that step
+  // Of the steps of check-in a picture, its words (value), from when (under), and
+  //   line    the arrow to the next one
+  const PIECE_ONLY = Object.freeze(['title', 'value', 'bare', 'under', 'icon', 'light', 'line']);
+  const FLIGHT_STEPS = Object.freeze(['aircraft', 'boarding', 'closes', 'departure', 'arrival']);
+  function stepOf(props) { return props && props.shows === 'steps' && FLIGHT_STEPS.indexOf(props.step) !== -1 ? props.step : ''; }
+  // (beside its words or over them: props.stand)
+  const STANDS = Object.freeze(['over', 'beside']);
+  // whether a part shows one of the things of another
+  function ofAPart(props) { return !!(pieceOnly(props) || stepOf(props)); }
   function pieceOnly(props) { return props && PIECE_ONLY.indexOf(props.only) !== -1 ? props.only : ''; }
   // the largest letters of a part, in hundredths of the width of the screen: the
   // number of a card fills its box, and is as large when it is a part of its own
@@ -268,7 +282,7 @@
   const TOGETHER = Object.freeze([2, 3, 4, 6]);
   function togetherOf(props) { const many = Number(props && props.together); return TOGETHER.indexOf(many) !== -1 ? many : 0; }
   // whether a piece says its fact (and not what stands over or under it)
-  function saysFact(props) { return ['title', 'under', 'icon'].indexOf(pieceOnly(props)) === -1; }
+  function saysFact(props) { return ['title', 'under', 'icon', 'light', 'line'].indexOf(pieceOnly(props)) === -1; }
   // (v24310: which of them stands in the place of the minutes to boarding while
   // there is nothing to count, where staff chose it: props.instead)
   const NO_MINUTES = 'todo';
@@ -379,7 +393,8 @@
     });
     if (rowAlways(type).some(function (fact) { return there.indexOf(fact) === -1; })) return null;
     const row = { parts: parts };
-    if (value.heads === false) row.heads = false;
+    // ('apart': the titles are parts of their own, and their line is kept free)
+    if (value.heads === false || value.heads === 'apart') row.heads = value.heads;
     if (value.caps === false) row.caps = false;
     ROW_COLOURS.forEach(function (key) { if (typeof value[key] === 'string' && ROW_COLOUR.test(value[key])) row[key] = value[key].toLowerCase(); });
     ['gap', 'round'].forEach(function (key) { if (ROW_CHOICES[key].indexOf(value[key]) !== -1) row[key] = value[key]; });
@@ -454,8 +469,9 @@
   // how dark a picture, a photo or the background is made (0: as it is)
   function shadeOf(value) { return typeof value === 'number' && Number.isFinite(value) ? Math.round(Math.min(BEHIND.shade, Math.max(0, value))) : 0; }
   // v24325 - how narrow and low a part can be, in hundredths of the screen: a
-  // Colour box is a line too
-  function leastSide(type) { return type === 'box' ? 0.15 : 4; }
+  // Colour box is a line too; v24331: words are as low as one line of the smallest
+  // letters of a list, its titles can be parts of their own
+  function leastSide(type) { return type === 'box' ? 0.15 : type === 'text' ? 1.5 : 4; }
   // the parts that have a picture behind them, in any look
   function behindPictures(doc) {
     const has = function (props) { return !!props && !!props.behind && typeof props.behind === 'object' && !!props.behind.picture; };
@@ -941,6 +957,10 @@
     behindPictures,
     GATE_FACTS,
     PIECE_ONLY,
+    FLIGHT_STEPS,
+    STANDS,
+    stepOf,
+    ofAPart,
     pieceOnly,
     lettersMost,
     LETTERS,

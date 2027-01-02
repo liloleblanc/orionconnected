@@ -1093,10 +1093,16 @@
     if (overrideTargetScene()) { toast('Go to the usual look first.'); return; }
     // (read while the flight waits, whatever moment is on the picture: then every
     // part has its number, and none is smaller for a while)
-    const calm = function (scene) { const was = previewMoment; previewMoment = ''; try { return renderContext({ scene: scene }); } finally { previewMoment = was; } };
-    const made = Apart.plan(documentModel, module.id, function (scene) { return [calm(scene), renderContext({ scene: scene })]; }, document);
+    const at = function (moment, scene) { const was = previewMoment; previewMoment = moment; try { return renderContext({ scene: scene }); } finally { previewMoment = was; } };
+    // (v24331: the words of a gate say more at another moment: room for those too)
+    const moments = documentModel.family === 'gids' && isGateFact(module) ? ['boarding', 'final', 'closed', 'cancelled', 'delayed'] : [];
+    // (a list first gets a row of its own, as it stands on the picture)
+    const row = module.props.row, list = mayOwnRow(module) && !Schema.rowOf(module.type, row);
+    if (list) module.props.row = rowAsShown(effectiveModuleById(module.id) || module) || readyRow('line', module);
+    const made = Apart.plan(documentModel, module.id, function (scene) { return Object.assign([at('', scene), renderContext({ scene: scene })], { also: moments.map(function (moment) { return at(moment, scene); }) }); }, document);
+    if (!made && list) { if (row === undefined) delete module.props.row; else module.props.row = row; }
     if (!made) { toast('This is one piece already.'); return; }
-    if (documentModel.modules.length + made.pieces.length - 1 > PARTS_MOST) { toast('A screen holds ' + PARTS_MOST + ' things at most. Delete some first.'); return; }
+    if (documentModel.modules.length + made.pieces.length - 1 > PARTS_MOST) { if (list) { if (row === undefined) delete module.props.row; else module.props.row = row; } toast('A screen holds ' + PARTS_MOST + ' things at most. Delete some first.'); return; }
     const name = module.type === 'airline-brand' ? 'Header' : partName(module), ids = Apart.put(documentModel, module.id, made), all = Object.keys(ids).map(function (role) { return ids[role]; });
     const room = !module.section && (documentModel.sections || []).length < Schema.SECTIONS_MOST;
     if (room) {
@@ -1105,12 +1111,15 @@
       nameSection(id, name);
     }
     Schema.tidySections(documentModel);
-    selectedModuleId = ids.value || ids.airline || ids.time || ids.words || ids.picture || all[all.length - 1];
+    selectedModuleId = ids.value || ids.list || ids.airline || ids.time || ids.words || ids.picture || all[all.length - 1];
     renderCanvas(); renderEasyPanel();
     saveDraft(room || module.section ? 'Each piece is now its own part. They still move together.' : 'Each piece is now its own part.');
   }
   // what a part is of the one it was taken from, where it is not the main thing of it
-  function pieceOfIt(props) { return { title: 'Title', under: 'Small words', icon: 'Picture' }[Schema.pieceOnly(props)] || ''; }
+  function pieceOfIt(props) {
+    const only = Schema.pieceOnly(props), its = THINGS[props.shows || 'desk'] || {};
+    return its[only] || { title: 'Title', under: 'Small words', icon: 'Picture' }[only] || '';
+  }
   function isDateAlone(module) { return module.type === 'clock' && module.props.showTime === false && documentModel.family !== 'checkin'; }
 
   /* moving and sizing it: one change for all its things, { by, x, y, dx, dy }:
@@ -1119,8 +1128,8 @@
   // how big the letters of a part are, where it has a size of its own (a clock
   // on a check-in screen that has none is as big as its place)
   function lettersOf(part) {
-    const usual = { text: 2, clock: documentModel.family === 'checkin' ? 0 : 3.2, 'flight-piece': 4, 'head-piece': 3.2 }[part.type];
-    return usual === undefined || isHeadArt(part) || isLogoPiece(part) || isGatePiece(part) || Schema.pieceOnly(part.props) === 'icon' ? 0 : Number(part.props.size) || usual;
+    const usual = { text: 2, clock: documentModel.family === 'checkin' ? 0 : 3.2, 'flight-piece': 4, 'head-piece': 3.2, 'checkin-steps': isDeskPiece(part) ? 2 : 0 }[part.type];
+    return usual === undefined || isHeadArt(part) || isLogoPiece(part) || isGatePiece(part) || isArtPiece(part) ? 0 : Number(part.props.size) || usual;
   }
   // v24328 - another height of its letters. The date of a clock, 22 px of every
   // screen until then, goes along with the time from there on.
@@ -1540,10 +1549,10 @@
   function lyingApart(parts) {
     return parts.reduce(function (sum, part, index) { return sum + parts.slice(index + 1).filter(function (other) { return !boxesMeet(part.layout, other.layout); }).length; }, 0);
   }
-  function alignUsual(part) { return part.type === 'logo' || isGatePiece(part) ? 'center' : 'left'; }
+  function alignUsual(part) { return part.type === 'logo' || isGatePiece(part) || isDeskPiece(part) && part.props.stand !== 'beside' || isGateFact(part) && part.props.shows === 'todo' && part.props.only === 'value' ? 'center' : 'left'; }
   function wordsLineUp(part) {
     const props = part.props, piece = part.type === 'flight-piece';
-    if (part.type !== 'text' && part.type !== 'logo' && !(piece && Schema.pieceOnly(props) !== 'icon' && !isGatePiece(part))) return false;
+    if (part.type !== 'text' && part.type !== 'logo' && !(piece && !isArtPiece(part) && !isGatePiece(part) && !isStepPiece(part)) && !(isDeskPiece(part) && !isArtPiece(part))) return false;
     return !Schema.behindOf(part.type, props) && !Schema.frameOf(part.type, props) && [props.surface, props.plate].every(function (ground) { return !ground || ground === 'none'; });
   }
   // (at: 'x' side by side, 'y' one above the other)
@@ -1571,7 +1580,9 @@
   }
   function takesInk(part) {
     if (part.type === 'text' || part.type === 'clock') return true;
-    return part.type === 'flight-piece' && part.props.shows !== 'logo' && Schema.pieceOnly(part.props) !== 'icon' && (part.props.shows !== 'status' || !Schema.saysFact(part.props));
+    if (isDeskPiece(part)) return !isArtPiece(part);
+    if (isGateFact(part) && Schema.pieceOnly(part.props) === 'icon') return part.props.shows !== 'aircraft';
+    return part.type === 'flight-piece' && part.props.shows !== 'logo' && !isArtPiece(part) && (part.props.shows !== 'status' || !Schema.saysFact(part.props));
   }
   function takesFill(part) { return part.type === 'box' && !Schema.behindOf(part.type, part.props); }
   function oneColour(parts, key, usual) {
@@ -2537,11 +2548,11 @@
       '<h3>Colour of the rows</h3>' + swatches('row-ground', row.ground) + onOff('row-ground2', 'Every other row in another colour', !!row.ground2) + (row.ground2 ? swatches('row-ground2', row.ground2) : '') +
       '<h3>Colour of the words</h3>' + swatches('row-ink', row.ink || '#ffffff') +
       '<p class="easy-line easy-under">Words that could not be read are shown in white or dark. Late and cancelled flights keep their own colour.</p>' +
-      (row.heads === false ? '' : fold('row-heads', 'Colours of the titles', '<h3>Behind the titles</h3>' + swatches('row-headGround', row.headGround) + '<h3>Colour of the titles</h3>' + swatches('row-headInk', row.headInk || '#8ecae6'))) +
+      (row.heads === false || row.heads === 'apart' ? '' : fold('row-heads', 'Colours of the titles', '<h3>Behind the titles</h3>' + swatches('row-headGround', row.headGround) + '<h3>Colour of the titles</h3>' + swatches('row-headInk', row.headInk || '#8ecae6'))) +
       (rowColoured(row) ? '<div class="easy-row">' + button('plain', 'The usual colours') + '</div>' : '') +
       '<h3>Corners</h3>' + choiceRow('row-round', [['none', 'Square'], ['usual', 'Soft'], ['pill', 'Round']], row.round || 'usual') +
       '<h3>Between the rows</h3>' + choiceRow('row-gap', [['none', 'Nothing'], ['usual', 'A little'], ['wide', 'More']], row.gap || 'usual') +
-      onOff('row-heads', 'Titles above the list', row.heads !== false) + onOff('row-caps', 'Capital letters', row.caps !== false) +
+      onOff('row-heads', 'Titles above the list', row.heads !== false && row.heads !== 'apart') + (row.heads === 'apart' ? '<p class="easy-line easy-under">The titles are parts of their own now.</p>' : '') + onOff('row-caps', 'Capital letters', row.caps !== false) +
       '<div class="easy-row easy-part-foot">' + button('usual', 'The usual list again') + '</div>';
   }
 
@@ -3672,8 +3683,12 @@
   // the flights of the gate after the one on the screen: the list "Flights of
   // the gate" with one choice made (props.later)
   const LATER = 'Later at this gate';
+  // v24331 - the steps of a flight, one by one
+  const STEP_NAMES = Object.freeze({ aircraft: 'Aircraft step', boarding: 'Boarding step', closes: 'Gate closes step', departure: 'Departure step', arrival: 'Arrival step' });
   // what the editor writes where a piece stands that has nothing to show now
-  const STANDS_FOR = Object.freeze(Object.assign({ 'checkin-steps': 'Check-in steps', 'own-logo': 'Your logo', 'city-photo': 'City photo', adverts: 'Your adverts', 'adverts-off': 'No advert right now', later: LATER, 'head-airline': HEAD_NAMES.airline, 'head-counters': HEAD_NAMES.counters }, PIECE_NAMES));
+  const STANDS_FOR = Object.freeze(Object.assign({ 'checkin-steps': 'Check-in steps', 'own-logo': 'Your logo', 'city-photo': 'City photo', adverts: 'Your adverts', 'adverts-off': 'No advert right now', later: LATER, 'head-airline': HEAD_NAMES.airline, 'head-counters': HEAD_NAMES.counters, 'list-page': 'Page number',
+    'todo-icon': 'Sign', 'todo-title': 'What it says', 'todo-under': 'What to do', 'steps-under': 'Small words', 'steps-value': 'Time', 'steps-aircraft': STEP_NAMES.aircraft, 'steps-boarding': STEP_NAMES.boarding, 'steps-closes': STEP_NAMES.closes, 'steps-departure': STEP_NAMES.departure, 'steps-arrival': STEP_NAMES.arrival,
+    'aircraft-icon': 'Picture', 'aircraft-title': 'Title', 'aircraft-under': 'Where it comes from' }, PIECE_NAMES));
   const PIECE_NOTES = {
     status: 'Its words and its colours follow the flight. They cannot be changed.',
     time: 'When it is late: the new time, the old one crossed out.',
@@ -3685,14 +3700,30 @@
     steps: 'The step the flight is at stands out. A step we do not know is left out.',
     aircraft: 'Empty when we do not know which plane it is. A plane we have no picture of shows its name alone.'
   };
+  // v24331 - what is left of a part that was taken apart, by the names staff read:
+  // the steps of a flight one by one, and the things of them, of What to do now, of
+  // the plane and of a step of check-in
+  const DESK_NAMES = Object.freeze({ stepOnline: 'Check in online', stepBags: 'Drop off your bags', stepSecurity: 'Go to security' });
+  const THINGS = Object.freeze({
+    todo: { icon: 'Sign', value: 'Words', title: 'What it says', under: 'What to do' },
+    steps: { light: 'Light', icon: 'Sign', title: 'Name', under: 'Small words', value: 'Time' },
+    aircraft: { icon: 'Picture', value: 'Name', under: 'Where it comes from' },
+    desk: { icon: 'Picture', value: 'Words', under: 'Small words', line: 'Arrow' }
+  });
+  function isDeskPiece(module) { return module.type === 'checkin-steps' && !!Schema.pieceOnly(module.props); }
+  function isArtPiece(module) { return ['icon', 'light', 'line'].indexOf(Schema.pieceOnly(module.props)) !== -1; }
+  function isGateFact(module) { return module.type === 'flight-piece' && Schema.GATE_FACTS.indexOf(module.props.shows) !== -1; }
+  // (one step, whole: its sign, its words and its time)
+  function isStepPiece(module) { return !!Schema.stepOf(module.props) && !Schema.pieceOnly(module.props); }
+  const ALWAYS_SAYS = 'Final call, gate change and cancelled always show.';
   function isBareHeader(module) { return module.type === 'airline-brand' && module.props.bare === true; }
   // a thing of the header that is a picture, and not words
   function isHeadArt(module) { return module.type === 'head-piece' && ['airline', 'sign'].indexOf(Schema.headShows(module.props)) !== -1; }
   function isLater(module) { return documentModel.family === 'gids' && module.type === 'flight-table' && module.props.later === true; }
   // the pieces that make their words as big as their box
-  function isGatePiece(module) { return module.type === 'flight-piece' && Schema.GATE_FACTS.indexOf(module.props.shows) !== -1; }
-  function partName(module) { const piece = module.type === 'flight-piece' ? pieceOfIt(module.props) : ''; return piece ? piece + ' of ' + wholeName(module) : wholeName(module); }
-  function wholeName(module) { return isThin(module) ? 'Line' : module.type === 'head-piece' ? HEAD_NAMES[Schema.headShows(module.props)] : isBareHeader(module) ? 'Header' : isDateAlone(module) ? 'Date' : module.type === 'logo' && Render.safePicture(module.props.src) ? 'Logo' : isOwnLogo(module) ? STANDS_FOR['own-logo'] : isLater(module) ? LATER : module.type === 'flight-piece' && module.props.shows === 'weather' && module.props.here === true ? 'Weather here' : module.type === 'flight-piece' ? PIECE_NAMES[module.props.shows] || PLAIN_NAMES[module.type] : PLAIN_NAMES[module.type] || moduleDefinition(module).label; }
+  function isGatePiece(module) { return isGateFact(module) && !Schema.ofAPart(module.props); }
+  function partName(module) { const piece = module.type === 'flight-piece' || isDeskPiece(module) ? pieceOfIt(module.props) : ''; return !piece ? wholeName(module) : module.props.shows === 'aircraft' && Schema.pieceOnly(module.props) === 'under' ? 'Aircraft, ' + piece.toLowerCase() : piece + ' of ' + wholeName(module); }
+  function wholeName(module) { return isThin(module) ? 'Line' : Schema.stepOf(module.props) ? STEP_NAMES[module.props.step] : isDeskPiece(module) ? DESK_NAMES[Object.keys(DESK_NAMES).find(function (key) { return module.props[key] !== false; })] || PLAIN_NAMES[module.type] : Render.saysPageAlone(module) ? 'Page number' : module.type === 'head-piece' ? HEAD_NAMES[Schema.headShows(module.props)] : isBareHeader(module) ? 'Header' : isDateAlone(module) ? 'Date' : module.type === 'logo' && Render.safePicture(module.props.src) ? 'Logo' : isOwnLogo(module) ? STANDS_FOR['own-logo'] : isLater(module) ? LATER : module.type === 'flight-piece' && module.props.shows === 'weather' && module.props.here === true ? 'Weather here' : module.type === 'flight-piece' ? PIECE_NAMES[module.props.shows] || PLAIN_NAMES[module.type] : PLAIN_NAMES[module.type] || moduleDefinition(module).label; }
   const WORD_LABELS = {
     text: 'Words', headline: 'Big words', title: 'Title', brandName: 'Airport name', ticker: 'Message', counters: 'Words for the counters', body: 'Message'
   };
@@ -5062,6 +5093,14 @@
     if (listSides().join() === value) placed().forEach(function (part) {
       if (part.type === 'earth-map' && Schema.flightSide('fids', part.props) === before) commitChoice(moduleById(part.id), 'direction', value, 'departures');
     });
+    // (v24331: the titles of its columns that were taken apart say so too)
+    [['colTo', 'colFrom'], ['gateWord', 'colBelt']].forEach(function (pair) {
+      const now = Render.wordsIn(pair[value === 'arrivals' ? 1 : 0]), old = Render.wordsIn(pair[value === 'arrivals' ? 0 : 1]);
+      documentModel.modules.forEach(function (other) {
+        const text = other.type === 'text' && other.id.indexOf(module.id + '__') === 0 && (effectiveModuleById(other.id) || other).props.text;
+        if (text && typeof text === 'object' && NINE.every(function (code) { return text[code] === old[code]; })) commitProp(other, 'text', now);
+      });
+    });
     const same = documentModel.modules.every(function (other) { return other.type !== 'flight-table' || other.enabled === false || (other.props.direction === 'arrivals' ? 'arrivals' : 'departures') === value; });
     // v24310 - the title of a template is a part with the word of the boards
     // itself: still that word, it says what the list shows
@@ -5088,7 +5127,8 @@
   function liveFlight(family) { return family === 'checkin' ? [] : family === 'bids' ? LIVE_IN : LIVE_OUT; }
   function liveList(where) {
     const family = documentModel.family, flight = liveFlight(family);
-    const groups = (flight.length ? [[flight === LIVE_IN ? 'The next flight in' : family === 'gids' ? 'The next flight at the gate' : 'The next flight out', flight]] : []).concat([['The airport', LIVE_HERE]]);
+    const pages = placed().some(function (part) { return (part.type === 'flight-table' || part.type === 'claim-table') && !isLater(part); }) ? [['The list beside it', [['{list.page}', 'Page number']]]] : [];
+    const groups = (flight.length ? [[flight === LIVE_IN ? 'The next flight in' : family === 'gids' ? 'The next flight at the gate' : 'The next flight out', flight]] : []).concat(pages, [['The airport', LIVE_HERE]]);
     return '<details class="easy-live" data-fold="live-' + where + '"' + (foldsOpen['live-' + where] ? ' open' : '') + '><summary>Put in something live</summary>' + groups.map(function (group) {
       return '<p>' + group[0] + '</p><div>' + group[1].map(function (item) { return '<button type="button" data-live="' + item[0] + '" data-live-for="' + where + '">' + item[1] + '</button>'; }).join('') + '</div>';
     }).join('') + '</details>';
@@ -5760,13 +5800,13 @@
 
   // v24328 - THE LETTERS OF A PART: its typeface, capitals, and how large they
   // are to the pixel. (Of a picture of the sky, a logo or a box: none.)
-  function hasLetters(module) { return Schema.LETTERS.font.indexOf(module.type) !== -1 && !isLogoPiece(module) && !isHeadArt(module) && Schema.pieceOnly(module.props) !== 'icon' && (module.type !== 'advertisement' || !!(module.props.headline || module.props.body)); }
+  function hasLetters(module) { return Schema.LETTERS.font.indexOf(module.type) !== -1 && !isLogoPiece(module) && !isHeadArt(module) && !isArtPiece(module) && (module.type !== 'advertisement' || !!(module.props.headline || module.props.body)); }
   function fillsItsBox(module) { return module.type === 'flight-piece' && module.props.fitBox === true || Schema.fillsFull(module.type, module.props); }
   function letterPixels(module) { return Math.round(lettersOf(module) * documentModel.canvas.width / 100); }
   function letterControls(module) {
     const type = module.type, props = module.props, full = fillsItsBox(module), exact = !full && lettersOf(module) > 0;
     return '<h3>Typeface</h3>' + typefaces('font', Schema.fontOf(type, props)) + '<p class="easy-line easy-under">Japanese, Chinese and Arabic keep their own letters.</p>' +
-      (Schema.LETTERS.uppercase.indexOf(type) !== -1 && !isGatePiece(module) ? onOff('uppercase', 'Capital letters', type === 'text' ? props.uppercase !== false : props.uppercase === true) : '') +
+      (Schema.LETTERS.uppercase.indexOf(type) !== -1 && !isGatePiece(module) && !isStepPiece(module) ? onOff('uppercase', 'Capital letters', type === 'text' ? props.uppercase !== false : props.uppercase === true) : '') +
       (exact ? '<h3>How high</h3><div class="easy-count"><button type="button" data-letters="-1" aria-label="Smaller">−</button><input type="number" inputmode="numeric" data-letters-size aria-label="How high the letters are" value="' + letterPixels(module) + '"><button type="button" data-letters="1" aria-label="Larger">+</button></div><p class="easy-line easy-under">' + (lettersCut(module.id) ? 'Smaller on the picture now: its box is full.' : 'In pixels of the screen.') + '</p>' : '');
   }
   // the letters as high as that, and a line of them has room in the box
@@ -5793,7 +5833,7 @@
     let html = '';
     const later = isLater(module);
     if (type === 'flight-table' && documentModel.family === 'gids') html += (later ? '<p class="easy-line">The flights of today after the one on the screen. As many as its box takes.</p>' : '') + '<h3>Which flights?</h3>' + choiceRow('later', [['all', 'All of the gate'], ['later', 'Only the later ones']], later ? 'later' : 'all');
-    if (later) html += '<h3>Colour</h3>' + swatches('color', props.color || Render.pieceInk(documentModel.canvas, props)) + behindControl(module);
+    if (later) html += onOff('showTitle', 'Its title above it', props.showTitle !== false) + '<h3>Colour</h3>' + swatches('color', props.color || Render.pieceInk(documentModel.canvas, props)) + behindControl(module);
     if (type === 'flight-table' && !later) html += '<h3>Shows</h3>' + choiceRow('direction', [['departures', 'Departures'], ['arrivals', 'Arrivals']], props.direction === 'arrivals' ? 'arrivals' : 'departures');
     if (type === 'claim-table' && documentModel.family === 'bids' && Schema.madeFromEmpty(documentModel)) html += '<h3>Which flights?</h3>' + choiceRow('oneBelt', [['all', 'Every belt'], ['one', 'Of one belt']], props.oneBelt === true ? 'one' : 'all') + (props.oneBelt === true ? '<p class="easy-line easy-under">The belt of the next flight, or that of the TV.</p>' : '');
     if (type === 'flight-table' && !later || type === 'claim-table' || type === 'flight-assignment' && Schema.rowOf(type, props.row)) html += '<h3>Flights at a time</h3><div class="easy-count"><button type="button" data-rows="-1" aria-label="Fewer">−</button><output>' + (Number(props.maxRows) || 5) + '</output><button type="button" data-rows="1" aria-label="More">＋</button></div>';
@@ -5805,7 +5845,7 @@
     if (type === 'logo') html += logoLines(module);
     if (type === 'city-photo') html += photoLines(module);
     if (type === 'earth-map') html += earthLines(module);
-    if (type === 'checkin-steps') html += deskStepLines(props);
+    if (type === 'checkin-steps') html += !isDeskPiece(module) ? deskStepLines(props) : Schema.pieceOnly(props) === 'under' ? hoursLines(props) : '';
     if (type === 'gate-flight') html += '<p class="easy-line">Shows the next flight at the gate of the TV.</p>';
     if (type === 'belt-hero') html += '<p class="easy-line">Shows the next flight with bags, and its belt.</p>';
     if (type === 'destination-weather') html += '<p class="easy-line">Shows the weather where the next flight goes.</p>';
@@ -5835,9 +5875,13 @@
     // a clock on a check-in screen is as big as its place, in the ink of the other cards
     const card = type === 'clock' && documentModel.family === 'checkin';
     if (type === 'clock' && !isDateAlone(module)) html += onOff('showDate', 'Show the date', props.showDate !== false) + onOff('clock24', '24-hour clock in every language', props.clock24 === true);
-    const piece = type === 'flight-piece', logo = piece && props.shows === 'logo' || type === 'logo', sky = piece && Schema.pieceOnly(props) === 'icon';
+    const desk = isDeskPiece(module), step = isStepPiece(module), piece = type === 'flight-piece' || desk, logo = piece && props.shows === 'logo' || type === 'logo', sky = piece && isArtPiece(module);
+    // (v24331: the light behind a step and the arrow to the next have a colour too)
+    // (and so has a sign of the boards; the picture of a plane and the sky have their own)
+    const sign = sky && isGateFact(module) && props.shows !== 'aircraft' && Schema.pieceOnly(props) === 'icon';
+    if (sky && (sign || Schema.pieceOnly(props) !== 'icon')) html += '<h3>Colour</h3>' + swatches('color', props.color || (desk ? '#68bbf3' : sign ? Render.pieceInk(documentModel.canvas, props) : '#ffffff'));
     const behind = Schema.behindOf(type, props), usual = function (ink) { return behind && !card ? Render.inkBehind(module, '#ffffff') : ink; };
-    if (piece && !logo && !sky && (props.shows !== 'status' || !Schema.saysFact(props))) html += '<h3>Colour</h3>' + swatches('color', props.color || usual(Render.pieceInk(documentModel.canvas, props))) + inkLine(module);
+    if (piece && !logo && !sky && (props.shows !== 'status' || !Schema.saysFact(props))) html += '<h3>Colour</h3>' + swatches('color', props.color || (desk ? '#ffffff' : usual(Render.pieceInk(documentModel.canvas, props)))) + inkLine(module);
     if (type === 'text' || type === 'clock') html += '<h3>Colour</h3>' + swatches('color', props.color || (card ? '' : usual(isDateAlone(module) ? '#9db4cf' : '#ffffff'))) + (card ? '' : inkLine(module));
     if (type === 'clock' && !card && props.showDate !== false && props.showTime !== false) html += '<h3>Colour of the date</h3>' + swatches('dateColor', props.dateColor || usual('#9db4cf'));
     const theirs = type === 'box' && props.fillFrom === Schema.AIRLINE_COLOUR && Schema.followsOneFlight(documentModel.family);
@@ -5845,14 +5889,16 @@
       (isThin(module) ? (behind ? '<div class="easy-row"><button type="button" class="easy-button" data-easy="no-behind">Take the picture out</button></div>' : '') + thickness(module) : '<h3>A picture in it</h3>' + (behind ? pictureLines(module, behind) : '<div class="easy-row"><button type="button" class="easy-button" data-easy="behind-picture">Choose a picture</button></div>'));
     // (those that are as big as their box, however big it is)
     const filled = isGatePiece(module);
-    if ((piece && !logo || type === 'text' || type === 'clock') && !card) html += behindControl(module);
-    if (['text', 'clock', 'box', 'image', 'flight-piece', 'logo', 'city-photo', 'earth-map'].indexOf(type) !== -1 && !card && !sky && !isThin(module)) {
-      const full = Schema.fillsFull(type, props), most = onOff('fitFull', 'Fill its box', full);
-      if (piece && Schema.pieceOnly(props)) html += '<h3>Size</h3>' + (full ? '' : '<div class="easy-row"><button type="button" class="easy-button" data-easy="smaller">Smaller</button><button type="button" class="easy-button" data-easy="bigger">Bigger</button></div>') + most;
+    if (props.shows === 'aircraft' && Schema.pieceOnly(props) === 'under') html += '<h3>When it comes</h3>' + choiceRow('stand', [['beside', 'On one line'], ['over', 'On a second line']], props.stand === 'over' ? 'over' : 'beside');
+    if (step) html += '<h3>Its sign</h3>' + choiceRow('stand', [['beside', 'Beside its words'], ['over', 'Over its words']], props.stand === 'over' ? 'over' : 'beside');
+    if ((piece && !logo && !desk || type === 'text' || type === 'clock') && !card) html += behindControl(module);
+    if ((desk || ['text', 'clock', 'box', 'image', 'flight-piece', 'logo', 'city-photo', 'earth-map'].indexOf(type) !== -1) && !card && !sky && !isThin(module)) {
+      const full = Schema.fillsFull(type, props), most = desk || step ? '' : onOff('fitFull', 'Fill its box', full);
+      if (piece && Schema.ofAPart(props)) html += '<h3>Size</h3>' + (full ? '' : '<div class="easy-row"><button type="button" class="easy-button" data-easy="smaller">Smaller</button><button type="button" class="easy-button" data-easy="bigger">Bigger</button></div>') + most;
       else html += '<h3>Size</h3>' + choiceRow('size', type === 'city-photo' || type === 'earth-map' ? PHOTO_SIZES : piece && !logo && !filled || type === 'text' || type === 'clock' ? SIZES.concat([['box', 'Fill its box']]) : SIZES, sizeNow(module));
     }
-    if (type === 'text' || piece && (!filled || props.shows === 'todo') || logo) html += (logo || filled || sky ? '' : '<h3>Thickness</h3>' + choiceRow('weight', [['400', 'Thin'], ['700', 'Normal'], ['900', 'Bold']], nearest([400, 700, 900], Number(props.weight) || 700))) +
-      '<h3>Line up</h3>' + choiceRow('align', [['left', 'Left'], ['center', 'Middle'], ['right', 'Right']], props.align === 'center' || props.align === 'right' || props.align === 'left' ? props.align : type === 'logo' || filled ? 'center' : 'left');
+    if (!step && (type === 'text' || piece && (!filled || props.shows === 'todo') || logo) && !(sky && Schema.pieceOnly(props) !== 'icon')) html += (logo || filled || sky ? '' : '<h3>Thickness</h3>' + choiceRow('weight', [['400', 'Thin'], ['700', 'Normal'], ['900', 'Bold']], nearest([400, 700, 900], Number(props.weight) || 700))) +
+      '<h3>Line up</h3>' + choiceRow('align', [['left', 'Left'], ['center', 'Middle'], ['right', 'Right']], props.align === 'center' || props.align === 'right' || props.align === 'left' ? props.align : type === 'logo' || filled || sky ? 'center' : alignUsual(module));
     if (type === 'clock' && !card) html += '<h3>Thickness</h3>' + choiceRow('clock-thick', isDateAlone(module) ? [['400', 'Thin'], ['700', 'Normal'], ['900', 'Bold']] : [['400', 'Thin'], ['800', 'Normal'], ['900', 'Bold']], nearest(isDateAlone(module) ? [400, 700, 900] : [400, 800, 900], Number(props.thick) || (isDateAlone(module) ? 400 : 800))) +
       '<h3>Line up</h3>' + choiceRow('lineUp', [['left', 'Left'], ['center', 'Middle'], ['right', 'Right']], props.lineUp === 'left' || props.lineUp === 'center' ? props.lineUp : 'right');
     if (hasLetters(module)) html += fold('letters', 'Letters', letterControls(module));
@@ -5889,7 +5935,7 @@
   function behindControl(module) {
     const props = module.props, its = Schema.behindOf(module.type, props), list = mayOwnRow(module), items = list ? [['none', 'Nothing']] : behindChoices([['none', 'Nothing'], ['glass', 'Half dark'], ['solid', 'Dark']]);
     if (Schema.BEHIND.types.indexOf(module.type) === -1) return '<h3>Behind it</h3>' + choiceRow('surface', items, behindNow(props.surface));
-    return groundChoices('surface', items, its ? its.picture ? 'picture' : 'colour' : list ? 'none' : behindNow(props.surface), groundLines(module)) + (list && its ? '<p class="easy-line">' + ((Schema.rowOf(module.type, props.row) || {}).gap === 'none' ? 'The rows touch, so little of it is seen. Give them room in “Lay out the row”.' : 'It is seen between the rows.') + '</p>' : '');
+    return groundChoices('surface', items, its ? its.picture ? 'picture' : 'colour' : list ? 'none' : behindNow(props.surface), groundLines(module)) + (Render.saysPageAlone(module) && its && its.colour ? onOff('lean', 'Slanted edge', props.lean === true) : '') + (list && its ? '<p class="easy-line">' + ((Schema.rowOf(module.type, props.row) || {}).gap === 'none' ? 'The rows touch, so little of it is seen. Give them room in “Lay out the row”.' : 'It is seen between the rows.') + '</p>' : '');
   }
 
   // Whose logo it is, and where it is changed. That of the company is one for
@@ -5929,10 +5975,12 @@
   // flight list is of no one airline: there it is said or it is not.
   function hoursUsual() { return documentModel.family === 'checkin' ? 'auto' : 'no'; }
   function deskStepLines(props) {
+    return '<h3>Shows</h3>' + onOff('stepOnline', DESK_NAMES.stepOnline, props.stepOnline !== false) + onOff('stepBags', DESK_NAMES.stepBags, props.stepBags !== false) + onOff('stepSecurity', DESK_NAMES.stepSecurity, props.stepSecurity !== false) + (props.stepOnline === false ? '' : hoursLines(props));
+  }
+  function hoursLines(props) {
     const known = hoursUsual() === 'auto', now = props.sayHours === 'yes' || props.sayHours === 'no' ? props.sayHours : hoursUsual();
-    return '<h3>Shows</h3>' + onOff('stepOnline', 'Check in online', props.stepOnline !== false) + onOff('stepBags', 'Drop off your bags', props.stepBags !== false) + onOff('stepSecurity', 'Go to security', props.stepSecurity !== false) +
-      (props.stepOnline === false ? '' : '<h3>“From 24 hours before departure”</h3>' + choiceRow('sayHours', (known ? [['auto', 'When we know it']] : []).concat([['yes', 'Always'], ['no', 'Never']]), now) +
-        '<p class="easy-line">' + (known ? 'We know it of Air Canada, PAL Airlines, Porter and WestJet. For another airline, ask them first.' : 'Ask the airlines first: not all of them open it a day before.') + '</p>');
+    return '<h3>“From 24 hours before departure”</h3>' + choiceRow('sayHours', (known ? [['auto', 'When we know it']] : []).concat([['yes', 'Always'], ['no', 'Never']]), now) +
+        '<p class="easy-line">' + (known ? 'We know it of Air Canada, PAL Airlines, Porter and WestJet. For another airline, ask them first.' : 'Ask the airlines first: not all of them open it a day before.') + '</p>';
   }
   // v24317 - whether the Earth is all over the screen, under its other parts
   function earthUnder(module) { return Render.isWholeEarth(module) && placed().filter(function (other) { return other.enabled !== false; }).length > 1; }
@@ -5965,7 +6013,8 @@
     // one flight; and the place of the minutes, when there are none to count
     const here = shows === 'weather' && props.here === true, instead = shows === 'countdown' && documentModel.family === 'gids';
     // (one thing of it: which flight and which place are those of the piece it was)
-    if (Schema.pieceOnly(props)) return here ? '' : '<p class="easy-line">' + flight + '</p>';
+    if (Schema.ofAPart(props)) return here ? '' : '<p class="easy-line">' + flight + '</p>' + (isGateFact(module) && (isStepPiece(module) || shows === 'todo' && Schema.pieceOnly(props) !== 'icon') ? '<p class="easy-line">' + PIECE_NOTES[shows] + '</p>' : '') +
+      (shows === 'todo' ? '<p class="easy-line">' + ALWAYS_SAYS + '</p>' : '');
     if (here) return whichWeather(true) + onOff('showLabel', title, Render.pieceLabelled(props));
     const plane = shows === 'aircraft' && documentModel.family === 'gids';
     const notes = (both ? [] : [flight]).concat(instead && props.instead === true ? 'It counts the last 99 minutes.' : plane && props.instead === true ? 'A plane we have no picture of shows its name alone.' : PIECE_NOTES[shows] || []);
@@ -6196,7 +6245,7 @@
 
   // one part that is picked
   function drawnPart(id) { return $$('#studioCanvas [data-module-id]').find(function (node) { return node.dataset.moduleId === id; }) || null; }
-  function apartLine(now) { return Apart.can(now, documentModel.family, drawnPart(now.id)) ? '<div class="easy-row easy-apart"><button type="button" class="easy-button" data-easy="pieces">Take it apart</button><span class="easy-line">Each piece becomes its own part, where it is now.</span></div>' : ''; }
+  function apartLine(now) { return (!Schema.rowAlways(now.type).length || isLater(now) || mayOwnRow(now)) && Apart.can(now, documentModel.family, drawnPart(now.id)) ? '<div class="easy-row easy-apart"><button type="button" class="easy-button" data-easy="pieces">Take it apart</button><span class="easy-line">Each piece becomes its own part, where it is now.</span></div>' : ''; }
   function partPanel(module) {
     const look = overrideTargetScene(), now = look ? effectiveModuleById(module.id) || module : module;
     const born = look && module.enabled === false;
@@ -6421,7 +6470,8 @@
       else if (name === 'corners') { if (value === 'square') documentModel.canvas.corners = 'square'; else delete documentModel.canvas.corners; }
       // My own starts from the colours on the screen now
       else if (name === 'paintWay') { if (value !== 'own') delete documentModel.canvas.paint; else if (!Schema.checkinLook(documentModel.canvas).paint) documentModel.canvas.paint = Render.checkinColours(documentModel, renderContext()); }
-      else if (name === 'align') commitChoice(module, 'align', value, module.type === 'logo' || isGatePiece(module) ? 'center' : 'left');
+      else if (name === 'align') commitChoice(module, 'align', value, isArtPiece(module) ? 'center' : alignUsual(module));
+      else if (name === 'stand') commitProp(module, 'stand', value);
       // v24322 - a colour or a picture of their own: the picture is picked first
       else if ((name === 'plate' || name === 'surface') && value === 'picture') { if (!(Schema.behindOf(module.type, now().props) || {}).picture) pictureBehind(module); return; }
       else if ((name === 'plate' || name === 'surface') && value === 'colour') { if (!(Schema.behindOf(module.type, now().props) || {}).colour) keepBehind(module, { colour: '#0b2545' }); }
@@ -6483,7 +6533,7 @@
       else if (['stepOnline', 'stepBags', 'stepSecurity'].indexOf(name) !== -1) commitChoice(module, name, turned, true);
       else if (name === 'showLabel') commitChoice(module, 'showLabel', turned, Render.pieceLabelled({ shows: module.props.shows }));
       else if (name.indexOf('col-') === 0) setColumn(module, name.slice(4), turned);
-      else if (name === 'clock24' || name === 'big' || name === 'white' || name === 'spread' || name === 'fitFull') commitChoice(module, name, turned, false);
+      else if (name === 'clock24' || name === 'big' || name === 'white' || name === 'spread' || name === 'fitFull' || name === 'lean') commitChoice(module, name, turned, false);
       else if (name === 'uppercase') commitChoice(module, name, turned, module.type === 'text');
       else if (name === 'logoAs') commitChoice(module, name, turned ? 'name' : 'sign', 'sign');
       else if (name === 'instead') commitChoice(module, 'instead', turned, false);

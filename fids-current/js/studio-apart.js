@@ -22,6 +22,8 @@
    * ANOTHER KIND OF PART THAT CAN BE TAKEN APART IS ANOTHER RECIPE: it gets the
    * drawn part and the part itself, and gives its pieces, the ones behind first:
    *   { role, type, props, at: {left, top, right, bottom} in pixels of the screen }
+   * (layout instead of at: in hundredths, for a line; room: {top, bottom}, how far
+   * it may grow for the languages and the moments that take more lines)
    * No words in here: the names of the parts are in studio.js.
    */
 
@@ -32,6 +34,8 @@
 
   // ── What a part stands on ───────────────────────────────────────────────
   function groundOf(type, props, canvas) {
+    // (v24331: what is behind a list is seen between its rows, and stays with it)
+    if (Schema.rowAlways(type).length && !(props && props.later === true)) return null;
     const its = groundUnder(type, props, canvas), frame = Schema.frameOf(type, props);
     // (an advert keeps its line: it is that of its picture)
     if (!frame || !its && !frame.line || type === 'advertisement') return its;
@@ -67,6 +71,18 @@
       // the letters of it: how large (in hundredths of the width), how heavy, which colour
       // (fine: to how small a part, for a long line that must stay as long as it was)
       size: function (node, most, fine) { const by = fine || 100; return Math.min(most || 12, Math.max(1, Math.round(parseFloat(view.getComputedStyle(node).fontSize) / wide * 100 * by) / by)); },
+      // the colour behind it, as the Studio writes one that is seen through
+      fill: function (node) { const m = /^rgba?\((\d+), *(\d+), *(\d+)(?:, *([\d.]+))?\)/.exec(view.getComputedStyle(node).backgroundColor); return !m || m[4] !== undefined && !Number(m[4]) ? '' : hex(m[0]) + (m[4] === undefined ? '' : ('0' + Math.round(Number(m[4]) * 255).toString(16)).slice(-2)); },
+      round: function (node) { return two(parseFloat(view.getComputedStyle(node).borderTopLeftRadius) / wide * 100) || 0; },
+      side: function (node) { const css = view.getComputedStyle(node), its = css.textAlign, far = css.direction === 'rtl'; return its === 'center' ? 'center' : its === 'right' || its === (far ? 'start' : 'end') ? 'right' : 'left'; },
+      // from where to where its words go
+      // (the same for words of staff's own, which stand at the side their language
+      // is read from: 'left' is where a line begins)
+      flow: function (node) { const css = view.getComputedStyle(node), its = css.textAlign; return its === 'center' ? 'center' : its === 'end' || its === (css.direction === 'rtl' ? 'left' : 'right') ? 'right' : 'left'; },
+      said: function (node) { const range = host.ownerDocument.createRange(); range.selectNodeContents(node); return box(range.getBoundingClientRect()); },
+      shown: function (node) { const its = node && node.getBoundingClientRect(); return !!its && its.width > 0.5 && its.height > 0.5; },
+      // without all of its padding
+      inner: function (node) { const its = box(node.getBoundingClientRect()), css = view.getComputedStyle(node); return { left: its.left + parseFloat(css.paddingLeft), right: its.right - parseFloat(css.paddingRight), top: its.top + parseFloat(css.paddingTop), bottom: its.bottom - parseFloat(css.paddingBottom) }; },
       weight: function (node) { return Number(view.getComputedStyle(node).fontWeight) || 700; },
       ink: function (node) { return hex(view.getComputedStyle(node).color); },
       edge: function (node) { return parseFloat(view.getComputedStyle(node).borderTopWidth) || 0; },
@@ -90,11 +106,155 @@
     return out;
   }
   const COMES = ['entrance', 'entranceMs', 'keepSafe'];
+  function bare(props, more) {
+    const out = Object.assign({}, props, more);
+    ['surface', 'behind', 'frame'].forEach(function (key) { delete out[key]; });
+    return out;
+  }
+
+  // ── What only a gate shows (v24331) ─────────────────────────────────────
+  // What to do now: its sign and its words; its words: the word of the moment and
+  // what to do. The steps: each step, and the lines between them; a step: the light
+  // behind it, its sign, its name, its small line and its time. The aeroplane: its
+  // picture, the words over it, its name and where it comes from.
+  const GATE = {
+    todo: function (frame, module, read, its, far) {
+      const room = read.inner(frame), all = frame.querySelector('.fx-todo-all'), sign = frame.querySelector('.fx-symbol'), words = frame.querySelector('.fx-todo-words'), head = frame.querySelector('.fx-todo-head'), say = frame.querySelector('.fx-todo-say'), who = frame.querySelector('.fx-todo-who');
+      if (!all) return null;
+      if (Schema.pieceOnly(module.props) === 'value') {
+        const first = who || say, last = say || who;
+        if (!head || !first) return null;
+        const over = read.box(head), under = { left: room.left, right: room.right, top: read.box(first).top, bottom: read.box(last).bottom };
+        return [
+          { role: 'title', type: 'flight-piece', at: Object.assign({ left: room.left, right: room.right }, round(over, room.top, under.top)), props: Object.assign({}, its, { only: 'title', align: read.side(all), size: read.size(head, Schema.lettersMost()), weight: read.weight(head) }) },
+          { role: 'under', type: 'flight-piece', at: under, room: { top: over.bottom, bottom: room.bottom }, props: Object.assign({}, its, { only: 'under', align: read.side(all), size: read.size(all, Schema.lettersMost()), weight: read.weight(all) }) }
+        ];
+      }
+      if (!sign) return null;
+      const art = read.box(sign), said = read.box(words), across = frame.classList.contains('is-across'), before = art.left < said.left;
+      return [
+        { role: 'icon', type: 'flight-piece', at: art, props: Object.assign({}, its, { only: 'icon' }) },
+        { role: 'value', type: 'flight-piece', at: { left: across && before ? said.left : room.left, right: across && !before ? said.right : room.right, top: said.top, bottom: said.bottom }, room: { top: across ? room.top : art.bottom, bottom: room.bottom },
+          props: Object.assign({}, its, { only: 'value', align: read.side(all), size: read.size(all, Schema.lettersMost(), 1000) }, some(module.props, ['uppercase'])) }
+      ];
+    },
+    steps: function (frame, module, read, its, far) {
+      const all = Array.prototype.slice.call(frame.querySelectorAll('.fx-step')), over = frame.classList.contains('is-across'), em = read.size(frame, Schema.lettersMost(), 1000), dots = em * read.wide / 100, out = [];
+      if (!Schema.stepOf(module.props)) {
+        if (all.length < 2) return null;
+        const part = function (left, top, right, bottom) { return { x: two(left / read.wide * 100), y: two(top / read.high * 100), w: two((right - left) / read.wide * 100), h: two((bottom - top) / read.high * 100) }; };
+        all.forEach(function (step, index) {
+          const at = read.box(step), id = step.getAttribute('data-step'), middle = (at.left + at.right) / 2, line = (at.top + at.bottom) / 2;
+          out.push({ role: id, type: 'flight-piece', at: at, props: Object.assign({}, its, { step: id, stand: over ? 'over' : 'beside', size: em }) });
+          if (index === all.length - 1) return;
+          // (css .fx-step::after: from under one sign to over the next)
+          const long = over ? at.right - at.left - 2.5 * dots : at.bottom - at.top - 2.2 * dots;
+          if (long < 2) return;
+          const from = over ? far ? middle - 1.25 * dots - long : middle + 1.25 * dots : far ? at.right - 1.69 * dots : at.left + 1.61 * dots, top = over ? at.top + 1.36 * dots : line + 1.1 * dots;
+          out.push({ role: 'line-' + id, type: 'box', layout: part(from, top, from + (over ? long : 0.08 * dots), top + (over ? 0.08 * dots : long)), props: Object.assign({ fill: read.ink(frame) + '99', joins: id + ' ' + all[index + 1].getAttribute('data-step') }, some(module.props, COMES)) });
+        });
+        return out;
+      }
+      const step = all[0], at = read.box(step), find = function (name) { const node = step.querySelector(name); return read.shown(node) ? node : null; }, name = find('.fx-step-what b'), small = find('.fx-step-what small'), when = find('.fx-step-when'), sign = find('.fx-symbol');
+      const one = function (role, its2, place, node, more) { out.push({ role: role, type: 'flight-piece', at: place, props: Object.assign({}, its, { step: module.props.step, only: role }, node ? { size: read.size(node, Schema.lettersMost()), weight: read.weight(node) } : {}, its2, more) }); };
+      if (!name || !sign) return null;
+      const time = when && when.querySelector('b'), word = when && when.querySelector('small'), hour = when && read.box(when), called = read.box(name), below = small && read.box(small), start = far ? 'right' : 'left', end = far ? 'left' : 'right';
+      // (room for a longer time beside the name)
+      const long = [name, small].filter(Boolean).map(read.said), free = !hour ? 0 : far ? Math.min.apply(null, long.map(function (its) { return its.left; })) - hour.right : hour.left - Math.max.apply(null, long.map(function (its) { return its.right; }));
+      const more = hour ? Math.max(0, Math.min((hour.right - hour.left) * 0.25, 3 * dots, free - 0.5 * dots)) : 0, edge = !hour ? far ? at.left + 0.8 * dots : at.right - 0.8 * dots : far ? hour.right + more : hour.left - more;
+      const wide = over ? { left: at.left + 0.4 * dots, right: at.right - 0.4 * dots } : far ? { left: edge, right: called.right } : { left: called.left, right: edge }, side = { align: over ? 'center' : start };
+      one('light', { color: undefined }, at);
+      one('icon', {}, read.box(sign));
+      one('title', Object.assign({ weight: undefined }, side), Object.assign({}, wide, round(called, at.top, below ? below.top : over && hour ? hour.top : at.bottom)), name);
+      if (small) one('under', side, Object.assign({}, wide, round(below, called.bottom, over && hour ? hour.top : at.bottom)), small);
+      if (hour) one('value', { align: over ? 'center' : end }, Object.assign(over ? { left: wide.left, right: wide.right } : far ? { left: hour.left, right: hour.right + more } : { left: hour.left - more, right: hour.right }, round(hour, at.top, at.bottom)), time || word, time ? {} : { size: two(read.size(word, Schema.lettersMost()) / 0.545) });
+      return out;
+    },
+    aircraft: function (frame, module, read, its, far) {
+      const room = read.inner(frame), art = frame.querySelector('.fx-craft-art'), words = frame.querySelector('.fx-craft-words'), label = frame.querySelector('.fx-craft-words>small'), name = frame.querySelector('.fx-craft-words>b'), from = frame.querySelector('.fx-craft-from');
+      if (!name) return null;
+      const across = frame.classList.contains('is-across'), said = read.box(words), wide = !across ? { left: room.left, right: room.right } : far ? { left: room.left, right: said.right } : { left: said.left, right: room.right }, side = across ? far ? 'right' : 'left' : 'center';
+      const over = read.box(label), called = read.box(name), foot = from && read.box(from), out = [], turns = some(module.props, ['instead']);
+      const one = function (role, node, place, more) { out.push({ role: role, type: 'flight-piece', at: Object.assign({}, wide, place), props: Object.assign({}, its, { only: role, align: side, size: read.size(node, Schema.lettersMost()), weight: read.weight(node) }, more) }); };
+      if (art) out.push({ role: 'icon', type: 'flight-piece', at: read.box(art), props: Object.assign({}, its, { only: 'icon' }, turns) });
+      one('title', label, round(over, room.top > over.top ? over.top : Math.max(room.top, over.top - (over.bottom - over.top)), called.top));
+      one('value', name, round(called, over.bottom, foot ? foot.top : room.bottom), art ? {} : turns);
+      if (from) one('under', from, round(foot, called.bottom, room.bottom), from.classList.contains('is-parted') ? { stand: 'over' } : {});
+      return out;
+    }
+  };
+  // the later flights of a gate: their title, and the list without it
+  function laterParts(drawn, module, read, inked) {
+    const frame = drawn.querySelector('.fx-later'), title = frame && frame.querySelector('.fx-later-title');
+    if (!title || module.props.showTitle === false) return null;
+    const ink = read.ink(frame), at = read.box(title), room = read.inner(frame), line = frame.classList.contains('is-line'), list = read.box(frame.querySelector('.fx-later-list'));
+    return [
+      { role: 'list', type: module.type, at: room, props: bare(module.props, Object.assign({ showTitle: false }, inked ? { color: ink } : {})) },
+      { role: 'title', type: 'text', at: Object.assign({ left: line ? at.left : room.left, right: line ? at.right + 2 : room.right }, round(at, room.top, line ? room.bottom : list.top)), props: Object.assign(some(module.props, COMES.concat(['font'])), { text: Render.wordsIn('laterAtGate'), size: read.size(title, Schema.lettersMost(), 1000), weight: read.weight(title), color: ink, align: read.flow(title), uppercase: false }) }
+    ];
+  }
+  // A list whose row staff laid out: the titles over its columns are words of their
+  // own, on a ground of their own, and so is the number of its page. Their line
+  // stays free in the list, and no flight moves.
+  function listParts(drawn, module, read) {
+    const heads = drawn.querySelector('.fx-table.is-own>.fx-cols'), row = Schema.rowOf(module.type, module.props.row), titles = heads ? Array.prototype.slice.call(heads.querySelectorAll('[data-words]')) : [];
+    if (!row || row.heads === false || row.heads === 'apart' || !titles.length) return null;
+    const line = read.box(heads), page = heads.querySelector('.fx-page'), letters = some(module.props, COMES.concat(['font'])), fill = read.fill(heads);
+    const out = [{ role: 'list', type: module.type, layout: module.layout, props: Object.assign({}, module.props, { row: Object.assign({}, row, { heads: 'apart' }) }) }];
+    if (fill) out.push({ role: 'ground', type: 'box', at: line, props: Object.assign({ fill: fill, radius: read.round(heads) }, some(module.props, COMES)) });
+    // (the one beside the number of the page can have a size of its own)
+    const usual = read.size(titles[0].firstElementChild, Schema.lettersMost());
+    titles.forEach(function (title) {
+      // (a hair wider where its words end: they are measured again as a part)
+      const words = title.firstElementChild, at = read.box(title), from = read.side(title);
+      out.push({ role: title.getAttribute('data-words').toLowerCase(), type: 'text', at: { left: at.left - (from === 'left' ? 0 : 2), right: at.right + (from === 'right' ? 0 : 2), top: line.top, bottom: line.bottom },
+        props: Object.assign({}, letters, { text: Render.wordsIn(title.getAttribute('data-words')), size: Math.min(usual, read.size(words, Schema.lettersMost())), weight: read.weight(words), color: read.ink(words), align: read.flow(title) }) });
+    });
+    if (page) out.push({ role: 'page', type: 'text', at: read.box(page), props: Object.assign({}, letters, { text: Object.keys(Render.wordsIn('colPage')).reduce(function (all, lang) { all[lang] = '{list.page}'; return all; }, {}), size: read.size(page), weight: read.weight(page), color: read.ink(page), align: 'center', uppercase: false }, read.fill(page) ? { behind: { colour: read.fill(page) }, lean: true } : {}) });
+    return out;
+  }
+  // The steps of check-in: for each its picture, its words and from when, and the
+  // arrows between them
+  const DESK = ['stepOnline', 'stepBags', 'stepSecurity'];
+  function deskParts(drawn, module, read) {
+    const frame = drawn.querySelector('.fx-desk'), props = module.props, steps = frame ? Array.prototype.slice.call(frame.querySelectorAll('.fx-desk-step')) : [];
+    if (!steps.length) return null;
+    const back = frame.getAttribute('dir') === 'rtl', shown = DESK.filter(function (key) { return props[key] !== false; }), over = frame.classList.contains('is-across'), em = read.size(frame, Schema.lettersMost(), 1000), dots = em * read.wide / 100, room = read.inner(frame), out = [];
+    const its = Object.assign(some(props, COMES.concat(['font', 'sayHours'])), { stand: over ? 'over' : 'beside' });
+    out.push({ role: 'box', type: 'box', at: read.box(frame), props: Object.assign({ fill: read.fill(frame), radius: read.round(frame) }, some(props, COMES)) });
+    steps.forEach(function (step, index) {
+      const mine = {}, name = ['online', 'bags', 'security'][DESK.indexOf(shown[index])], art = step.querySelector('svg'), next = step.nextElementSibling, at = read.box(step);
+      DESK.forEach(function (key) { mine[key] = key === shown[index]; });
+      out.push({ role: name, type: 'checkin-steps', at: read.box(art), props: Object.assign({}, its, mine, { only: 'icon' }) });
+      const lines = function (role, only, which, usual) {
+        const nodes = Array.prototype.slice.call(step.querySelectorAll(which));
+        if (!nodes.length) return;
+        const first = read.box(nodes[0]), last = read.box(nodes[nodes.length - 1]), after = only === 'value' ? step.querySelector('.fx-desk-when') : null, before = only === 'under' ? read.box(step.querySelector('.fx-desk-what:nth-last-of-type(1)') || step.querySelector('.fx-desk-what')) : null;
+        // (letters reach a little over their lines: with room for it they keep their size)
+        const words = read.box(step.querySelector('.fx-desk-words')), size = read.size(nodes[0], Schema.lettersMost(), 1000), hair = 0.16 * size * read.wide / 100;
+        out.push({ role: role, type: 'checkin-steps', at: { left: over || back ? at.left : Math.min(words.left, first.left), right: over ? at.right : back ? Math.max(words.right, first.right) : Math.max(at.right, first.right), top: first.top - hair, bottom: last.bottom + hair }, room: { top: (before ? before.bottom : over ? read.box(art).bottom : at.top) - hair, bottom: (after ? read.box(after).top : over ? room.bottom : at.bottom) + hair },
+          props: Object.assign({}, its, mine, { only: only, size: size }, read.weight(nodes[0]) === usual ? {} : { weight: read.weight(nodes[0]) }) });
+      };
+      lines(name + '-words', 'value', '.fx-desk-what', 800);
+      lines(name + '-when', 'under', '.fx-desk-when', 600);
+      if (next && read.shown(next)) { const arrow = read.box(next), middle = (arrow.top + arrow.bottom) / 2; out.push({ role: name + '-next', type: 'checkin-steps', at: { left: arrow.left, right: arrow.right, top: middle - 0.6 * dots, bottom: middle + 0.6 * dots }, props: Object.assign({}, its, mine, { only: 'line', size: em }) }); }
+    });
+    return out;
+  }
 
   // ── The recipes ─────────────────────────────────────────────────────────
   const RECIPES = {
     // ground, number, and over it the title, under it the small words, beside it the weather
     'flight-piece': function (drawn, module, read, ground, inked) {
+      const only = Schema.pieceOnly(module.props), frame = drawn.querySelector('.fx-facts');
+      if (Schema.GATE_FACTS.indexOf(module.props.shows) !== -1) {
+        // (one thing already: what it stands on comes off, and nothing else)
+        const thing = drawn.querySelector('.fx-piece.is-gate');
+        if (thing) return ground ? [{ role: only, type: 'flight-piece', at: read.inner(thing), props: bare(module.props, { color: read.ink(thing) }) }] : null;
+        if (!frame || !GATE[module.props.shows]) return null;
+        const own = Object.assign(some(module.props, ['shows', 'font'].concat(COMES)), inked ? { color: read.ink(frame) } : some(module.props, ['color']));
+        return GATE[module.props.shows](frame, module, read, own, frame.getAttribute('dir') === 'rtl');
+      }
       const piece = drawn.querySelector('.fx-piece');
       if (!piece || piece.getAttribute('data-fact') !== module.props.shows) return null;
       const props = module.props, whole = read.box(drawn), inside = read.inside(piece), was = Schema.pieceOnly(props);
@@ -126,6 +286,9 @@
       if (under) out.push(one('under', 'under', under, round(foot, foot.top, foot.bottom)));
       return out;
     },
+    'flight-table': function (drawn, module, read, ground, inked) { return module.props.later === true ? laterParts(drawn, module, read, inked) : listParts(drawn, module, read); },
+    'claim-table': function (drawn, module, read) { return listParts(drawn, module, read); },
+    'checkin-steps': function (drawn, module, read) { return Schema.pieceOnly(module.props) ? null : deskParts(drawn, module, read); },
     // ground, the time, the date
     clock: function (drawn, module, read, ground, inked) {
       const time = drawn.querySelector('.fx-clockblock b'), date = drawn.querySelector('.fx-clockblock small');
@@ -248,25 +411,55 @@
     if (!module) return false;
     const ground = type !== 'box' && type !== 'logo' && !!groundOf(type, props);
     if (type === 'airline-brand') return props.bare !== true;
-    if (type === 'text' || type === 'head-piece') return ground;
-    if (family === 'checkin') return false;
+    // (the number of a page and what is behind it come and go together)
+    if (type === 'text' || type === 'head-piece') return ground && !Render.saysPageAlone(module);
+    if (type === 'checkin-steps') return !Schema.pieceOnly(props);
+    if (family === 'checkin' || type === 'flight-assignment') return false;
+    if (type === 'flight-table' && props.later === true) return props.showTitle !== false;
+    // (a list opens its row for it where it has none yet, studio.js)
+    if (Schema.rowAlways(type).length) { const row = Schema.rowOf(type, props.row); return !row || row.heads !== false && row.heads !== 'apart'; }
     if (type === 'clock') return ground || props.showTime !== false && props.showDate !== false;
     if (type === 'advertisement') return !props.adTimes && !!(props.headline || props.body) && Render.adPictures(props).length > 0;
-    if (type !== 'flight-piece' || props.shows === 'logo' || Schema.GATE_FACTS.indexOf(props.shows) !== -1) return false;
+    if (type === 'flight-piece' && Schema.GATE_FACTS.indexOf(props.shows) !== -1) return ground || !Schema.pieceOnly(props) || props.shows === 'todo' && props.only === 'value' && !!(node && node.querySelector('.fx-todo-head') && node.querySelector('.fx-todo-say,.fx-todo-who'));
+    if (type !== 'flight-piece' || props.shows === 'logo') return false;
     return ground || !Schema.pieceOnly(props) && (Render.pieceLabelled(props) || props.shows === 'weather' || !!(node && node.querySelector('.fx-piece-sub')));
   }
 
   // where it stands, in hundredths of the screen: a thing that is lower than a
   // part can be grows round its middle, so that nothing in it moves
-  function placeOf(at, canvas) {
-    const line = function (from, to, all) {
+  // (a box and words can be lower than the others: studio-schema.js leastSide)
+  function placeOf(at, canvas, type) {
+    const least = Schema.leastSide(type), line = function (from, to, all) {
       let start = from / all * 100, size = (to - from) / all * 100;
-      if (size < LEAST) { start -= (LEAST - size) / 2; size = LEAST; }
+      if (size < least) { start -= (least - size) / 2; size = least; }
       size = Math.min(100, size);
       return [two(Math.min(100 - size, Math.max(0, start))), two(size)];
     };
     const x = line(at.left, at.right, canvas.width), y = line(at.top, at.bottom, canvas.height);
     return { x: x[0], y: y[0], w: x[1], h: y[1] };
+  }
+
+  // Words that take more lines in another language of the screen, or at another
+  // moment, get the height for it: round where they stand now, as far as there is
+  // room, so that they are not made smaller there.
+  function growFor(found, given, also, again) {
+    const some = found.filter(function (piece) { return piece.room; });
+    if (!some.length) return;
+    const high = some.map(function (piece) { return piece.at.bottom - piece.at.top; }), turns = (Array.isArray(given.turns) ? given.turns : []).filter(function (lang) { return lang !== given.language && !/^ar/.test(lang) === (given.direction !== 'rtl'); });
+    [given].concat(also).forEach(function (context) {
+      [context.language].concat(turns).forEach(function (lang) {
+        if (context === given && lang === given.language) return;
+        const its = again(Render.inLanguage(context, lang));
+        if (its) some.forEach(function (piece, index) { const other = its.find(function (one) { return one.role === piece.role; }); if (other) high[index] = Math.max(high[index], other.at.bottom - other.at.top); });
+      });
+    });
+    some.forEach(function (piece, index) {
+      // (round the middle of its words, which stay where they are: in another language
+      // they are made a little smaller first)
+      const middle = (piece.at.top + piece.at.bottom) / 2, round = 2 * Math.min(middle - piece.room.top, piece.room.bottom - middle), most = high[index] * 0.8 <= round ? round : piece.room.bottom - piece.room.top;
+      const need = Math.min(high[index] * 1.04, most), top = Math.max(piece.room.top, Math.min(middle - need / 2, piece.room.bottom - need));
+      piece.at = Object.assign({}, piece.at, { top: top, bottom: top + need });
+    });
   }
 
   // THE PIECES OF A PART IN ONE LOOK of the screen, or null where there is
@@ -283,24 +476,31 @@
     host.style.cssText = 'position:fixed;left:-30000px;top:0;margin:0;max-width:none;aspect-ratio:auto;visibility:hidden;pointer-events:none;width:' + canvas.width + 'px;height:' + canvas.height + 'px';
     host.style.setProperty('--canvas-w', String(canvas.width));
     page.body.appendChild(host);
+    const draw = function (given) {
+      const context = Object.assign({}, given, { scene: scene, editing: false, selectedId: null, marks: null, since: null, measuring: true });
+      host.dataset.direction = context.direction;
+      host.innerHTML = Render.canvasHTML(documentModel, context);
+      const all = Array.prototype.slice.call(host.querySelectorAll('[data-module-id]')), drawn = all.find(function (node) { return node.getAttribute('data-module-id') === id; });
+      if (!drawn) return null;
+      // (the cards of a flight share the size of their letters: they stay)
+      all.forEach(function (node) { if (node !== drawn && node.getAttribute('data-module-type') !== 'flight-piece') node.remove(); });
+      Render.fitText(host);
+      return drawn;
+    };
     try {
       for (const given of contexts) {
-        const context = Object.assign({}, given, { scene: scene, editing: false, selectedId: null, marks: null, since: null, measuring: true });
-        host.dataset.direction = context.direction;
-        host.innerHTML = Render.canvasHTML(documentModel, context);
-        const all = Array.prototype.slice.call(host.querySelectorAll('[data-module-id]')), drawn = all.find(function (node) { return node.getAttribute('data-module-id') === id; });
+        const drawn = draw(given);
         if (!drawn) continue;
-        // (the cards of a flight share the size of their letters: they stay)
-        all.forEach(function (node) { if (node !== drawn && node.getAttribute('data-module-type') !== 'flight-piece') node.remove(); });
-        Render.fitText(host);
         // (the line of its box is as thick as it was drawn: thinner than staff chose, where the part is low)
         const ring = drawn.querySelector('.cm-line'), thin = ring ? parseFloat(ring.style.borderTopWidth) : 0;
         if (ground && ground.frame && thin) ground.frame.line = Math.min(ground.frame.line, thin);
         const read = reader(page.defaultView, host), found = RECIPES[module.type](drawn, module, read, ground, inked, usual);
         if (!found) continue;
         const under = ground ? [{ role: 'box', type: 'box', at: read.box(drawn), props: Object.assign({ card: true }, ground, some(module.props, COMES)) }] : [];
+        // (this draws the screen anew: what is read of this drawing is read before)
+        growFor(found, given, contexts.also || [], function (context) { const its = draw(context); return its && RECIPES[module.type](its, module, read, ground, inked, usual); });
         return under.concat(found).map(function (piece) {
-          const layout = piece.layout || placeOf(piece.at, canvas), out = { role: piece.role, type: piece.type, props: JSON.parse(JSON.stringify(piece.props)), layout: layout };
+          const layout = piece.layout || placeOf(piece.at, canvas, piece.type), out = { role: piece.role, type: piece.type, props: JSON.parse(JSON.stringify(piece.props)), layout: layout };
           // (the card beside it was taken apart before: two alike stay of one size,
           // and letters are made to fit in steps of 8 in a hundred)
           const twin = ['value', 'bare'].indexOf(out.props.only) !== -1 && documentModel.modules.find(function (part) {
@@ -370,7 +570,8 @@
     const at = documentModel.modules.findIndex(function (part) { return part.id === id; }), old = documentModel.modules[at], ids = {};
     const taken = documentModel.modules.map(function (part) { return part.id; });
     const parts = made.pieces.map(function (piece) {
-      ids[piece.role] = idOf(id, piece.role, taken);
+      // (a list stays the list it was: its titles and its page number go beside it)
+      ids[piece.role] = piece.role === 'list' ? id : idOf(id, piece.role, taken);
       return Schema.normalizeModule(Object.assign({ id: ids[piece.role], type: piece.type, enabled: piece.enabled !== false, order: old.order, props: piece.props, layout: piece.layout }, old.section ? { section: old.section } : {}), documentModel.family, old.order);
     });
     const order = documentModel.modules.slice().sort(function (a, b) { return a.order - b.order; });
