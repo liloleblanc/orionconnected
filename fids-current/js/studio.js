@@ -292,11 +292,14 @@
   // where the parts of a screen stand (2 to 98 %), unless one may touch the
   // edge: at 3 % the first touch of a part made it narrower
   const SAFE_INSET = 2;
-  function clampLayout(layout, keepSafe) {
-    const inset = keepSafe && documentModel.canvas.safeArea ? SAFE_INSET : 0;
+  // pulled on so far past the edge of the screen, a part goes to it
+  const PULLED_ON = 1;
+  // (module: a Colour box can be as thin as a line, studio-schema.js leastSide)
+  function clampLayout(layout, keepSafe, module) {
+    const inset = keepSafe && documentModel.canvas.safeArea ? SAFE_INSET : 0, least = Schema.leastSide(module && module.type);
     const result = {
-      w: Math.min(100 - inset * 2, Math.max(4, layout.w)),
-      h: Math.min(100 - inset * 2, Math.max(4, layout.h))
+      w: Math.min(100 - inset * 2, Math.max(least, layout.w)),
+      h: Math.min(100 - inset * 2, Math.max(least, layout.h))
     };
     result.x = Math.min(100 - inset - result.w, Math.max(inset, layout.x));
     result.y = Math.min(100 - inset - result.h, Math.max(inset, layout.y));
@@ -928,7 +931,7 @@
       enabled: look ? false : module.enabled,
       order: topOrder(),
       props: JSON.parse(JSON.stringify(was.props)),
-      layout: room ? room.layout : clampLayout({ x: was.layout.x + 2, y: was.layout.y + 2, w: was.layout.w, h: was.layout.h }, moduleKeepsSafe(module))
+      layout: room ? room.layout : clampLayout({ x: was.layout.x + 2, y: was.layout.y + 2, w: was.layout.w, h: was.layout.h }, moduleKeepsSafe(module), module)
     }, documentModel.family, documentModel.modules.length);
     documentModel.modules.push(copy);
     if (look) (look.overrides = look.overrides || {})[copy.id] = { enabled: true };
@@ -1110,6 +1113,11 @@
     const usual = { text: 2, clock: documentModel.family === 'checkin' ? 0 : 3.2, 'flight-piece': 4 }[part.type];
     return usual === undefined || isLogoPiece(part) || isGatePiece(part) || Schema.pieceOnly(part.props) === 'icon' ? 0 : Number(part.props.size) || usual;
   }
+  // (v24325: the line round it and its corners too)
+  function frameTimes(part, by) {
+    const its = Schema.frameOf(part.type, part.props), two = function (number) { return Math.round(number * 100) / 100; };
+    return its && Object.assign({}, its, its.line ? { line: two(Math.min(Schema.FRAME.line, Math.max(0.05, its.line * by))) } : {}, its.round ? { round: two(Math.min(Schema.FRAME.round, its.round * by)) } : {});
+  }
   function insetOf(part) { return moduleKeepsSafe(part) && documentModel.canvas.safeArea ? SAFE_INSET : 0; }
   // a part after such a change: its place, and its letters and round corners in proportion
   function carried(part, change) {
@@ -1122,6 +1130,8 @@
     const round = Number(part.props.radius) || 0;
     if (letters) out.size = Math.round(Math.min(Schema.lettersMost(part.props), Math.max(1, letters * by)) * 100) / 100;
     if (round) out.radius = Math.round(Math.min(20, round * by) * 100) / 100;
+    const frame = frameTimes(part, by);
+    if (frame) out.frame = frame;
     return out;
   }
   // as far as every one of them stays on the picture
@@ -1142,7 +1152,7 @@
     let least = 0, most = handle ? Infinity : Math.min((100 - edge * 2) / box.w, (100 - edge * 2) / box.h);
     parts.forEach(function (part) {
       const at = part.layout, inset = insetOf(part), letters = lettersOf(part);
-      least = letters ? Math.max(least, 1 / letters) : Math.max(least, 4 / at.w, 4 / at.h);
+      least = letters ? Math.max(least, 1 / letters) : Math.max(least, Schema.leastSide(part.type) / at.w, Schema.leastSide(part.type) / at.h);
       if (letters) most = Math.min(most, Schema.lettersMost(part.props) / letters);
       if (handle) [[x, at.x], [x, at.x + at.w], [y, at.y], [y, at.y + at.h]].forEach(function (pair) {
         const from = pair[0], far = pair[1] - from;
@@ -1164,9 +1174,10 @@
   function commitSection(section, change) {
     partsOf(section.id, !overrideTargetScene()).forEach(function (part) {
       const module = moduleById(part.id), to = carried(part, change);
-      commitLayout(module, part.enabled === false ? clampLayout(to.layout, moduleKeepsSafe(module)) : to.layout);
+      commitLayout(module, part.enabled === false ? clampLayout(to.layout, moduleKeepsSafe(module), module) : to.layout);
       if (to.size) commitProp(module, 'size', to.size);
       if (to.radius) commitProp(module, 'radius', to.radius);
+      if (to.frame) commitProp(module, 'frame', to.frame);
     });
   }
   function changesNothing(change) { return Math.abs(change.by - 1) < 0.004 && Math.abs(change.dx) < 0.005 && Math.abs(change.dy) < 0.005; }
@@ -1271,7 +1282,7 @@
   }
   function afterChange(part, change) {
     const to = carried(part, change);
-    return Object.assign({}, part, { layout: to.layout, props: Object.assign({}, part.props, to.size ? { size: to.size } : {}, to.radius ? { radius: to.radius } : {}) });
+    return Object.assign({}, part, { layout: to.layout, props: Object.assign({}, part.props, to.size ? { size: to.size } : {}, to.radius ? { radius: to.radius } : {}, to.frame ? { frame: to.frame } : {}) });
   }
   // new parts on the picture, kept together; one alone stands by itself
   function putTogether(parts, name) {
@@ -1362,7 +1373,7 @@
     if (room) moveAll(room.moves);
     (room ? fittedIn(parts, room.layout) : parts).forEach(function (part) {
       const module = moduleById(part.id);
-      if (room) { commitLayout(module, part.layout); ['size', 'radius'].forEach(function (key) { if (part.props[key]) commitProp(module, key, part.props[key]); }); }
+      if (room) { commitLayout(module, part.layout); ['size', 'radius', 'frame'].forEach(function (key) { if (part.props[key]) commitProp(module, key, part.props[key]); }); }
       commitEnabled(module, true);
     });
     selectedModuleId = SECTION_KEY + moduleById(ids[0]).section;
@@ -1490,6 +1501,24 @@
     });
   }
 
+  // v24325 - pulled by a handle, only that side goes: to the edge at most (inset:
+  // how far from that of the screen), and the one across stays where it is
+  function insideOf() { return documentModel.canvas.safeArea ? SAFE_INSET : 0; }
+  function oneSide(hand, origin, handle, module, inset) {
+    const out = Object.assign({}, hand), least = Schema.leastSide(module && module.type);
+    [['x', 'w', 'w', 'e'], ['y', 'h', 'n', 's']].forEach(function (way) {
+      const at = way[0], size = way[1], far = origin[at] + origin[size];
+      if (handle.indexOf(way[2]) !== -1) { out[at] = Math.min(far - least, Math.max(Math.min(inset, origin[at]), hand[at])); out[size] = far - out[at]; }
+      if (handle.indexOf(way[3]) !== -1) out[size] = Math.max(least, Math.min(Math.max(100 - inset, far), origin[at] + hand[size]) - origin[at]);
+    });
+    if (module && module.props.lockAspect && origin.h > 0) {
+      const ratio = origin.w / origin.h;
+      if (handle === 'n' || handle === 's') out.w = out.h * ratio; else out.h = out.w / ratio;
+      if (handle.indexOf('n') !== -1) out.y = origin.y + origin.h - out.h;
+    }
+    return out;
+  }
+
   function applyPointerLayout(layout) {
     // the part, and the frame above the picture that shows it is picked
     $$('#studioCanvas .canvas-module[data-module-id="' + pointerState.moduleId + '"], #studioCanvas .cm-frame').forEach(function (element) {
@@ -1509,8 +1538,10 @@
     const origin = pointerState.origin;
     const module = moduleById(pointerState.moduleId);
     let layout = Object.assign({}, origin);
+    let hand = null;
     pointerState.guides = null;
     if (pointerState.mode === 'drag') {
+      hand = Object.assign({}, origin, { x: origin.x + deltaX, y: origin.y + deltaY });
       layout.x = snap(origin.x + deltaX);
       layout.y = snap(origin.y + deltaY);
       const guideX = pullToGuide(layout.x, layout.w, 'x', pointerState.moduleId);
@@ -1524,13 +1555,19 @@
       if (handle.indexOf('s') !== -1) layout.h = snap(origin.h + deltaY);
       if (handle.indexOf('w') !== -1) { layout.x = snap(origin.x + deltaX); layout.w = snap(origin.w - deltaX); }
       if (handle.indexOf('n') !== -1) { layout.y = snap(origin.y + deltaY); layout.h = snap(origin.h - deltaY); }
-      if (module && module.props.lockAspect && origin.h > 0) {
-        const ratio = origin.w / origin.h;
-        if (handle === 'n' || handle === 's') layout.w = layout.h * ratio;
-        else layout.h = layout.w / ratio;
-      }
+      hand = Object.assign({}, layout);
+      layout = oneSide(hand, origin, handle, module, module && !moduleKeepsSafe(module) ? 0 : insideOf());
     }
-    return clampLayout(layout, module ? moduleKeepsSafe(module) : true);
+    const safe = clampLayout(layout, module ? moduleKeepsSafe(module) : true, module);
+    // v24325 - it stops a little before the edge of the screen. Pulled on past
+    // that edge it goes to it, on that side alone, and may stay there
+    const past = function (at, size) { return hand[at] < -PULLED_ON || hand[at] + hand[size] > 100 + PULLED_ON; };
+    const over = { x: past('x', 'w'), y: past('y', 'h') };
+    pointerState.toEdge = !!module && moduleKeepsSafe(module) && documentModel.canvas.safeArea && !makesRoom() && (over.x || over.y);
+    if (!pointerState.toEdge) return safe;
+    const free = clampLayout(pointerState.mode === 'drag' ? hand : oneSide(hand, origin, pointerState.handle, module, 0), false, module), guides = pointerState.guides;
+    if (guides) { if (over.x) guides.x = null; if (over.y) guides.y = null; }
+    return { x: (over.x ? free : safe).x, y: (over.y ? free : safe).y, w: (over.x ? free : safe).w, h: (over.y ? free : safe).h };
   }
 
   function onCanvasPointerDown(event) {
@@ -1617,7 +1654,9 @@
     else if (pointerState.over && !pointerState.moved) { const its = module && module.section === (moduleById(pointerState.over) || {}).section ? null : sectionAt(pointerState.over); selectedModuleId = its ? SECTION_KEY + its.id : pointerState.over; }
     if (module && pointerState.moved) {
       commitLayout(module, pointerLayout(event));
-      saveDraft();
+      // (of the part itself, in every look, as its switch in "Exact place and size")
+      if (pointerState.toEdge) module.props.keepSafe = false;
+      saveDraft(pointerState.toEdge ? 'It is at the edge now. Some TVs cut a little off there.' : '');
     }
     pointerState.mode = null;
     pointerState.moduleId = null;
@@ -1661,7 +1700,7 @@
       y: effective.layout.y + moves[event.key][1],
       w: effective.layout.w,
       h: effective.layout.h
-    }, moduleKeepsSafe(module)));
+    }, moduleKeepsSafe(module), module));
     if (JSON.stringify((effectiveModuleById(module.id) || module).layout) === was) { toast('It is at the edge of the screen already.'); return; }
     renderCanvas(); renderEasyPanel();
     saveDraft();
@@ -2430,11 +2469,54 @@
     const button = function (what, label) { return '<button type="button" class="easy-button" data-easy="' + what + '">' + label + '</button>'; };
     return '<div class="easy-row">' + button('behind-picture', 'Choose another picture') + (box ? button('no-behind', 'Take it out') : '') + '</div>' +
       (least > 60 ? '<p class="easy-line">It is always dark, so that the status is read on it.</p>'
-        : '<h3>Make it darker</h3>' + choiceRow('shade', (least ? [] : [['0', 'No']]).concat([['60', 'A little'], ['72', 'More'], ['85', 'A lot']]), nearest((least ? [] : [0]).concat([60, 72, 85]), its.shade))) +
-      '<h3>Which part shows?</h3><div class="easy-focus" role="group">' + Schema.BEHIND.focus.map(function (place) {
-        return '<button type="button" data-choice="focus" data-value="' + place + '" aria-pressed="' + (place === its.focus) + '" aria-label="' + FOCUS_NAMES[place] + '" title="' + FOCUS_NAMES[place] + '"></button>';
-      }).join('') + '</div>';
+        : darkerRow('shade', (least ? [] : [['0', 'No']]).concat([['60', 'A little'], ['72', 'More'], ['85', 'A lot']]), its.shade)) + focusRow('focus', its.focus);
   }
+  function darkerRow(name, items, shade) { return '<h3>Make it darker</h3>' + choiceRow(name, items, nearest(items.map(function (item) { return Number(item[0]); }), shade)); }
+  function focusRow(name, now) {
+    return '<h3>Which part shows?</h3><div class="easy-focus" role="group">' + Schema.BEHIND.focus.map(function (place) {
+      return '<button type="button" data-choice="' + name + '" data-value="' + place + '" aria-pressed="' + (place === now) + '" aria-label="' + FOCUS_NAMES[place] + '" title="' + FOCUS_NAMES[place] + '"></button>';
+    }).join('') + '</div>';
+  }
+
+  /* ── A LINE ROUND A PART, ITS CORNERS, AND HOW A PICTURE SHOWS (v24325) ──
+     The line and the corners are props.frame (studio-schema.js frameOf); a box,
+     a picture, a photo and the Earth keep their corners in props.radius. A
+     picture, a photo and the background are made darker, and where a picture is
+     cut to the shape of its place staff say which part of it stays. */
+  const DARKER = [['0', 'No'], ['30', 'A little'], ['50', 'More'], ['70', 'A lot']];
+  const LINES_ROUND = [['0', 'None'], ['0.15', 'Thin'], ['0.5', 'Thick']];
+  const ROUNDNESS = [['0', 'Square'], ['0.6', 'Soft'], ['2', 'Round']];
+  function numbersOf(items) { return items.map(function (item) { return Number(item[0]); }); }
+  function keptFocus(value) { return Schema.BEHIND.focus.indexOf(value) === -1 ? 'c' : value; }
+  function keepFrame(module, change) {
+    const now = effectiveModuleById(module.id) || module, its = Object.assign({}, Schema.frameOf(now.type, now.props), change);
+    if (!its.line) { delete its.line; delete its.colour; } else if (!its.colour) its.colour = '#ffffff';
+    if (Object.keys(its).length) commitProp(module, 'frame', its); else commitChoice(module, 'frame', 'none', 'none');
+  }
+  function frameLines(module) {
+    const type = module.type, props = module.props, its = Schema.frameOf(type, props) || {}, own = Schema.FRAME.rounded.indexOf(type) !== -1;
+    const ground = !!Schema.behindOf(type, props) || [props.surface, props.plate].some(function (value) { return !!value && value !== 'none'; });
+    // (words on nothing have no corners to see)
+    const bare = !own && !its.line && !ground && Schema.BEHIND.types.indexOf(type) !== -1, round = own ? Number(props.radius) || 0 : its.round === undefined ? (ground ? 0.6 : 0) : its.round;
+    return '<h3>Line round it</h3>' + choiceRow('frame-line', LINES_ROUND, nearest(numbersOf(LINES_ROUND), its.line || 0)) +
+      (its.line ? '<h3>Colour of the line</h3>' + swatches('frame-line', its.colour) : '') + (bare ? '' : '<h3>Corners</h3>' + choiceRow('frame-round', ROUNDNESS, nearest(numbersOf(ROUNDNESS), round)));
+  }
+  // a check-in screen draws its own cards: a line is for what staff put on it
+  function mayFrame(module) { return documentModel.family !== 'checkin' || ['image', 'box', 'advertisement'].indexOf(module.type) !== -1; }
+  // (a line, in pixels of the screen)
+  const THICK = [['3', 'Thin'], ['6', 'Normal'], ['12', 'Thick']];
+  function lineFlat(module) { return module.layout.h * documentModel.canvas.height <= module.layout.w * documentModel.canvas.width; }
+  function thickness(module) {
+    const flat = lineFlat(module), now = flat ? module.layout.h * documentModel.canvas.height / 100 : module.layout.w * documentModel.canvas.width / 100;
+    return '<h3>Thickness</h3>' + choiceRow('thick', THICK, nearest(numbersOf(THICK), now));
+  }
+  // as thick as that, round its own middle
+  function thicken(module, pixels) {
+    const now = effectiveModuleById(module.id) || module, to = Object.assign({}, now.layout), flat = lineFlat(now), size = flat ? 'h' : 'w', at = flat ? 'y' : 'x';
+    to[size] = pixels / (flat ? documentModel.canvas.height : documentModel.canvas.width) * 100; to[at] += (now.layout[size] - to[size]) / 2;
+    commitLayout(module, clampLayout(to, moduleKeepsSafe(module), module));
+  }
+  function isThin(module) { return module.type === 'box' && Math.min(module.layout.w, module.layout.h) < 1.5; }
   function groundLines(module) {
     const its = Schema.behindOf(module.type, module.props);
     return !its ? '' : its.picture ? pictureLines(module, its) : '<h3>Colour behind it</h3>' + swatches('behind', its.colour);
@@ -2908,7 +2990,7 @@
   // the pieces that make their words as big as their box
   function isGatePiece(module) { return module.type === 'flight-piece' && Schema.GATE_FACTS.indexOf(module.props.shows) !== -1; }
   function partName(module) { const piece = module.type === 'flight-piece' ? pieceOfIt(module.props) : ''; return piece ? piece + ' of ' + wholeName(module) : wholeName(module); }
-  function wholeName(module) { return isDateAlone(module) ? 'Date' : module.type === 'logo' && Render.safePicture(module.props.src) ? 'Logo' : isOwnLogo(module) ? STANDS_FOR['own-logo'] : isLater(module) ? LATER : module.type === 'flight-piece' && module.props.shows === 'weather' && module.props.here === true ? 'Weather here' : module.type === 'flight-piece' ? PIECE_NAMES[module.props.shows] || PLAIN_NAMES[module.type] : PLAIN_NAMES[module.type] || moduleDefinition(module).label; }
+  function wholeName(module) { return isThin(module) ? 'Line' : isDateAlone(module) ? 'Date' : module.type === 'logo' && Render.safePicture(module.props.src) ? 'Logo' : isOwnLogo(module) ? STANDS_FOR['own-logo'] : isLater(module) ? LATER : module.type === 'flight-piece' && module.props.shows === 'weather' && module.props.here === true ? 'Weather here' : module.type === 'flight-piece' ? PIECE_NAMES[module.props.shows] || PLAIN_NAMES[module.type] : PLAIN_NAMES[module.type] || moduleDefinition(module).label; }
   const WORD_LABELS = {
     text: 'Words', headline: 'Big words', title: 'Title', brandName: 'Airport name', ticker: 'Message', counters: 'Words for the counters', body: 'Message'
   };
@@ -4962,9 +5044,12 @@
     if (type === 'advertisement') {
       const pictures = Render.adPictures(props);
       if (!pictures.length && props.quiet === true) html += '<p class="easy-line">With no picture yet, the TV shows what is behind it.</p>';
-      html += advertPictures(module, pictures) + (pictures.length ? spreadControl(props) : '');
+      html += advertPictures(module, pictures) + (!pictures.length || props.spread === true && spreadControl(props) ? '' : '<h3>In its place</h3>' + choiceRow('showAll', [['all', 'Show all of it'], ['fill', 'Fill the place']], props.showAll === true ? 'all' : 'fill') + (props.showAll === true ? '' : focusRow('focus', keptFocus(props.focus)))) +
+        (pictures.length ? spreadControl(props) : '');
     }
-    if (type === 'image') html += '<div class="easy-row"><button type="button" class="easy-button" data-easy="picture">Choose another picture</button></div>' + (props.spread === true && spreadControl(props) ? '' : '<h3>In its place</h3>' + choiceRow('fit', [['contain', 'Show all of it'], ['cover', 'Fill the place']], props.fit === 'cover' ? 'cover' : 'contain')) + spreadControl(props);
+    if (type === 'image') html += '<div class="easy-row"><button type="button" class="easy-button" data-easy="picture">Choose another picture</button></div>' + (props.spread === true && spreadControl(props) ? '' : '<h3>In its place</h3>' + choiceRow('fit', [['contain', 'Show all of it'], ['cover', 'Fill the place']], props.fit === 'cover' ? 'cover' : 'contain') + (props.fit === 'cover' ? focusRow('focus', keptFocus(props.focus)) : '')) +
+      (props.fit === 'cover' || props.spread === true && spreadControl(props) ? darkerRow('shade', DARKER, Schema.shadeOf(props.shade)) : '') + spreadControl(props);
+    if (type === 'city-photo') html += darkerRow('shade', DARKER, Schema.shadeOf(props.shade));
     if (type === 'airport-header' && !look) html += logoControl();
     // a clock on a check-in screen is as big as its place, in the ink of the other cards
     const card = type === 'clock' && documentModel.family === 'checkin';
@@ -4975,11 +5060,11 @@
     if (type === 'text' || type === 'clock') html += '<h3>Colour</h3>' + swatches('color', props.color || (card ? '' : usual(isDateAlone(module) ? '#9db4cf' : '#ffffff'))) + (card ? '' : inkLine(module));
     const theirs = type === 'box' && props.fillFrom === Schema.AIRLINE_COLOUR && Schema.followsOneFlight(documentModel.family);
     if (type === 'box') html += (behind ? '<p class="easy-line">Take the picture out to see its colour again.</p>' : '<h3>Colour</h3>' + swatches('fill', theirs ? '' : props.fill || '#f9c20b') + airlineChoice('fill', theirs)) +
-      '<h3>A picture in it</h3>' + (behind ? pictureLines(module, behind) : '<div class="easy-row"><button type="button" class="easy-button" data-easy="behind-picture">Choose a picture</button></div>');
+      (isThin(module) ? (behind ? '<div class="easy-row"><button type="button" class="easy-button" data-easy="no-behind">Take the picture out</button></div>' : '') + thickness(module) : '<h3>A picture in it</h3>' + (behind ? pictureLines(module, behind) : '<div class="easy-row"><button type="button" class="easy-button" data-easy="behind-picture">Choose a picture</button></div>'));
     // (those that are as big as their box, however big it is)
     const filled = isGatePiece(module);
     if ((piece && !logo || type === 'text' || type === 'clock') && !card) html += behindControl(module);
-    if (['text', 'clock', 'box', 'image', 'flight-piece', 'logo', 'city-photo', 'earth-map'].indexOf(type) !== -1 && !card && !sky) {
+    if (['text', 'clock', 'box', 'image', 'flight-piece', 'logo', 'city-photo', 'earth-map'].indexOf(type) !== -1 && !card && !sky && !isThin(module)) {
       if (piece && Schema.pieceOnly(props)) html += '<h3>Size</h3><div class="easy-row"><button type="button" class="easy-button" data-easy="smaller">Smaller</button><button type="button" class="easy-button" data-easy="bigger">Bigger</button></div>';
       else html += '<h3>Size</h3>' + choiceRow('size', type === 'city-photo' || type === 'earth-map' ? PHOTO_SIZES : piece && !logo && !filled ? SIZES.concat([['box', 'Fill its box']]) : SIZES, sizeNow(module));
     }
@@ -5003,6 +5088,7 @@
       html += '<h3>Comes on</h3>' + choiceRow('entrance', [['none', 'At once'], ['fade', 'Fading in'], ['slide', 'Sliding up']], comes) +
         (comes === 'none' ? '' : '<h3>How fast</h3>' + choiceRow('entranceMs', [['400', 'Quick'], ['800', 'Normal'], ['1500', 'Slow']], nearest([400, 800, 1500], Number(props.entranceMs) || 800)));
     }
+    if (mayFrame(module) && !isThin(module)) html += fold('frame', 'Frame and corners', frameLines(module));
     if (STAYS_PUT.indexOf(type) === -1) html += fold('exact', 'Exact place and size', exactControls(module));
     return html;
   }
@@ -5350,6 +5436,7 @@
       // one background, one logo and the same languages in every look
       (look ? '' : shapeControl() + '<h3>Background</h3>' + swatches('background', theirs ? '' : canvas.background) + airlineChoice('background', theirs) + '<div class="easy-row"><button type="button" class="easy-button" data-easy="back-picture">' + (canvas.backgroundImage ? 'Change the picture' : 'Choose a picture') + '</button>' +
         (canvas.backgroundImage || canvas.background || theirs ? '<button type="button" class="easy-button" data-easy="no-back">Take it off</button>' : '') + '</div>' +
+        (canvas.backgroundImage ? darkerRow('back-shade', DARKER, Schema.shadeOf(canvas.backgroundShade)) + focusRow('back-focus', keptFocus(canvas.backgroundFocus)) : '') +
         (documentModel.modules.some(function (item) { return item.type === 'airport-header'; }) ? logoControl() : '')) +
       fold('looks', 'Another look at certain times', looksControl());
   }
@@ -5381,7 +5468,7 @@
     if (family === 'checkin') return some(four.concat([['checkin-steps', PLAIN_NAMES['checkin-steps']]])) + logos;
     return group('Flight', facts.filter(function (fact) { return fact !== 'logo' && there.indexOf(fact) === -1; }).map(piece)) + logos +
       group('Lists', family === 'bids' ? lists.reverse() : family === 'gids' ? lists.concat([['flight-table', LATER, 'later']]) : lists) +
-      group('Pictures and words', [['text', 'Words'], ['image', 'Picture'], ['city-photo', 'City photo'], ['earth-map', PLAIN_NAMES['earth-map']], ['advertisement', 'Adverts in turn'], ['box', 'Colour box']].concat(own.indexOf('checkin-steps') !== -1 ? [['checkin-steps', PLAIN_NAMES['checkin-steps']]] : [])) +
+      group('Pictures and words', [['text', 'Words'], ['image', 'Picture'], ['city-photo', 'City photo'], ['earth-map', PLAIN_NAMES['earth-map']], ['advertisement', 'Adverts in turn'], ['box', 'Colour box'], ['box', 'Line', 'line']].concat(own.indexOf('checkin-steps') !== -1 ? [['checkin-steps', PLAIN_NAMES['checkin-steps']]] : [])) +
       group('Time and weather', [['clock', 'Clock']].concat(facts.filter(function (fact) { return there.indexOf(fact) !== -1; }).map(piece)));
   }
 
@@ -5464,7 +5551,7 @@
       else if (name.indexOf('paint-') === 0) setPaint(name.slice(6), value);
       else if (name.indexOf('row-') === 0) rowChoice(name.slice(4), value);
       else {
-        if (name === 'behind') keepBehind(module, { colour: value.toLowerCase() }); else commitProp(module, name, value);
+        if (name === 'behind') keepBehind(module, { colour: value.toLowerCase() }); else if (name === 'frame-line') keepFrame(module, { colour: value.toLowerCase() }); else commitProp(module, name, value);
         if (name === 'fill') commitChoice(module, 'fillFrom', 'none', 'none');
       }
     };
@@ -5494,6 +5581,14 @@
       // v24322 - a colour or a picture of their own: the picture is picked first
       else if ((name === 'plate' || name === 'surface') && value === 'picture') { if (!(Schema.behindOf(module.type, now().props) || {}).picture) pictureBehind(module); return; }
       else if ((name === 'plate' || name === 'surface') && value === 'colour') { if (!(Schema.behindOf(module.type, now().props) || {}).colour) keepBehind(module, { colour: '#0b2545' }); }
+      else if (name === 'frame-line') keepFrame(module, { line: Number(value) });
+      else if (name === 'frame-round') { if (Schema.FRAME.rounded.indexOf(module.type) !== -1) { commitChoice(module, 'radius', Number(value), 0); if (now().props.foot) commitChoice(module, 'foot', false, false); } else keepFrame(module, { round: Number(value) }); }
+      else if (name === 'thick') thicken(module, Number(value));
+      else if (name === 'showAll') commitChoice(module, 'showAll', value === 'all', false);
+      else if (name === 'back-focus') { if (value === 'c') delete documentModel.canvas.backgroundFocus; else documentModel.canvas.backgroundFocus = value; }
+      else if (name === 'back-shade') { if (value === '0') delete documentModel.canvas.backgroundShade; else documentModel.canvas.backgroundShade = Number(value); }
+      // (of a picture itself, and not of one behind a part)
+      else if ((name === 'shade' || name === 'focus') && Schema.BEHIND.types.indexOf(module.type) === -1) commitChoice(module, name, name === 'shade' ? Number(value) : value, name === 'shade' ? 0 : 'c');
       else if (name === 'shade' || name === 'focus') {
         const its = Schema.behindOf(now().type, now().props);
         if (name === 'shade') its.shade = Number(value); else its.focus = value;
@@ -5544,14 +5639,14 @@
       else {
         // of the part itself, in every look
         if (turned === (moduleDefinition(module).keepSafe === false)) delete module.props.keepSafe; else module.props.keepSafe = !turned;
-        commitLayout(module, clampLayout(now().layout, !turned));
+        commitLayout(module, clampLayout(now().layout, !turned, module));
       }
       shown(); again('[data-onoff="' + name + '"]');
     });
     on('[data-place]', 'change', function (input) {
       const layout = Object.assign({}, now().layout), key = input.dataset.place;
       if (input.value.trim() !== '') layout[key] = percentFromPx(input.value, key === 'x' || key === 'w' ? 'x' : 'y');
-      commitLayout(module, clampLayout(layout, moduleKeepsSafe(module)));
+      commitLayout(module, clampLayout(layout, moduleKeepsSafe(module), module));
       showPlace(now().layout); renderCanvas(); saveDraft();
     });
     const slid = function (input) {
@@ -5622,7 +5717,7 @@
       if (what === 'logo') { openAssetPicker(function (path) { documentModel.brand.logo = path; shown(); }); return; }
       if (what === 'no-logo') { documentModel.brand.logo = ''; shown(); return; }
       if (what === 'back-picture') { openAssetPicker(function (path) { documentModel.canvas.backgroundImage = path; documentModel.canvas.backgroundFit = documentModel.canvas.backgroundFit || 'cover'; shown(); }); return; }
-      if (what === 'no-back') { delete documentModel.canvas.background; delete documentModel.canvas.backgroundFrom; delete documentModel.canvas.backgroundImage; delete documentModel.canvas.backgroundFit; shown(); }
+      if (what === 'no-back') { delete documentModel.canvas.background; delete documentModel.canvas.backgroundFrom; ['backgroundImage', 'backgroundFit', 'backgroundFocus', 'backgroundShade'].forEach(function (key) { delete documentModel.canvas[key]; }); shown(); }
     });
   }
 
@@ -5948,7 +6043,7 @@
       }
       const layout = Schema.moduleLayoutDefaults(documentModel.family, type), built = Schema.madeFromEmpty(documentModel);
       let sized = type === 'text' || type === 'clock' ? sizedLayout(type, layout, 'medium', documentModel.canvas.width / documentModel.canvas.height)
-        : type === 'flight-piece' ? pieceBox(shows, 'medium') : shows === 'later' ? laterBox() : box || LIST_BOX[type] || layout;
+        : type === 'flight-piece' ? pieceBox(shows, 'medium') : shows === 'later' ? laterBox() : shows === 'line' ? { w: 40, h: 600 / documentModel.canvas.height } : box || LIST_BOX[type] || layout;
       // (a small one still finds room where a medium one would break the rows,
       // or stand on another)
       const less = built && type === 'flight-piece' ? pieceBox(shows, 'small') : null;
@@ -5960,7 +6055,7 @@
         if (free) { sized = less; if (props.size) props = Object.assign({}, props, { size: WORD_SIZES['flight-piece'].small }); }
       });
       free = free || freePlace(placed(), sized.w, sized.h, SAFE_INSET);
-      put(Schema.normalizeModule({ type: type, order: order, props: props, layout: clampLayout({ x: free.x, y: free.y, w: sized.w, h: sized.h }, true) }, documentModel.family, order));
+      put(Schema.normalizeModule({ type: type, order: order, props: props, layout: clampLayout({ x: free.x, y: free.y, w: sized.w, h: sized.h }, true, { type: type }) }, documentModel.family, order));
     };
     if (type === 'image') {
       // (on a check-in screen it stands in the room there is)
@@ -6143,6 +6238,8 @@
       }
       const letters = lettersOf({ type: module.type, props: props });
       if (letters && Math.abs(wide - 1) > 0.001) props.size = Math.min(Schema.lettersMost(props), Math.max(1, Math.round(letters * wide * 100) / 100));
+      const frame = Math.abs(wide - 1) > 0.001 && frameTimes({ type: module.type, props: props }, wide);
+      if (frame) props.frame = frame;
       out.parts.push({ id: module.id, type: module.type, order: module.order, props: props, layout: { x: at.x * wide, y: at.y * high, w: at.w * wide, h: at.h * high } });
     });
     out.parts = inOrder(out.parts);
@@ -7022,7 +7119,7 @@
     const element = event.target.closest && event.target.closest('#studioCanvas .canvas-module'), module = element && effectiveModuleById(element.dataset.moduleId);
     // (beside a message that always shows, the parts have the room above it)
     const area = ($('#studioCanvas .cm-room') || $('#studioCanvas')).getBoundingClientRect(), at = (module && spotIn(element, event)) || { x: (event.clientX - area.left) / area.width * 100, y: (event.clientY - area.top) / area.height * 100 };
-    const whole = module && module.layout.w * module.layout.h > 6000, kind = module && !whole && ['image', 'logo', 'box'].indexOf(module.type) !== -1 ? module.type : '';
+    const whole = module && module.layout.w * module.layout.h > 6000, kind = module && !whole && !isThin(module) && ['image', 'logo', 'box'].indexOf(module.type) !== -1 ? module.type : '';
     return { kind: kind, module: kind ? module : null, at: at, says: kind === 'box' ? 'Drop it here: into this box' : kind ? 'Drop it here: in place of this one' : 'Drop it here: one more picture' };
   }
   function hasFiles(event) { return !!event.dataTransfer && Array.prototype.indexOf.call(event.dataTransfer.types || [], 'Files') !== -1; }

@@ -348,6 +348,26 @@
     }
     return type !== 'box' && typeof value.colour === 'string' && ROW_COLOUR.test(value.colour) ? { colour: value.colour.toLowerCase() } : null;
   }
+  // v24325 - A LINE ROUND A PART, AND ITS CORNERS (props.frame). In another look
+  // 'none' takes it off.
+  //   { line?, colour?, round? }        in hundredths of the width of the screen
+  // The line is drawn over the part and takes no room: nothing in it moves. The
+  // parts of ROUNDED have their corners in props.radius, as ever; frame.round is
+  // for the others. The server keeps the same (workers/fids-proxy.js STUDIO_FRAME).
+  const FRAME = Object.freeze({ line: 4, round: 20, rounded: Object.freeze(['box', 'image', 'city-photo', 'earth-map']) });
+  function frameOf(type, props) {
+    const value = props && props.frame, out = {};
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+    const number = function (key, most) { const n = value[key]; return typeof n === 'number' && Number.isFinite(n) ? Math.round(Math.min(most, Math.max(0, n)) * 100) / 100 : 0; };
+    if (number('line', FRAME.line)) { out.line = number('line', FRAME.line); out.colour = typeof value.colour === 'string' && ROW_COLOUR.test(value.colour) ? value.colour.toLowerCase() : '#ffffff'; }
+    if (typeof value.round === 'number' && FRAME.rounded.indexOf(type) === -1) out.round = number('round', FRAME.round);
+    return Object.keys(out).length ? out : null;
+  }
+  // how dark a picture, a photo or the background is made (0: as it is)
+  function shadeOf(value) { return typeof value === 'number' && Number.isFinite(value) ? Math.round(Math.min(BEHIND.shade, Math.max(0, value))) : 0; }
+  // v24325 - how narrow and low a part can be, in hundredths of the screen: a
+  // Colour box is a line too
+  function leastSide(type) { return type === 'box' ? 0.15 : 4; }
   // the parts that have a picture behind them, in any look
   function behindPictures(doc) {
     const has = function (props) { return !!props && !!props.behind && typeof props.behind === 'object' && !!props.behind.picture; };
@@ -464,11 +484,11 @@
   function normalizeLayout(value, family, type) {
     const defaults = moduleLayoutDefaults(family, type);
     const source = value && typeof value === 'object' ? value : {};
-    const layout = {
-      x: clampNumber(source.x, 0, 96, defaults.x),
-      y: clampNumber(source.y, 0, 96, defaults.y),
-      w: clampNumber(source.w, 4, 100, defaults.w),
-      h: clampNumber(source.h, 4, 100, defaults.h)
+    const least = leastSide(type), layout = {
+      x: clampNumber(source.x, 0, 100 - least, defaults.x),
+      y: clampNumber(source.y, 0, 100 - least, defaults.y),
+      w: clampNumber(source.w, least, 100, defaults.w),
+      h: clampNumber(source.h, least, 100, defaults.h)
     };
     layout.w = Math.min(layout.w, 100 - layout.x);
     layout.h = Math.min(layout.h, 100 - layout.y);
@@ -548,7 +568,8 @@
     return { kind: 'none' };
   }
 
-  function normalizeSceneOverrides(value) {
+  // (types: the kind of each part, by its id)
+  function normalizeSceneOverrides(value, types) {
     const source = value && typeof value === 'object' ? value : {};
     const overrides = {};
     Object.keys(source).forEach(function (moduleId) {
@@ -559,11 +580,12 @@
       if (entry.layout && typeof entry.layout === 'object') {
         const numbers = ['x', 'y', 'w', 'h'].map(function (key) { return Number(entry.layout[key]); });
         if (numbers.every(function (number) { return Number.isFinite(number); })) {
+          const least = leastSide(types && types[moduleId]);
           result.layout = {
-            x: Math.min(96, Math.max(0, Math.round(numbers[0] * 100) / 100)),
-            y: Math.min(96, Math.max(0, Math.round(numbers[1] * 100) / 100)),
-            w: Math.min(100, Math.max(4, Math.round(numbers[2] * 100) / 100)),
-            h: Math.min(100, Math.max(4, Math.round(numbers[3] * 100) / 100))
+            x: Math.min(100 - least, Math.max(0, Math.round(numbers[0] * 100) / 100)),
+            y: Math.min(100 - least, Math.max(0, Math.round(numbers[1] * 100) / 100)),
+            w: Math.min(100, Math.max(least, Math.round(numbers[2] * 100) / 100)),
+            h: Math.min(100, Math.max(least, Math.round(numbers[3] * 100) / 100))
           };
         }
       }
@@ -591,7 +613,7 @@
     return { flights: flights };
   }
 
-  function normalizeScene(value, index) {
+  function normalizeScene(value, index, types) {
     const source = value && typeof value === 'object' ? value : {};
     const sceneId = typeof source.id === 'string' && source.id ? source.id : 'scene_' + index;
     return {
@@ -599,7 +621,7 @@
       label: typeof source.label === 'string' && source.label ? source.label : sceneId,
       priority: Number.isFinite(Number(source.priority)) ? Number(source.priority) : 50,
       rule: normalizeSceneRule(source.rule, sceneId),
-      overrides: normalizeSceneOverrides(source.overrides)
+      overrides: normalizeSceneOverrides(source.overrides, types)
     };
   }
 
@@ -741,7 +763,9 @@
       return normalizeModule(module, merged.family, index);
     });
     merged.data = normalizeDocumentData(source.data);
-    merged.scenes = (Array.isArray(source.scenes) ? source.scenes : Array.isArray(source.modules) ? SAVED_WITHOUT_SCENES : [USUAL_SCENE]).map(normalizeScene);
+    const types = {};
+    merged.modules.forEach(function (module) { types[module.id] = module.type; });
+    merged.scenes = (Array.isArray(source.scenes) ? source.scenes : Array.isArray(source.modules) ? SAVED_WITHOUT_SCENES : [USUAL_SCENE]).map(function (scene, index) { return normalizeScene(scene, index, types); });
     if (!merged.scenes.some(function (scene) { return scene.id === 'default'; })) {
       merged.scenes.unshift(normalizeScene(USUAL_SCENE, 0));
     }
@@ -816,6 +840,10 @@
     BEHIND_WORDS,
     behindLeast,
     behindOf,
+    FRAME,
+    frameOf,
+    shadeOf,
+    leastSide,
     behindPictures,
     GATE_FACTS,
     PIECE_ONLY,

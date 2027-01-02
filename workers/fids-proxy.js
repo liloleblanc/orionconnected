@@ -3698,7 +3698,7 @@ const STUDIO_PROP_RULES = {
   here: { yes: true }, instead: { yes: true }, quiet: { yes: true },
   // v24323 - a piece taken apart: the one thing of it that a part shows
   // (studio-schema.js PIECE_ONLY), and a clock that is the date alone
-  only: { one: ["", "title", "value", "bare", "under", "icon"] }, showTime: { yes: true }, card: { yes: true },
+  only: { one: ["", "title", "value", "bare", "under", "icon"] }, showTime: { yes: true }, card: { yes: true }, foot: { yes: true },
   // the white logo of the airport on a dark ground, and a list in large letters
   white: { yes: true }, big: { yes: true }, oneBelt: { yes: true }, spread: { yes: true },
   // the steps of check-in that are shown, and whether the first says from when
@@ -3869,6 +3869,32 @@ function studioBehind(v, type, where) {
 }
 __name(studioBehind, "studioBehind");
 
+// v24325 — which part of a picture shows, how dark it is made, and an advert
+// shown whole: for the parts that draw them
+const STUDIO_SEEN = { focus: ["image", "advertisement"], shade: ["image", "city-photo"], showAll: ["advertisement"] };
+
+// v24325 — A LINE ROUND A PART, AND ITS CORNERS (frame: studio-schema.js FRAME and
+// frameOf; tests/studio-frames.test.js keeps them equal). Box, picture, photo
+// and Earth have their corners in radius, as ever.
+const STUDIO_FRAME = { line: 4, round: 20, rounded: ["box", "image", "city-photo", "earth-map"] };
+function studioFrame(v, type, where) {
+  if (v === "none") return v;
+  if (typeof v !== "object" || Array.isArray(v)) studioRefuse(where + ": the line round it must have its settings");
+  const out = {}, set = (k) => v[k] !== undefined && v[k] !== null && v[k] !== "";
+  for (const k of ["line", "round"]) {
+    if (!set(k) || k === "round" && STUDIO_FRAME.rounded.indexOf(type) !== -1) continue;
+    if (typeof v[k] !== "number" || !Number.isFinite(v[k])) studioRefuse(where + ": " + (k === "line" ? "how thick the line round it is" : "how round its corners are") + " must be a number");
+    out[k] = Math.round(Math.min(STUDIO_FRAME[k], Math.max(0, v[k])) * 100) / 100;
+  }
+  if (!out.line) delete out.line;
+  else if (set("colour")) {
+    if (typeof v.colour !== "string" || !STUDIO_ROW_COLOUR_RE.test(v.colour)) studioRefuse(where + ": the colour of the line must be a colour like #0b2545");
+    out.colour = v.colour.toLowerCase();
+  }
+  return Object.keys(out).length ? out : "";
+}
+__name(studioFrame, "studioFrame");
+
 // v24315 — WHEN A PICTURE OF AN ADVERT SHOWS (adTimes): its first and last day,
 // its days of the week (1 is Monday) and its hours, at the airport. The same rule
 // as the editor's (studio-schema.js advertTimes); tests/studio-advert-times.test.js
@@ -3941,6 +3967,13 @@ function studioProps(raw, type, where, family) {
     }
     if (k === "row") { if (STUDIO_ROW.lists[type] && v !== undefined && v !== null && v !== "") out.row = v === "none" ? v : studioRow(v, type, where); continue; }
     if (k === "behind") { if (v !== undefined && v !== null && v !== "") out.behind = studioBehind(v, type, where); continue; }
+    if (k === "frame") { const f = v !== undefined && v !== null && v !== "" && studioFrame(v, type, where); if (f) out.frame = f; continue; }
+    if (k === "focus" || k === "shade" || k === "showAll") {
+      if (STUDIO_SEEN[k].indexOf(type) === -1 || v === undefined || v === null || v === "") continue;
+      if (k === "focus" ? STUDIO_BEHIND.focus.indexOf(v) === -1 : k === "shade" ? typeof v !== "number" || !Number.isFinite(v) : typeof v !== "boolean") studioRefuse(where + (k === "focus" ? ": the part of the picture that shows cannot be " + String(v).slice(0, 20) : k === "shade" ? ": how dark the picture is must be a number" : ": showing all of a picture must be true or false"));
+      out[k] = k === "shade" ? Math.round(Math.min(STUDIO_BEHIND.shade, Math.max(0, v))) : v;
+      continue;
+    }
     // (an empty list is kept: in a look it lets a picture always show)
     if (k === "adTimes") { if (type === "advertisement" && v !== undefined && v !== null && v !== "") out.adTimes = studioAdTimes(v, at); continue; }
     const rule = STUDIO_PROP_RULES[k];
@@ -4018,9 +4051,10 @@ function studioCheckinLook(c) {
 }
 __name(studioCheckinLook, "studioCheckinLook");
 
-function studioLayout(raw) {
-  const s = raw && typeof raw === "object" ? raw : {};
-  const l = { x: studioNum(s.x, 0, 96, 30), y: studioNum(s.y, 0, 96, 30), w: studioNum(s.w, 4, 100, 40), h: studioNum(s.h, 4, 100, 30) };
+// (v24325: a Colour box is a line too, studio-schema.js leastSide)
+function studioLayout(raw, type) {
+  const s = raw && typeof raw === "object" ? raw : {}, least = type === "box" ? 0.15 : 4;
+  const l = { x: studioNum(s.x, 0, 100 - least, 30), y: studioNum(s.y, 0, 100 - least, 30), w: studioNum(s.w, least, 100, 40), h: studioNum(s.h, least, 100, 30) };
   l.w = Math.min(l.w, 100 - l.x);
   l.h = Math.min(l.h, 100 - l.y);
   return l;
@@ -4335,6 +4369,9 @@ function studioCleanDocument(raw, ap, id) {
   if (canvasPicture) {
     canvas.backgroundImage = canvasPicture;
     canvas.backgroundFit = ["cover", "contain", "center", "tile"].indexOf(c.backgroundFit) !== -1 ? c.backgroundFit : "cover";
+    // v24325 — which part of it shows, and how dark it is made
+    if (STUDIO_BEHIND.focus.indexOf(c.backgroundFocus) !== -1 && c.backgroundFocus !== "c") canvas.backgroundFocus = c.backgroundFocus;
+    if (typeof c.backgroundShade === "number" && c.backgroundShade > 0) canvas.backgroundShade = Math.round(Math.min(STUDIO_BEHIND.shade, c.backgroundShade));
   }
   // v24287 — what staff chose for the whole of a check-in screen
   if (family === "checkin") Object.assign(canvas, studioCheckinLook(c));
@@ -4380,7 +4417,7 @@ function studioCleanDocument(raw, ap, id) {
     // v24308 — the mark of the section it is in, kept only when there is one
     const section = m.section === undefined || m.section === null ? "" : m.section;
     if (section !== "" && !named.some((s) => s.id === section)) studioRefuse("Module " + (i + 1) + " is in a section the design does not have");
-    return { id: mid, type: m.type, enabled: m.enabled !== false, order: Math.round(studioNum(m.order, 0, 999, i)), props: studioProps(m.props, m.type, "Module " + (i + 1) + " (" + m.type + ")", family), layout: studioLayout(m.layout), ...(section ? { section } : {}) };
+    return { id: mid, type: m.type, enabled: m.enabled !== false, order: Math.round(studioNum(m.order, 0, 999, i)), props: studioProps(m.props, m.type, "Module " + (i + 1) + " (" + m.type + ")", family), layout: studioLayout(m.layout, m.type), ...(section ? { section } : {}) };
   });
   // a section nothing is in goes: a Studio of before v24308 keeps the names and
   // loses the marks when it saves
@@ -4409,7 +4446,7 @@ function studioCleanDocument(raw, ap, id) {
       const e = ov[mid] && typeof ov[mid] === "object" ? ov[mid] : {};
       const o = {};
       if (typeof e.enabled === "boolean") o.enabled = e.enabled;
-      if (e.layout && typeof e.layout === "object") o.layout = studioLayout(e.layout);
+      if (e.layout && typeof e.layout === "object") o.layout = studioLayout(e.layout, seen[mid]);
       // (v24315: the times of an advert are those of the picture, in every state)
       if (seen[mid] === "advertisement" && e.props && typeof e.props === "object" && e.props.adTimes != null) studioRefuse("State " + (i + 1) + ": the times of an advert are the same in every state, and stand in the design itself");
       if (e.props && typeof e.props === "object") o.props = studioProps(e.props, seen[mid], "State " + (i + 1) + " module " + seen[mid], family);
