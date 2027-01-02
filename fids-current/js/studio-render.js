@@ -2397,7 +2397,7 @@
     if (shows === 'emblem' && !badge) return standsHere(context, 'airline-badge');
     if (shows === 'code' && !code) return standsHere(context, 'airport-code');
     ckFace = ckFaceWidth(context);
-    const side = Math.min(room.w, room.h), letters = code ? (disc ? (code.length > 3 ? 0.3 : 0.36) * side : Math.min(room.h, 0.96 * room.w / ckEms(code))) : 0;
+    const side = Math.min(room.w, room.h), letters = code ? (disc ? Math.min((code.length > 3 ? 0.3 : 0.36) * side, 0.82 * side / ckEms(code)) : Math.min(room.h, 0.96 * room.w / ckEms(code))) : 0;
     const inner = shows === 'circle' ? '' : badge && !badge.letters ? badge.html : code ? '<b style="font-size:' + letters.toFixed(3) + 'cqw">' + bdi(code) + '</b>' :
       symbolHTML(SIGN_FILES[shows], shows === 'arrow' ? 'transform:rotate(' + (45 * (Schema.SIGN_POINTS.indexOf(props.points || 'n') - 1)) + 'deg)' : '');
     return '<div class="fx-sign is-' + (props.align === 'left' || props.align === 'right' ? props.align : 'center') + '" aria-hidden="true" style="font-family:' + escapeHTML(ckFont(context)) + ';color:' + signInk(module, context) + '">' +
@@ -2719,19 +2719,32 @@
   // v24334 - words that move past: in every language of the screen, one after the
   // other, each line of them by itself. Where they are goes by the clock, so that
   // they run on when the screen is drawn anew, and alike on every TV.
+  // Arabic passes the other way, its first word first: beside a language that is
+  // read from the left it has half of the round for itself.
   const PACE = Object.freeze({ slow: 4, normal: 7, fast: 12 });   // hundredths of the width in a second
+  // (on a computer set to show no movement they are words that stand still)
+  function noMotion() { return !!page && typeof page.matchMedia === 'function' && page.matchMedia('(prefers-reduced-motion: reduce)').matches; }
   function movingWords(module, context, given, size, style) {
     const props = module.props, turns = Array.isArray(context.turns) && context.turns.length ? context.turns : Array.isArray(context.languages) && context.languages.length ? context.languages : [langOf(context)];
     const words = given && given.props && given.props.text !== undefined ? given.props.text : props.text, typed = typedLangs(words), langs = turns.filter(function (lang) { return !typed.length || typed.indexOf(lang) !== -1; });
-    const halves = ckTyped(words, Object.assign({}, context, { direction: 'ltr' }), langs.length ? langs : typed.slice(0, 1)).filter(function (half) { return half.text; });
+    // (the language that comes next is, in each of them, the one after it on the line)
+    const list = langs.length ? langs : typed.slice(0, 1), own = function (at) { return Object.assign({}, context, { direction: 'ltr' }, list.length > 1 ? { nextLanguage: list[(at + 1) % list.length].toUpperCase() } : {}); };
+    const halves = (typed.length ? ckHalves(list.map(function (lang, at) { return ckTyped(words, own(at), [lang])[0]; }).filter(Boolean)) : ckTyped(words, own(0), list)).filter(function (half) { return half.text; });
     if (!halves.length) return '';
-    const box = boxOf(module, context), high = Math.min(size, box.h / 1.15), lines = [];
-    halves.forEach(function (half) { half.html.split(/\r?\n|<br\s*\/?>/).forEach(function (html) { if (html.trim()) lines.push('<bdi lang="' + half.lang + '" dir="' + wayOf(half.lang) + '">' + html.trim() + '</bdi>'); }); });
+    const box = boxOf(module, context), high = Math.min(size, box.h / 1.15), lead = wayOf(halves[0].lang);
     ckFace = ckFaceWidth(context);
     // (about as long as they are: it only says how long one round takes)
-    const long = halves.reduce(function (sum, half) { return sum + ckEms(props.uppercase === false ? half.text : half.text.toLocaleUpperCase(half.lang)) + 0.04 * half.text.length; }, 0) + 2 * lines.length;
-    const seconds = Math.max(6, (box.w + long * high) / PACE[Schema.movesOf('text', props)]), gone = (turnClock(context) / 1000) % seconds;
-    return '<div class="fx-moves" dir="' + wayOf(halves[0].lang) + '" style="' + style + 'font-size:' + high.toFixed(3) + 'cqw;--round:' + seconds.toFixed(2) + 's;--gone:-' + gone.toFixed(2) + 's"><span>' + lines.join('<i class="fx-dot" aria-hidden="true"> · </i>') + '</span></div>';
+    const ways = [lead, lead === 'rtl' ? 'ltr' : 'rtl'].map(function (way) {
+      const its = halves.filter(function (half) { return wayOf(half.lang) === way; }), lines = [];
+      its.forEach(function (half) { half.html.split(/\r?\n|<br\s*\/?>/).forEach(function (html) { if (html.trim()) lines.push('<bdi lang="' + half.lang + '" dir="' + way + '">' + html.trim() + '</bdi>'); }); });
+      return { way: way, html: lines.join('<i class="fx-dot" aria-hidden="true"> · </i>'), long: high * (its.reduce(function (sum, half) { return sum + ckEms(props.uppercase === false ? half.text : half.text.toLocaleUpperCase(half.lang)) + (0.04 + safeNumber(props.airy, 0, 0.3, 0)) * half.text.length; }, 0) + 2 * lines.length) };
+    }).filter(function (one) { return one.html; });
+    // (each has as long as the longest of them, so that all go at one pace)
+    const most = Math.max.apply(null, ways.map(function (one) { return one.long; })), two = ways.length > 1;
+    const seconds = Math.max(6, (box.w + most) / PACE[Schema.movesOf('text', props)]) * ways.length, gone = (turnClock(context) / 1000) % seconds;
+    // (from its own edge, whatever side the words were lined up to)
+    return '<div class="fx-moves' + (two ? ' is-two' : '') + '" dir="' + lead + '" style="' + style.replace(/(?:^|;)(?:justify-content|text-align|direction):[^;]*(?=;)/g, '') + 'font-size:' + high.toFixed(3) + 'cqw;--round:' + seconds.toFixed(2) + 's;--gone:-' + gone.toFixed(2) + 's">' +
+      ways.map(function (one) { return '<span' + (two ? ' dir="' + one.way + '" style="padding-inline-end:' + (most - one.long).toFixed(2) + 'cqw"' : '') + '>' + one.html + '</span>'; }).join('') + '</div>';
   }
   function textBlockContent(module, context, given) {
     const props = module.props;
@@ -2749,7 +2762,7 @@
       'text-align:' + (props.align === 'center' ? 'center' : context.partFont === Schema.OLDER_LETTERS || !desk && props.reads ? right ? 'end' : 'start' : right ? 'right' : 'left') + ';' +
       (props.uppercase === false ? '' : 'text-transform:uppercase;letter-spacing:.04em;') + spaced(props);
     if (context.editing && saysPageAlone(module) && !listPageSaid(context)) return standsHere(context, 'list-page');
-    if (Schema.movesOf('text', props) && props.text) return movingWords(module, context, given, full ? Number(full) : safeNumber(props.size, 1, Schema.lettersMost(), 2), style);
+    if (Schema.movesOf('text', props) && props.text && !noMotion()) return movingWords(module, context, given, full ? Number(full) : safeNumber(props.size, 1, Schema.lettersMost(), 2), style);
     // the placeholder is for the editor only; a published screen shows nothing
     // the editor's hint for an empty block, never on a passenger screen — i18n-ok: operator
     const text = props.text || (context.editing ? 'Text block — edit me' : '');
@@ -4568,7 +4581,8 @@
       // the colour of the airline as well: nobody reads a word under them)
       const art = module.type === 'logo' || module.type === 'flight-piece' && props.shows === 'logo';
       if (module.type !== 'box' && (behindNow(module, context) || (art ? plateOf(props) : takesSurface(module.type) && surfaceClass(module, seen)) || module.type === 'logo' && safePicture(props.src))) return isDrawn(module, context);
-      if (module.type === 'sign') return !!signDisc(module, context) && !!signContent(module, context);
+      // (a badge without its circle is a picture as large)
+      if (module.type === 'sign') return (!!signDisc(module, context) || Schema.signShows(props) === 'emblem' && !!(signOfFlight(module, context).badge || {}).how) && !!signContent(module, context);
       if (module.type === 'box') return safeNumber(props.opacity, 5, 100, 100) === 100 && (!!behindNow(module, context) || !!brandBox(module, context) || !/^#[0-9a-f]{8}$/i.test(String(props.fill || '')) || !!runsInto(props) && runsInto(props).length < 9) && !safeNumber(props.skew, -45, 45, 0);
       return module.type === 'image' && !!props.src && props.fit === 'cover' && safeNumber(props.opacity, 5, 100, 100) === 100 || (module.type === 'city-photo' ? !!cityPhotoOf(props, context) : module.type === 'earth-map' && !!placeAt((context.airport || {}).iata)) && safeNumber(props.opacity, 5, 100, 100) === 100;
     };
@@ -4694,7 +4708,7 @@
       (moved ? '<span class="cm-always-go" data-fit data-fit-floor="0.3">' + escapeHTML(TF('gateMovedProceed', context, { GATE: now.gate })) + '</span>' : '') + '</div></div>';
   }
 
-  const OWN_PARTS = ['text', 'image', 'clock', 'box', 'flight-piece', 'logo', 'city-photo'];
+  const OWN_PARTS = ['text', 'image', 'clock', 'box', 'flight-piece', 'logo', 'city-photo', 'sign'];
   const LISTS_AND_ADS = ['flight-table', 'claim-table', 'advertisement'];
   function canvasHTML(documentModel, context) {
     wearing(context);

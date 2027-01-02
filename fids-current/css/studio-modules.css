@@ -197,7 +197,16 @@
 .fx-moves .fx-dot{font-style:normal;padding:0 .5em}
 @keyframes fx-past{to{transform:translateX(-100%)}}
 @keyframes fx-past-rtl{to{transform:translateX(100%)}}
-@media (prefers-reduced-motion:reduce){.fx-moves>span{animation:none;padding:0}}
+/* (two ways of reading: each from its own edge, one in each half of the round) */
+.fx-moves.is-two{position:relative}
+.fx-moves.is-two>span{position:absolute;top:50%;inset-inline-start:0;margin-top:-.575em;animation-name:fx-first}
+.fx-moves.is-two>span[dir="rtl"]{animation-name:fx-first-rtl}
+.fx-moves.is-two>span+span{animation-name:fx-second}
+.fx-moves.is-two>span+span[dir="rtl"]{animation-name:fx-second-rtl}
+@keyframes fx-first{50%,to{transform:translateX(-100%)}}
+@keyframes fx-first-rtl{50%,to{transform:translateX(100%)}}
+@keyframes fx-second{0%,50%{transform:none}to{transform:translateX(-100%)}}
+@keyframes fx-second-rtl{0%,50%{transform:none}to{transform:translateX(100%)}}
 /* v24334 - a sign of the boards, alone or in a circle: as high as its place. The
    circle with its light, and a badge in it, are those of the gate signs (.ck-orb) */
 .fx-sign{display:flex;align-items:center;justify-content:center;height:100%;direction:ltr}
