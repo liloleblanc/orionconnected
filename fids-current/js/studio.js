@@ -706,6 +706,7 @@
     canvas.innerHTML = Render.canvasHTML(documentModel, context);
     Render.fitText(canvas);
     drawRowLines(); sayRow();
+    if (pointed) pointTo(pointed);
   }
 
   // while things are chosen the picture says what to do, and has the way out
@@ -5255,7 +5256,10 @@
     return onPicture(Render.effectiveModules(documentModel, selectedScene)).filter(function (part) { return part.id !== module.id && holdsSpot(part.layout, at); });
   }
   // a thin line round it on the picture, while its line is under the pointer
+  // (drawn again with the picture, which changes by itself: a clock, a language)
+  let pointed = '';
   function pointTo(key) {
+    pointed = key;
     $$('#studioCanvas .is-pointed').forEach(function (mark) { mark.remove(); });
     const section = key.indexOf(SECTION_KEY) === 0 ? key.slice(SECTION_KEY.length) : '';
     (!key ? [] : section ? partsOf(section) : [effectiveModuleById(key)]).filter(Boolean).forEach(function (part) {
@@ -5343,7 +5347,7 @@
     const now = function () { return effectiveModuleById(module.id) || module; };
     on('details[data-fold]', 'toggle', function (node) { foldsOpen[node.dataset.fold] = node.open; if (node.open) $$('.easy-cut .scene-thumb', node).forEach(function (thumb) { Render.fitText(thumb); }); });
     on('[data-together]', 'click', function (button) { together(button.dataset.together, module); });
-    on('[data-line]', 'click', function (button) { listed = button.dataset.line; selectModule(listed); });
+    on('[data-line]', 'click', function (button) { pointTo(''); listed = button.dataset.line; selectModule(listed); });
     ['pointerenter', 'focus'].forEach(function (what) { on('[data-line]', what, function (button) { pointTo(button.dataset.line); }); });
     ['pointerleave', 'blur'].forEach(function (what) { on('[data-line]', what, function () { pointTo(''); }); });
     on('[data-kept]', 'click', function (button) { addKept(button.dataset.kept); });

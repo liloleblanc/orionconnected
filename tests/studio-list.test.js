@@ -37,9 +37,13 @@ test('by hand: the list has every part, the one in front first, and picks what l
   await p.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
   const mark = () => p.js(`(function(){var m=document.querySelectorAll('#studioCanvas .is-pointed');if(m.length!==1)return m.length;var r=m[0].getBoundingClientRect();return [r.left,r.top,r.width,r.height].map(Math.round)})()`);
   assert.deepEqual(await mark(), (await box('gate0-time')).map(Math.round));
+  // (the picture draws itself again, with every minute and every language: the line stays)
+  await p.js(`(function(){document.querySelector('#studioCanvas .canvas-module').dataset.old='1';window.dispatchEvent(new Event('resize'));})()`); await p.until('drawn again', `!document.querySelector('#studioCanvas [data-old]')`);
+  assert.deepEqual(await mark(), (await box('gate0-time')).map(Math.round));
   await p.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 5, y: 5 }); assert.equal(await mark(), 0);
   // the photo lies under everything: picked in the list, and what stands on its middle is offered
   await p.click('#easyPanel [data-line="gate0-photo"]'); assert.equal(await title(), 'City photo');
+  assert.equal(await mark(), 0);
   const middle = await here(); assert.ok(middle.length && !middle.includes('gate0-photo'));
   await up(); assert.equal(await p.js(`document.querySelector('#easyPanel details[data-fold="all"]').open`), true, 'the list stays open'); assert.equal(await mark(), 0);
   // a card in pieces
