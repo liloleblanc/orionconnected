@@ -232,7 +232,9 @@ return top&&(n===top||n.contains(top)||(top.closest('label')&&top.closest('label
   studio.closed = () => studio.until('no window', `!document.querySelector('#easyDialog').open&&!document.querySelector('#studioDialog').open&&!document.querySelector('.studio-preview-overlay')`);
   // the design on screen as this browser keeps it, once what was changed is kept
   // (the designs of the airport are kept by id; the open one is the draft too)
-  studio.doc = async (ready) => till('the design is kept', async () => { const doc = await studio.js(`(function(){var id=new URLSearchParams(location.search).get('design'),all=JSON.parse(localStorage.getItem('orion_studio_documents:v1:yqm')||'{}')||{},open=JSON.parse(localStorage.getItem('orion_studio_active_draft:v1:yqm')||'null');return id&&all[id]||open||null;})()`); return doc && (!ready || ready(doc)) ? doc : null; });
+  // (what the page says is told with it, when it does not come in time)
+  const now = () => studio.js(`[document.querySelector('#studioToast'),document.querySelector('#easyPanel')].map(function(n){return n?n.innerText.replace(/\\s+/g,' ').slice(0,160):'';}).join(' | ')`).catch(() => '');
+  studio.doc = async (ready) => till('the design is kept', async () => { const doc = await studio.js(`(function(){var id=new URLSearchParams(location.search).get('design'),all=JSON.parse(localStorage.getItem('orion_studio_documents:v1:yqm')||'{}')||{},open=JSON.parse(localStorage.getItem('orion_studio_active_draft:v1:yqm')||'null');return id&&all[id]||open||null;})()`); return doc && (!ready || ready(doc)) ? doc : null; }).catch(async (e) => assert.fail(e.message + ' — the page says: ' + await now() + (s.errors.length ? ' — ' + s.errors.join(' ; ').slice(0, 300) : '')));
   studio.saved = async () => { await studio.until('kept for the airport', `document.querySelector('#easySaved').textContent==='Saved'`); return studio.doc(); };
   // a TV that is turned on with its code, its clock at a time of day in Moncton
   // (one TV at a time, lying; with `size` another one beside it)
