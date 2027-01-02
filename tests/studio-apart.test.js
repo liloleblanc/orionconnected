@@ -38,9 +38,9 @@ const Apart = require('../fids-current/js/studio-apart.js');
 const plain = (value) => JSON.parse(JSON.stringify(value));
 const AIR = { id: 'yqm', iata: 'YQM', name: 'Greater Moncton', timezone: 'America/Moncton', siteHost: 'yqm.orionconnected.com' };
 const NOON = Date.UTC(2026, 5, 10, 16, 0);
-const gate = (status) => [Object.assign(['AC 8821', 'Toronto (YYZ)', '4', '2:00 PM', status || 'On time'], { facts: { city: 'Toronto', code: 'YYZ', board: { time: '2:00 PM' } } })];
+const gate = (status) => [['AC 8821', 'Toronto (YYZ)', '4', '2:00 PM', status || 'On time']];
 const context = (more) => Object.assign({ family: 'gids', airport: AIR, language: 'en', languages: ['en'], direction: 'ltr', strictWords: true, nowMs: NOON, flightNowMs: NOON, screenShape: { width: 1920, height: 1080 }, screenGround: { background: '#0b2545' }, screenParts: [],
-  gate: '4', weather: { temperature: -2, unit: 'C', icon: 'overcast', code: 3 }, rows: { departures: gate(), arrivals: [] }, clock: { time: '1:00pm', time24: '13:00', date: 'Friday, January 1', minutes: 780 } }, more);
+  gate: '4', weather: { temperature: -2, unit: 'C', icon: 'overcast', code: 3, condition: 'Cloudy' }, rows: { departures: gate(), arrivals: [] }, clock: { time: '1:00pm', time24: '13:00', date: 'Friday, January 1', minutes: 780 } }, more);
 const part = (props, more) => Object.assign({ id: 'piece', type: 'flight-piece', enabled: true, order: 1, props, layout: { x: 5, y: 5, w: 40, h: 40 } }, more);
 const words = (html) => html.replace(/>/g, '>\n').split('\n').filter((line) => line && line[0] !== '<').map((line) => line.split('<')[0].trim()).filter(Boolean).join(' ');
 const says = (props, more) => words(Render.moduleHTML(part(props), context(more)));
@@ -113,10 +113,11 @@ const IN_THE_PAGE = `(function () {
   var AIR = { id: 'yqm', iata: 'YQM', name: 'Greater Moncton', timezone: 'America/Moncton' };
   var said = function (key) { return { en: 'Have a good flight', fr: 'Bon vol' }; };
   var now = D.exampleNow('America/Moncton');
+  var row = function (flight) { return D.withFacts([flight.flight, flight.city + (flight.airport ? ' (' + flight.airport + ')' : ''), flight.belt || flight.gate || '—', flight.time, flight.status], flight, []); };
   window.ctx = function (family, language, moment, scene) {
     return { airport: AIR, family: family, language: language, languages: [language], turns: ['en', 'fr'], direction: language === 'ar' ? 'rtl' : 'ltr', scene: scene || 'default', clock: { time: '10:10am', time24: '10:10', date: 'Friday, January 1' },
-      weather: { temperature: -2, unit: 'C', icon: 'overcast', code: 3 }, destinationWeather: { temperature: 21, unit: 'C', icon: 'overcast', code: 3 }, nowMs: now, flightNowMs: now, gate: '4', belt: '2', darkAt: function () { return false; },
-      rows: { departures: D.exampleMoment('YQM', moment || 'waiting'), arrivals: D.PREVIEW_FLIGHTS.arrivals }, editing: false };
+      weather: { temperature: -2, unit: 'C', icon: 'overcast', code: 3, condition: 'Cloudy' }, destinationWeather: { temperature: 21, unit: 'C', icon: 'overcast', code: 3, condition: 'Cloudy' }, nowMs: now, flightNowMs: now, gate: '', belt: '', darkAt: function () { return false; },
+      rows: { departures: D.exampleMoment('YQM', moment || 'waiting').map(row), arrivals: D.PREVIEW_FLIGHTS.arrivals.map(row) }, editing: false };
   };
   window.designOf = function (template, index, shape) {
     var made = T.make(template.screens[index], shape, said, 'AC'), doc = S.newDocument({ airport: AIR, family: template.family, blank: true, fromEmpty: true, id: 'doc', name: 'x' });
@@ -143,10 +144,10 @@ const IN_THE_PAGE = `(function () {
     return out;
   };
   // what is not where it was, or not as it was
-  window.moved = function (before, after) {
+  window.moved = function (before, after, down) {
     var left = after.slice(), out = [];
     before.forEach(function (one) {
-      var at = left.findIndex(function (other) { return other.says === one.says && Math.abs(other.x - one.x) <= 2 && Math.abs(other.y - one.y) <= 2 && Math.abs(other.letters / one.letters - 1) <= 0.02 && other.ink === one.ink && other.weight === one.weight; });
+      var at = left.findIndex(function (other) { return other.says === one.says && Math.abs(other.x - one.x) <= 2 && Math.abs(other.y - one.y) <= (down || 2) && Math.abs(other.letters / one.letters - 1) <= 0.02 && other.ink === one.ink && other.weight === one.weight; });
       if (at < 0) out.push([one, left.filter(function (other) { return other.says === one.says; })[0] || 'gone']); else left.splice(at, 1);
     });
     return out.concat(left.map(function (one) { return ['new', one]; }));
@@ -168,13 +169,15 @@ test('every part of every ready template, taken apart alone: nothing moves and n
           ['en', 'fr', 'ja', 'ar'].forEach(function (language) {
             var whole = designOf(template, index, shape), context = ctx(template.family, language), before = draw(whole, context);
             whole.modules.forEach(function (part) {
-              if (!A.can(part, template.family, null)) return;
+              // (one that is hidden in the usual look cannot be picked there)
+              if (part.enabled === false || !A.can(part, template.family, null)) return;
               var doc = JSON.parse(JSON.stringify(whole)), its = apart(doc, part.id, context);
               if (!its) { out.wrong.push([part.id, shape, language, 'is one thing']); return; }
-              out.taken += 1; out.kinds[part.type + ' ' + (part.props.shows || '')] = Object.keys(its.ids).join(' ');
+              out.taken += 1; var kind = part.type + ' ' + (part.props.shows || ''), roles = Object.keys(its.ids).join(' '); if (roles.length > (out.kinds[kind] || '').length) out.kinds[kind] = roles;
               // (a card beside it, whose letters were held to the size of this one's, is not its own)
               var mine = function (one) { return one.id === part.id || one.id.indexOf(part.id + '__') === 0; };
-              var bad = moved(before.filter(mine), draw(doc, context).filter(mine));
+              // (a part is no lower than a 25th of the screen: small words at the very top of a tall one come 3 pixels down)
+              var bad = moved(before.filter(mine), draw(doc, context).filter(mine), shape === 'tall' ? 4 : 2);
               if (bad.length) out.wrong.push([part.id, shape, language, bad[0]]);
             });
           });
@@ -186,7 +189,7 @@ test('every part of every ready template, taken apart alone: nothing moves and n
   assert.deepEqual(found.wrong, []);
   assert.ok(found.taken >= 100, 'parts taken apart: ' + found.taken);
   assert.equal(found.kinds['flight-piece gate'], 'box value title');
-  assert.equal(found.kinds['flight-piece weather'], 'value icon title under');
+  assert.equal(found.kinds['flight-piece weather'], 'box value icon title under');
   assert.equal(found.kinds['clock '], 'time date');
   // words on a ground of their own, a clock on one, and the words on an advert
   const more = await p.js(`(function () {

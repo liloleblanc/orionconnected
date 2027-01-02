@@ -104,7 +104,8 @@
         const align = props.align === 'center' ? 'center' : props.align === 'right' || props.align !== 'left' && !before ? 'right' : 'left';
         const half = Math.min((words.right - words.left) * 0.8, middle - inside.left, inside.right - middle);
         const at = align === 'center' ? { left: middle - half, right: middle + half } : align === 'left' ? { left: words.left, right: before ? inside.right : art.left } : { left: before ? art.right : inside.left, right: words.right };
-        out.push(one('value', 'bare', value, Object.assign(at, room), Object.assign({ align: align }, turns)));
+        // (the picture of the sky does not stand on the middle of the number)
+        out.push(one('value', 'bare', value, Object.assign(at, round(words, over ? over.bottom : whole.top, foot ? foot.top : whole.bottom)), Object.assign({ align: align }, turns)));
         const more = (art.right - art.left) * 0.06;
         out.push(one('icon', 'icon', value, { left: art.left - more, right: art.right + more, top: art.top - more, bottom: art.bottom + more }, { align: 'center' }));
       } else out.push(one('value', foot ? 'bare' : 'value', value, room, turns));
