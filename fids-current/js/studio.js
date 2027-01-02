@@ -7528,7 +7528,7 @@
       }
       const layout = Schema.moduleLayoutDefaults(documentModel.family, type), built = Schema.madeFromEmpty(documentModel);
       let sized = (type === 'text' && shows !== 'moving') || type === 'clock' ? sizedLayout(type, layout, 'medium', documentModel.canvas.width / documentModel.canvas.height)
-        : type === 'flight-piece' ? pieceBox(shows, 'medium') : shows === 'moving' ? { w: 100 - 2 * SAFE_INSET, h: 5 } : shows === 'later' ? laterBox() : shows === 'line' ? { w: 40, h: 600 / documentModel.canvas.height } : box || LIST_BOX[type] || layout;
+        : type === 'flight-piece' ? pieceBox(shows, 'medium') : shows === 'moving' ? { w: 100 - 2 * SAFE_INSET, h: 6 } : shows === 'later' ? laterBox() : shows === 'line' ? { w: 40, h: 600 / documentModel.canvas.height } : box || LIST_BOX[type] || layout;
       // (a small one still finds room where a medium one would break the rows,
       // or stand on another)
       const less = built && type === 'flight-piece' ? pieceBox(shows, 'small') : null;
