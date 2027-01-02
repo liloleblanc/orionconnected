@@ -6242,6 +6242,7 @@
     const theirs = type === 'box' && props.fillFrom === Schema.AIRLINE_COLOUR && Schema.followsOneFlight(documentModel.family), inked = type === 'box' && props.fillFrom === Schema.INK_COLOUR, carded = type === 'box' && documentModel.family === 'checkin' && props.fillFrom === Schema.CARD_COLOUR;
     if (type === 'box') html += (behind ? '<p class="easy-line">Take the picture out to see its colour again.</p>' : '<h3>Colour</h3>' + swatches('fill', theirs || inked || carded ? '' : props.fill || '#f9c20b') + airlineChoice('fill', theirs) +
       (theirs || inked || carded || isThin(module) ? '' : onOff('two-colours', 'It runs into a second colour', !!Render.runsInto(props)) + (Render.runsInto(props) ? '<h3>Second colour</h3>' + swatches('fill2', props.fill2) : '')) +
+      (props.lean === undefined ? '' : onOff('lean', 'Slanted edge', props.lean === true)) +
       (documentModel.family === 'checkin' && isThin(module) ? onOff('ink-fill', 'The colour of the words beside it', inked) : documentModel.family === 'checkin' ? onOff('card-fill', 'The same as the other parts', carded) : '')) +
       (isThin(module) ? (behind ? '<div class="easy-row"><button type="button" class="easy-button" data-easy="no-behind">Take the picture out</button></div>' : '') + thickness(module) : '<h3>A picture in it</h3>' + (behind ? pictureLines(module, behind) : '<div class="easy-row"><button type="button" class="easy-button" data-easy="behind-picture">Choose a picture</button></div>'));
     // (those that are as big as their box, however big it is)
@@ -6605,7 +6606,7 @@
     }).join('') + '</div><p class="easy-line easy-under">In pixels. The screen is ' + documentModel.canvas.width + ' wide and ' + documentModel.canvas.height + ' high.</p>' +
       onOff('edge', 'May touch the edge of the screen', !moduleKeepsSafe(moduleById(module.id) || module)) +
       (type === 'box' || type === 'image' || type === 'city-photo' || type === 'earth-map' ? slide('radius', 'Round corners', 0, 20, number(props.radius, 0), '') + slide('opacity', 'See-through', 0, 95, 100 - number(props.opacity, 100), ' percent') : '') +
-      (type === 'box' ? slide('skew', 'Slant', -45, 45, number(props.skew, 0), ' degrees') : '');
+      (type === 'box' ? slide('skew', 'Slant', -45, 45, Math.round(number(props.skew, 0)), ' degrees') : '');
   }
   function placeNumber(key, layout) { return pxFromPercent(layout[key], key === 'x' || key === 'w' ? 'x' : 'y'); }
   // the numbers follow the hand on the picture
@@ -6960,6 +6961,8 @@
       else if (['stepOnline', 'stepBags', 'stepSecurity'].indexOf(name) !== -1) commitChoice(module, name, turned, true);
       else if (name === 'showLabel') commitChoice(module, 'showLabel', turned, Render.pieceLabelled({ shows: module.props.shows }));
       else if (name.indexOf('col-') === 0) setColumn(module, name.slice(4), turned);
+      // (of a box it can only be put back: it stays written down)
+      else if (name === 'lean' && module.type === 'box') commitProp(module, name, turned);
       else if (name === 'clock24' || name === 'big' || name === 'white' || name === 'spread' || name === 'fitFull' || name === 'lean') commitChoice(module, name, turned, false);
       else if (name === 'airy') commitChoice(module, name, turned ? 0.12 : 0, 0);
       else if (name === 'uppercase') commitChoice(module, name, turned, module.type === 'text');

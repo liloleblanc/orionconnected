@@ -270,7 +270,7 @@
       'flight.place': String(departure[1]).split(' (')[0],
       'flight.gate': departure[2],
       'flight.time': displayTime(departure[3], context),
-      'flight.status': statusText(departure[4], context),
+      'flight.status': saidNow(departure, context).value,
       'arrival.flight': arrival[0],
       'arrival.city': arrival[1],
       'arrival.belt': arrival[2],
@@ -858,12 +858,20 @@
       '<b class="wx-city">' + city + '</b><span class="wx-word">' + escapeHTML(wxWord(weather, context) || T('noData', context)) + '</span></div></div>';
   }
 
+  // v24332 - THE STATUS IN WORDS, on a gate screen that says a final call by itself
+  // (saysAlways): the word of a Status, by the clock too, in the words of staff and in
+  // the ready parts of an older screen. Else one TV says Final call and On time of the
+  // same flight.
+  function saidNow(row, context) {
+    const its = context.byClock === true && context.family === 'gids' ? pieceFact('status', 'departures', context) : null;
+    return its && its.value ? its : { value: statusText(row[4], context), tint: statusClass(row[4]) };
+  }
   function gateFlightContent(module, context) {
-    const departure = firstRow(context, 'departures');
+    const departure = firstRow(context, 'departures'), now = saidNow(departure, context);
     const gate = module.props.gate ? escapeHTML(module.props.gate) : escapeHTML(departure[2]);
     // v24237 — the status word takes the status colour, the gate line the
     // screen's white: a status colour belongs to a status word only
-    return '<div class="preview-panel mod-fill mod-center gf-panel' + surfaceClass(module) + '" data-fit><small class="gf-status ' + statusClass(departure[4]) + '">' + escapeHTML(statusText(departure[4], context)) + '</small>' +
+    return '<div class="preview-panel mod-fill mod-center gf-panel' + surfaceClass(module) + '" data-fit><small class="gf-status ' + now.tint + '">' + escapeHTML(now.value) + '</small>' +
       '<h1 class="mod-huge">' + escapeHTML(departure[0]) + '</h1><h2 class="gf-dest">' + escapeHTML(departure[1]) + '</h2>' +
       '<p class="gf-gate">' + escapeHTML(T('gateWord', context)) + ' ' + gate + ' · ' + escapeHTML(displayTime(departure[3], context)) + '</p></div>';
   }
@@ -872,7 +880,7 @@
     const departure = firstRow(context, 'departures');
     const text = module.props.body
       ? typed(module, 'body', context)
-      : escapeHTML(departure[0]) + ' · ' + escapeHTML(statusText(departure[4], context)) + ' · ' + escapeHTML(T('gateWord', context)) + ' ' + escapeHTML(departure[2]);
+      : escapeHTML(departure[0]) + ' · ' + escapeHTML(saidNow(departure, context).value) + ' · ' + escapeHTML(T('gateWord', context)) + ' ' + escapeHTML(departure[2]);
     return '<div class="mod-band" data-fit>' + text + '</div>';
   }
 
@@ -3953,7 +3961,7 @@
       (inked ? 'color:' + inkOf(module, context, '#ffffff', true) + ';' : '') +
       'border-radius:' + boxCorners(props) + ';' +
       (safeNumber(props.skew, -45, 45, 0) !== 0 ? 'transform:skewX(' + safeNumber(props.skew, -45, 45, 0) + 'deg);' : '') + joinsHalf(module, context);
-    return '<div class="fx-boxfill' + (card ? ' ck-desk-card' : '') + '"' + (inked ? ' data-ink-head' : '') + ' style="' + style + '"></div>' + (set ? photoCredit(set.picture, context) : '');
+    return '<div class="fx-boxfill' + (card ? ' ck-desk-card' : '') + (props.lean === true ? ' is-leaned' : '') + '"' + (inked ? ' data-ink-head' : '') + ' style="' + style + '"></div>' + (set ? photoCredit(set.picture, context) : '');
   }
 
   function imageBlockContent(module, context) {
@@ -4358,7 +4366,7 @@
   // that hides it. A list of flights does not count: it is small, and the
   // flight can be on its next page.
   function partSays(name, modules, context) {
-    const row = flightOf(context, 'departures'), word = row && ownValue(MOMENT_OF_STATUS, ownValue(STATUS_KEYS, row[4]));
+    const row = flightOf(context, 'departures'), word = row && momentOfRow(row, context).name;
     const shown = modules.filter(function (module) { return module.enabled !== false; }), order = function (module) { return Number(module.order) || 0; };
     const seen = Object.assign({}, context, { airlineGround: airlineColour(context), screenParts: shown.slice().sort(function (a, b) { return order(a) - order(b); }) });
     const box = function (module) { return Object.assign({ x: 30, y: 30, w: 40, h: 30 }, module.layout); };
@@ -4369,7 +4377,7 @@
       // the colour of the airline as well: nobody reads a word under them)
       const art = module.type === 'logo' || module.type === 'flight-piece' && props.shows === 'logo';
       if (module.type !== 'box' && (behindNow(module, context) || (art ? plateOf(props) : takesSurface(module.type) && surfaceClass(module, seen)) || module.type === 'logo' && safePicture(props.src))) return isDrawn(module, context);
-      if (module.type === 'box') return safeNumber(props.opacity, 5, 100, 100) === 100 && (!!behindNow(module, context) || !!brandBox(module, context) || !/^#[0-9a-f]{8}$/i.test(String(props.fill || ''))) && !safeNumber(props.skew, -45, 45, 0);
+      if (module.type === 'box') return safeNumber(props.opacity, 5, 100, 100) === 100 && (!!behindNow(module, context) || !!brandBox(module, context) || !/^#[0-9a-f]{8}$/i.test(String(props.fill || '')) || !!runsInto(props) && runsInto(props).length < 9) && !safeNumber(props.skew, -45, 45, 0);
       return module.type === 'image' && !!props.src && props.fit === 'cover' && safeNumber(props.opacity, 5, 100, 100) === 100 || (module.type === 'city-photo' ? !!cityPhotoOf(props, context) : module.type === 'earth-map' && !!placeAt((context.airport || {}).iata)) && safeNumber(props.opacity, 5, 100, 100) === 100;
     };
     return shown.some(function (module, index) {
@@ -4380,7 +4388,7 @@
       if (module.type === 'flight-piece' && props.shows === 'todo') { if (!isGatePiece(props, context) || (todoNow(context) || {}).name !== name || ['', 'value', name === 'moved' ? 'under' : 'title'].indexOf(Schema.pieceOnly(props)) === -1) return false; }
       else if (module.type === 'flight-piece') { if (name === 'moved' || !Schema.saysFact(props) || props.shows !== 'status' || Schema.flightSide(context.family, props) !== 'departures' || !(pieceFact('status', 'departures', context) || {}).value) return false; }
       // (v24332: and the words that were a ready part of an older screen)
-      else if (['gate-flight', 'boarding-state'].indexOf(module.type) === -1 && !tellsStatus(module, context) || word !== name) return false;
+      else if (!tellsStatus(module, context) || word !== name) return false;
       if (module.type === 'text') { const under = underOf(module, seen, true); if (under.lost || under.ground && ckContrast(safeColor(props.color, '#ffffff').slice(0, 7), under.ground) < 2.5) return false; }
       if (module.type === 'flight-piece') {
         // (v24323: a Status that leaves the word to the place of the minutes says nothing)
@@ -4403,9 +4411,12 @@
   }
   // words with the status of the flight in them, on an older screen (canvas.always):
   // on one made from empty the word is said by a Status, as before
+  // (a ready Message that staff wrote says it only if they put it in)
   function tellsStatus(module, context) {
-    const text = module.type === 'text' && module.props && module.props.text, said = text && typeof text === 'object' ? text[langOf(context)] : text;
-    return !!(context.canvas && context.canvas.always === true) && /\{flight\.status\}/.test(String(said || ''));
+    const props = module.props || {}, ready = module.type === 'boarding-state', own = ready ? props.body : props.text;
+    if (module.type === 'gate-flight' || ready && !own) return true;
+    if (!ready && (module.type !== 'text' || !(context.canvas && context.canvas.always === true))) return false;
+    return /\{flight\.status\}/.test(String((own && typeof own === 'object' ? own[langOf(context)] : own) || ''));
   }
   // whether the word of the moment is read on a ground it knows nothing of, in
   // the colour it is drawn in
@@ -4416,7 +4427,7 @@
   // what there is to say now, a moved flight first: { name, flight, city, gate }
   function alwaysSaid(documentModel, context) {
     if (!saysAlways(documentModel)) return [];
-    context = Object.assign({}, context, { family: 'gids', airport: context.airport || documentModel.airport, screenGround: context.screenGround || documentModel.canvas });
+    context = Object.assign({}, context, { family: 'gids', airport: context.airport || documentModel.airport, canvas: documentModel.canvas, screenGround: context.screenGround || documentModel.canvas });
     const out = (Array.isArray(context.gateMoves) ? context.gateMoves : []).filter(function (move) { return move && move.flight && move.to; }).map(function (move) {
       return { name: 'moved', flight: String(move.flight), city: String(move.city || ''), gate: String(move.to) };
     });
@@ -4493,6 +4504,7 @@
   const LISTS_AND_ADS = ['flight-table', 'claim-table', 'advertisement'];
   function canvasHTML(documentModel, context) {
     wearing(context);
+    if (saysAlways(documentModel)) context = Object.assign({}, context, { byClock: true });
     const modules = Schema.readRound(effectiveModules(documentModel, context.scene), context.direction === 'rtl' ? 'rtl' : 'ltr', documentModel.family).sort(function (a, b) { return (a.order || 0) - (b.order || 0); });
     let visible = modules.filter(function (module) { return module.enabled !== false; });
     let ground = '';
@@ -4698,6 +4710,7 @@
     isWholePhoto,
     isWholeEarth,
     saysAlways,
+    pageLeans,
     EMERGENCY_ID, emergencyDocument,
     alwaysSaid,
     alwaysTurn,

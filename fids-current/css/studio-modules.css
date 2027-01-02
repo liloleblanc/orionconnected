@@ -278,6 +278,9 @@
 .canvas-module.is-leaned>.fx-text{letter-spacing:.06em;padding-inline-start:.5em}
 .canvas-module.is-leaned::before{content:"";position:absolute;inset:0;z-index:-1;background:var(--ground);clip-path:polygon(calc(18 * var(--dp)) 0,100% 0,100% 100%,0 100%)}
 [data-direction="rtl"] .canvas-module.is-leaned::before{clip-path:polygon(0 0,calc(100% - 18 * var(--dp)) 0,100% 100%,0 100%)}
+/* v24332 - the colour of such words, taken apart */
+.fx-boxfill.is-leaned{clip-path:polygon(calc(18 * var(--dp)) 0,100% 0,100% 100%,0 100%)}
+[data-direction="rtl"] .fx-boxfill.is-leaned{clip-path:polygon(0 0,calc(100% - 18 * var(--dp)) 0,100% 100%,0 100%)}
 .fx-steps.is-one-step .fx-step.is-now:only-child{background:rgba(255,255,255,.15)}
 .fx-steps.is-one-step.is-on-pale .fx-step.is-now:only-child{background:rgba(11,37,69,.1)}
 .fx-steps.is-one-step.is-on-brand .fx-step.is-now:only-child{background:none;box-shadow:inset 0 0 0 .1em currentColor}
