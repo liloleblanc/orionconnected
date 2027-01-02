@@ -287,6 +287,9 @@
       const fits = function (now) { return its.every(function (part) { const at = moved(part, now); return at.y > on.y - 1 && at.y + at.h < on.y + on.h + 1; }); };
       // (letters much higher than their place: they had no room on the way here)
       const held = its.some(function (part) { return letters(part, before) > 1.5 * part.layout.h; });
+      // (v24332: the card of a ready part of an older screen has words of staff's own
+      // between its pieces: all of them keep their share)
+      if (its.length && parts.some(function (part) { const at = middle(part.layout); return part.props.font === Schema.OLDER_LETTERS && part.section === ground.section && at.x > on.x && at.x < on.x + on.w && at.y > on.y && at.y < on.y + on.h; })) times[ground.id] = 1;
       if (!times[ground.id]) times[ground.id] = !fits(1) || !fits(by) || by < 1 && held ? 1 : by;
       its.forEach(function (part) {
         const at = part.layout, now = moved(part, times[ground.id]), low = Math.min(on.y, 100 - now.h), y = Math.max(low, Math.min(Math.max(low, on.y + on.h - now.h), now.y));
@@ -311,6 +314,9 @@
         const entry = overrides[module.id], own = entry && entry.layout, size = Number(module.props.size), now = usual[module.id];
         if (!entry || !own && !(entry.props && entry.props.size)) return;
         const its = pieceFrom(module), look = its && its.looks.find(function (one) { return one.id === scene.id; }), place = look && look.parts[its.part.id];
+        // (the list of pieces that staff moved there goes where they go)
+        const whole = !its && own && partOf(module.id), set = whole && (whole.looks.find(function (one) { return one.id === scene.id; }) || { parts: {} }).parts[module.id];
+        if (whole && !(set && set[shape]) && whole.part.type === module.type && doc.modules.some(function (one) { const from = pieceFrom(one); return !!from && from.part === whole.part; })) mine[module.id] = { layout: carryOver(module, box(whole.part[was]), box(whole.part[shape]), was, shape).layout };
         if (own && its) mine[module.id] = carryOver(module, box(place && place[was] || its.part[was]), box(place && place[shape] || its.part[shape]), was, shape);
         else if (!own && now && now.size) mine[module.id] = { size: lettersIn(size, now.size / Number(doc.modules.find(function (one) { return one.id === module.id; }).props.size), module) };
       });
@@ -334,12 +340,19 @@
   // place the template has for it in that shape, with the letters it has there;
   // everything else keeps its share of the picture, so what stood side by side
   // still does.
+  // (v24332: a slant that is whole leans as far as it did, in its own widths: the
+  // plate of a top bar that was taken apart keeps to its slanted edge)
+  function leanIn(skew, was, shape) {
+    const by = SIZES[shape].width / SIZES[was].width / (SIZES[shape].height / SIZES[was].height), exact = shape === 'tall' ? 1000 : 100;
+    return Math.max(-45, Math.min(45, Math.round(Math.atan(Math.tan(Number(skew) * Math.PI / 180) * by) * 180 / Math.PI * exact) / exact));
+  }
   function turn(doc, shape) {
     const was = shapeOf(doc.canvas), titles = was === shape ? null : titlesOf(doc, was);
     const pieces = was === shape ? { usual: {}, looks: {} } : turned(doc, was, shape);
     Object.assign(doc.canvas, SIZES[shape]);
     doc.modules.forEach(function (module) {
       const its = wholeOf(module), now = pieces.usual[module.id];
+      if (module.props.whole === true && Number(module.props.skew)) module.props.skew = leanIn(module.props.skew, was, shape);
       if (now) { module.layout = now.layout; if (now.size) module.props.size = now.size; }
       if (!its || its.part.type !== module.type) return;
       module.layout = box(its.part[shape]);
@@ -350,6 +363,7 @@
       Object.keys(scene.overrides || {}).forEach(function (id) {
         const entry = scene.overrides[id], own = doc.modules.find(function (one) { return one.id === id; }), its = entry.layout && own && wholeOf(own), look = its && its.looks.find(function (one) { return one.id === scene.id; });
         if (look && look.parts[id] && look.parts[id][shape]) entry.layout = box(look.parts[id][shape]);
+        if (own && own.props.whole === true && entry.props && Number(entry.props.skew)) entry.props.skew = leanIn(entry.props.skew, was, shape);
       });
       const mine = pieces.looks[scene.id] || {};
       Object.keys(mine).forEach(function (id) {

@@ -294,7 +294,10 @@
     if (type === 'flight-table') return props.later === true ? ['turn', 'side'] : [];
     const only = pieceOnly(props);
     if (type !== 'flight-piece' || props.shows === 'logo' || ['icon', 'light', 'line'].indexOf(only) !== -1) return [];
-    if (GATE_FACTS.indexOf(props.shows) === -1 || only === 'title') return BOTH;
+    // (the title over a card is one line: only a status by itself, or one thing taken
+    // from a card, can stand under each other)
+    if (GATE_FACTS.indexOf(props.shows) === -1) return only || props.shows === 'status' ? BOTH : ['turn', 'side'];
+    if (only === 'title') return BOTH;
     // (What to do now is long: one under the other)
     if (props.shows === 'todo') return only === 'under' ? BOTH : ['turn', 'under'];
     return ['turn', 'side'];
@@ -517,20 +520,28 @@
   // piece that staff took away from there is not in it: it stays where they put it.
   function readRoom(all) {
     const first = all.slice().sort(function (a, b) { return b.layout.w * b.layout.h - a.layout.w * a.layout.h; })[0], room = Object.assign({}, first.layout), ground = ['flight-piece', 'text', 'clock', 'logo', 'head-piece', 'checkin-steps'].indexOf(first.type) === -1;
-    const wide = ground ? 1.5 : Math.max(3, room.w), high = ground ? 1.5 : Math.max(3, room.h), own = [first];
+    if (ground) return { from: room.x, to: room.x + room.w, own: all.filter(function (part) { return part === first || onGround(part, first, all); }) };
+    const wide = Math.max(3, room.w), high = Math.max(3, room.h), own = [first];
     for (let found = true; found;) {
       found = false;
       all.forEach(function (part) {
-        const at = part.layout, x = at.x + at.w / 2, y = at.y + at.h / 2;
+        const at = part.layout;
         if (own.indexOf(part) !== -1) return;
-        if (ground ? x < room.x - wide || x > room.x + room.w + wide || y < room.y - high || y > room.y + room.h + high : at.x > room.x + room.w + wide + 0.05 || at.x + at.w < room.x - wide - 0.05 || at.y > room.y + room.h + high + 0.05 || at.y + at.h < room.y - high - 0.05) return;
+        if (at.x > room.x + room.w + wide + 0.05 || at.x + at.w < room.x - wide - 0.05 || at.y > room.y + room.h + high + 0.05 || at.y + at.h < room.y - high - 0.05) return;
         own.push(part); found = true;
-        if (ground) return;
         const right = Math.max(room.x + room.w, at.x + at.w), foot = Math.max(room.y + room.h, at.y + at.h);
         room.x = Math.min(room.x, at.x); room.y = Math.min(room.y, at.y); room.w = right - room.x; room.h = foot - room.y;
       });
     }
     return { from: room.x, to: room.x + room.w, own: own };
+  }
+  // (the ground or the list was pulled a little from under them: they are over it
+  // still, and so is the line of titles of a list however far it stands from it)
+  function onGround(part, ground, all) {
+    const room = ground.layout, at = part.layout, middle = function (one) { return one.layout.y + one.layout.h / 2; }, x = at.x + at.w / 2, y = middle(part);
+    const out = Math.max(room.x - x, x - room.x - room.w), off = Math.max(room.y - y, y - room.y - room.h), there = 2 * room.x + room.w - at.x - at.w;
+    if (out > 1.5 && (out > 6 || there < -0.01 || there + at.w > 100.01)) return false;
+    return off <= 14 || ['flight-table', 'claim-table', 'flight-assignment'].indexOf(ground.type) !== -1 && part.type === 'text' && all.filter(function (one) { return one.type === 'text' && Math.abs(middle(one) - y) < 1; }).length > 2;
   }
   // those parts as they stand in a language that is read this way; the same list
   // where nothing turns. (v24333: those that say two languages at once stand the
@@ -563,13 +574,31 @@
       doc.modules.forEach(function (part, at) {
         if (!readsOf(part)) return;
         const entry = (scene.overrides || {})[part.id], now = looks[index][at];
-        if (entry && entry.layout) entry.layout = now.layout;
-        else if (Math.abs(now.layout.x - usual[at].layout.x) > 0.02) { scene.overrides = scene.overrides || {}; scene.overrides[part.id] = Object.assign({}, entry, { layout: now.layout }); }
-        if (entry && entry.props) ['align', 'skew'].forEach(function (key) { if (key in entry.props) entry.props[key] = now.props[key]; });
+        const own = Object.assign({}, entry), props = Object.assign({}, own.props);
+        if (own.layout || Math.abs(now.layout.x - usual[at].layout.x) > 0.02) own.layout = now.layout;
+        // (one that stands by itself in this look is lined up there as it was)
+        ['align', 'skew'].forEach(function (key) { if (key in props || now.props[key] !== usual[at].props[key]) props[key] = now.props[key]; });
+        if (Object.keys(props).length) own.props = props;
+        if (Object.keys(own).length) { scene.overrides = scene.overrides || {}; scene.overrides[part.id] = own; }
       });
     });
     doc.modules.forEach(function (part, at) { if (readsOf(part)) { part.layout = usual[at].layout; part.props = usual[at].props; } });
+    asUsual(doc);
     return true;
+  }
+  // (a piece that stands in a look where it stands in the usual one has no place of
+  // its own there: it goes along when the usual look changes. Only looking at the
+  // screen in Arabic leaves nothing behind)
+  function asUsual(doc) {
+    (doc.scenes || []).forEach(function (scene) {
+      (doc.modules || []).forEach(function (part) {
+        const entry = scene.overrides && scene.overrides[part.id];
+        if (!entry || !readsOf(part)) return;
+        if (entry.layout && ['x', 'y', 'w', 'h'].every(function (key) { return Math.abs(entry.layout[key] - part.layout[key]) <= 0.02; })) delete entry.layout;
+        if (entry.props) { ['align', 'skew'].forEach(function (key) { if (key in entry.props && entry.props[key] === part.props[key]) delete entry.props[key]; }); if (!Object.keys(entry.props).length) delete entry.props; }
+        if (!Object.keys(entry).length) delete scene.overrides[part.id];
+      });
+    });
   }
   // things that come as new ones (a copy, another screen): one of their own each
   function readsFresh(parts, doc) {
@@ -1088,6 +1117,7 @@
     turnsRound: turnsRound,
     readRound: readRound,
     turnReading: turnReading,
+    asUsual: asUsual,
     readsFresh: readsFresh,
     behindPictures,
     GATE_FACTS,

@@ -11,17 +11,25 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const vm = require('node:vm');
 const { open } = require('./render/studio-browser.js');
 const { IN_THE_PAGE } = require('./render/apart-page.js');
 
 globalThis.BoardStrings = require('../fids-current/js/board-strings.js');
 const Schema = require('../fids-current/js/studio-schema.js');
 const WORKER = fs.readFileSync(path.join(__dirname, '../workers/fids-proxy.js'), 'utf8');
-const SERVER = new Function(WORKER.slice(WORKER.indexOf('const STUDIO_GATE_FACTS ='), WORKER.indexOf('__name(studioLayout, "studioLayout");')).replace(/__name\([^;]*;/g, '') + '; return { studioProps: studioProps };');
+const SERVER = (() => {
+  const from = WORKER.indexOf('const STUDIO_GATE_FACTS ='), end = '__name(studioLayout, "studioLayout");', to = WORKER.indexOf(end);
+  assert.ok(from > 0 && to > from, 'the worker has the rules');
+  const line = (name) => new RegExp('\\n(?:const|var) ' + name + ' = [^\\n]+').exec(WORKER)[0], fonts = /\nconst BULK_FONT_KEYS = new Set\(\[[\s\S]*?\]\);/.exec(WORKER)[0];
+  return vm.runInNewContext('(function(){function __name(f){return f;}' + fonts + line('R2_PUBLIC_BASE') + line('STUDIO_COUNTERS_MAX') + '\nvar STUDIO_WORD_PROPS={text:["text"],advertisement:["headline","body"]};function studioWords(v){return v;}\n' +
+    line('STUDIO_HEAD_FACTS') + '\n' + WORKER.slice(from, to) + 'return {props:studioProps,layout:studioLayout,rules:STUDIO_PROP_RULES};})()');
+})();
 
 test('which part can say two languages at once, and in which way; a check-in screen has its own', () => {
   const both = ['turn', 'side', 'under'], ways = (type, props) => Array.from(Schema.bothWays(type, props || {}));
-  assert.deepEqual([ways('text'), ways('clock'), ways('flight-piece', { shows: 'gate' }), ways('flight-piece', { shows: 'status' }), ways('flight-piece', { shows: 'steps', only: 'title' })], [both, both, both, both, both]);
+  assert.deepEqual([ways('text'), ways('clock'), ways('flight-piece', { shows: 'gate', only: 'title' }), ways('flight-piece', { shows: 'status' }), ways('flight-piece', { shows: 'steps', only: 'title' })], [both, both, both, both, both]);
+  assert.deepEqual([ways('flight-piece', { shows: 'gate' }), ways('flight-piece', { shows: 'weather' })], [['turn', 'side'], ['turn', 'side']], 'the title over a card is one line');
   // long words stand under each other, the steps and the aeroplane beside each other
   assert.deepEqual([ways('flight-piece', { shows: 'todo' }), ways('flight-piece', { shows: 'todo', only: 'value' }), ways('flight-piece', { shows: 'todo', only: 'under' })], [['turn', 'under'], ['turn', 'under'], both]);
   assert.deepEqual([ways('flight-piece', { shows: 'steps' }), ways('flight-piece', { shows: 'steps', step: 'boarding' }), ways('flight-piece', { shows: 'aircraft' }), ways('flight-table', { later: true })], [['turn', 'side'], ['turn', 'side'], ['turn', 'side'], ['turn', 'side']]);
@@ -45,10 +53,9 @@ test('the pieces of a part that says two at once stay at the side of the first l
 });
 
 test('the server keeps the three ways and no other word', () => {
-  const server = SERVER();
-  ['turn', 'side', 'under'].forEach((way) => { ['text', 'clock', 'flight-piece'].forEach((type) => assert.equal(server.studioProps(Object.assign({ halves: way }, type === 'flight-piece' ? { shows: 'gate' } : {}), type, 'x', 'gids').halves, way, type + ' ' + way)); });
-  assert.throws(() => server.studioProps({ halves: 'twice' }, 'clock', 'x', 'gids'));
-  assert.equal(server.studioProps({ halves: 'turn' }, 'clock', 'Look 1', 'gids', true).halves, 'turn', 'in a look');
+  ['turn', 'side', 'under'].forEach((way) => { ['text', 'clock', 'flight-piece'].forEach((type) => assert.equal(SERVER.props(Object.assign({ halves: way }, type === 'flight-piece' ? { shows: 'gate' } : {}), type, 'x', 'gids').halves, way, type + ' ' + way)); });
+  assert.throws(() => SERVER.props({ halves: 'twice' }, 'clock', 'x', 'gids'));
+  assert.equal(SERVER.props({ halves: 'turn' }, 'clock', 'Look 1', 'gids', true).halves, 'turn', 'in a look');
 });
 
 // what a part says, line by line, with the whole of its box: one part on a gate screen
@@ -124,8 +131,9 @@ test('every part that says two at once, taken apart: each thing where it was, as
           [0, 1].forEach(function (now) {
             var there = Object.assign({}, c, { language: turns[now], direction: turns[now] === 'ar' ? 'rtl' : 'ltr' });
             var before = draw(whole, there).filter(function (it) { return it.id === part.id; }), after = draw(doc, there).filter(function (it) { return all.indexOf(it.id) !== -1; });
-            // (words that are under 19 pixels in the whole part are 19 by themselves)
-            var small = before.filter(function (it) { return it.weight && it.letters < 19.2; }), bad = moved(before, after, 3, 4).filter(function (it) { return !small.some(function (one) { return it.some(function (other) { return other.says === one.says && Math.abs(other.y - one.y) < 9 && Math.abs(other.x - one.x) < 14 && other.letters > 17 && other.letters < 20; }); }); });
+            // (small words are as large as a part may be at the least; at the very top of a
+            // tall screen their place is a little lower: a part is never lower than 4 in 100)
+            var small = before.filter(function (it) { return it.weight && (it.letters < 19.2 || shape === 'tall' && it.y < 40); }), bad = moved(before, after, 3, 4).filter(function (it) { return !small.some(function (one) { return it.some(function (other) { return other.says === one.says && Math.abs(other.y - one.y) < 9 && Math.abs(other.x - one.x) < 14 && other.letters > Math.min(17, 0.95 * one.letters) && other.letters < Math.max(20, 1.02 * one.letters); }); }); });
             if (bad.length) out.wrong.push([one.id, index, shape, turns[now], moment, want, part.id, JSON.stringify(bad[0]).slice(0, 300)]);
           });
         });
@@ -135,4 +143,57 @@ test('every part that says two at once, taken apart: each thing where it was, as
     assert.deepEqual(found.wrong.slice(0, 4), []); taken += found.taken;
   }
   assert.ok(taken > 240, 'parts taken apart: ' + taken);
+});
+
+test('by hand: one press puts both languages on a gate screen, one undo takes them off; a part can differ; the TV shows it', { timeout: 300000 }, async (t) => {
+  const s = await open(t, { width: 1680, height: 1000, brain: true });
+  if (!s) return;
+  const p = s.studio, drawn = (id) => `((document.querySelector('#studioCanvas [data-module-id="${id}"]')||{}).innerText||'').replace(/\\s+/g,' ').trim()`;
+  await p.goto('/studio/?ap=YQM'); await p.start(); await p.click('[data-template="gate-one"]'); await p.editor();
+  const both = async (value) => { await p.click('#easyPanel [data-choice="both"][data-value="' + value + '"]'); await p.until(value, `document.querySelector('#easyPanel [data-choice="both"][data-value="${value}"]').getAttribute('aria-pressed')==='true'`); };
+  assert.match(await p.js(drawn('gate0-gate')), /^GATE 4$/i);
+  await both('side'); await p.until('two words for the gate', `/GATE.*PORTE/i.test(${drawn('gate0-gate')})`);
+  const said = await p.doc((d) => d.modules.every((one) => one.id !== 'gate0-gate' || one.props.halves === 'side'));
+  assert.deepEqual(['gate0-status', 'gate0-clock', 'gate0-photo', 'gate0-logo'].map((id) => said.modules.find((one) => one.id === id).props.halves), ['under', 'side', undefined, undefined], 'a status stands under each other; a photo and a logo say nothing');
+  await p.click('#easyUndo'); await p.until('one after the other again', `/^GATE 4$/i.test(${drawn('gate0-gate')})`); await p.click('#easyRedo'); await p.until('and together', `/PORTE/i.test(${drawn('gate0-gate')})`);
+  // one part by itself
+  await p.click('#studioCanvas [data-module-id="gate0-status"]'); assert.equal(await p.js(`document.querySelectorAll('#studioCanvas [data-module-id="gate0-status"] .ck-line-half').length`), 2);
+  await p.click('#easyPanel [data-choice="halves"][data-value="side"]'); await p.until('side by side', `!document.querySelector('#studioCanvas [data-module-id="gate0-status"] .ck-line-half')&&document.querySelectorAll('#studioCanvas [data-module-id="gate0-status"] .ck-half').length>=2`);
+  await p.click('#studioCanvas [data-module-id="gate0-gate"]'); assert.deepEqual(await p.js(`[].map.call(document.querySelectorAll('#easyPanel [data-choice="halves"]'),function(b){return b.textContent.trim();})`), ['One after the other', 'Two at once']);
+  await p.click('#easyPanel [data-choice="halves"][data-value="turn"]'); await p.until('the gate in turn', `/^GATE 4$/i.test(${drawn('gate0-gate')})`);
+  const other = await p.doc((d) => !d.modules.find((one) => one.id === 'gate0-gate').props.halves); assert.equal(other.modules.find((one) => one.id === 'gate0-status').props.halves, 'side');
+  await p.js(`(function(){var b=document.querySelector('#easyPanel [data-easy="up"],#easyPanel [data-together="up"]');if(b)b.click();})()`); await p.until('some of each', `!document.querySelector('#easyPanel [data-choice="both"][aria-pressed="true"]')`);
+  await both('side'); await p.saved();
+  await p.click('#easyPutOn'); await p.click('[data-tv-code="GATE44"]'); await p.click('#easyDialog .easy-go'); await p.title('Done'); await p.click('#easyDialog button');
+  const tv = await s.tv('GATE44', '10:05:00'), there = (id) => `((document.querySelector('[data-module-id="${id}"]')||{}).innerText||'').replace(/\\s+/g,' ').trim()`;
+  await tv.until('both on the TV', `/GATE.*PORTE|PORTE.*GATE/i.test(${there('gate0-gate')})&&document.querySelectorAll('[data-module-id="gate0-status"] .ck-line-half').length===2`);
+  // the flight itself is said once
+  const number = await tv.js(there('gate0-flight')), name = /([A-Z0-9]{2} ?\d+)/.exec(number)[1]; assert.equal(number.split(name).length, 2, number);
+  assert.deepEqual(s.errors, []);
+});
+
+test('by hand: with a third language the first one stays and the others take turns; a part taken apart keeps both; in another look one after the other', { timeout: 300000 }, async (t) => {
+  const s = await open(t, { width: 1680, height: 1000, brain: true });
+  if (!s) return;
+  const p = s.studio, drawn = (id) => `((document.querySelector('#studioCanvas [data-module-id="${id}"]')||{}).innerText||'').replace(/\\s+/g,' ').trim()`;
+  const Templates = require('../fids-current/js/studio-templates.js'), made = Templates.make(Templates.find('gate-one').screens[0], 'wide', (key) => ({ en: key, fr: key, ar: key }));
+  const own = Schema.normalizeDocument(Object.assign(Schema.newDocument({ airport: { id: 'yqm', iata: 'YQM', name: 'Greater Moncton', timezone: 'America/Moncton', siteHost: 'yqm.orionconnected.com' }, family: 'gids', blank: true, fromEmpty: true, id: 'three', name: 'Three' }), { modules: made.modules, sections: made.sections || [] }));
+  own.languages.enabled = ['en', 'fr', 'ar']; const put = await s.staff('PUT', '/api/studio/designs/YQM/three', { document: own }); assert.equal(put.status, 200, JSON.stringify(put.json));
+  await p.goto('/studio/?design=three'); await p.editor();
+  await p.click('#easyPanel [data-choice="both"][data-value="side"]'); await p.until('English and French', `/GATE.*PORTE/i.test(${drawn('gate0-gate')})`);
+  await p.click('.easy-under-picture button', 'العربية'); await p.until('English and Arabic', `/GATE/i.test(${drawn('gate0-gate')})&&/[\\u0600-\\u06ff]/.test(${drawn('gate0-gate')})`);
+  await p.click('.easy-under-picture button', 'English'); await p.until('English again', `/PORTE/i.test(${drawn('gate0-gate')})`);
+  await p.click('#studioCanvas [data-module-id="gate0-gate"]'); await p.click('#easyPanel [data-easy="pieces"]', 'Take it apart');
+  await p.until('its title in both', `/GATE.*PORTE/i.test(${drawn('gate0-gate__title')})&&/^4$/.test(${drawn('gate0-gate__value')})`);
+  const doc = await p.saved(), title = doc.modules.find((one) => one.id === 'gate0-gate__title'); assert.equal(title.props.halves, 'side'); assert.equal(title.props.reads.split(':')[0], 'ltr');
+  // another look has a choice of its own, and one for the whole screen goes over it
+  doc.scenes.push({ id: 'scene_late', label: 'Evening', priority: 20, rule: { kind: 'time', from: '20:00', to: '23:00' }, overrides: { 'gate0-weather': { props: { halves: 'turn' } } } });
+  const again = await s.staff('PUT', '/api/studio/designs/YQM/three', { document: doc }); assert.equal(again.status, 200, JSON.stringify(again.json)); await p.js('localStorage.removeItem("orion_studio_documents:v1:yqm")'); await p.goto('/studio/?design=three'); await p.editor();
+  assert.equal(await p.js(`document.querySelectorAll('#studioCanvas [data-module-id="gate0-weather"] .ck-half').length>1`), true);
+  await p.click('.easy-under-picture button', 'Evening'); await p.until('one after the other there', `!document.querySelector('#studioCanvas [data-module-id="gate0-weather"] .ck-half')&&/PORTE/i.test(${drawn('gate0-gate__title')})`);
+  await p.click('.easy-under-picture button', 'The usual look'); await p.until('and both in the usual look', `document.querySelectorAll('#studioCanvas [data-module-id="gate0-weather"] .ck-half').length>1`);
+  // turned to Arabic the pieces stay where the first language has them
+  const where = `(function(){var b=document.querySelector('#studioCanvas [data-module-id="gate0-gate__title"]').getBoundingClientRect();return Math.round(b.left);})()`, left = await p.js(where);
+  await p.click('.easy-under-picture button', 'العربية'); await p.until('Arabic', `/[\\u0600-\\u06ff]/.test(${drawn('gate0-gate__title')})`); assert.equal(await p.js(where), left);
+  assert.deepEqual(s.errors, []);
 });

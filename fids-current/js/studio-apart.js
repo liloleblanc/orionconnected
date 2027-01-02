@@ -342,7 +342,13 @@
       if (!words || !ground && !usual) return null;
       const props = Object.assign({}, module.props, { color: read.ink(words) }), inside = read.inside(drawn);
       ['surface', 'behind', 'frame'].forEach(function (key) { delete props[key]; });
-      return [{ role: 'words', type: 'text', at: inside, props: props }];
+      // (v24332: on a slanted colour they stand in the middle of what the slant leaves,
+      // a little farther from each other. The slant goes along with the colour)
+      if (!Render.pageLeans(module)) return [{ role: 'words', type: 'text', at: inside, props: props }];
+      const room = read.inner(words), airy = read.airy(words);
+      delete props.lean;
+      if (airy > 0 && props.airy === undefined) props.airy = Math.min(0.3, airy);
+      return [{ role: 'words', type: 'text', at: { left: room.left, right: room.right, top: inside.top, bottom: inside.bottom }, props: props }];
     },
     // v24331 - THE TWO MESSAGES OF A CHECK-IN SCREEN: the card, and its words as
     // words of staff's own. What they say when nothing is typed is written down
@@ -546,8 +552,10 @@
       const words = Array.prototype.filter.call(temp.childNodes, function (node) { return node.nodeType === 3; }), degrees = words.length ? read.boxOf(words) : null, sky = read.box(word), line = read.box(ticker), far = sky.right < (degrees || sky).left;
       make.ground('box', strip);
       if (icon) make.thing('icon', icon, 'weather', 'icon', read.box(icon), here);
-      // (the word keeps its place whatever the number is: that has the room up to it)
-      if (degrees) make.thing('value', temp, 'weather', 'bare', Object.assign({}, over, far ? { left: sky.right, right: degrees.right } : { left: degrees.left, right: sky.left }), Object.assign({ color: read.ink(temp), align: far ? 'right' : 'left' }, here));
+      // (the word keeps its place whatever the number is: a longer one, on a colder day,
+      // grows to both sides of where it stands, and touches neither the sign nor the word)
+      const longer = 0.5 * read.px(temp);
+      if (degrees) make.thing('value', temp, 'weather', 'bare', Object.assign({}, over, { left: degrees.left - longer, right: degrees.right + longer }), Object.assign({ color: read.ink(temp), align: 'center' }, here));
       if (read.shown(word)) make.thing('under', word, 'weather', 'under', Object.assign({}, over, far ? { left: line.right, right: sky.right } : { left: sky.left, right: line.left }), Object.assign({ color: read.ink(word), align: far ? 'right' : 'left' }, here));
       make.words('words', ticker, module.props.ticker || every(function (said) { return said('greetBoard') + ' · {airport.name}'; }), Object.assign({}, over, { left: line.left, right: line.right }), { align: 'center' });
       out.push({ role: 'next', type: 'text', at: read.box(chip), props: Object.assign({ text: live('{language.next}'), color: read.ink(chip), behind: { colour: read.fill(chip) }, lean: true, font: Schema.OLDER_LETTERS, size: read.size(chip, Schema.lettersMost(), 1000), weight: read.weight(chip), align: 'center', uppercase: false }, some(module.props, COMES)) });
@@ -683,7 +691,7 @@
         if (ground && ground.frame && thin) ground.frame.line = Math.min(ground.frame.line, thin);
         const read = Object.assign(reader(page.defaultView, host), { family: documentModel.family, airport: documentModel.airport }), found = RECIPES[module.type](drawn, module, read, ground, inked, usual);
         if (!found) continue;
-        const under = ground ? [{ role: 'box', type: 'box', at: read.box(drawn), props: Object.assign({ card: true }, ground, some(module.props, COMES)) }] : [];
+        const under = ground ? [{ role: 'box', type: 'box', at: read.box(drawn), props: Object.assign({ card: true }, ground, Render.pageLeans(module) ? { lean: true, radius: 0 } : {}, some(module.props, COMES)) }] : [];
         // (this draws the screen anew: what is read of this drawing is read before)
         growFor(found, given, contexts.also || [], function (context) { const its = draw(context); return its && RECIPES[module.type](its, module, read, ground, inked, usual); });
         return under.concat(found).map(function (piece) {
