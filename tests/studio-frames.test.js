@@ -1,0 +1,228 @@
+// ═══════════════════════════════════════════════════════════════════════════
+// A LINE ROUND A PART, ITS CORNERS, HOW A PICTURE SHOWS, THIN LINES, AND THE
+// EDGE OF THE SCREEN (v24325): props.frame, focus, shade and showAll, and the
+// focus and shade of the background, in js/studio-schema.js (frameOf, shadeOf,
+// leastSide), js/studio-render.js (lineOn, placeIn, darker), js/studio.js
+// (frameLines, keepFrame, thicken, pointerLayout) and workers/fids-proxy.js
+// (studioFrame, STUDIO_SEEN, studioLayout).
+//
+//   the rules    the page and the server know the same
+//   on a TV      a line takes no room; a design without one is drawn as before
+//   by hand      all of it is done in a browser, and it is so on a TV
+//
+// Nothing leaves this process. The last ones are skipped with no Chrome.
+// ═══════════════════════════════════════════════════════════════════════════
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const { open } = require('./render/studio-browser.js');
+
+const ROOT = path.resolve(__dirname, '..');
+const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
+const WORKER = read('workers/fids-proxy.js');
+const STUDIO = read('fids-current/js/studio.js');
+const SHARED = {};
+vm.runInNewContext(read('fids-current/js/shared-names.js'), { window: SHARED });
+globalThis.BoardStrings = require('../fids-current/js/board-strings.js');
+Object.assign(globalThis, SHARED);
+const Schema = require('../fids-current/js/studio-schema.js');
+const Render = require('../fids-current/js/studio-render.js');
+const Templates = require('../fids-current/js/studio-templates.js');
+
+const plain = (value) => JSON.parse(JSON.stringify(value));
+const AIR = { id: 'yqm', iata: 'YQM', name: 'Greater Moncton', timezone: 'America/Moncton', siteHost: 'yqm.orionconnected.com' };
+const PHOTO = '/logos/cities/YOW.jpg', NOON = Date.UTC(2026, 5, 10, 16, 0);
+
+// the rules of the server as they stand in its source
+const server = (() => {
+  const from = WORKER.indexOf('const STUDIO_GATE_FACTS ='), end = '__name(studioLayout, "studioLayout");', to = WORKER.indexOf(end);
+  assert.ok(from > 0 && to > from, 'the worker has the rules');
+  const line = (name) => new RegExp('\\n(?:const|var) ' + name + ' = [^\\n]+').exec(WORKER)[0];
+  return vm.runInNewContext('(function(){function __name(f){return f;}' + line('R2_PUBLIC_BASE') + line('STUDIO_COUNTERS_MAX') + line('STUDIO_WORD_PROPS').replace(/[^]*/, '') + '\nvar STUDIO_WORD_PROPS={text:["text"],advertisement:["headline","body"]};function studioWords(v){return v;}\n' +
+    WORKER.slice(from, to) + 'return {STUDIO_FRAME:STUDIO_FRAME,STUDIO_SEEN:STUDIO_SEEN,studioProps:studioProps,studioLayout:studioLayout};})()');
+})();
+const kept = (type, props, family) => { try { return plain(server.studioProps(props, type, 'Module 1', family || 'gids')); } catch (e) { return e.message; } };
+
+const context = (more) => Object.assign({ family: 'gids', airport: AIR, language: 'en', languages: ['en'], direction: 'ltr', strictWords: true, nowMs: NOON, flightNowMs: NOON, screenShape: { width: 1920, height: 1080 },
+  rows: { departures: [['AC 8821', 'Toronto (YYZ)', '4', '2:00 PM', 'On time']], arrivals: [] }, clock: { time: '1:00pm', time24: '13:00', date: '', minutes: 780 } }, more);
+const part = (type, props, more) => Object.assign({ id: 'p-' + type, type, enabled: true, order: 1, props: props || {}, layout: { x: 5, y: 5, w: 40, h: 40 } }, more);
+const drawn = (type, props, more) => Render.moduleHTML(part(type, props), context(more));
+const LINE = { line: 0.5, colour: '#f9c20b' };
+const OF_ALL = [['text', { text: { en: 'Hello' } }], ['clock', {}], ['flight-piece', { shows: 'city' }], ['flight-piece', { shows: 'logo' }], ['logo', { src: '/logos/brand/orion-connected-color.svg' }], ['box', { fill: '#d64545' }], ['image', { src: PHOTO }], ['advertisement', { images: [PHOTO] }], ['flight-table', {}]];
+
+// ═══ THE RULES ════════════════════════════════════════════════════════════
+
+test('the page and the server know the same lines, corners and sizes', () => {
+  assert.deepEqual(plain(server.STUDIO_FRAME), plain(Schema.FRAME));
+  const values = ['none', null, '', {}, LINE, { line: 0 }, { line: 9 }, { line: -1 }, { line: 0.123456 }, { line: 0.15, colour: '#FFFFFF' }, { round: 2 }, { round: 0 }, { round: 400 }, { line: 0.5, round: 3, more: 1 }, { colour: '#0b2545' }];
+  const refused = ['yes', 7, [], { line: '0.5' }, { line: 0.5, colour: 'red' }, { line: 0.5, colour: '#fff' }, { round: 'very' }, { line: NaN }];
+  for (const type of ['text', 'clock', 'flight-piece', 'box', 'image', 'advertisement', 'flight-table', 'logo', 'city-photo', 'earth-map']) {
+    for (const value of values) {
+      const said = kept(type, { frame: value }); assert.equal(typeof said, 'object', type + ' ' + JSON.stringify(value) + ' ' + said);
+      assert.deepEqual(plain(Schema.frameOf(type, said)), plain(Schema.frameOf(type, { frame: value })), type + ' ' + JSON.stringify(value));
+      if (value === 'none') assert.equal(said.frame, 'none', 'a look can take it off');
+    }
+    // (corners that this kind of part does not have here are left out, and not refused)
+    for (const value of refused) if (!('round' in Object(value)) || Schema.FRAME.rounded.indexOf(type) === -1) assert.equal(typeof kept(type, { frame: value }), 'string', type + ' ' + JSON.stringify(value));
+  }
+  assert.equal(Schema.frameOf('box', { frame: { round: 2 } }), null, 'a box has its corners in radius');
+});
+
+test('which part of a picture shows, how dark it is and an advert shown whole: kept where they are drawn, and nowhere else', () => {
+  const all = { focus: 'ne', shade: 50, showAll: true };
+  for (const type of ['image', 'advertisement', 'city-photo', 'earth-map', 'box', 'text', 'clock', 'logo', 'flight-table']) {
+    const said = kept(type, all); assert.equal(typeof said, 'object', said);
+    for (const key of Object.keys(all)) assert.equal(said[key], server.STUDIO_SEEN[key].includes(type) ? all[key] : undefined, type + ' ' + key);
+  }
+  assert.equal(kept('image', { shade: 400 }).shade, 90); assert.equal(Schema.shadeOf(400), 90); assert.equal(Schema.shadeOf('50'), 0); assert.equal(Schema.shadeOf(-3), 0);
+  for (const bad of [{ focus: 'middle' }, { shade: '50' }]) assert.equal(typeof kept('image', bad), 'string', JSON.stringify(bad)); assert.equal(typeof kept('advertisement', { showAll: 'yes' }), 'string');
+});
+
+test('a Colour box can be as thin as a line, in the design and in its looks; every other part is as it was', () => {
+  const thin = { x: 99.8, y: 50, w: 0.15, h: 0.15 }, least = { box: 0.15, text: 4, image: 4, 'flight-piece': 4 };
+  for (const type of Object.keys(least)) {
+    const made = Schema.normalizeDocument({ id: 'd', family: 'gids', airport: AIR, modules: [part(type, {}, { layout: thin })], scenes: [{ id: 'default', overrides: {} }, { id: 'night', label: 'Night', overrides: { ['p-' + type]: { layout: thin } } }] });
+    const here = made.modules[0].layout, look = made.scenes.find((s) => s.id === 'night').overrides['p-' + type].layout, there = plain(server.studioLayout(thin, type));
+    for (const at of [here, look, there]) { assert.ok(at.w <= Math.max(least[type], 0.2) + 1e-9 && at.h === least[type], type + ' ' + JSON.stringify(at)); assert.ok(at.x + at.w <= 100.0001, type); }
+  }
+  assert.equal(server.studioLayout({ x: 98, y: 98, w: 1, h: 1 }).x, 96, 'as ever for what has no kind');
+});
+
+// ═══ ON A TV ══════════════════════════════════════════════════════════════
+
+test('a design with none of it is drawn letter for letter as before', () => {
+  for (const template of Templates.LIST) for (const screen of template.screens) for (const shape of ['wide', 'tall']) for (const made of Templates.make(screen, shape, () => ({ en: 'Hello' }), 'AC').modules) assert.doesNotMatch(Render.moduleHTML(made, context()), /cm-line|has-line|fx-shade/, made.id);
+  for (const [type, props] of OF_ALL) {
+    const html = drawn(type, props); assert.doesNotMatch(html, /cm-line|has-line|fx-shade|is-thin/, type);
+    for (const none of ['none', null, {}, { line: 0 }, 'yes']) assert.equal(drawn(type, Object.assign({}, props, { frame: none })), html, type + ' ' + JSON.stringify(none));
+    for (const none of [{ focus: 'c' }, { focus: 'middle' }, { shade: 0 }, { showAll: false }]) assert.equal(drawn(type, Object.assign({}, props, none)), html, type + ' ' + JSON.stringify(none));
+  }
+  const back = (canvas) => Render.canvasHTML(Object.assign(Schema.newDocument({ airport: AIR, family: 'fids', fromEmpty: true, name: 'New', id: 'd' }), { canvas: Object.assign({ width: 1920, height: 1080, safeArea: true, backgroundImage: PHOTO }, canvas) }), context({ family: 'fids' }));
+  assert.match(back({}), /background-image:url\(&quot;\/logos\/cities\/YOW\.jpg&quot;\);background-position:center;/);
+  assert.match(back({ backgroundShade: 50, backgroundFocus: 'n' }), /background-image:linear-gradient\(rgba\(6,16,31,0\.5\),rgba\(6,16,31,0\.5\)\),url\(&quot;\/logos\/cities\/YOW\.jpg&quot;\);background-position:50% 0;/);
+});
+
+test('a line round any part, in its colour, over it and with its corners; round all of a picture over several TVs; and never round nothing', () => {
+  for (const [type, props] of OF_ALL) {
+    const html = drawn(type, Object.assign({}, props, { frame: LINE })), bare = drawn(type, props);
+    assert.equal((html.match(/<i class="cm-line" style="border:0\.5cqw solid #f9c20b"><\/i><\/div>$/) || []).length, 1, type + ' ' + html.slice(-200));
+    // the part itself is the same, but for the room beside words that stand on nothing
+    const wordy = type === 'text' || type === 'clock' || type === 'flight-piece' && props.shows !== 'logo';
+    assert.equal(html.replace(/<i class="cm-line"[^>]*><\/i>/, '').replace(' has-line', '').replace('border-radius:0cqw;', ''), bare, type); assert.equal(/ has-line/.test(html), wordy, type);
+  }
+  // corners: of their own, or those of a box and a picture
+  assert.match(drawn('text', { text: { en: 'Hello' }, frame: { round: 2 } }), /^<div class="canvas-module"[^>]*;border-radius:2cqw;">/);
+  assert.match(drawn('box', { radius: 3, frame: LINE }), /^<div [^>]*border-radius:3cqw;">.*cm-line/); assert.doesNotMatch(drawn('box', { radius: 3 }), /^<div [^>]*border-radius/);
+  assert.match(drawn('box', { skew: 10, frame: LINE }), /cm-line" style="[^"]*transform:skewX\(10deg\)/);
+  // one picture over two TVs: this one has the right half of it
+  const wall = drawn('image', { src: PHOTO, spread: true, radius: 3, focus: 'e', frame: LINE }, { part: { at: 2, of: 2 } });
+  assert.match(wall, /cm-line" style="[^"]*;left:-100%;width:200%/); assert.match(wall, /^<div [^>]*border-radius:0;">/); assert.doesNotMatch(wall, /object-position/);
+  // a piece of a flight that says nothing, a picture that is not there
+  assert.doesNotMatch(drawn('flight-piece', { shows: 'city', frame: LINE }, { rows: { departures: [], arrivals: [] } }), /cm-line/); assert.doesNotMatch(drawn('image', { frame: LINE }), /cm-line/); assert.doesNotMatch(drawn('advertisement', { quiet: true, frame: LINE }), /cm-line/);
+  // nothing of the design gets into the page as it is
+  assert.doesNotMatch(drawn('text', { text: { en: 'Hello' }, frame: { line: '1"><script>', colour: '"><script>' } }), /<script/);
+});
+
+test('a picture shows the part staff chose, as dark as they want; an advert can be shown whole', () => {
+  assert.match(drawn('image', { src: PHOTO, fit: 'cover', focus: 'ne', shade: 50 }), /object-fit:cover;object-position:100% 0"><i class="fx-shade" style="background:rgba\(6,16,31,0\.5\)"><\/i>/);
+  // (whole, there is nothing to choose, and round it nothing is made darker)
+  assert.doesNotMatch(drawn('image', { src: PHOTO, focus: 'ne', shade: 50 }), /object-position|fx-shade/);
+  assert.match(drawn('city-photo', { here: true, shade: 70 }), /<i class="fx-shade" style="background:rgba\(6,16,31,0\.7\)">/);
+  assert.match(drawn('advertisement', { images: [PHOTO], showAll: true }), /object-fit:contain"/); assert.match(drawn('advertisement', { images: [PHOTO], focus: 's' }), /object-fit:cover;object-position:50% 100%"/);
+  assert.match(drawn('advertisement', { images: [PHOTO], showAll: true, spread: true }, { part: { at: 1, of: 2 } }), /object-fit:cover;position:absolute/, 'over several TVs it fills them');
+});
+
+// ═══ BY HAND ══════════════════════════════════════════════════════════════
+
+const on = (id) => `#studioCanvas .canvas-module[data-module-id="${id}"]`;
+async function gate(s) {
+  const p = s.studio;
+  await p.goto('/studio/?ap=YQM'); await p.start(); await p.click('[data-template="gate-one"]'); await p.editor();
+  const all = () => p.doc(() => true);
+  return { p, all,
+    up: () => p.js(`(function(){var u=document.querySelector('#easyPanel [data-easy="up"],#easyPanel [data-together="up"]');if(u)u.click();})()`),
+    fold: (name) => p.js(`document.querySelector('#easyPanel details[data-fold="${name}"]').open=true`),
+    choose: (name, value) => p.click(`#easyPanel [data-choice="${name}"][data-value="${value}"]`),
+    chosen: (name) => p.js(`(document.querySelector('#easyPanel [data-choice="${name}"][aria-pressed="true"]')||{dataset:{}}).dataset.value`),
+    line: async (id) => { await p.js(`(function(){var u=document.querySelector('#easyPanel [data-easy="up"],#easyPanel [data-together="up"]');if(u)u.click();document.querySelector('#easyPanel details[data-fold="all"]').open=true;})()`); await p.click(`#easyPanel [data-line="${id}"]`); },
+    at: async (id) => (await all()).modules.find((m) => m.id === id),
+    rest: () => p.js('new Promise(function(go){setTimeout(go,500)})'),
+    toast: () => p.js(`document.querySelector('#studioToast').innerText`),
+    seen: (id) => p.js(`(function(){var n=document.querySelector('${on(id)}>.cm-line');if(!n)return null;var c=getComputedStyle(n),r=n.getBoundingClientRect(),m=n.parentNode.getBoundingClientRect(),w=document.querySelector('#studioCanvas').getBoundingClientRect().width;return {line:Math.round(parseFloat(c.borderTopWidth)/w*1000)/10,colour:c.borderTopColor,round:Math.round(parseFloat(c.borderTopLeftRadius)/w*1000)/10,same:Math.abs(r.width-m.width)+Math.abs(r.height-m.height)<1};})()`) };
+}
+
+test('by hand: a line and round corners on a card, in the usual look and off in another one; taken apart it is the line of the box; and a TV shows it', { timeout: 240000 }, async (t) => {
+  const s = await open(t);
+  if (!s) return;
+  const { p, all, up, fold, choose, chosen, at, seen } = await gate(s);
+  const letters = () => p.js(`getComputedStyle(document.querySelector('${on('gate0-time')} .fx-piece-value')).fontSize`);
+  await p.click(on('gate0-time')); await fold('frame'); assert.equal(await chosen('frame-line'), '0'); const before = await letters();
+  await choose('frame-line', '0.5'); await choose('frame-round', '2'); await p.click('#easyPanel [data-swatch="frame-line"][data-colour="#f9c20b"]');
+  assert.deepEqual((await p.doc((d) => (d.modules.find((m) => m.id === 'gate0-time').props.frame || {}).colour === '#f9c20b')).modules.find((m) => m.id === 'gate0-time').props.frame, { line: 0.5, colour: '#f9c20b', round: 2 });
+  const line = await seen('gate0-time'); assert.ok(Math.abs(line.line - 0.5) < 0.15 && Math.abs(line.round - 2) < 0.15 && line.same && line.colour === 'rgb(249, 194, 11)', JSON.stringify(line)); assert.equal(await letters(), before, 'the letters are as large as they were');
+  // off in another look, and the usual one stays so
+  await up(); await p.click('.easy-under-picture [data-choice="look"][data-value="gate-cancelled"]'); await p.click(on('gate0-time')); await fold('frame'); await choose('frame-line', '0'); await choose('frame-round', '0');
+  let doc = await p.doc((d) => (((d.scenes.find((x) => x.id === 'gate-cancelled').overrides['gate0-time'] || {}).props || {}).frame || {}).round === 0); assert.equal(await seen('gate0-time'), null);
+  await up(); await p.click('.easy-under-picture [data-choice="look"][data-value="default"]'); assert.ok(await seen('gate0-time'));
+  // words on nothing: a line, and then corners to choose
+  await p.click(on('gate0-city')); await fold('frame'); assert.equal(await chosen('frame-round'), undefined); await choose('frame-line', '0.15'); assert.equal(await chosen('frame-round'), '0');
+  await p.click('#easyPutOn'); await p.click('[data-tv-code="GATE44"]'); await p.click('#easyDialog .easy-go'); await p.title('Done'); await p.click('#easyDialog button');
+  const tv = await s.tv('GATE44', '10:00:00'); await tv.until('the lines', `document.querySelectorAll('.canvas-module>.cm-line').length>0`);
+  assert.deepEqual(await tv.js(`[].map.call(document.querySelectorAll('.canvas-module>.cm-line'),function(n){return n.parentNode.dataset.moduleId}).sort()`), ['gate0-city', 'gate0-time']);
+  // taken apart: the line is that of the box
+  await p.click(on('gate0-time')); await p.click('#easyPanel [data-easy="pieces"]'); doc = await p.doc((d) => d.modules.some((m) => m.id === 'gate0-time__box'));
+  const box = doc.modules.find((m) => m.id === 'gate0-time__box'); assert.deepEqual([box.props.frame, box.props.radius], [{ line: 0.5, colour: '#f9c20b' }, 2]); assert.ok(doc.modules.filter((m) => /^gate0-time__/.test(m.id)).every((m) => m === box || !m.props.frame));
+  const cancelled = doc.scenes.find((x) => x.id === 'gate-cancelled').overrides['gate0-time__box']; assert.deepEqual([cancelled.props.frame, cancelled.props.radius], ['none', 0]);
+  // words with a line and nothing behind them: a box that is seen through
+  await up(); await p.click(on('gate0-city')); await p.click('#easyPanel [data-easy="pieces"]'); doc = await p.doc((d) => d.modules.some((m) => m.id === 'gate0-city__box'));
+  const clear = doc.modules.find((m) => m.id === 'gate0-city__box'); assert.equal(clear.props.fill, '#00000000'); assert.equal(clear.props.frame.line, 0.15); assert.ok(await seen('gate0-city__box'));
+  assert.deepEqual(s.errors, []);
+});
+
+test('by hand: a line is put on, pulled, made thicker and picked beside it; a part pulled on past the edge goes to it; a card pulled smaller has a thinner line', { timeout: 240000 }, async (t) => {
+  const s = await open(t);
+  if (!s) return;
+  const { p, up, fold, choose, chosen, at, rest, toast, line } = await gate(s);
+  const middle = (sel) => p.js(`(function(){var r=document.querySelector('${sel}').getBoundingClientRect();return [r.left+r.width/2,r.top+r.height/2,r.width,r.height]})()`);
+  await p.click('#easyPanel [data-easy-add="box"][data-shows="line"]'); assert.equal(await p.js(`document.querySelector('#easyPanel h2').textContent`), 'Line');
+  const id = (await p.doc((d) => d.modules.some((m) => /^module/.test(m.id)))).modules.find((m) => /^module/.test(m.id)).id; let was = (await at(id)).layout; assert.ok(was.h < 0.7 && was.w === 40, JSON.stringify(was));
+  // pulled at its middle it moves, and stays a line
+  await rest(); await p.drag('.cm-frame .cm-edge-s', 20, 120); let now = (await p.doc((d) => d.modules.find((m) => m.id === id).layout.y > was.y + 5)).modules.find((m) => m.id === id).layout; assert.equal(now.h, was.h); assert.equal(now.w, was.w);
+  assert.deepEqual(await p.js(`[].map.call(document.querySelectorAll('.cm-frame .cm-handle'),function(n){return n.dataset.handle}).sort()`), ['e', 'w']);
+  assert.equal(await chosen('thick'), '6'); await choose('thick', '12'); now = (await p.doc((d) => d.modules.find((m) => m.id === id).layout.h > 1)).modules.find((m) => m.id === id).layout; assert.ok(Math.abs(now.h - 1.11) < 0.02); assert.equal(await p.js(`!!document.querySelector('#easyPanel details[data-fold="frame"]')`), false);
+  await choose('thick', '3'); await p.doc((d) => d.modules.find((m) => m.id === id).layout.h < 0.3);
+  await up(); await rest(); const [x, y, , h] = await middle(on(id)); await p.press(x, y + h / 2 + 4); assert.equal(await p.js(`document.querySelector('#easyPanel h2').textContent`), 'Line');
+  // a small pull stops a little before the edge; pulled on, it goes to it, and says so
+  await line('gate0-flight'); await rest(); await p.drag(on('gate0-flight'), -20, 0); let flight = await p.doc((d) => d.modules.find((m) => m.id === 'gate0-flight').layout.x === 2); assert.equal(flight.modules.find((m) => m.id === 'gate0-flight').props.keepSafe, undefined);
+  await rest(); await p.drag(on('gate0-flight'), -60, 0); flight = (await p.doc((d) => d.modules.find((m) => m.id === 'gate0-flight').layout.x === 0)).modules.find((m) => m.id === 'gate0-flight'); assert.equal(flight.props.keepSafe, false); assert.match(await toast(), /^It is at the edge now\./);
+  await p.click('#easyUndo'); flight = (await p.doc((d) => d.modules.find((m) => m.id === 'gate0-flight').layout.x === 2)).modules.find((m) => m.id === 'gate0-flight'); assert.equal(flight.props.keepSafe, undefined, 'one step back');
+  // a card in pieces with a line: smaller, all of it
+  await p.click(on('gate0-time')); await fold('frame'); await choose('frame-line', '0.5'); await p.click('#easyPanel [data-easy="pieces"]'); await p.doc((d) => d.modules.some((m) => m.id === 'gate0-time__box')); await up(); await up(); await line('section:s1'); await p.click('#easyPanel [data-together="smaller"]');
+  const box = (await p.doc((d) => d.modules.find((m) => m.id === 'gate0-time__box').props.frame.line < 0.5)).modules.find((m) => m.id === 'gate0-time__box'), times = box.layout.w / 27; assert.ok(times < 0.97 && Math.abs(box.props.frame.line - 0.5 * times) < 0.02, JSON.stringify(box));
+  assert.deepEqual(s.errors, []);
+});
+
+test('by hand: which part of a picture shows and how dark it is, for a picture, a photo, an advert and the background', { timeout: 240000 }, async (t) => {
+  const s = await open(t);
+  if (!s) return;
+  const { p, up, choose, chosen, line } = await gate(s);
+  const pick = async (word) => { await p.until('the pictures', `document.querySelectorAll('[data-pick-src]').length>0`); await p.type('#pickerSearch', word); await p.until('found', `document.querySelectorAll('[data-pick-src]').length>0&&document.querySelectorAll('[data-pick-src]').length<12`); await p.click('[data-pick-src]'); };
+  await line('gate0-photo'); await choose('shade', '70'); await p.doc((d) => d.modules.find((m) => m.id === 'gate0-photo').props.shade === 70); assert.equal(await p.js(`getComputedStyle(document.querySelector('${on('gate0-photo')} .fx-shade')).backgroundColor`), 'rgba(6, 16, 31, 0.7)'); await choose('shade', '0'); await p.doc((d) => d.modules.find((m) => m.id === 'gate0-photo').props.shade === undefined);
+  await up(); await p.click('#easyPanel [data-easy-add="image"]'); await pick('boston'); const id = (await p.doc((d) => d.modules.some((m) => m.type === 'image'))).modules.find((m) => m.type === 'image').id;
+  assert.equal(await chosen('focus'), undefined, 'whole, there is nothing to choose'); await choose('fit', 'cover'); assert.equal(await chosen('focus'), 'c'); await choose('focus', 'e'); await choose('shade', '50'); await p.doc((d) => { const its = d.modules.find((m) => m.id === id).props; return its.focus === 'e' && its.shade === 50; });
+  assert.equal(await p.js(`getComputedStyle(document.querySelector('${on(id)} img')).objectPosition`), '100% 50%');
+  await up(); await p.click('#easyPanel [data-easy-add="advertisement"]'); await pick('halifax'); assert.equal(await chosen('showAll'), 'fill'); await choose('focus', 'n'); await p.doc((d) => d.modules.some((m) => m.type === 'advertisement' && m.props.focus === 'n')); await choose('showAll', 'all'); await p.doc((d) => d.modules.some((m) => m.type === 'advertisement' && m.props.showAll === true)); assert.equal(await chosen('focus'), undefined);
+  await up(); assert.equal(await chosen('back-shade'), undefined); await p.click('#easyPanel [data-easy="back-picture"]'); await pick('boston'); await choose('back-shade', '30'); await choose('back-focus', 'sw');
+  let doc = await p.doc((d) => d.canvas.backgroundFocus === 'sw'); assert.equal(doc.canvas.backgroundShade, 30); await s.studio.saved(); const there = (await s.design(doc.id)).document; assert.deepEqual([there.canvas.backgroundShade, there.canvas.backgroundFocus], [30, 'sw']);
+  await p.click('#easyPanel [data-easy="no-back"]'); doc = await p.doc((d) => !d.canvas.backgroundImage); assert.deepEqual([doc.canvas.backgroundShade, doc.canvas.backgroundFocus], [undefined, undefined]);
+  assert.deepEqual(s.errors, []);
+});
+
+test('the words of it are short and plain', () => {
+  for (const words of ['Frame and corners', 'Line round it', 'Colour of the line', 'Which part shows?', 'Make it darker', 'It is at the edge now. Some TVs cut a little off there.']) assert.ok(STUDIO.includes(words), words);
+  assert.doesNotMatch(read('fids-current/js/studio-render.js').slice(0), /Which part shows|Some TVs cut/, 'no words of the editor on a TV');
+});

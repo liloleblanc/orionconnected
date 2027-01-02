@@ -32,6 +32,13 @@
 
   // ── What a part stands on ───────────────────────────────────────────────
   function groundOf(type, props, canvas) {
+    const its = groundUnder(type, props, canvas), frame = Schema.frameOf(type, props);
+    if (!frame || !its && !frame.line) return its;
+    // (v24325: a line round it is that of the box, and so are its corners. With
+    // nothing behind it, a box that is seen through)
+    return Object.assign({ fill: '#00000000' }, its, { radius: frame.round === undefined ? its ? its.radius : 0 : frame.round }, frame.line ? { frame: { line: frame.line, colour: frame.colour } } : {});
+  }
+  function groundUnder(type, props, canvas) {
     const behind = Schema.behindOf(type, props), round = two(600 / (Number(canvas && canvas.width) || 1920));
     if (behind) return behind.colour ? { fill: behind.colour, radius: round } : { fill: DARK, radius: round, behind: Object.assign({ picture: behind.picture, shade: behind.shade }, behind.focus && behind.focus !== 'c' ? { focus: behind.focus } : {}) };
     if (props.surface === 'glass') return { fill: GLASS, radius: round };
@@ -133,7 +140,7 @@
       const words = drawn.querySelector('.fx-text');
       if (!words || !ground && !usual) return null;
       const props = Object.assign({}, module.props, { color: read.ink(words) }), inside = read.inside(drawn);
-      ['surface', 'behind'].forEach(function (key) { delete props[key]; });
+      ['surface', 'behind', 'frame'].forEach(function (key) { delete props[key]; });
       return [{ role: 'words', type: 'text', at: inside, props: props }];
     },
     // the picture, the dark line on it, the words of it
@@ -237,7 +244,7 @@
     const out = {}, props = {};
     if (!same(usual.layout, look.layout)) out.layout = look.layout;
     Object.keys(look.props).forEach(function (key) { if (!same(usual.props[key], look.props[key])) props[key] = look.props[key]; });
-    ['fillFrom', 'behind'].forEach(function (key) { if (usual.props[key] !== undefined && look.props[key] === undefined) props[key] = 'none'; });
+    ['fillFrom', 'behind', 'frame'].forEach(function (key) { if (usual.props[key] !== undefined && look.props[key] === undefined) props[key] = 'none'; });
     if (Object.keys(props).length) out.props = props;
     return Object.keys(out).length ? out : null;
   }

@@ -624,6 +624,11 @@
     const part = props.spread === true && context && context.part;
     return part ? ';position:absolute;top:0;left:' + (1 - part.at) * 100 + '%;width:' + part.of * 100 + '%;max-width:none' : '';
   }
+  // v24325 - which part of a picture stays when it is cut to the shape of its
+  // place (props.focus), and how dark it is made (props.shade)
+  function placeIn(props, context) { return Schema.BEHIND.focus.indexOf(props.focus) > -1 && props.focus !== 'c' && !spreadOf(props, context) ? ';object-position:' + BEHIND_AT[props.focus] : ''; }
+  function darkOn(shade) { return 'rgba(' + ckRgb(BEHIND_DARK).join(',') + ',' + shade / 100 + ')'; }
+  function darker(props) { const shade = Schema.shadeOf(props.shade); return shade ? '<i class="fx-shade" style="background:' + darkOn(shade) + '"></i>' : ''; }
   function advertisementContent(module, context) {
     const picture = adPictureNow(module, context);
     if (picture) {
@@ -632,7 +637,7 @@
       const words = (module.props.headline ? '<b>' + typed(module, 'headline', context) + '</b>' : '') +
         (module.props.body ? '<span>' + typed(module, 'body', context) + '</span>' : '');
       return '<div class="fx-image fx-ad-picture" style="position:relative">' +
-        '<img src="' + escapeHTML(picture) + '" alt="" style="object-fit:cover' + spreadOf(module.props, context) + '">' +
+        '<img src="' + escapeHTML(picture) + '" alt="" style="object-fit:' + (spreadOf(module.props, context) || module.props.showAll !== true ? 'cover' : 'contain') + placeIn(module.props, context) + spreadOf(module.props, context) + '">' +
         (words ? '<div class="mod-band" style="position:absolute;left:0;right:0;bottom:0;height:auto;padding:.7em 3%;border-radius:0;background:rgba(6,16,31,.84)">' + words + '</div>' : '') + photoCredit(picture, context, !!words) + '</div>';
     }
     // v24310 - the place of the adverts in a ready template (props.quiet) stays
@@ -2481,7 +2486,7 @@
   }
   function behindCSS(its, under) {
     if (its.colour) return its.colour;
-    const dark = 'rgba(' + ckRgb(BEHIND_DARK).join(',') + ',' + its.shade / 100 + ')';
+    const dark = darkOn(its.shade);
     return (its.shade ? 'linear-gradient(' + dark + ',' + dark + '),' : '') + 'url(&quot;' + escapeHTML(its.picture) + '&quot;) ' + BEHIND_AT[its.focus] + '/cover no-repeat ' + under;
   }
   function brandUnder(module, context) { return underOf(module, context).ground; }
@@ -3237,7 +3242,7 @@
     }
     const radius = safeNumber(props.radius, 0, 20, 0), opacity = safeNumber(props.opacity, 5, 100, 100), credit = photoCredit(src, context);
     return '<div class="fx-image fx-city-photo' + (context.photoGround && isWholePhoto(module) ? ' is-ground' : '') + '" style="' + (radius ? 'border-radius:' + radius + 'cqw;' : '') + (opacity < 100 ? 'opacity:' + (opacity / 100) + ';' : '') + '">' +
-      '<img src="' + escapeHTML(src) + '" alt="" style="object-fit:cover" onerror="this.parentNode.style.visibility=\'hidden\'">' + credit + '</div>';
+      '<img src="' + escapeHTML(src) + '" alt="" style="object-fit:cover" onerror="this.parentNode.style.visibility=\'hidden\'">' + darker(props) + credit + '</div>';
   }
 
   // ── THE EARTH (v24317) ──────────────────────────────────────────────────
@@ -3336,9 +3341,10 @@
     // Template Designer's picture had both)
     const radius = safeNumber(props.radius, 0, 20, 0);
     const opacity = safeNumber(props.opacity, 5, 100, 100);
-    return '<div class="fx-image" style="' + (spread ? 'position:relative;' : '') + 'background:' + safeColor(props.bg, '#00000000').replace('#00000000', 'transparent') +
+    const dark = fit === 'cover' ? darker(props) : '';
+    return '<div class="fx-image" style="' + (spread || dark ? 'position:relative;' : '') + 'background:' + safeColor(props.bg, '#00000000').replace('#00000000', 'transparent') +
       (radius ? ';border-radius:' + radius + 'cqw' : '') + (opacity < 100 ? ';opacity:' + (opacity / 100) : '') + '">' +
-      '<img src="' + escapeHTML(props.src) + '" alt="" style="object-fit:' + fit + spread + '">' + photoCredit(props.src, context) + '</div>';
+      '<img src="' + escapeHTML(props.src) + '" alt="" style="object-fit:' + fit + (fit === 'cover' ? placeIn(props, context) : '') + spread + '">' + dark + photoCredit(props.src, context) + '</div>';
   }
 
   function clockBlockContent(module, context) {
@@ -3568,8 +3574,22 @@
     const own = set ? 'background:' + behindCSS(set, DARK_GROUND) + ';' : ground === ' mod-surface-own' ? 'background:' + context.airlineGround + ';' : '';
     // the letters of the airport, on the parts that bring none of their own
     const letters = context.ownOnly && LISTS_AND_ADS.indexOf(module.type) !== -1 ? 'font-family:' + escapeHTML(ckFont(context)) + ';' : '';
-    return '<div class="canvas-module' + (selected ? ' is-selected' : '') + ground + (set && credited(set.picture) ? ' has-credit' : '') + entrance.name + '" data-module-id="' + escapeHTML(module.id) + '" data-module-type="' + escapeHTML(module.type) + '" style="' + style + own + letters + '">' +
-      content + (set || says && badge && behindNow(module, context) ? photoCredit(behindNow(module, context).picture, context) : '') + '</div>';
+    const line = says ? lineOn(module, context) : null, wordy = ['text', 'clock'].indexOf(module.type) !== -1 || module.type === 'flight-piece' && !badge, thin = context.editing && module.type === 'box' && Math.min(module.layout.w, module.layout.h) < 1.5;
+    return '<div class="canvas-module' + (selected ? ' is-selected' : '') + (thin ? ' is-thin' : '') + (line && line.html && !ground && wordy ? ' has-line' : '') + ground + (set && credited(set.picture) ? ' has-credit' : '') + entrance.name + '" data-module-id="' + escapeHTML(module.id) + '" data-module-type="' + escapeHTML(module.type) + '" style="' + style + own + letters + (line ? line.corner : '') + '">' +
+      content + (set || says && badge && behindNow(module, context) ? photoCredit(behindNow(module, context).picture, context) : '') + (line ? line.html : '') + '</div>';
+  }
+  // v24325 - THE LINE ROUND A PART AND ITS CORNERS (studio-schema.js frameOf). The
+  // line lies over the part, so nothing in it moves; its corners are those of the
+  // part. Of a picture over the TVs of a row it goes round all of it.
+  function lineOn(module, context) {
+    const props = module.props || {}, its = Schema.frameOf(module.type, props);
+    if (!its) return null;
+    const spread = ['image', 'advertisement'].indexOf(module.type) !== -1 ? spreadOf(props, context) : '', skew = module.type === 'box' ? safeNumber(props.skew, -45, 45, 0) : 0;
+    const round = Schema.FRAME.rounded.indexOf(module.type) !== -1 ? safeNumber(props.radius, 0, 20, 0) : its.round;
+    return {
+      corner: spread ? 'border-radius:0;' : round === undefined ? '' : 'border-radius:' + round + 'cqw;',
+      html: its.line ? '<i class="cm-line" style="border:' + its.line + 'cqw solid ' + its.colour + (skew ? ';transform:skewX(' + skew + 'deg)' : '') + spread + '"></i>' : ''
+    };
   }
 
   // v24278 — THE FRAME OF WHAT IS PICKED: its line and its handles, above the
@@ -3642,9 +3662,12 @@
     const picture = safePicture(source.backgroundImage) ? source.backgroundImage : '';
     if (!colour && !picture) return '';
     const fit = Object.prototype.hasOwnProperty.call(BACKDROP_FITS, source.backgroundFit) ? source.backgroundFit : 'cover';
+    // (v24325: which part of it shows, and how dark it is made)
+    const shade = Schema.shadeOf(source.backgroundShade), dark = shade ? 'linear-gradient(' + darkOn(shade) + ',' + darkOn(shade) + '),' : '';
+    const at = Schema.BEHIND.focus.indexOf(source.backgroundFocus) > -1 && source.backgroundFocus !== 'c' ? BEHIND_AT[source.backgroundFocus] : 'center';
     return '<div class="cm-backdrop" aria-hidden="true" style="position:absolute;inset:0;z-index:0;pointer-events:none;' +
       (colour ? 'background-color:' + colour + ';' : '') +
-      (picture ? 'background-image:url(&quot;' + escapeHTML(picture) + '&quot;);background-position:center;' + BACKDROP_FITS[fit] + ';' : '') + '">' + (context ? photoCredit(picture, context) : '') + '</div>';
+      (picture ? 'background-image:' + dark + 'url(&quot;' + escapeHTML(picture) + '&quot;);background-position:' + at + ';' + BACKDROP_FITS[fit] + ';' : '') + '">' + (context ? photoCredit(picture, context) : '') + '</div>';
   }
 
   // ── WHAT A GATE ALWAYS SAYS (v24308) ────────────────────────────────────
@@ -3820,7 +3843,7 @@
     const always = context.measuring ? '' : alwaysHTML(documentModel, context);
     if (always) context.roomShare = 1 - bandShape(documentModel.canvas).part / 100;
     const picked = context.editing && visible.find(function (module) { return module.id === context.selectedId; });
-    let html = visible.map(function (module) { return moduleHTML(module, context); }).join('') + (picked ? frameHTML(picked) : '') + (context.editing ? marksHTML(visible, context.marks) : '');
+    let html = visible.map(function (module) { return moduleHTML(module, context); }).join('') + (picked ? frameHTML(picked, picked.type !== 'box' || picked.layout.h >= 1.5 && picked.layout.w >= 1.5 ? null : picked.layout.h <= picked.layout.w ? ['e', 'w'] : ['n', 's']) : '') + (context.editing ? marksHTML(visible, context.marks) : '');
     if (always) html = '<div class="cm-room" style="height:' + (100 - bandShape(documentModel.canvas).part).toFixed(2) + '%">' + html + '</div>';
     html = backdropHTML(canvas, context) + ground + html;
     if (!visible.length && context.editing) {

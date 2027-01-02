@@ -203,6 +203,7 @@
 .fx-earth text{font-family:inherit;font-weight:700;letter-spacing:.01em;paint-order:stroke;stroke-linejoin:round}
 /* all over the screen it is the ground of the words: a shade lies on it */
 .fx-city-photo.is-ground::after{content:"";position:absolute;inset:0;background:linear-gradient(rgba(6,16,31,.66),rgba(6,16,31,.52) 45%,rgba(6,16,31,.72))}
+.fx-shade{position:absolute;inset:0;pointer-events:none}
 .fx-city-photo .fx-photo-credit{z-index:1}
 .fx-photo-credit.is-over{top:calc(9 * var(--dp));bottom:auto}
 .fx-photo-credit.is-plain{max-width:94%;padding:0 .5em;border-radius:.3em;background:rgba(6,16,31,.72)}
