@@ -4161,7 +4161,7 @@ __name(studioCheckinLook, "studioCheckinLook");
 
 // (v24325: a Colour box is a line too, studio-schema.js leastSide)
 function studioLayout(raw, type) {
-  const s = raw && typeof raw === "object" ? raw : {}, least = type === "box" ? 0.15 : type === "text" ? 1.5 : 4;
+  const s = raw && typeof raw === "object" ? raw : {}, least = type === "box" ? 0.15 : type === "text" || type === "sign" ? 1.5 : 4;
   const l = { x: studioNum(s.x, 0, 100 - least, 30), y: studioNum(s.y, 0, 100 - least, 30), w: studioNum(s.w, least, 100, 40), h: studioNum(s.h, least, 100, 30) };
   l.w = Math.min(l.w, 100 - l.x);
   l.h = Math.min(l.h, 100 - l.y);
