@@ -198,7 +198,8 @@ test('by hand: another logo for an airline, seen on light and dark before it is 
   await p.js(`(function(n){n.value='WS';n.dispatchEvent(new Event('change',{bubbles:true}))})(document.querySelector('#easyLogoAirline'))`);
   await p.until('the other airline', `document.querySelector('#easyLogoAirline').value==='WS'&&!document.querySelector('#easyDialog [data-logo-back]')`);
   await p.click('#easyDialog [data-logo-cut="square"]'); await pick(p, 'porter', 'porter-p-navy.svg');
-  await p.until('a warning', `/hard to see on something dark/.test(document.querySelector('#easyDialogBody').innerText)`); await p.click('#easyDialog .easy-foot button'); await p.title('Logos of the airlines'); await p.click('#easyDialog .easy-go'); await p.closed();
+  await p.until('a warning', `/hard to see on something dark/.test(document.querySelector('#easyDialogBody').innerText)`); await p.click('#easyDialog .easy-foot button'); await p.title('Logos of the airlines');
+  await p.click('#easyDialog [data-logo-cut="square"]'); await pick(p, 'air canada', 'air-canada-white.svg'); await p.until('a word about a wide one', `/very small in a list/.test(document.querySelector('#easyDialogBody').innerText)`); await p.click('#easyDialog .easy-foot button'); await p.title('Logos of the airlines'); await p.click('#easyDialog .easy-go'); await p.closed();
   await p.click('#easyPanel [data-choice="logoAs"][data-value="sign"]'); await p.until('on the picture', shown(on('gate0-logo')) + `.indexOf('Oneworld-ball')>0`);
   const doc = await p.doc((d) => d.modules.some((m) => m.id === 'gate0-logo' && m.props.logoAs === 'sign')); assert.doesNotMatch(JSON.stringify(doc), /Oneworld/, 'it is never in the design');
   await p.click('#easyPanel [data-easy="airline-logos"]'); await p.title('Logos of the airlines'); await p.click('#easyDialog [data-logo-back="square"]'); await p.until('ours again', `!document.querySelector('#easyDialog [data-logo-back]')`);

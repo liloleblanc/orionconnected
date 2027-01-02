@@ -3022,7 +3022,7 @@
       lookOfPicture(path).then(function (look) {
         const boxed = look.boxed, lost = cut === 'name' ? look.onLight && 'light' : look.onDark && 'dark', light = cut === 'name', sample = function (ground, label) { return '<div class="easy-logo-sample is-' + ground + '"><img src="' + escapeHTML(path) + '" alt="">' + (cut === 'square' ? '<span><img src="' + escapeHTML(path) + '" alt="">' + escapeHTML(name) + '</span>' : '') + '<small>' + label + '</small></div>'; };
         easyWindow('Use it for ' + name + '?', '<p>Every screen of ' + escapeHTML(documentModel.airport.iata) + ' made here shows it for the flights of ' + escapeHTML(name) + '.</p>' + (light ? sample('light', 'On something light') : sample('dark', 'On something dark')) + (cut === 'square' ? sample('light', 'On something light') : '') +
-          (boxed ? '<p class="easy-error" role="alert">This logo has a white box round it. Choose one with a clear background.</p>' : lost ? '<p class="easy-error" role="alert">It is hard to see on something ' + lost + '.' + (lost === 'dark' ? ' Most lists are dark.' : '') + '</p>' : ''), [['Back', function () { airlineLogos(code); }], ['Use it', function () {
+          (boxed ? '<p class="easy-error" role="alert">This logo has a white box round it. Choose one with a clear background.</p>' : lost ? '<p class="easy-error" role="alert">It is hard to see on something ' + lost + '.' + (lost === 'dark' ? ' Most lists are dark.' : '') + '</p>' : cut === 'square' && look.wide ? '<p class="easy-error" role="alert">It is wide, so it is very small in a list. A square one is better.</p>' : ''), [['Back', function () { airlineLogos(code); }], ['Use it', function () {
           keepLogos({ airline: cutOf(code, cut, path) }, name + ' has its new logo.', function () { airlineLogos(code); });
         }, 'go', boxed]]);
       });
@@ -3056,7 +3056,7 @@
           const canvas = document.createElement('canvas'), draw = canvas.getContext('2d', { willReadFrequently: true });
           canvas.width = canvas.height = side;
           draw.drawImage(picture, 0, 0, side, side);
-          done(looksLike(draw.getImageData(0, 0, side, side).data, side));
+          done(Object.assign(looksLike(draw.getImageData(0, 0, side, side).data, side), { wide: picture.naturalWidth > picture.naturalHeight * 1.8 }));
         } catch (error) { done(nothing); }
       };
       picture.src = address;
