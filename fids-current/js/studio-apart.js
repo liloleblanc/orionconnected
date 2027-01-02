@@ -121,6 +121,13 @@
     return out;
   }
 
+  // v24333 - which way two languages stand in it, as it was drawn; else as staff
+  // chose it for the part
+  function saysBoth(node, props) {
+    const way = !props.halves || !node ? props.halves : node.querySelector('.ck-line-half+.ck-line-half') ? 'under' : node.querySelector('.ck-half~.ck-half') ? 'side' : props.halves;
+    return way ? { halves: way } : {};
+  }
+
   // ── What only a gate shows (v24331) ─────────────────────────────────────
   // What to do now: its sign and its words; its words: the word of the moment and
   // what to do. The steps: each step, and the lines between them; a step: the light
@@ -128,12 +135,12 @@
   // picture, the words over it, its name and where it comes from.
   const GATE = {
     todo: function (frame, module, read, its, far) {
-      const room = read.inner(frame), all = frame.querySelector('.fx-todo-all'), sign = frame.querySelector('.fx-symbol'), words = frame.querySelector('.fx-todo-words'), head = frame.querySelector('.fx-todo-head'), say = frame.querySelector('.fx-todo-say'), who = frame.querySelector('.fx-todo-who');
+      const room = read.inner(frame), all = frame.querySelector('.fx-todo-all'), sign = frame.querySelector('.fx-symbol'), words = frame.querySelector('.fx-todo-words'), head = frame.querySelector('.fx-todo-head'), say = frame.querySelector('.fx-todo-say'), who = frame.querySelector('.fx-todo-who'), heads = Array.prototype.slice.call(frame.querySelectorAll('.fx-todo-head')), says = Array.prototype.slice.call(frame.querySelectorAll('.fx-todo-say'));
       if (!all) return null;
       if (Schema.pieceOnly(module.props) === 'value') {
-        const first = who || say, last = say || who;
+        const first = who || say, last = says.pop() || who;
         if (!head || !first) return null;
-        const over = read.box(head), under = { left: room.left, right: room.right, top: read.box(first).top, bottom: read.box(last).bottom };
+        const over = read.boxOf(heads), under = { left: room.left, right: room.right, top: read.box(first).top, bottom: read.box(last).bottom };
         return [
           { role: 'title', type: 'flight-piece', at: Object.assign({ left: room.left, right: room.right }, round(over, room.top, under.top)), props: Object.assign({}, its, { only: 'title', align: read.side(all), size: read.size(head, Schema.lettersMost()), weight: read.weight(head) }) },
           { role: 'under', type: 'flight-piece', at: under, room: { top: over.bottom, bottom: room.bottom }, props: Object.assign({}, its, { only: 'under', align: read.side(all), size: read.size(all, Schema.lettersMost()), weight: read.weight(all) }) }
@@ -165,7 +172,7 @@
         return out;
       }
       const step = all[0], at = read.box(step), find = function (name) { const node = step.querySelector(name); return read.shown(node) ? node : null; }, name = find('.fx-step-what b'), small = find('.fx-step-what small'), when = find('.fx-step-when'), sign = find('.fx-symbol');
-      const one = function (role, jet, place, node, more) { out.push({ role: role, type: 'flight-piece', at: place, props: Object.assign({}, its, { step: module.props.step, only: role }, node ? { size: read.size(node, Schema.lettersMost()), weight: read.weight(node) } : {}, jet, more) }); };
+      const one = function (role, jet, place, node, more) { out.push({ role: role, type: 'flight-piece', at: place, props: Object.assign({}, its, { step: module.props.step, only: role }, node ? { size: read.size(node, Schema.lettersMost()), weight: read.weight(node) } : {}, saysBoth(node, its), jet, more) }); };
       if (!name || !sign) return null;
       const time = when && when.querySelector('b'), word = when && when.querySelector('small'), hour = when && read.box(when), called = read.box(name), below = small && read.box(small), start = far ? 'right' : 'left', end = far ? 'left' : 'right';
       // (room for a longer time beside the name)
@@ -184,7 +191,7 @@
       if (!name) return null;
       const across = frame.classList.contains('is-across'), said = read.box(words), wide = !across ? { left: room.left, right: room.right } : far ? { left: room.left, right: said.right } : { left: said.left, right: room.right }, side = across ? far ? 'right' : 'left' : 'center';
       const over = read.box(label), called = read.box(name), foot = from && read.box(from), out = [], turns = some(module.props, ['instead']);
-      const one = function (role, node, place, more) { out.push({ role: role, type: 'flight-piece', at: Object.assign({}, wide, place), props: Object.assign({}, its, { only: role, align: side, size: read.size(node, Schema.lettersMost()), weight: read.weight(node) }, more) }); };
+      const one = function (role, node, place, more) { out.push({ role: role, type: 'flight-piece', at: Object.assign({}, wide, place), props: Object.assign({}, its, { only: role, align: side, size: read.size(node, Schema.lettersMost()), weight: read.weight(node) }, saysBoth(node, its), more) }); };
       if (art) out.push({ role: 'icon', type: 'flight-piece', at: read.box(art), props: Object.assign({}, its, { only: 'icon' }, turns) });
       one('title', label, round(over, room.top > over.top ? over.top : Math.max(room.top, over.top - (over.bottom - over.top)), called.top));
       one('value', name, round(called, over.bottom, foot ? foot.top : room.bottom), art ? {} : turns);
@@ -199,7 +206,7 @@
     const ink = read.ink(frame), at = read.box(title), room = read.inner(frame), line = frame.classList.contains('is-line'), list = read.box(frame.querySelector('.fx-later-list'));
     return [
       { role: 'list', type: module.type, at: room, props: bare(module.props, Object.assign({ showTitle: false }, inked ? { color: ink } : {})) },
-      { role: 'title', type: 'text', at: Object.assign({ left: line ? at.left : room.left, right: line ? at.right + 2 : room.right }, round(at, room.top, line ? room.bottom : list.top)), props: Object.assign(some(module.props, COMES.concat(['font'])), { text: Render.wordsIn('laterAtGate'), size: read.size(title, Schema.lettersMost(), 1000), weight: read.weight(title), color: ink, align: read.flow(title), uppercase: false }) }
+      { role: 'title', type: 'text', at: Object.assign({ left: line ? at.left : room.left, right: line ? at.right + 2 : room.right }, round(at, room.top, line ? room.bottom : list.top)), props: Object.assign(some(module.props, COMES.concat(['font'])), saysBoth(title, module.props), { text: Render.wordsIn('laterAtGate'), size: read.size(title, Schema.lettersMost(), 1000), weight: read.weight(title), color: ink, align: read.flow(title), uppercase: false }) }
     ];
   }
   // A list whose row staff laid out: the titles over its columns are words of their
@@ -278,15 +285,15 @@
         const thing = drawn.querySelector('.fx-piece.is-gate');
         if (thing) return ground ? [{ role: only, type: 'flight-piece', at: read.inner(thing), props: bare(module.props, { color: read.ink(thing) }) }] : null;
         if (!frame || !GATE[module.props.shows]) return null;
-        const own = Object.assign(some(module.props, ['shows', 'font'].concat(COMES)), inked ? { color: read.ink(frame) } : some(module.props, ['color']));
+        const own = Object.assign(some(module.props, ['shows', 'font', 'halves'].concat(COMES)), inked ? { color: read.ink(frame) } : some(module.props, ['color']));
         return GATE[module.props.shows](frame, module, read, own, frame.getAttribute('dir') === 'rtl');
       }
       const piece = drawn.querySelector('.fx-piece');
       if (!piece || piece.getAttribute('data-fact') !== module.props.shows) return null;
       const props = module.props, whole = read.box(drawn), inside = read.inside(piece), was = Schema.pieceOnly(props);
-      const its = Object.assign(some(props, ['shows', 'direction', 'here', 'align', 'font', 'uppercase'].concat(COMES)), inked ? { color: read.ink(piece) } : some(props, ['color']));
+      const its = Object.assign(some(props, ['shows', 'direction', 'here', 'align', 'font', 'uppercase', 'halves'].concat(COMES)), inked ? { color: read.ink(piece) } : some(props, ['color']));
       const one = function (role, only, node, at, more) {
-        return { role: role, type: 'flight-piece', at: Object.assign({ left: inside.left, right: inside.right }, at), props: Object.assign({}, its, { only: only, size: read.size(node, Schema.lettersMost({ only: only })), weight: read.weight(node) }, more) };
+        return { role: role, type: 'flight-piece', at: Object.assign({ left: inside.left, right: inside.right }, at), props: Object.assign({}, its, { only: only, size: read.size(node, Schema.lettersMost({ only: only })), weight: read.weight(node) }, saysBoth(node, its), more) };
       };
       // (one thing already: what it stands on comes off, and nothing else)
       // (a picture is as large as its box)
@@ -321,7 +328,7 @@
       if (!time && !date) return null;
       const props = module.props, whole = read.box(drawn), inside = read.inside(drawn), ink = inked ? { color: read.ink(time || date) } : some(props, ['color']);
       const one = function (role, node, above, below, more) {
-        return { role: role, type: 'clock', at: Object.assign({ left: inside.left, right: inside.right }, round(read.box(node), above, below)), props: Object.assign({}, some(props, ['clock24', 'font', 'lineUp'].concat(COMES)), ink, { size: read.size(node, Schema.lettersMost()) }, more) };
+        return { role: role, type: 'clock', at: Object.assign({ left: inside.left, right: inside.right }, round(read.box(node), above, below)), props: Object.assign({}, some(props, ['clock24', 'font', 'lineUp'].concat(COMES)), ink, { size: read.size(node, Schema.lettersMost()) }, saysBoth(node, props), more) };
       };
       const out = [];
       if (time) out.push(one('time', time, whole.top, date ? read.box(date).top : whole.bottom, Object.assign({ showDate: false }, some(props, ['thick']))));

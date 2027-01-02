@@ -3682,7 +3682,7 @@ const STUDIO_PROP_RULES = {
   // v24238 — what the Studio took over from the retired Template Designer:
   // an ad's pictures shown in turn and the seconds each, a 24-hour clock
   seconds: { min: 3, max: 120 }, images: { pictures: 8 }, clock24: { yes: true },
-  halves: { one: ["", "fits", "side", "under"] }, align: { one: ["", "left", "center", "right"] }, fit: { one: ["", "contain", "cover"] },
+  halves: { one: ["", "fits", "turn", "side", "under"] }, align: { one: ["", "left", "center", "right"] }, fit: { one: ["", "contain", "cover"] },
   surface: { one: ["", "none", "glass", "solid", "airline"] }, panel: { one: ["", "dark", "light"] },
   direction: { one: ["departures", "arrivals"] }, sort: { one: ["", "manual"] },
   uppercase: { yes: true }, lockAspect: { yes: true }, keepSafe: { yes: true }, showDate: { yes: true },

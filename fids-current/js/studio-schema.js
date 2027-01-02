@@ -276,6 +276,29 @@
   // box is a card, fitBox)
   function fillsFull(type, props) { return !!props && props.fitFull === true && LETTERS.fitFull.indexOf(type) !== -1 && (type !== 'flight-piece' || !!pieceOnly(props)); }
   function lettersMost() { return LETTERS.most; }
+  // v24333 - TWO LANGUAGES TOGETHER (props.halves), as the boards say them: Gate |
+  // Porte. 'side' beside each other, 'under' one under the other; 'turn', the
+  // usual, one after the other. Words that staff typed, a clock with its date, and
+  // a piece of the flight: what is no word (a time, a number, a city) is said once,
+  // in the first language. (A check-in screen always says two, in its own way.)
+  const BOTH = Object.freeze(['turn', 'side', 'under']);
+  // (a part that stands in for another one says them in the way it can)
+  function bothOf(type, props, family) {
+    if (family === 'checkin' || !props || props.halves !== 'side' && props.halves !== 'under') return '';
+    const ways = bothWays(type, props);
+    return ways.indexOf(props.halves) !== -1 ? props.halves : ways[1] || '';
+  }
+  // the ways a part can say them (none: it has no words, or they turn)
+  function bothWays(type, props) {
+    if (type === 'text' || type === 'clock') return BOTH;
+    if (type === 'flight-table') return props.later === true ? ['turn', 'side'] : [];
+    const only = pieceOnly(props);
+    if (type !== 'flight-piece' || props.shows === 'logo' || ['icon', 'light', 'line'].indexOf(only) !== -1) return [];
+    if (GATE_FACTS.indexOf(props.shows) === -1 || only === 'title') return BOTH;
+    // (What to do now is long: one under the other)
+    if (props.shows === 'todo') return only === 'under' ? BOTH : ['turn', 'under'];
+    return ['turn', 'side'];
+  }
   // v24329 - THE LOGOS AN AIRPORT GAVE ITS SCREENS: one for itself on every
   // screen of the Studio, the white one that goes with a logo, and another logo
   // for an airline (its square, its name, its name in white). The server keeps
@@ -510,14 +533,17 @@
     return { from: room.x, to: room.x + room.w, own: own };
   }
   // those parts as they stand in a language that is read this way; the same list
-  // where nothing turns
-  function readRound(parts, way, family) {
-    const groups = {}, rooms = {};
-    parts.forEach(function (part) { const its = readsOf(part); if (its && its.way !== way && part.layout) (groups[its.group] = groups[its.group] || []).push(part); });
+  // where nothing turns. (v24333: those that say two languages at once stand the
+  // way the first of them is read, all the time: together)
+  function readRound(parts, now, family, together) {
+    const groups = {}, rooms = {}, fixed = {};
+    if (together) parts.forEach(function (part) { const its = readsOf(part); if (its && bothOf(part.type, part.props, family)) fixed[its.group] = true; });
+    const wayOf = function (its) { return fixed[its.group] ? together : now; };
+    parts.forEach(function (part) { const its = readsOf(part); if (its && its.way !== wayOf(its) && part.layout) (groups[its.group] = groups[its.group] || []).push(part); });
     if (!Object.keys(groups).length) return parts;
     Object.keys(groups).forEach(function (name) { rooms[name] = readRoom(groups[name]); });
     return parts.map(function (part) {
-      const its = readsOf(part), at = part.layout;
+      const its = readsOf(part), at = part.layout, way = its ? wayOf(its) : now;
       if (!its || its.way === way || !at) return part;
       if (rooms[its.group].own.indexOf(part) === -1) return Object.assign({}, part, { props: Object.assign({}, part.props, { reads: way + ':' + its.group }) });
       return Object.assign({}, part, { layout: Object.assign({}, at, { x: hundredths(rooms[its.group].from + rooms[its.group].to - at.x - at.w) }), props: Object.assign({}, part.props, otherSide(part.type, family, part.props), { reads: way + ':' + its.group }) });
@@ -526,12 +552,12 @@
   function hundredths(number) { return Math.round(number * 100) / 100; }
   // The same for the design itself, in every look: in the editor things are moved
   // where they are seen. It is the same design, said the other way round.
-  function turnReading(doc, way) {
-    if (!(doc.modules || []).some(function (part) { const its = readsOf(part); return !!its && its.way !== way; })) return false;
-    const usual = readRound(doc.modules, way, doc.family);
+  function turnReading(doc, way, together) {
+    if (!(doc.modules || []).some(function (part) { const its = readsOf(part); return !!its && (its.way !== way || !!together && its.way !== together); })) return false;
+    const usual = readRound(doc.modules, way, doc.family, together);
     const looks = (doc.scenes || []).map(function (scene) {
       const own = scene.overrides || {}, there = doc.modules.map(function (part) { const its = own[part.id] || {}; return Object.assign({}, part, { layout: Object.assign({}, part.layout, its.layout), props: Object.assign({}, part.props, its.props) }); });
-      return readRound(there, way, doc.family);
+      return readRound(there, way, doc.family, together);
     });
     (doc.scenes || []).forEach(function (scene, index) {
       doc.modules.forEach(function (part, at) {
@@ -1056,6 +1082,9 @@
     titleLine,
     onTitleLine,
     readsOf: readsOf,
+    BOTH,
+    bothOf: bothOf,
+    bothWays: bothWays,
     turnsRound: turnsRound,
     readRound: readRound,
     turnReading: turnReading,
