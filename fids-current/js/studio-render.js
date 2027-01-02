@@ -3592,7 +3592,7 @@
     // the letters of the airport, on the parts that bring none of their own
     const letters = context.ownOnly && LISTS_AND_ADS.indexOf(module.type) !== -1 ? 'font-family:' + escapeHTML(ckFont(context)) + ';' : '';
     const line = says ? lineOn(module, context, !!ground) : null;
-    return '<div class="canvas-module' + (selected ? ' is-selected' : '') + (thinBox(module) ? ' is-thin' : '') + (line && line.room ? ' has-line' : '') + ground + (set && credited(set.picture) ? ' has-credit' : '') + entrance.name + '" data-module-id="' + escapeHTML(module.id) + '" data-module-type="' + escapeHTML(module.type) + '" style="' + style + own + letters + (line ? line.corner : '') + '">' +
+    return '<div class="canvas-module' + (selected ? ' is-selected' : '') + (thinBox(module) ? ' is-thin' : '') + ground + (set && credited(set.picture) ? ' has-credit' : '') + entrance.name + '" data-module-id="' + escapeHTML(module.id) + '" data-module-type="' + escapeHTML(module.type) + '" style="' + style + own + letters + (line ? line.corner : '') + '">' +
       content + (set || says && badge && behindNow(module, context) ? photoCredit(behindNow(module, context).picture, context) : '') + (line ? line.html : '') + '</div>';
   }
   // ... and how it is drawn. It lies over the part: a picture, a box and a list
@@ -3612,7 +3612,6 @@
     // (what the slant of a box takes past its place is cut there: the line goes along that side too)
     const sides = skew ? '<i style="border-color:' + its.colour + ';border-width:0 ' + line + 'cqw;inset:-' + line + 'cqw;transform:skewX(' + -skew + 'deg)"></i>' : '';
     return {
-      room: ring.top > 0,
       corner: corner + inside + (ring.top ? 'padding:' + ring.top + 'cqw ' + ring.side + 'cqw;' : ''),
       html: line ? '<i class="cm-line" style="border:' + line + 'cqw solid ' + its.colour + (skew ? ';transform:skewX(' + skew + 'deg)' : '') + spread + (spread && round ? ';border-radius:' + round + 'cqw' : '') + '">' + sides + '</i>' : ''
     };
