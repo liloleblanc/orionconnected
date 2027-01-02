@@ -518,6 +518,8 @@ test('by hand: in any moment of the flight, its number bigger and smaller withou
   const small = await shown(); await p.js(`(function(){for(var i=0;i<60&&document.querySelector('#studioToast').innerText!=='It is as big as it can be.';i++)document.querySelector('#easyPanel [data-easy="bigger"]').click();})()`);
   assert.equal(await toast(), 'It is as big as it can be.'); const large = await shown(); assert.ok(large[0] > small[0] * 5 && (large[1] > 80 || large[2] > 80), 'from ' + small + ' to ' + large);
   doc = await p.doc((d) => one(d, 'gate0-boarding__value').props.size > 5); assert.ok(one(doc, 'gate0-boarding__value').props.size < large[0] * 1.15, 'what is written is what is seen: ' + one(doc, 'gate0-boarding__value').props.size + ' ' + large[0]);
+  // (a step that is refused leaves nothing behind, in the usual look and in another)
+  const kept = async () => { const d = await p.doc(() => true); return JSON.stringify([d.modules, d.scenes]); }; let before = await kept(); await p.click('#easyPanel [data-easy="bigger"]'); assert.equal(await kept(), before);
   for (let i = 0; i < 12; i++) await p.click('#easyPanel [data-easy="smaller"]');
   // its ground in front, and behind again: under its own number, over the photo; a second time behind everything
   const corner = await p.js(`(function(){var r=document.querySelector('${part('gate0-time__box')}').getBoundingClientRect(),n=document.querySelector('${part('gate0-time__value')}').getBoundingClientRect();return [(r.left+n.left)/2+2,r.top+r.height*.7];})()`);
@@ -538,6 +540,18 @@ test('by hand: in any moment of the flight, its number bigger and smaller withou
   await p.doc((d) => d.modules.length === 60); await up(); await p.click('#easyPanel [data-easy-add="flight-piece"][data-shows="flight"]');
   assert.equal(await toast(), 'A screen holds 60 things at most. Delete some first.'); assert.equal((await p.doc((d) => true)).modules.length, 60);
   assert.deepEqual(s.errors, []);
+});
+
+test('a step that is refused leaves nothing behind: in the usual look, in one with something of its own for the part, and in one without', () => {
+  const source = /\n  function asItStands\(module\) \{[\s\S]*?\n  \}\n/.exec(fs.readFileSync(path.join(__dirname, '..', 'fids-current', 'js', 'studio.js'), 'utf8'))[0];
+  const doc = () => ({ modules: [{ id: 'a', props: { size: 4, color: '#fff' }, layout: { x: 1, y: 2, w: 30, h: 10 } }], scenes: [{ id: 'own', overrides: { a: { props: { size: 5 } } } }, { id: 'none', overrides: { b: { enabled: false } } }, { id: 'new' }] });
+  for (const id of ['', 'own', 'none', 'new']) {
+    const now = doc(), module = now.modules[0], look = now.scenes.find((one) => one.id === id) || null;
+    const putBack = vm.runInNewContext(source + 'asItStands', { overrideTargetScene: () => look })(module);
+    if (look) { look.overrides = look.overrides || {}; const entry = look.overrides.a = look.overrides.a || {}; entry.layout = { x: 9 }; entry.props = entry.props || {}; entry.props.size = 9; } else { module.layout = { x: 9 }; module.props.size = 9; }
+    putBack(); const first = doc(); if (id === 'new') first.scenes[2].overrides = {};
+    assert.deepEqual(plain(now), first, id);
+  }
 });
 
 test('a screen that is full stays as it was, and with no room for one more group the pieces are loose', () => {

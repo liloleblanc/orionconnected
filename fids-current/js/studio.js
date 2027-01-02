@@ -1160,10 +1160,18 @@
   function changesNothing(change) { return Math.abs(change.by - 1) < 0.004 && Math.abs(change.dx) < 0.005 && Math.abs(change.dy) < 0.005; }
   // v24323 - A PART TAKEN FROM ANOTHER has letters of any size: a step bigger or
   // smaller each time, on the same line, from the side it is lined up on
+  // a part as it stands in the look on the picture, to put it back so
+  function asItStands(module) {
+    const look = overrideTargetScene(), entry = look && (look.overrides || {})[module.id], of = look ? entry : module;
+    const was = of && Object.assign({}, of, of.props ? { props: Object.assign({}, of.props) } : {});
+    return function () {
+      if (!look) { module.layout = was.layout; module.props = was.props; } else if (was) look.overrides[module.id] = was; else delete look.overrides[module.id];
+    };
+  }
   function lettersSeen(id) { const words = $('#studioCanvas .canvas-module[data-module-id="' + id + '"] [data-fit]'); return words ? parseFloat(getComputedStyle(words).fontSize) || 0 : 0; }
   function growPart(part, bigger) {
     const module = moduleById(part.id), at = part.layout, room = 100 - 2 * insetOf(part), letters = lettersOf(part), align = part.props.align;
-    const was = JSON.stringify(documentModel), seen = lettersSeen(part.id), no = function () { toast(bigger ? 'It is as big as it can be.' : 'It is as small as it can be.'); };
+    const putBack = asItStands(module), seen = lettersSeen(part.id), no = function () { toast(bigger ? 'It is as big as it can be.' : 'It is as small as it can be.'); };
     const by = Math.max(1 / letters, Math.min(bigger ? 1.1 : 1 / 1.1, Schema.lettersMost(part.props) / letters));
     if (Math.abs(by - 1) < 0.004) { no(); return; }
     const w = Math.max(4, Math.min(Math.max(room, at.w), at.w * by)), h = Math.max(4, Math.min(Math.max(room, at.h), at.h * by));
@@ -1172,7 +1180,7 @@
     renderCanvas();
     // (its place ends at the edge of the screen, and the words fill it: seen on
     // the picture, for how wide they are nobody else knows)
-    if (bigger && seen && (at.w * by > w + 0.01 || at.h * by > h + 0.01) && lettersSeen(part.id) < seen * 1.03) { documentModel = JSON.parse(was); renderCanvas(); no(); return; }
+    if (bigger && seen && (at.w * by > w + 0.01 || at.h * by > h + 0.01) && lettersSeen(part.id) < seen * 1.03) { putBack(); renderCanvas(); no(); return; }
     renderEasyPanel(true);
     saveDraft();
   }
