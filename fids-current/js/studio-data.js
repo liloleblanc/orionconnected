@@ -986,6 +986,7 @@
     placeKey,
     samePlace,
     WMO_KEY,
+    cityName,
     metWeather,
     sunDown,
     darkAt,

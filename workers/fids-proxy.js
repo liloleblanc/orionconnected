@@ -3242,9 +3242,9 @@ const STUDIO_BLOCK_TYPES = ["text", "box", "image", "clock"];
 // screens) go on every kind, and the photo of the city of the flight on those
 // that follow one.
 const STUDIO_OPEN_TYPES = {
-  fids: ["flight-piece", "claim-table", "logo", "city-photo", "checkin-steps"],
-  gids: ["flight-piece", "flight-table", "logo", "city-photo"],
-  bids: ["flight-piece", "flight-table", "advertisement", "logo", "city-photo"],
+  fids: ["flight-piece", "claim-table", "logo", "city-photo", "checkin-steps", "earth-map"],
+  gids: ["flight-piece", "flight-table", "logo", "city-photo", "earth-map"],
+  bids: ["flight-piece", "flight-table", "advertisement", "logo", "city-photo", "earth-map"],
   checkin: ["logo", "checkin-steps"]
 };
 // Each airport's time zone, as the boards keep it (fids-core.js AP, each
@@ -3378,6 +3378,9 @@ const STUDIO_PROP_RULES = {
   airline: { name: 48 },
   // v24307 — a piece of the flight: which fact, and its label on or off
   shows: { one: ["logo", "airline", "flight", "city", "gate", "belt", "status", "time", "boarding", "countdown", "weather", "localtime", "todo", "steps", "aircraft"], said: "is not a piece of the flight the Studio has" }, showLabel: { yes: true },
+  // v24317 — the Earth: the way of every flight of the screen, of the next, or
+  // none (studio-schema.js EARTH_ROUTES)
+  route: { one: ["list", "one", "none"] },
   // v24308 — whose logo (studio-schema.js LOGO_OWNERS), and what stands behind
   // one that cannot be read on the screen. ("none", here and of a surface: a
   // look that takes off what the usual look has.)

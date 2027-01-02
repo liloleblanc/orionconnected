@@ -87,6 +87,9 @@ const PASSENGER_SCRIPTS = [
   // v24308 - the photo of a city as the boards choose it: codes, file names and
   // the names of who took them, no words
   'fids-current/js/studio-city.js',
+  // v24317: the Earth of a Studio screen; its names and times come from the
+  // renderer, in the language on screen
+  'fids-current/js/studio-earth.js',
   // v24310 - the aeroplane of a flight, as the boards name and draw it: names of
   // aircraft types, airline codes and file names, no words
   'fids-current/js/studio-aircraft.js',

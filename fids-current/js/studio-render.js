@@ -582,6 +582,8 @@
     if (!module || module.enabled === false) return '';
     const props = module.props || {};
     if (module.type === 'city-photo') return cityPhotoOf(props, context) || standInTurn(props, context);
+    // (the light on the Earth and the times there, by the minute)
+    if (module.type === 'earth-map') return Math.floor(flightClock(context) / 60000) + (page && page.FIDS_EARTH_PLACES ? '+' : '');
     if (module.type === 'flight-piece' && props.shows === 'aircraft') return pieceTurn(props, context) + standInTurn(props, context);
     if (module.type === 'flight-piece') return pieceTurn(shownNow(module, context).props || props, context);
     if (module.type === 'advertisement') {
@@ -2451,13 +2453,15 @@
     let ground = back;
     for (let index = place - 1; at && index >= 0; index -= 1) {
       const other = parts[index], over = other.layout, its = other.props || {};
-      if (!over || ['box', 'image', 'city-photo'].indexOf(other.type) === -1 && !takesSurface(other.type)) continue;
+      if (!over || ['box', 'image', 'city-photo', 'earth-map'].indexOf(other.type) === -1 && !takesSurface(other.type)) continue;
       const wide = Math.min(at.x + at.w, over.x + over.w) - Math.max(at.x, over.x), high = Math.min(at.y + at.h, over.y + over.h) - Math.max(at.y, over.y);
       if (!(wide > 0 && high > 0 && wide * high >= 0.6 * at.w * at.h)) continue;
       const colour = brandBox(other, context), clear = safeNumber(its.opacity, 5, 100, 100) / 100;
       if (colour) { ground = ckMix(back || (ckRgb(screen.background) ? screen.background : '#061326'), colour, clear); break; }
       // (what lets most of it through is no ground, nor a word with none of its own)
       if (clear < 0.5 || takesSurface(other.type) && !its.surface) continue;
+      // (the Earth is dark by itself: no dark words of a pale airline on it)
+      if (other.type === 'earth-map') { ground = DARK_GROUND; break; }
       ground = its.surface === Schema.AIRLINE_COLOUR ? brand : '';
       break;
     }
@@ -3078,6 +3082,7 @@
   }
   // All over the screen it is the ground of the words: a shade lies on it
   // then, or white words were lost in a bright sky (canvasHTML photoGround).
+  function isWholeEarth(module) { const at = module.layout || {}; return module.type === 'earth-map' && at.w > 97 && at.h > 97; }
   function isWholePhoto(module) { const at = module.layout || {}; return module.type === 'city-photo' && at.w > 97 && at.h > 97; }
   function cityPhotoContent(module, context) {
     const props = module.props || {}, src = cityPhotoOf(props, context);
@@ -3091,6 +3096,83 @@
     const credit = who && Strings ? '<small class="fx-photo-credit" dir="auto">' + Strings.fmt('photoCredit', langOf(context), { WHO: who.who, LIC: who.lic, VER: who.ver }) + '</small>' : '';
     return '<div class="fx-image fx-city-photo' + (context.photoGround && isWholePhoto(module) ? ' is-ground' : '') + '" style="' + (radius ? 'border-radius:' + radius + 'cqw;' : '') + (opacity < 100 ? 'opacity:' + (opacity / 100) + ';' : '') + '">' +
       '<img src="' + escapeHTML(src) + '" alt="" style="object-fit:cover" onerror="this.parentNode.style.visibility=\'hidden\'">' + credit + '</div>';
+  }
+
+  // ── THE EARTH (v24317) ──────────────────────────────────────────────────
+  // The planet of the boards as it is this minute, with the way of the flights
+  // of the screen, in a place of any size. What is on it is written here, in
+  // data-earth; js/studio-earth.js draws it (fitText, after every draw).
+  const EARTH_GONE = ['stDeparted', 'stArrived', 'stLanded', 'stDiverted'];
+  const EARTH_PLACES = 16;
+  // where a code is: in the table of the Studio, else in the one the boards
+  // have of every other place (js/earth-places.js; studio-earth.js brings it
+  // where a screen needs it: far)
+  function placeAt(code) {
+    const own = page && page.AIRPORT_COORDS, more = page && page.FIDS_EARTH_PLACES, at = own && ownValue(own, code) || more && more.AT && ownValue(more.AT, code);
+    return Array.isArray(at) && Number.isFinite(at[0]) && Number.isFinite(at[1]) ? [at[0], at[1]] : null;
+  }
+  function zoneAt(code) {
+    const more = page && page.FIDS_EARTH_PLACES;
+    return Flight && Flight.zoneOf(code) || more && more.zones && ownValue(more.zones, code) || '';
+  }
+  function earthPlaces(context, side, one) {
+    // (one way: that of the flight of the screen, as every part of it speaks
+    // of: landed, at a belt, while its bags come)
+    const rows = one ? [flightOf(context, side)].filter(Boolean) : context.rows && context.rows[side] || [];
+    const here = context.airport && context.airport.iata, now = flightClock(context), found = [];
+    let next = null, far = false;
+    rows.forEach(function (row) {
+      const facts = row.facts || {}, written = String(row[1] == null ? '' : row[1]), coded = /\(([A-Z0-9]{3})\)$/.exec(written);
+      const code = facts.code || coded && coded[1] || '', status = ownValue(STATUS_KEYS, row[4]) || '';
+      const name = facts.city || written.replace(/\s*\([A-Z0-9]{3,4}\)$/, '').trim();
+      if (!code || code === here || !name || name === '—' || /^[A-Z0-9]{3,4}$/.test(name) || status === 'stCancelled') return;
+      const gone = EARTH_GONE.indexOf(status) !== -1 || side !== 'arrivals' && status === 'stEnRoute', board = facts.board || {}, at = board._revTs || board._sortTs || 0;
+      // the next of a list: the first that is still to come by the clock, as
+      // under the flights of the boards (fids-earth.js placesFrom)
+      if (one || !gone && (!at || at >= now) && (!next || at && at < next.at)) next = { code: code, at: at };
+      const place = placeAt(code);
+      if (!place) { far = true; return; }
+      const known = found.find(function (other) { return other.code === code; });
+      if (known) { known.n += 1; known.done = known.done && gone; return; }
+      found.push({ code: code, lat: place[0], lon: place[1], tz: zoneAt(code), name: name, names: [name], isNext: false, done: gone && !one, n: 1 });
+    });
+    found.forEach(function (place) { place.isNext = !!next && place.code === next.code; });
+    // the next flight first, then the others to come, as the boards name them
+    found.sort(function (a, b) { return b.isNext - a.isNext || a.done - b.done; });
+    found.forEach(function (place, rank) { place.rank = rank; });
+    return { list: found, far: far };
+  }
+  // the city of the airport itself, as its flights would name it ('' for none)
+  function cityHere(code) {
+    const Data = page && page.OrionStudioData, name = Data && typeof Data.cityName === 'function' ? Data.cityName(code) : '';
+    return name && name !== code ? name : '';
+  }
+  function earthContent(module, context) {
+    const props = module.props || {}, airport = context.airport || {}, here = placeAt(airport.iata), zone = pieceZone(context) || zoneAt(airport.iata);
+    const radius = safeNumber(props.radius, 0, 20, 0), opacity = safeNumber(props.opacity, 5, 100, 100);
+    const style = (radius ? 'border-radius:' + radius + 'cqw;' : '') + (opacity < 100 ? 'opacity:' + opacity / 100 : '');
+    const more = !(page && page.FIDS_EARTH_PLACES);
+    // (an airport nobody knows the place of: nothing on a TV)
+    if (!here) return more ? '<div class="fx-earth" style="' + style + '" data-earth="{&quot;far&quot;:true}"></div>' : standsHere(context, 'earth-map');
+    // all over the screen and under its other parts it is the planet alone:
+    // they would cut its names. Unless staff chose what is on it
+    const under = !!context.photoGround && isWholeEarth(module);
+    const side = Schema.flightSide(context.family, props), route = Schema.earthRoute(context.family, props, under), one = route === 'one';
+    const said = route === 'none' ? { list: [] } : earthPlaces(context, side, one), places = said.list, now = flightClock(context), at = Math.floor(now / 60000) * 60000;
+    // (the flights have not come in yet: its ground, and not a view without them)
+    if (route !== 'none' && context.rowsPending) return '<div class="fx-earth" aria-hidden="true" style="' + style + '"></div>';
+    // its size on a screen of the boards (1920 across, 1080 upright), and how
+    // much larger than there its names are: one route, and a place larger than
+    // the floor of a board, are read from farther
+    const canvas = context.canvas || {}, box = module.layout || {}, wide = !(canvas.height > canvas.width), part = (wide ? 1920 : 1080) / (canvas.width || 1920);
+    const w = (Number(box.w) || 50) / 100 * (canvas.width || 1920) * part, h = (Number(box.h) || 40) / 100 * (canvas.height || 1080) * part * (Number(context.roomShare) || 1);
+    const near = one ? Math.min(w / 700, h / 400, 2.2) : Math.min(h / 560, w / 1000, 1.8), zoom = Math.min(Math.max(near, 1), w / 400, h / 150);
+    const W = Math.round(w / zoom), H = Math.round(h / zoom), times = {};
+    if (zone) places.concat([{ tz: zone }]).forEach(function (place) { if (place.tz && times[place.tz] === undefined) times[place.tz] = pieceTime(now, place.tz, context); });
+    const local = (dayThere(context) || {}).day || new Date(now).toISOString().slice(0, 10);
+    const spec = { id: module.id, ap: airport.iata, here: here, zone: zone, side: side, one: one, W: W, H: H, at: at, day: local, month: Number(local.slice(5, 7)), places: places.slice(0, one ? 1 : 40), times: times,
+      far: !!said.far && more, bare: route === 'none', soft: under, name: one ? cityHere(airport.iata) : '', cap: one ? 1 : Math.min(EARTH_PLACES, Math.max(5, Math.floor((H - 40) / 26))) };
+    return '<div class="fx-earth" aria-hidden="true" style="' + style + '" data-earth="' + escapeHTML(JSON.stringify(spec)) + '"></div>';
   }
 
   function boxBlockContent(module, context) {
@@ -3210,6 +3292,7 @@
       case 'flight-piece': return flightPieceContent(module, context);
       case 'logo': return logoContent(module, context);
       case 'city-photo': return cityPhotoContent(module, context);
+      case 'earth-map': return earthContent(module, context);
       case 'checkin-steps': return deskStepsContent(module, context);
       case 'airport-header': return headerContent(module, context);
       case 'flight-table': case 'claim-table': return tableContent(module, context);
@@ -3444,7 +3527,7 @@
     const hides = function (module) {
       const props = module.props || {};
       if (module.type === 'box') return safeNumber(props.opacity, 5, 100, 100) === 100 && (!!brandBox(module, context) || !/^#[0-9a-f]{8}$/i.test(String(props.fill || ''))) && !safeNumber(props.skew, -45, 45, 0);
-      return module.type === 'image' && !!props.src && props.fit === 'cover' && safeNumber(props.opacity, 5, 100, 100) === 100 || module.type === 'city-photo' && !!cityPhotoOf(props, context) && safeNumber(props.opacity, 5, 100, 100) === 100;
+      return module.type === 'image' && !!props.src && props.fit === 'cover' && safeNumber(props.opacity, 5, 100, 100) === 100 || (module.type === 'city-photo' ? !!cityPhotoOf(props, context) : module.type === 'earth-map' && !!placeAt((context.airport || {}).iata)) && safeNumber(props.opacity, 5, 100, 100) === 100;
     };
     return shown.some(function (module, index) {
       const props = module.props || {};
@@ -3519,7 +3602,8 @@
     visible = shownParts(visible, Object.assign({}, context, { canvas: documentModel.canvas }));
     // (pieceInk; v24308: with the photo of a city all over it, the screen is
     // that photo and no longer the colour under it)
-    const photo = visible.some(function (module) { return isWholePhoto(module) && !!cityPhotoOf(module.props || {}, context); });
+    // (v24317: and the Earth all over it is the screen in the same way)
+    const photo = visible.some(function (module) { return isWholePhoto(module) && !!cityPhotoOf(module.props || {}, context) || isWholeEarth(module) && !!placeAt((context.airport || {}).iata); });
     // v24310 - the colour of the airline of the flight, for the grounds that
     // follow it, and the shape of the picture, for the pieces that fill their box
     const airlineGround = airlineColour(context), canvas = canvasGround(documentModel.canvas, airlineGround);
@@ -3590,6 +3674,8 @@
     const view = root.ownerDocument && root.ownerDocument.defaultView;
     const width = root.clientWidth;
     if (!view || typeof view.getComputedStyle !== 'function' || !width) return 0;
+    // (the Earth is drawn in its places after every draw of a screen)
+    if (view.StudioEarth) view.StudioEarth.fill(root);
     let shrunk = 0;
     const groups = {};
     Array.prototype.forEach.call(root.querySelectorAll('[data-fit]'), function (el) {
@@ -3655,6 +3741,7 @@
     whiteLogo,
     cityPhotoOf,
     isWholePhoto,
+    isWholeEarth,
     saysAlways,
     alwaysSaid,
     alwaysTurn,
