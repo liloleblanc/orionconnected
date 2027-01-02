@@ -95,6 +95,8 @@ test('one picture over the TVs of a row: its pieces stand edge to edge; on a TV 
     for (const of of [2, 3, 8]) for (let at = 1; at <= of; at++) assert.deepEqual(piece(show({ at, of })), [(1 - at) * 100, of * 100], 'the picture begins on the first TV');
     assert.equal(piece(show(null)), null); assert.equal(piece(shown(plain, [], { at: 2, of: 3 }, 1e12).html), null, 'only where it is asked for');
     assert.equal(show(null), shown(plain, [], null, 1e12, { flightNowMs: 1e12 }).html);
+    // one that was never told how to fit fills them all: whole, it would stand in the middle one
+    if (type === 'image') { const usual = JSON.parse(JSON.stringify(ready)); delete usual.modules[0].props.fit; const how = (part) => /object-fit:(\w+)/.exec(shown(usual, [], part, 1e12).html)[1]; assert.deepEqual([how({ at: 1, of: 3 }), how(null)], ['cover', 'contain']); }
     // it is drawn again when the row changes, and the pictures of an advert change together
     const turn = (part, own) => Render.turnOf(ready.modules[0], { family: 'fids', airport: AIRPORT, rows: { departures: [], arrivals: [] }, nowMs: 1e12 + own, flightNowMs: 1e12, part });
     assert.notEqual(turn({ at: 1, of: 2 }, 0), turn({ at: 1, of: 3 }, 0)); assert.equal(turn({ at: 1, of: 2 }, 0), turn({ at: 1, of: 2 }, 7300));
@@ -123,27 +125,28 @@ test('the ready Baggage screen in a row: the next TV has the next bags of the be
 const PAGE = ['board-strings.js', 'studio-airports.js', 'studio-flight.js', 'studio-data.js', 'studio-schema.js', 'shared-names.js', 'airport-coords.js', 'studio-city.js', 'studio-render.js', 'flight-status.js', 'studio-player.js'];
 const settle = async () => { for (let i = 0; i < 40; i++) await new Promise((go) => setImmediate(go)); };
 async function wallTv(world, id, skew) {
-  const nodes = {}, timers = [], kept = new Map();
+  const nodes = {}, timers = [], kept = new Map(); let asker;
   const node = (name) => nodes[name] || (nodes[name] = { hidden: true, innerHTML: '', textContent: '', className: '', dataset: {}, style: {}, setAttribute() {}, removeAttribute() {} });
   class Clock extends Date { constructor(...a) { if (a.length) super(...a); else super(world.now + skew); } static now() { return world.now + skew; } }
   const win = { Date: Clock, URLSearchParams, URL, console, Intl, TextEncoder, location: { search: '?ap=YQM&screen=' + id + '&design=long-list&board=fids', hostname: 'yqm.orionconnected.com', pathname: '/studio/player.html', replace(to) { world.went.push(to); } },
     localStorage: { getItem: (k) => kept.has(k) ? kept.get(k) : null, setItem: (k, v) => kept.set(k, String(v)), removeItem: (k) => kept.delete(k) },
     document: { querySelector: (name) => node(name.replace(/^#/, '')), createElement: () => ({ addEventListener() {} }), head: { appendChild() {} }, title: '' },
     fetch: async (url) => {
-      const body = url.includes('/api/screens/') ? { claimed: true, id, name: id, airport: 'YQM', board: 'fids', gate: '', belt: '', choices: { langs: ['en'] }, design: 'long-list', part: world.parts[id] } : url.includes('/api/studio/live/') ? { version: 1, document: world.doc } : url.includes('dry-dock') ? { docked: [], auto: [] } : null;
+      const body = url.includes('/api/screens/') ? { claimed: true, id, name: id, airport: 'YQM', board: 'fids', gate: '', belt: '', choices: { langs: ['en'] }, design: 'long-list', part: world.parts[id] } : url.includes('/api/studio/live/') ? { version: world.version || 1, document: world.doc } : url.includes('dry-dock') ? { docked: [], auto: [] } : null;
       if (!body) throw new Error('offline');
       return { ok: true, status: 200, json: async () => JSON.parse(JSON.stringify(body)) };
     },
     setInterval: (f, ms) => timers.push({ f, ms }), setTimeout: (f, ms) => timers.push({ f, ms, once: true }), clearTimeout() {}, clearInterval() {}, addEventListener() {},
-    adbFetch: async (code, direction) => { await (world.slow && world.slow(id)); return /^dep/i.test(direction) ? { departures: world.flights() } : { arrivals: [] }; }, ocBrain: { serverNow: () => world.now } };
+    fidsFeedStatus: () => ({ state: 'live', quiet: !!(world.old && world.old(id)) }),
+    adbFetch: async (code, direction) => { world.reads[id] = (world.reads[id] || 0) + 1; await (world.slow && world.slow(id)); return /^dep/i.test(direction) ? { departures: world.flights() } : { arrivals: [] }; }, ocBrain: { serverNow: () => world.now, createBrainAsker: (o) => { asker = o; return { start() { return this; }, state: () => ({ known: {} }) }; } } };
   win.window = win.self = win.top = win; vm.createContext(win);
   for (const file of PAGE) vm.runInContext(read('fids-current/js/' + file), win, { filename: file });
   await settle();
-  return { codes: () => [...new Set(nodes.playerFrame.innerHTML.match(/AC ?\d{3}/g) || [])].map((code) => code.replace(' ', '')), run: async (ms) => { timers.filter((one) => one.ms === ms && !one.ran).forEach((one) => { one.ran = one.once; one.f(); }); await settle(); } };
+  return { kept, says: (part) => asker.onChange[part](), codes: () => [...new Set(nodes.playerFrame.innerHTML.match(/AC ?\d{3}/g) || [])].map((code) => code.replace(' ', '')), run: async (ms) => { timers.filter((one) => one.ms === ms && !one.ran).forEach((one) => { one.ran = one.once; one.f(); }); await settle(); } };
 }
 const leaves = (number, ms, more) => Object.assign({ number, status: 'Expected', airline: { iata: 'AC', name: 'Air Canada' }, departure: { gate: '4', scheduledTime: { utc: new Date(ms).toISOString().replace('T', ' ').slice(0, 16) + 'Z' } }, arrival: { airport: { name: 'Toronto', iata: 'YYZ' } } }, more);
 const START = Date.UTC(2027, 0, 5, 14, 0, 0), IDS = ['HALL22', 'HALL33', 'HALL44'];
-const three = (flights, doc) => ({ now: START, went: [], flights: () => flights, doc: doc || design(), parts: Object.fromEntries(IDS.map((id, i) => [id, { at: i + 1, of: 3 }])) });
+const three = (flights, doc) => ({ now: START, went: [], reads: {}, flights: () => flights, doc: doc || design(), parts: Object.fromEntries(IDS.map((id, i) => [id, { at: i + 1, of: 3 }])) });
 
 test('a TV whose own clock is wrong has its part of the same list', async () => {
   const flights = Array.from({ length: 24 }, (_, i) => leaves('AC' + (101 + i), START + (-28 + i * 6) * 60000)), first = flights.slice(0, 15).map((one) => one.number);
@@ -174,6 +177,41 @@ test('ten minutes, second by second: flights leave, one is late, a look comes on
     assert.equal(new Set(seen).size, seen.length);
   }
   assert.deepEqual([...most], ['before 5', 'after 4'], 'the look comes on at its minute, on all of them');
+});
+
+// one second for the three of them; each has its 20 and 60 second timers at a moment of its own
+const second = async (world, tvs, s) => { world.now = START + s * 1000; for (let i = 0; i < 3; i++) { await tvs[i].run(1000); if (s % 20 === [17, 2, 9][i]) await tvs[i].run(20000); if (s % 60 === [50, 3, 20][i]) await tvs[i].run(60000); } };
+
+test('the flights are read and a changed design is taken in the same second, never at the own moment of each TV', async () => {
+  const flights = Array.from({ length: 15 }, (_, i) => leaves('AC' + (101 + i), START + (40 + i * 6) * 60000)), world = three(flights), tvs = await Promise.all(IDS.map((id) => wallTv(world, id, 0)));
+  const before = { ...world.reads }; for (const tv of tvs) tv.says('flights'); await settle(); assert.deepEqual(world.reads, before, 'the word of the brain: not now');
+  const sizes = [];
+  for (let s = 1; s <= 130; s++) {
+    if (s === 10) { world.doc = design({ maxRows: 8 }); world.version = 2; }
+    await second(world, tvs, s); const now = tvs.map((tv) => tv.codes().length).join(); if (sizes[sizes.length - 1] !== now) sizes.push(now);
+  }
+  assert.deepEqual(sizes, ['5,5,5', '8,7,0']); for (const id of IDS) assert.equal(world.reads[id] - before[id], 2 * 2, 'both lists, one time a minute');
+  // a TV of its own reads when the brain says so, and looks for its design by itself
+  const alone = three(flights); alone.parts = {}; const tv = await wallTv(alone, 'HALL22', 0), was = alone.reads.HALL22; tv.says('flights'); await settle(); assert.ok(alone.reads.HALL22 > was);
+  alone.doc = design({ maxRows: 8 }); alone.version = 2; await tv.run(60000); assert.equal(tv.codes().length, 8);
+});
+
+test('a TV the airport refused has the old list: it asks once more after eight seconds, and not all the time', async () => {
+  const world = three(Array.from({ length: 30 }, (_, i) => leaves('AC' + (101 + i), START + (40 + i * 6) * 60000))), tvs = await Promise.all(IDS.map((id) => wallTv(world, id, 0)));
+  world.old = (id) => id === 'HALL33'; const before = { ...world.reads }; for (let s = 1; s <= 60; s++) await second(world, tvs, s);
+  for (const tv of tvs) { await tv.run(8000); await tv.run(8000); }
+  assert.deepEqual(IDS.map((id) => world.reads[id] - before[id]), [2, 4, 2]);
+});
+
+test('when the brain does not say who is on, a TV keeps the part it had, for ten minutes', async () => {
+  const world = three(Array.from({ length: 30 }, (_, i) => leaves('AC' + (101 + i), START + (40 + i * 6) * 60000))); world.parts.HALL33 = { at: 2, of: 2 };
+  const tv = await wallTv(world, 'HALL33', 0), first = tv.codes(); assert.equal(first[0], 'AC106');
+  world.parts.HALL33 = { at: 2, of: 3, unsure: true }; await tv.run(30000); await tv.run(20000); assert.deepEqual(tv.codes(), first); assert.equal(JSON.parse(tv.kept.get('oc_screen_part')).of, 2);
+  // (alone on the whole list, it keeps that too)
+  world.parts.HALL33 = undefined; await tv.run(30000); world.parts.HALL33 = { at: 2, of: 3, unsure: true }; await tv.run(30000); await tv.run(20000); assert.equal(tv.codes()[0], 'AC101');
+  world.now += 9 * 60000; await tv.run(30000); assert.equal(tv.kept.has('oc_screen_part'), false, 'still the whole list');
+  world.now += 2 * 60000; await tv.run(30000); assert.equal(JSON.parse(tv.kept.get('oc_screen_part')).of, 3, 'after ten minutes: what there is');
+  world.parts.HALL33 = { at: 1, of: 3 }; await tv.run(30000); await tv.run(20000); assert.equal(JSON.parse(tv.kept.get('oc_screen_part')).at, 1);
 });
 
 // ── the server ────────────────────────────────────────────────────────────
@@ -239,6 +277,7 @@ test('whatever takes a TV out of the row, the others close up', async () => {
   const writes = w.state.writes; assert.equal((await w.call('PUT', '/api/screen-wall/YQM', { apart: ['HALL22', 'HALL44'] }, w.boss)).status, 200); assert.equal(w.state.writes, writes + 1); assert.deepEqual(await w.parts(...row), ['', '', '']); assert.equal((await w.tv('HALL22')).design, 'long-list', 'they keep the design');
   for (const bad of [[], ['HALL77'], 'HALL22', null]) assert.equal((await w.call('PUT', '/api/screen-wall/YQM', { apart: bad }, w.boss)).status, 400);
   assert.equal((await w.call('PUT', '/api/screen-wall/YQM', { design: 'long-list', screens: ['HALL22', 'HALL44'], apart: ['HALL22'] }, w.boss)).status, 400, 'in the row and out of it');
+  assert.equal((await w.call('PUT', '/api/screen-wall/YQM', { design: 'other-list', apart: ['HALL22'] }, w.boss)).status, 400, 'it plays another design by now: somebody else put it there');
   for (const more of [{ design: null }, { airport: 'YHZ' }, { board: 'gids', gate: '4' }]) { await again(); assert.equal((await w.save('HALL33', line(more))).status, 200); assert.deepEqual(await w.parts(...row), ['1/2', '', '2/2'], JSON.stringify(more)); await w.save('HALL33', line({ design: null })); }
   await again(); assert.equal((await w.call('DELETE', '/api/screens/HALL22', undefined, w.boss)).status, 200); assert.deepEqual(await w.parts('HALL33', 'HALL44'), ['1/2', '2/2']);
   await w.save('HALL33', line({ design: null })); assert.deepEqual(await w.parts('HALL44'), [''], 'the last one has the whole list');
@@ -259,9 +298,8 @@ test('the emergency screen has no part, and the TVs left out of it share the lis
 
 test('a TV that is switched off does not count after two minutes, and does again when it is back; a brain that does not answer changes nothing', async () => {
   const { AirportBrainCore, BRAIN_TV_GONE_MS } = await import(pathToFileURL(path.join(ROOT, 'workers', 'airport-brain.js')).href);
-  let now = 1.8e12; const store = new Map(), core = new AirportBrainCore({ storage: { async get(k) { return store.get(k); }, async put(k, v) { store.set(k, v); }, async getAlarm() { return 1; }, async setAlarm() {} } }, {}, async () => ({}));
-  core.clock = () => now;
-  let dead = false; const brain = { fetch: (request) => dead ? Promise.reject(new Error('gone')) : core.fetch(request) };
+  let now = 1.8e12; const store = new Map(), fresh = () => { const core = new AirportBrainCore({ storage: { async get(k) { return store.get(k); }, async put(k, v) { store.set(k, v); }, async getAlarm() { return 1; }, async setAlarm() {} } }, {}, async () => ({})); core.clock = () => now; return core; };
+  let dead = false, live = fresh(); const brain = { fetch: (request) => dead ? Promise.reject(new Error('gone')) : live.fetch(request) };
   const w = await worker(brain), row = ['HALL22', 'HALL33', 'HALL44']; await w.put(row);
   // (each asks every half minute; the first answer comes before the others were ever heard)
   const minutes = async (n, ...ids) => { let parts; for (let i = 0; i < n * 2; i++) { now += 30000; parts = await w.parts(...ids); } return parts; };
@@ -272,7 +310,14 @@ test('a TV that is switched off does not count after two minutes, and does again
   assert.deepEqual(await w.parts('HALL33'), ['1/2']); await w.parts('HALL22'); assert.deepEqual(await w.parts(...row), ['1/3', '2/3', '3/3'], 'they are back');
   // the whole airport was offline: nobody is taken for dead by the first one that is back
   now += 3600000; assert.deepEqual(await w.parts('HALL44'), ['3/3']);
-  await minutes(5, 'HALL44'); dead = true; assert.deepEqual(await w.parts(...row), ['1/3', '2/3', '3/3']);
+  // the brain starts again (each update of the site): it knows who was off, and who comes back counts at once
+  await w.parts(...row); assert.deepEqual(await minutes(4, 'HALL22', 'HALL44'), ['1/2', '2/2']); const saved = store.size && JSON.stringify([...store.values()][0].off); assert.equal(saved, '["HALL33"]');
+  let writes = 0; const put = store.set.bind(store); store.set = (k, v) => { writes++; return put(k, v); }; await minutes(3, 'HALL22', 'HALL44'); assert.ok(writes <= 4, 'kept only when it changes: ' + writes);
+  const again = fresh(); dead = false; live = again; assert.deepEqual(await w.parts('HALL22', 'HALL44'), ['1/2', '2/2'], 'started again'); assert.deepEqual(await w.parts('HALL33'), ['2/3']); assert.deepEqual(await w.parts(...row), ['1/3', '2/3', '3/3']); assert.deepEqual([...store.values()][0].off, [], 'nobody is off');
+  // the emergency screen on the one in the middle of them only: it is on all the same, and has its place as soon as it is over
+  assert.equal((await w.call('PUT', '/api/emergency/YQM', { on: true, skip: ['HALL22', 'HALL44'] }, w.boss)).status, 200); await minutes(5, ...row); assert.deepEqual(await w.parts(...row), ['1/2', '', '2/2']);
+  assert.equal((await w.call('PUT', '/api/emergency/YQM', { on: false }, w.boss)).status, 200); assert.deepEqual(await w.parts(...row), ['1/3', '2/3', '3/3']);
+  await minutes(5, 'HALL44'); dead = true; assert.deepEqual(await w.parts(...row), ['1/3', '2/3', '3/3']); assert.equal((await w.call('GET', '/api/screens/HALL22')).json.part.unsure, true, 'and it says that it does not know');
   assert.equal(BRAIN_TV_GONE_MS, 120000);
 });
 
@@ -359,6 +404,16 @@ test('two rows with one design: the window takes apart only the one that is pres
   await p.home(); await p.click('#easyHours'); await p.until('the hours', `!!document.querySelector('[data-hours-tv="EAST22"]')`);
   for (const id of ['EAST22', 'EAST44']) assert.match(await p.says(`[data-hours-tv="${id}"]`), /Always on: the TVs beside it have other hours/);
   assert.match(await p.says('#easyDialogBody'), /TVs side by side are set together\./);
+  // the sign-in ended while it was sent: signed in again, what was pressed is there
+  await p.click('#easyDialogBody .easy-foot button'); await p.closed(); await p.click('[data-open]'); await p.editor(); await window(); await press('EAST55', 'EAST77'); const had = await picked();
+  await p.js(`(function(real){window.fetch=function(u,o){if(window.__over&&/screen-wall|admin\\/verify|\\/me$/.test(String(u))){return Promise.resolve(new Response('{"error":"Unauthorized"}',{status:401,headers:{'Content-Type':'application/json'}}));}return real.apply(window,arguments);};})(window.fetch);window.__over=1`);
+  await p.click('#easyDialogBody .easy-foot .easy-go'); await p.title('Your sign-in has ended'); await p.js('window.__over=0');
+  await p.type('#easyUser', 'staff'); await p.type('#easyPass', s.pass); await p.click('#easySignInGo'); await p.until('the window again', `!!document.querySelector('[data-wall-tv="EAST55"]')`); assert.equal(await picked(), had);
+  // somebody else gave one of the row to another screen: it is not taken out of that one
+  const other = Schema.normalizeDocument(design({}, 'other-hall')); assert.equal((await s.staff('PUT', '/api/studio/designs/YQM/other-hall', { document: other })).status, 200); assert.equal((await s.staff('POST', '/api/studio/designs/YQM/other-hall/publish', '')).status, 200);
+  assert.equal((await s.staff('PUT', '/api/screen-wall/YQM', { design: 'other-hall', screens: ['EAST44', 'HALL22'] })).status, 200);
+  await press('EAST44'); await p.click('#easyDialogBody .easy-foot .easy-go'); await p.until('why not', `/A TV shows something else by now/.test(document.querySelector('#easyDialogBody').innerText)`);
+  assert.deepEqual(await parts('EAST44', 'HALL22'), ['1/2', '2/2']);
   assert.deepEqual(s.errors, []);
 });
 
@@ -384,6 +439,13 @@ test('by hand: one picture over two TVs, switched on in the Studio, its two halv
     assert.deepEqual(await tvs[i].js(`(function(r){return [Math.round(r.left),Math.round(r.width),Math.round(r.height)];})(document.querySelector('.fx-image img').getBoundingClientRect())`), [i ? -1920 : 0, 3840, 1080]);
     assert.equal(await tvs[i].js(`document.documentElement.scrollWidth<=innerWidth`), true);
     if (process.env.SHOTS) await tvs[i].shot(process.env.SHOTS + '/wide-' + (i + 1) + '.png');
+  }
+  // (a list that is hidden is not spoken of, and a picture that goes over them in another look only is offered too)
+  for (const [id, change, said] of [['list-hidden', (one) => { one.modules = [Object.assign({}, doc.modules[0], { props: { src, spread: true } }), Object.assign({}, doc.modules[1], { enabled: false })]; }, /Each TV shows its piece of the picture\./],
+    ['in-a-look', (one) => { one.modules = [Object.assign({}, doc.modules[0], { props: { src } })]; one.scenes = [{ id: 'evening', label: 'Evening', priority: 50, rule: { kind: 'time', from: '18:00', to: '23:00' }, overrides: { wide: { props: { spread: true } } } }]; }, /Each TV shows its piece of the picture\./]]) {
+    const one = design({}, id); change(one); assert.equal((await s.staff('PUT', '/api/studio/designs/YQM/' + id, { document: Schema.normalizeDocument(one) })).status, 200);
+    await p.goto('/studio/?ap=YQM&design=' + id); await p.editor(); await p.click('#easyPutOn'); await p.until('the button for a row', `!!document.querySelector('#easyDialogBody [data-tv="wall"]')`); await p.click('[data-tv="wall"]'); await p.title('TVs side by side');
+    const text = await p.says('#easyDialogBody'); assert.match(text, said); assert.doesNotMatch(text, /first flights/);
   }
   // a picture alone: several TVs are offered only when it goes over them
   for (const spread of [true, false]) {

@@ -3214,12 +3214,12 @@
     const props = module.props;
     // the hint is the editor's; a screen shows nothing where no picture is
     if (!props.src) return context && context.editing ? '<div class="mod-placeholder">Pick a picture</div>' : '';
-    const fit = props.fit === 'cover' ? 'cover' : 'contain';
+    // (over several TVs it fills them: whole, it would stand in the middle one)
+    const spread = spreadOf(props, context), fit = spread || props.fit === 'cover' ? 'cover' : 'contain';
     // v24238 — corner radius and opacity, as the box block has (the retired
     // Template Designer's picture had both)
     const radius = safeNumber(props.radius, 0, 20, 0);
     const opacity = safeNumber(props.opacity, 5, 100, 100);
-    const spread = spreadOf(props, context);
     return '<div class="fx-image" style="' + (spread ? 'position:relative;' : '') + 'background:' + safeColor(props.bg, '#00000000').replace('#00000000', 'transparent') +
       (radius ? ';border-radius:' + radius + 'cqw' : '') + (opacity < 100 ? ';opacity:' + (opacity / 100) : '') + '">' +
       '<img src="' + escapeHTML(props.src) + '" alt="" style="object-fit:' + fit + spread + '"></div>';

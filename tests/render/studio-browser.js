@@ -72,7 +72,7 @@ async function server(given) {
   assert.equal(hello.status, 200, 'the sign-in');
   const token = 'Bearer ' + hello.json.token;
   const read = async (p) => (await call('GET', p, undefined, token)).json;
-  return { call, token: hello.json.token, read, staff: (method, p, body) => call(method, p, body, token), screen: (id) => JSON.parse(m.get('screens')).screens[id], design: (id) => read('/api/studio/designs/YQM/' + id), live: (id) => read('/api/studio/live/YQM/' + id) };
+  return { call, token: hello.json.token, pass, read, staff: (method, p, body) => call(method, p, body, token), screen: (id) => JSON.parse(m.get('screens')).screens[id], design: (id) => read('/api/studio/designs/YQM/' + id), live: (id) => read('/api/studio/live/YQM/' + id) };
 }
 
 // What a TV asks for its flights, and the clock on its wall: a time of day in

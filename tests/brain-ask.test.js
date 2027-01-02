@@ -1166,7 +1166,7 @@ test('every page that asks loads the asker at the build tag, before the code tha
   // screen), and its 60-second read stays
   const sp = fs.readFileSync(path.join(FC, 'js', 'studio-player.js'), 'utf8');
   assert.match(sp, /parts: tvMode \? \['flights', 'screens'\] : \['flights'\]/);
-  assert.match(sp, /setInterval\(function \(\) \{ if \(documentModel\) refreshLiveData\(\); \}, 60000\);/);
+  assert.match(sp, /setInterval\(function \(\) \{ if \(documentModel && !partNow\(\)\) refreshLiveData\(\); \}, 60000\);/);
   // classified for the board languages: a passenger script with no words
   assert.match(fs.readFileSync(path.join(ROOT, 'tests', 'i18n', 'policy.js'), 'utf8'), /'fids-current\/js\/brain-ask\.js'/);
 });

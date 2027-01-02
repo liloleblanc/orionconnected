@@ -84,6 +84,7 @@ export function brainStateOf(raw) {
   if (!raw || typeof raw !== "object") return st;
   const em = emergencySafe(raw.em);
   if (em) st.em = em;
+  if (Array.isArray(raw.off)) st.off = raw.off.filter((id) => typeof id === "string").slice(-200);
   if (Number.isFinite(raw.askAt)) st.askAt = raw.askAt;
   for (const p of BRAIN_PARTS) {
     const q = raw.parts && raw.parts[p];
@@ -251,13 +252,19 @@ export class AirportBrainCore {
    * The TV `id` asks: which of its row (`of`, itself among them) are on. One
    * that was never heard of counts from now, and so do all of them when nobody
    * asked for a while: the brain has just begun, or the airport was offline.
+   * Those found to be off are kept (st.off, written only when that changes), so
+   * a brain that starts again does not wait for them once more.
    */
-  awake(id, of, now) {
+  async awake(id, of, now) {
+    const st = await this.state(), was = st.off || [];
     if (now - this.tvsAt > BRAIN_TV_GONE_MS || this.tvs.size > 500) this.tvs.clear();
     this.tvsAt = now;
     this.tvs.set(id, now);
-    for (const k of of) if (!this.tvs.has(k)) this.tvs.set(k, now);
-    return of.filter((k) => now - this.tvs.get(k) <= BRAIN_TV_GONE_MS);
+    for (const k of of) if (!this.tvs.has(k) && was.indexOf(k) === -1) this.tvs.set(k, now);
+    const on = of.filter((k) => this.tvs.has(k) && now - this.tvs.get(k) <= BRAIN_TV_GONE_MS);
+    const off = was.filter((k) => of.indexOf(k) === -1).concat(of.filter((k) => on.indexOf(k) === -1)).sort();
+    if (off.join() !== was.join()) { st.off = off; await this.save(); }
+    return on;
   }
 
   async alarm() {
@@ -286,7 +293,7 @@ export class AirportBrainCore {
         return brainJson({ poked }, 200);
       }
       if (url.pathname === "/awake") {
-        return brainJson({ awake: this.awake(String(url.searchParams.get("id") || ""), String(url.searchParams.get("of") || "").split(",").filter(Boolean).slice(0, 8), now) }, 200);
+        return brainJson({ awake: await this.awake(String(url.searchParams.get("id") || ""), String(url.searchParams.get("of") || "").split(",").filter(Boolean).slice(0, 8), now) }, 200);
       }
       if (url.pathname === "/emergency" && request.method === "POST") {
         const em = await this.emergency(ap, await request.json().catch(() => null), now);

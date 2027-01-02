@@ -208,6 +208,16 @@
     const at = part && Number(part.at), of = part && Number(part.of);
     return Number.isInteger(at) && Number.isInteger(of) && of > 1 && at > 0 && at <= of ? { at: at, of: of } : null;
   }
+  // The brain did not say which TVs of the row are on (part.unsure: all of them
+  // are counted then): what it said last stays, for ten minutes at most.
+  let partSaid = null;
+  function surePart(line) {
+    if (line.emergency) return;
+    if (!line.part || !line.part.unsure) { partSaid = { design: line.design, part: line.part, t: Date.now() }; return; }
+    let last = partSaid && Date.now() - partSaid.t < 600000 ? partSaid : null;
+    if (!partSaid) try { const kept = JSON.parse(localStorage.getItem(PART_KEY) || 'null'); if (kept && kept.id === tvScreen) last = { design: kept.design, part: kept }; } catch (error) {}
+    if (last && last.design === line.design) line.part = last.part;
+  }
   function keepPart(line) {
     try {
       if (line.part && !line.emergency) localStorage.setItem(PART_KEY, JSON.stringify({ id: tvScreen, design: line.design, at: line.part.at, of: line.part.of }));
@@ -608,6 +618,7 @@
       if (line.claimed === false) { toBoard(null, false); return null; }
       const back = emergencyOn() && !line.emergency;
       if (line.emergency && !emergencyOn()) keepOwn(line);
+      surePart(line);
       tvLine = line;
       keepPart(line);
       // v24319 - its hours, when it stays here (none while the emergency screen is on)
@@ -805,7 +816,8 @@
       followUp: { screens: true },
       catchUp: ['screens'],   // (what changed while this page was starting)
       onChange: {
-        flights: function () { if (!leaving && documentModel) refreshLiveData(); },
+        // (TVs side by side read at the same second, below, and never each at its own ask)
+        flights: function () { if (!leaving && documentModel && !partNow()) refreshLiveData(); },
         screens: function () { if (!leaving) followLine(Number((brainAsker.state().known || {}).screens) || 0); }
       }
     }).start();
@@ -837,6 +849,7 @@
     });
   }
 
+  function lookForDesign() { return loadLiveDesign().then(function (fresh) { if (fresh) drawFrame(); }); }
   async function startLive() {
     $('#playerSetup').hidden = true;
     if (tvMode && window.OrionScreenHours) window.OrionScreenHours.start({ zone: function () { return airport.timezone || ''; }, flights: hoursFlights, turned: turnedBy });
@@ -858,7 +871,7 @@
     setInterval(checkBuild, BUILD_MS);
     if (tvMode) {
       setInterval(function () { if (!leaving) followLine(brainAsker ? Number((brainAsker.state().known || {}).screens) || 0 : 0); }, FOLLOW_MS);
-      setInterval(function () { if (!leaving) loadLiveDesign().then(function (fresh) { if (fresh) drawFrame(); }); }, DESIGN_MS);
+      setInterval(function () { if (!leaving && !partNow()) lookForDesign(); }, DESIGN_MS);
       setTimeout(checkDock, 8000);
       setInterval(checkDock, DOCK_MS);
     }
@@ -904,10 +917,19 @@
   // v24321 - TVs side by side read the flights at the same second, as each minute
   // of the clock they share begins: a flight with a new time goes from one TV to
   // another, and is not gone from the first before the other has it
+  // An airport that refused one of them (Moncton does, now and then) leaves it the
+  // list from before: that one asks once more soon, and not a minute later.
   let minuteRead = 0;
+  function onceMore() {
+    const old = typeof window.fidsFeedStatus === 'function' && ['dep', 'arr'].some(function (way) { const said = window.fidsFeedStatus(airport.iata, way); return !!said && (said.quiet || said.state !== 'live'); });
+    if (old) setTimeout(function () { if (partNow() && !leaving) refreshLiveData(); }, 8000);
+  }
   setInterval(function () {
     const minute = partNow() && documentModel ? Math.floor(sharedNow(Date.now()) / 60000) : 0;
-    if (minute && minuteRead && minute !== minuteRead) refreshLiveData();
+    if (minute && minuteRead && minute !== minuteRead && !leaving) {
+      refreshLiveData().then(onceMore);
+      lookForDesign();   // (and a design that was changed, all of them at once)
+    }
     minuteRead = minute;
   }, 1000);
 

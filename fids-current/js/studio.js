@@ -4647,7 +4647,7 @@
   // v24321 - one picture over the TVs of a row (Render spreadOf)
   function spreadControl(props) {
     return documentModel.family !== 'fids' && documentModel.family !== 'bids' ? '' : onOff('spread', 'One picture over TVs side by side', props.spread === true) +
-      (props.spread === true ? '<p class="easy-line">Each TV shows its piece. Pick the TVs with “TVs side by side”. A wide picture is best.</p>' : '');
+      (props.spread === true ? '<p class="easy-line">Each TV shows its piece. Pick the TVs with “TVs side by side”. It fills them, so a wide picture is best.</p>' : '');
   }
   function onOff(name, label, on) { return '<button type="button" class="easy-onoff" role="switch" data-onoff="' + name + '" aria-checked="' + !!on + '"><i></i><span>' + label + '</span></button>'; }
   function nearest(values, now) { return String(values.reduce(function (best, value) { return Math.abs(value - now) < Math.abs(best - now) ? value : best; })); }
@@ -4692,7 +4692,7 @@
       if (!pictures.length && props.quiet === true) html += '<p class="easy-line">With no picture yet, the TV shows what is behind it.</p>';
       html += advertPictures(module, pictures) + (pictures.length ? spreadControl(props) : '');
     }
-    if (type === 'image') html += '<div class="easy-row"><button type="button" class="easy-button" data-easy="picture">Choose another picture</button></div><h3>In its place</h3>' + choiceRow('fit', [['contain', 'Show all of it'], ['cover', 'Fill the place']], props.fit === 'cover' ? 'cover' : 'contain') + spreadControl(props);
+    if (type === 'image') html += '<div class="easy-row"><button type="button" class="easy-button" data-easy="picture">Choose another picture</button></div>' + (props.spread === true && spreadControl(props) ? '' : '<h3>In its place</h3>' + choiceRow('fit', [['contain', 'Show all of it'], ['cover', 'Fill the place']], props.fit === 'cover' ? 'cover' : 'contain')) + spreadControl(props);
     if (type === 'airport-header' && !look) html += logoControl();
     // a clock on a check-in screen is as big as its place, in the ink of the other cards
     const card = type === 'clock' && documentModel.family === 'checkin';
@@ -6257,8 +6257,14 @@
   let wallPick = [], wallRow = [];
   function wallList(module) { return (module.type === 'flight-table' || module.type === 'claim-table') && !(module.props && module.props.later); }
   function spreads(module) { return (module.type === 'advertisement' || module.type === 'image') && !!module.props && module.props.spread === true; }
+  // whether the screen has such a part, in its usual look or in another
+  function wallHas(test) {
+    return ['default'].concat(looksOf(documentModel).map(function (look) { return look.id; })).some(function (id) {
+      return Render.effectiveModules(documentModel, id).some(function (module) { return module.enabled !== false && test(module); });
+    });
+  }
   function wallCan(mine) {
-    return !tv.run && !onBoard() && (documentModel.family === 'fids' || documentModel.family === 'bids') && mine.length > 1 && documentModel.modules.some(function (module) { return module.enabled !== false && (wallList(module) || spreads(module)); });
+    return !tv.run && !onBoard() && (documentModel.family === 'fids' || documentModel.family === 'bids') && mine.length > 1 && (wallHas(wallList) || wallHas(spreads));
   }
   function wallTvs() { return (screensHere() || []).filter(function (screen) { return screen.board === documentModel.family; }); }
   function wallTv(code) { return wallTvs().find(function (screen) { return screen.code === code; }); }
@@ -6274,7 +6280,7 @@
   function wallWindow(error) {
     easyWindow(WALL_TITLE, '<p>Press 2 to ' + WALL_MOST + ' TVs in order, from left to right.</p><div class="easy-list easy-tvs easy-wall" role="group" aria-label="TVs">' + wallTvs().map(function (screen) {
       return '<button type="button" class="easy-choice" data-wall-tv="' + escapeHTML(screen.code) + '"><b class="easy-place" role="img"></b><strong>' + escapeHTML(screen.name) + '</strong><small>' + escapeHTML(showsNow(screen, documentModel.id)) + '</small></button>';
-    }).join('') + '</div><p class="easy-line easy-under">' + (documentModel.modules.some(wallList) ? 'The first TV shows the first flights, the next one goes on.' : 'Each TV shows its piece of the picture.') + ' Use TVs of the same shape.</p><div id="easyWallMore" aria-live="polite"></div>' + errorLine(error),
+    }).join('') + '</div><p class="easy-line easy-under">' + [wallHas(wallList) ? 'The first TV shows the first flights, the next one goes on.' : '', wallHas(spreads) ? 'Each TV shows its piece of the picture.' : ''].filter(Boolean).join(' ') + ' Use TVs of the same shape.</p><div id="easyWallMore" aria-live="polite"></div>' + errorLine(error),
     [['Back', function () { tvWhich(''); }], ['Put it on the TVs', wallSend, 'go']]);
     $$('#easyDialogBody [data-wall-tv]').forEach(function (button) { button.addEventListener('click', function () {
       const code = button.dataset.wallTv, at = wallPick.indexOf(code), row = rowOf(wallTv(code));
@@ -6317,11 +6323,13 @@
   }
   // the window again over the list as it is now: a TV that left it is not in it
   function wallAgain(error) {
+    const again = function () { wallAgain(error); };
     loadScreensList().then(function () {
-      if (!cloud.screens) { tvNext(); return; }
+      if (!cloud.screens) { hoursNoAnswer(again); return; }
       wallPick = wallPick.filter(wallTv);
-      wallRow = wallRow.filter(wallTv);
-      if (wallRow.length < 2) wallRow = [];
+      // (what is left of the row: somebody else can have put a TV of it in another)
+      const first = wallRow.find(function (code) { return rowOf(wallTv(code)).length; }), row = first ? rowOf(wallTv(first)) : [];
+      wallRow = wallRow.filter(function (code) { return row.indexOf(code) !== -1; });
       wallWindow(error);
     });
   }
@@ -6332,7 +6340,7 @@
     (row.length ? publishOnce() : Promise.resolve(true)).then(function (ok) {
       if (!ok) { notPublished(wallWindow); return; }
       return apiNow('PUT', '/api/screen-wall/' + encodeURIComponent(airportContext.iata), { design: id, screens: row, apart: out }).then(function (answer) {
-        if (answer.status === 401) { refreshCloud().then(tvNext); return; }
+        if (answer.status === 401) { hoursNoAnswer(function () { wallAgain(''); }); return; }
         if (answer.status !== 200) { wallAgain((row.length ? 'The design is saved. ' : '') + plainRefusal(answer, 'The TVs did not take it')); return; }
         cloud.screens.forEach(function (screen) { if (answer.data.screens[screen.code]) Object.assign(screen, tvLine(screen.code, answer.data.screens[screen.code])); });
         easyWindow('Done', '<p class="easy-done">' + escapeHTML(row.length ? wallNames(row) + ' show it together' : wallWhole(out)) + ' within about a minute.</p>' +

@@ -1743,7 +1743,7 @@ test('the picture has its clock and its date in the language it is shown in, as 
   const doc = design('fids', 'A', 'a');
   doc.airport.timezone = 'America/Moncton';
   const mine = studio(['clockNow'], [], { documentModel: doc, window: { BoardStrings: words }, Date: FixedDate }).clockNow;
-  const tv = { documentModel: doc, BoardStrings: words, Date: FixedDate };
+  const tv = { documentModel: doc, BoardStrings: words, Date: FixedDate, sharedNow: (ms) => ms };
   vm.createContext(tv);
   vm.runInContext(lift(read('fids-current', 'js', 'studio-player.js'), 'clockNow') + '\nthis.clockNow = clockNow;', tv);
   for (const lang of NINE) assert.deepEqual(plain(mine(lang)), plain(tv.clockNow(lang)), lang);

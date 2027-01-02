@@ -2963,20 +2963,29 @@ function screenMates(doc, id, em) {
   return mates.length > 1 && mates.indexOf(id) !== -1 ? mates : [];
 }
 __name(screenMates, "screenMates");
-/** Those of them that are on, as the brain of the airport has heard them (all of them, when it does not say). */
-async function screenMatesAwake(env, code, id, mates) {
-  if (mates.length < 2) return mates;
+/** The brain of the airport hears that the TV is on, and says which of the TVs `of` are (null: it did not say). */
+async function screenAwake(env, code, id, of) {
   try {
-    const ns = env && env.AIRPORT_BRAIN;
-    if (!ns || typeof ns.idFromName !== "function" || !brainAirportOk(code)) return mates;
-    const res = await brainWithin(ns.get(ns.idFromName(code)).fetch(`https://brain/awake?ap=${code}&id=${id}&of=${mates.join(",")}`), 1000);
+    const ns = env.AIRPORT_BRAIN;
+    const res = await brainWithin(ns.get(ns.idFromName(code)).fetch(`https://brain/awake?ap=${code}&id=${id}&of=${of.join(",")}`), 1000);
     const said = res && res.ok ? await res.json() : null;
-    if (!said || !Array.isArray(said.awake)) return mates;
-    const on = mates.filter((k) => k === id || said.awake.indexOf(k) !== -1);
-    return on.length > 1 ? on : [];
-  } catch (e) { return mates; }
+    return said && Array.isArray(said.awake) ? said.awake : null;
+  } catch (e) { return null; }
 }
-__name(screenMatesAwake, "screenMatesAwake");
+__name(screenAwake, "screenAwake");
+/**
+ * The part of the TV, { at, of }, among those of its row that are on; null for
+ * a TV that has the whole list. When the brain did not say who is on all of
+ * them count, and `unsure` lets the TV keep what it was told before.
+ */
+async function screenPartOf(env, code, id, mates) {
+  if (mates.length < 2) return null;
+  const brain = env && env.AIRPORT_BRAIN && typeof env.AIRPORT_BRAIN.idFromName === "function" && brainAirportOk(code);
+  const awake = brain ? await screenAwake(env, code, id, mates) : mates;
+  const on = awake ? mates.filter((k) => k === id || awake.indexOf(k) !== -1) : mates;
+  return on.length > 1 ? { at: on.indexOf(id) + 1, of: on.length, ...(awake ? {} : { unsure: true }) } : null;
+}
+__name(screenPartOf, "screenPartOf");
 
 // v24319 — THE HOURS OF A TV: when its picture is on, at the time of its
 // airport. Outside them the TV shows a black picture with a small clock, and
@@ -3086,8 +3095,13 @@ async function handleGetScreen(env, origin, id, ctx, seen) {
   const em = await emergencyNow(env, ctx, scr.airport, seen);
   // v24321 — its part of the one list, in a row of TVs
   const mates = out.design ? screenMates(doc, id, em) : [];
-  const on = await screenMatesAwake(env, scr.airport, id, mates);
-  if (on.length) out.part = { at: on.indexOf(id) + 1, of: on.length };
+  const part = await screenPartOf(env, scr.airport, id, mates);
+  if (part) out.part = part;
+  // (one of a row under the emergency screen is on too: nobody waits for that)
+  else if (scr.wall && em && em.on && env && env.AIRPORT_BRAIN && brainAirportOk(scr.airport)) {
+    const heard = screenAwake(env, scr.airport, id, [id]);
+    if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(heard);
+  }
   // the TVs of a row are on together: with other hours on one of them its part
   // of the list would be black, so then the whole row stays on
   const oneHours = mates.every((k) => JSON.stringify(doc.screens[k].hours || []) === JSON.stringify(scr.hours || []));
@@ -3422,6 +3436,7 @@ async function handlePutScreenWall(request, env, payload, origin, airport) {
   for (let i = 0; i < ids.length; i++) {
     const line = typeof ids[i] === "string" && SCREEN_ID_RE.test(ids[i]) && Object.prototype.hasOwnProperty.call(doc.screens, ids[i]) ? doc.screens[ids[i]] : null;
     if (!line || line.airport !== code) return jsonResponse({ error: "A TV is not on the list of " + code + " any more" }, 400, origin);
+    if (i >= row.length && typeof design === "string" && line.design !== design) return jsonResponse({ error: "A TV shows something else by now" }, 400, origin);
     if (i >= row.length) { const { wall: gone, ...own } = line; doc.screens[ids[i]] = { ...own, ...by }; continue; }
     if (STUDIO_BOARD_FAMILY[line.board] !== entry.family) return jsonResponse({ error: "That design is made for another kind of screen" }, 400, origin);
     const of = doc.screens[row[0]];

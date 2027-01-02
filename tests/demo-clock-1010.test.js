@@ -198,7 +198,7 @@ test('every clock on the boards goes through clockNow; the dates and rows keep t
   const player = read('js/studio-player.js');
   assert.match(player, /const shown = BoardStrings\.clockNow\(now, timezone\);/);
   assert.match(player, /time = BoardStrings\.time\(shown, lang, timezone\);/);
-  assert.match(player, /BoardStrings\.time\(now, lang, timezone, \{ clock24: true \}\)/, 'the scene rules read the real minutes');
+  assert.match(player, /BoardStrings\.time\(new Date\(sharedNow\(now\.getTime\(\)\)\), lang, timezone, \{ clock24: true \}\)/, 'the scene rules read the real minutes, of the clock the TVs share');
   assert.match(read('tour.html'), /BoardStrings\.time\(BoardStrings\.clockNow\(new Date\(\), tz\), pair\[0\], tz\)/);
 });
 
