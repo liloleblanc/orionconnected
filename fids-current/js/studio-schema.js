@@ -330,6 +330,7 @@
   // them beside the designs (STUDIO_KIT). And how an advert shows several of its
   // pictures at once (props.together), and a logo as a name (props.logoAs).
   const KIT = Object.freeze({ whites: 40, airlines: 60, cuts: Object.freeze(['square', 'name', 'nameWhite']) });
+  const LETTERED = 'name';   // (props.logoAs: with its name in letters)
   const TOGETHER = Object.freeze([2, 3, 4, 6]);
   function togetherOf(props) { const many = Number(props && props.together); return TOGETHER.indexOf(many) !== -1 ? many : 0; }
   // whether a piece says its fact (and not what stands over or under it)
@@ -364,6 +365,12 @@
   // v24334 - a Colour box can have the bright one of its two colours as well: the
   // tile of the gate and the line under a title, on the signs of a gate
   const AIRLINE_BRIGHT = 'accent';
+  // v24335 - THE COLOURS OF THE AIRPORT (fillFrom of a box, on every screen): the
+  // band of its flight list, with the light in its middle where its logo stands
+  const AIRPORT_COLOURS = 'airport';
+  function wearsTheAirport(type, props) { return type === 'box' && !!props && props.fillFrom === AIRPORT_COLOURS; }
+  // (props.lit: the same band in the colour of staff)
+  function isBand(type, props) { return wearsTheAirport(type, props) || type === 'box' && !!props && props.lit === true && (!props.fillFrom || props.fillFrom === 'none'); }
   function wearsTheirs(props) { return !!props && (props.fillFrom === AIRLINE_COLOUR || props.fillFrom === AIRLINE_BRIGHT); }
   // v24330 - and a thin box in the colour of the words of the header it stands on
   const INK_COLOUR = 'ink';
@@ -393,7 +400,9 @@
   // template Baggage does: what its passengers need is the flight and the belt.
   // (The server holds the same: workers/fids-proxy.js STUDIO_ROW and studioRow;
   // tests/studio-own-rows.test.js keeps them equal.)
-  const ROW_FACTS = Object.freeze(['logo', 'airline', 'city', 'flight', 'gate', 'time', 'status']);
+  // v24335 - and what else the flight boards have in a row: the code of the airport,
+  // the weather there, and the new time beside the one that was planned
+  const ROW_FACTS = Object.freeze(['logo', 'airline', 'city', 'code', 'flight', 'weather', 'gate', 'time', 'revised', 'status']);
   const ROW_LISTS = Object.freeze({ 'flight-table': Object.freeze(['city', 'flight', 'time', 'status']), 'claim-table': Object.freeze(['city', 'flight', 'status']),
     // v24330: the next flights of a check-in screen
     'flight-assignment': Object.freeze(['city', 'flight', 'time', 'status']) });
@@ -401,7 +410,7 @@
   const ROW_COLOURS = Object.freeze(['ground', 'ground2', 'ink', 'headGround', 'headInk']);
   const ROW_CHOICES = Object.freeze({ align: Object.freeze(['center', 'right']), weight: Object.freeze([400, 900]), gap: Object.freeze(['none', 'wide']), round: Object.freeze(['none', 'pill']) });
   const ROW_LEAST = Object.freeze({ w: 3, h: 5 });
-  const ROW_NEED = Object.freeze({ city: Object.freeze({ w: 12, h: 5 }), flight: Object.freeze({ w: 8, h: 5 }), time: Object.freeze({ w: 8, h: 5 }), status: Object.freeze({ w: 12, h: 5 }) });
+  const ROW_NEED = Object.freeze({ city: Object.freeze({ w: 12, h: 5 }), flight: Object.freeze({ w: 8, h: 5 }), time: Object.freeze({ w: 8, h: 5 }), revised: Object.freeze({ w: 8, h: 5 }), status: Object.freeze({ w: 12, h: 5 }) });
   // (v24327: how high that is at least depends on the row: with few flights it
   // is high, and small letters are read in it. Up to these, in hundredths)
   const ROW_HIGH = Object.freeze({ need: 28, other: 16 });
@@ -448,6 +457,8 @@
       ['color', 'column'].forEach(function (key) { if (typeof part[key] === 'string' && ROW_COLOUR.test(part[key])) out[key] = part[key].toLowerCase(); });
       if (part.sign === true && ROW_SIGNS.indexOf(part.shows) !== -1) out.sign = true;
       if (part.word === true && part.shows === 'gate') out.word = true;
+      // (the name of the airline as its own logo)
+      if (part.art === true && part.shows === 'airline') out.art = true;
       return out;
     });
     if (rowAlways(type).some(function (fact) { return there.indexOf(fact) === -1; })) return null;
@@ -455,6 +466,8 @@
     // ('apart': the titles are parts of their own, and their line is kept free)
     if (value.heads === false || value.heads === 'apart') row.heads = value.heads;
     if (value.caps === false) row.caps = false;
+    // (the whole row in the colour of what it says: late, a final call, cancelled)
+    if (value.states === true) row.states = true;
     ROW_COLOURS.forEach(function (key) { if (typeof value[key] === 'string' && ROW_COLOUR.test(value[key])) row[key] = value[key].toLowerCase(); });
     ['gap', 'round'].forEach(function (key) { if (ROW_CHOICES[key].indexOf(value[key]) !== -1) row[key] = value[key]; });
     return row;
@@ -651,7 +664,11 @@
     return !!over && !!at && part.id !== list.id && (part.type === 'text' || part.type === 'box') && at.h <= 0.25 * over.h &&
       at.y <= over.y + 1.5 && at.y + at.h > over.y && at.x >= over.x - 1.5 && at.x + at.w <= over.x + over.w + 1.5;
   }
-  function leastSide(type) { return type === 'box' ? 0.15 : type === 'text' || type === 'sign' ? 1.5 : 4; }
+  // v24335 - the title of a fact by itself, 'Gate' or 'Departure'
+  function isTitle(props) { return !!props && props.only === 'title' && GATE_FACTS.indexOf(props.shows) === -1; }
+  // (a title or a date on a strip is one line too)
+  const ONE_LINE = Object.freeze(['text', 'sign', 'flight-piece', 'clock']);
+  function leastSide(type) { return type === 'box' ? 0.15 : ONE_LINE.indexOf(type) !== -1 ? 1.5 : 4; }
   // the parts that have a picture behind them, in any look
   function behindPictures(doc) {
     const has = function (props) { return !!props && !!props.behind && typeof props.behind === 'object' && !!props.behind.picture; };
@@ -1119,6 +1136,7 @@
     rowColumns,
     ROW_CHOICES,
     ROW_LEAST,
+    LETTERED,
     ROW_NEED,
     ROW_TITLES,
     rowSeen,
@@ -1134,6 +1152,10 @@
     frameOf,
     shadeOf,
     leastSide,
+    isTitle: isTitle,
+    AIRPORT_COLOURS: AIRPORT_COLOURS,
+    wearsTheAirport: wearsTheAirport,
+    isBand: isBand,
     titleLine,
     onTitleLine,
     readsOf: readsOf,

@@ -227,7 +227,14 @@
       out.push({ role: title.getAttribute('data-words').toLowerCase(), type: 'text', at: { left: at.left - (from === 'left' ? 0 : 2), right: at.right + (from === 'right' ? 0 : 2), top: line.top, bottom: line.bottom },
         props: Object.assign({}, letters, { text: Render.wordsIn(title.getAttribute('data-words')), size: Math.min(usual, read.size(words, Schema.lettersMost())), weight: read.weight(words), color: read.ink(words), align: read.flow(title) }) });
     });
-    if (page) out.push({ role: 'page', type: 'text', at: read.box(page), props: Object.assign({}, letters, { text: Object.keys(Render.wordsIn('colPage')).reduce(function (all, lang) { all[lang] = '{list.page}'; return all; }, {}), size: read.size(page), weight: read.weight(page), color: read.ink(page), align: 'center', uppercase: false }, read.fill(page) ? { behind: { colour: read.fill(page) }, lean: true } : {}) });
+    // (v24335: where a title stands in its corner, the number stands before that title)
+    const corner = page && read.box(page), saids = titles.map(function (title) { return read.said(title.firstElementChild); }), far = corner && (corner.left + corner.right) / 2 < (line.left + line.right) / 2, near = corner ? saids.findIndex(function (its, index) { return read.side(titles[index]) === (far ? 'left' : 'right') && its.left < corner.right - 1 && its.right > corner.left + 1; }) : -1;
+    if (near !== -1) {
+      const wide = corner.right - corner.left, said = saids[near], gap = 0.4 * read.px(titles[near]), its = out[out.length - titles.length + near].at;
+      if (far) { corner.left = said.right + gap; corner.right = corner.left + wide; its.right = Math.min(its.right, corner.left); }
+      else { corner.right = said.left - gap; corner.left = corner.right - wide; its.left = Math.max(its.left, corner.right); }
+    }
+    if (page) out.push({ role: 'page', type: 'text', at: corner, props: Object.assign({}, letters, { text: Object.keys(Render.wordsIn('colPage')).reduce(function (all, lang) { all[lang] = '{list.page}'; return all; }, {}), size: read.size(page), weight: read.weight(page), color: read.ink(page), align: 'center', uppercase: false }, read.fill(page) ? { behind: { colour: read.fill(page) }, lean: true } : {}) });
     return out;
   }
   // The steps of check-in: for each its picture, its words and from when, and the
@@ -679,6 +686,9 @@
   function pieces(documentModel, id, scene, contexts, page, usual) {
     const canvas = documentModel.canvas, module = Render.effectiveModules(documentModel, scene).find(function (part) { return part.id === id; });
     if (!module || !RECIPES[module.type]) return null;
+    // (v24335: a part that only other looks show is read as if it stood in the usual
+    // one: its pieces are away there, and come where it came)
+    const whole = module.enabled === false && scene === 'default' ? Object.assign({}, documentModel, { modules: documentModel.modules.map(function (part) { return part.id === id ? Object.assign({}, part, { enabled: true }) : part; }) }) : documentModel;
     const ground = groundOf(module.type, module.props, canvas), host = page.createElement('div'), inked = !!ground || !!usual && usual.some(function (piece) { return piece.role === 'box'; });
     host.className = 'display-canvas';
     host.setAttribute('aria-hidden', 'true');
@@ -688,7 +698,7 @@
     const draw = function (given) {
       const context = Object.assign({}, given, { scene: scene, editing: false, selectedId: null, marks: null, since: null, measuring: true });
       host.dataset.direction = context.direction;
-      host.innerHTML = Render.canvasHTML(documentModel, context);
+      host.innerHTML = Render.canvasHTML(whole, context);
       const all = Array.prototype.slice.call(host.querySelectorAll('[data-module-id]')), drawn = all.find(function (node) { return node.getAttribute('data-module-id') === id; });
       if (!drawn) return null;
       // (the cards of a flight share the size of their letters: they stay)

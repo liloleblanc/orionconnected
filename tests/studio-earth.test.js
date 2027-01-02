@@ -279,8 +279,11 @@ test('by hand: added, turned to one flight, whole behind the list, and on a TV',
     for(var i=0;i<d.length;i+=4*97){all++;if(d[i]+d[i+1]+d[i+2]>70)n++;}
     return {land:n/all,names:[].map.call(h.querySelectorAll('svg text'),function(x){return x.textContent;}).join(' | '),svg:h.querySelectorAll('svg').length,wide:c.width,over:h.getBoundingClientRect().width};})(document.querySelector('${root} .fx-earth'))`;
   await p.goto('/studio/?ap=YQM'); await p.start();
-  await p.click('[data-template="flight-list"]'); await p.editor();
+  // (v24335: the first page shows templates with the planet; a screen without it, opened by itself, does not load it)
+  await p.click('[data-template="flight-list"]'); await p.editor(); await p.click('#easyPanel [data-easy-add="box"]'); const bare = await p.saved();
+  await p.goto('/studio/?ap=YQM&design=' + bare.id); await p.editor(); await p.until('its rows', `document.querySelectorAll('#studioCanvas .fx-row').length>0`);
   assert.equal(await p.js(`!!window.FidsEarth`), false, 'a screen without it never loads the planet');
+  await p.goto('/studio/?ap=YQM'); await p.start(); await p.click('[data-template="flight-list"]'); await p.editor();
   await p.click('#easyPanel [data-easy-add="earth-map"]');
   await p.until('the planet', `!!document.querySelector('#studioCanvas .fx-earth.is-drawn svg')`, 40000);
   const first = await p.js(seen('#studioCanvas'));

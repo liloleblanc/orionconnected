@@ -100,9 +100,12 @@ test('a row goes through the page and the server the same: numbers held in the r
   assert.deepEqual(take(page), page);
 });
 
+// everything a row can show, pulled as small as it goes, one beside the other
+const tinyParts = () => { let x = 0; return plain(Schema.ROW_FACTS).map((fact) => { const part = { shows: fact, x: Math.round(x * 100) / 100, y: 0, w: 0.5, h: 0.5 }; x += Schema.rowLeast(fact).w + 3.5; return part; }); };
+
 test('what always stays is never made too small to read, by the page or by the server', () => {
   for (const type of LISTS) {
-    const tiny = { parts: Schema.ROW_FACTS.map((fact, index) => ({ shows: fact, x: 14 * index, y: 0, w: 0.5, h: 0.5 })) };
+    const tiny = { parts: tinyParts() };
     const page = plain(Schema.rowOf(type, tiny));
     assert.deepEqual(page, take(tiny, type));
     page.parts.forEach((part) => {
@@ -313,7 +316,7 @@ test('nothing is cut, in any ready row, wide or tall, few flights or many, in ev
   }
   // a high narrow place for each thing, and the least that what stays can have
   for (const shape of SHAPES) for (const language of ['en', 'fr', 'de', 'ja']) {
-    const least = { parts: Schema.ROW_FACTS.map((fact, index) => ({ shows: fact, x: 14 * index, y: 0, w: 0.5, h: 0.5 })) };
+    const least = { parts: tinyParts() };
     put(plain(Schema.rowOf('flight-table', least)), ['least', shape, language].join(' '), { shape, language, flights: 4, w: 96, paged: false });
     put(plain(Schema.rowOf('flight-table', { parts: least.parts.map((part) => Object.assign({}, part, { h: 100, word: true })) })), ['narrow', shape, language].join(' '), { shape, language, flights: 4, w: 96, paged: true });
   }

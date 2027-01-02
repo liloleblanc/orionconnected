@@ -83,8 +83,8 @@ test('which part of a picture shows, how dark it is and an advert shown whole: k
   for (const bad of [{ focus: 'middle' }, { shade: '50' }]) assert.equal(typeof kept('image', bad), 'string', JSON.stringify(bad)); assert.equal(typeof kept('advertisement', { showAll: 'yes' }), 'string');
 });
 
-test('a Colour box can be as thin as a line and words as low as one line of a list, in the design and in its looks; every other part is as it was', () => {
-  const thin = { x: 99.8, y: 50, w: 0.15, h: 0.15 }, least = { box: 0.15, text: 1.5, image: 4, 'flight-piece': 4 };
+test('a Colour box can be as thin as a line and words, a fact and a clock as low as one line of a list, in the design and in its looks; every other part is as it was', () => {
+  const thin = { x: 99.8, y: 50, w: 0.15, h: 0.15 }, least = { box: 0.15, text: 1.5, 'flight-piece': 1.5, clock: 1.5, image: 4 };
   for (const type of Object.keys(least)) {
     const made = Schema.normalizeDocument({ id: 'd', family: 'gids', airport: AIR, modules: [part(type, {}, { layout: thin })], scenes: [{ id: 'default', overrides: {} }, { id: 'night', label: 'Night', overrides: { ['p-' + type]: { layout: thin } } }] });
     const here = made.modules[0].layout, look = made.scenes.find((s) => s.id === 'night').overrides['p-' + type].layout, there = plain(server.studioLayout(thin, type));
@@ -96,7 +96,8 @@ test('a Colour box can be as thin as a line and words as low as one line of a li
 // ═══ ON A TV ══════════════════════════════════════════════════════════════
 
 test('a design with none of it is drawn letter for letter as before', () => {
-  for (const template of Templates.LIST) for (const screen of template.screens) for (const shape of ['wide', 'tall']) for (const made of Templates.make(screen, shape, () => ({ en: 'Hello' }), 'AC').modules) assert.doesNotMatch(Render.moduleHTML(made, context()), /cm-line|fx-shade/, made.id);
+  // (the boards in loose pieces have lines round their cards)
+  for (const template of Templates.LIST.filter((one) => !/-board$/.test(one.id))) for (const screen of template.screens) for (const shape of ['wide', 'tall']) for (const made of Templates.make(screen, shape, () => ({ en: 'Hello' }), 'AC').modules) assert.doesNotMatch(Render.moduleHTML(made, context()), /cm-line|fx-shade/, made.id);
   for (const [type, props] of OF_ALL) {
     const html = drawn(type, props); assert.doesNotMatch(html, /cm-line|fx-shade|is-thin/, type);
     for (const none of ['none', null, {}, { line: 0 }, 'yes']) assert.equal(drawn(type, Object.assign({}, props, { frame: none })), html, type + ' ' + JSON.stringify(none));

@@ -557,17 +557,20 @@ test('a step that is refused leaves nothing behind: in the usual look, in one wi
 
 test('a screen that is full stays as it was, and with no room for one more group the pieces are loose', () => {
   const STUDIO = read('fids-current/js/studio.js'), lift = (name) => new RegExp('\\n  function ' + name + '\\([\\s\\S]*?\\n  \\}\\n').exec(STUDIO)[0];
-  const press = (others, sections, more) => {
+  const press = (others, sections, more, first) => {
     const said = [], doc = { family: 'gids', modules: [{ id: 'card', type: 'flight-piece', order: 0, enabled: true, props: { shows: 'gate' }, layout: { x: 5, y: 5, w: 30, h: 30 } }], sections: [], scenes: [] };
     for (let i = 0; i < others; i++) doc.modules.push({ id: 'words-' + i, type: 'text', order: i + 1, enabled: true, props: {}, layout: { x: 50, y: 50, w: 10, h: 10 } });
     for (let i = 0; i < sections; i++) { doc.sections.push({ id: 's' + (i + 1), name: 'Group ' + i }); ['a', 'b'].forEach((one) => doc.modules.push({ id: 'in-' + i + one, type: 'text', order: 100 + i, enabled: true, section: 's' + (i + 1), props: {}, layout: { x: 50, y: 50, w: 10, h: 10 } })); }
+    if (first) first(doc);
     const before = JSON.stringify(doc), plan = () => ({ pieces: ['value', 'title'].map((role) => ({ role, type: 'flight-piece', props: { shows: 'gate', only: role }, layout: { x: 5, y: 5, w: 20, h: 10 } })), looks: {} });
-    const box = Object.assign({ documentModel: doc, Schema, StudioData: { exampleMoment: () => [] }, airportContext: { iata: 'YQM' }, baseRows: () => [], renderContext: (c) => c, document: {}, Apart: Object.assign({}, Apart, { plan }), PARTS_MOST: Number(/PARTS_MOST = (\d+)/.exec(STUDIO)[1]),
+    const box = Object.assign({ documentModel: doc, Schema, StudioData: { exampleMoment: () => [] }, airportContext: { iata: 'YQM' }, baseRows: () => [], renderContext: (c) => c, document: {}, Apart: Object.assign({}, Apart, { plan }), PARTS_MOST: Number(/PARTS_MOST = (\d+)/.exec(STUDIO)[1]), moduleById: (id) => doc.modules.find((one) => one.id === id),
       overrideTargetScene: () => null, toast: (word) => said.push(word), saveDraft: (word) => said.push('saved: ' + word), partName: () => 'Gate', freeSection: () => 's99', nameSection: (id, name) => doc.sections.push({ id, name }), selectedModuleId: 'card', isGateFact: () => false, mayOwnRow: () => false, renderCanvas() {}, renderEasyPanel() {} }, more);
     vm.createContext(box); vm.runInContext(lift('intoPieces'), box); box.intoPieces(doc.modules[0]);
     return { said: said.join(' | '), kept: JSON.stringify(doc) === before, doc };
   };
   const full = press(59, 0), last = press(58, 0), many = press(0, Schema.SECTIONS_MOST), look = press(0, 0, { overrideTargetScene: () => ({ id: 'late' }) }), one = press(0, 0, { Apart: Object.assign({}, Apart, { plan: () => null }) });
+  // (v24335: a part that only that look shows comes apart there)
+  let hidden = null; const there = press(0, 0, { overrideTargetScene: () => ({ id: 'late' }), moduleById: () => hidden }, (doc) => { hidden = doc.modules[0]; hidden.enabled = false; }); assert.match(there.said, /^saved: Each piece is now its own part/); assert.equal(there.doc.modules.length, 2);
   assert.deepEqual([full.kept, /^A screen holds 60 things at most/.test(full.said)], [true, true], full.said);
   assert.deepEqual([last.doc.modules.length, last.doc.modules.filter((m) => m.section === 's99').length], [60, 2], last.said);
   assert.deepEqual([many.doc.sections.length, many.doc.modules.filter((m) => /^card__/.test(m.id)).map((m) => m.section)], [Schema.SECTIONS_MOST, [undefined, undefined]]);

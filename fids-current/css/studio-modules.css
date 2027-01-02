@@ -125,6 +125,14 @@
 .fx-table.is-own .fx-part small{font-size:.62em;font-weight:700}
 .fx-table.is-own .fx-cols .fx-part>span{font-size:calc(.56 * var(--fx-head));font-weight:800;letter-spacing:.04em;text-transform:uppercase;white-space:nowrap}
 .fx-table.is-own .fx-part.is-logo{grid-template-rows:minmax(0,1fr)}
+/* v24335 - the code, the weather there and the new time; the name of an airline as its logo */
+.fx-table.is-own .fx-part.is-code>span,.fx-table.is-own .fx-part.is-weather>span,.fx-table.is-own .fx-part.is-revised>span{white-space:nowrap}
+.fx-table.is-own .fx-part.is-revised,.fx-table.is-own .fx-part.is-weather{text-transform:none}
+.fx-table.is-own .fx-part .wx-icon{width:1.4em;height:1.4em;margin:-.3em 0;margin-inline-end:.3em;vertical-align:middle;object-fit:contain}
+.fx-table.is-own .has-dark-ink .wx-icon{filter:brightness(0) opacity(.85)}
+.fx-table.is-own .fx-nothing{font-style:normal;opacity:.55}
+.fx-table.is-own .fx-part.is-art{grid-template-rows:minmax(0,1fr)}
+.fx-table.is-own .fx-part.is-art img{display:block;width:100%;height:100%;object-fit:contain;object-position:var(--to,left) center}
 .fx-table.is-own .fx-logo{width:auto;height:100%;max-width:100%;min-height:0;aspect-ratio:1;justify-self:center;grid-template-rows:minmax(0,1fr);border-radius:14%}
 .fx-table.is-own .fx-cols .fx-page{inset-block:0;display:flex;align-items:center;font-size:calc(.46 * var(--fx-head));letter-spacing:.06em;text-transform:uppercase;line-height:1.05;padding:0;padding-inline:1.5em 1em;white-space:nowrap}
 .fx-table.is-own .fx-empty{background:#0e2236;letter-spacing:0;font-size:var(--fx-none)}
@@ -469,6 +477,12 @@
 .fx-later.is-line .fx-later-title{max-width:26%;text-wrap:balance}
 .fx-later.is-line .fx-later-list{flex:1 1 0;min-width:0}
 /* where a piece stands that has nothing to say now: the editor alone */
+/* v24335 - a box in the colours of the airport */
+.fx-boxfill.is-airports{overflow:hidden}
+.fx-boxfill.is-airports>.is-airport.ck-head{height:100%;border-radius:0}
+/* (the place of the adverts, over what is seen while there are none) */
+.fx-piece-none.is-over{place-items:end;padding:.4em;background:none}
+.fx-piece-none.is-over span{padding:.15em .5em;border-radius:.3em;background:rgba(6,16,31,.72);font-size:.8em}
 .fx-piece-none{box-sizing:border-box;height:100%;display:grid;place-items:center;padding:0 .4em;border:calc(2 * var(--dp)) dashed rgba(157,180,207,.7);border-radius:.3em;background:rgba(6,16,31,.35);color:#c7d5e4;font-size:3em;font-weight:700;line-height:1.15;text-align:center;overflow:hidden}
 .fx-boxfill{height:100%}
 .fx-image{height:100%;display:grid;place-items:center;overflow:hidden}

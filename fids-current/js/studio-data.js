@@ -22,7 +22,10 @@
   // a feed writes it in: Port of Spain, Val-d'Or, Fort McMurray
   function cityName(code) {
     const said = root.FIDS_SHARED_CITY && root.FIDS_SHARED_CITY[code];
-    if (typeof said !== 'string') return code;
+    return typeof said === 'string' ? asName(said) : code;
+  }
+  // a name kept in capitals, written as a name is
+  function asName(said) {
     return said.toLowerCase().replace(/(^|-d'|[\s\-(./])(mc)?(\p{L})/gu, function (all, before, mac, letter) { return before + (mac ? 'Mc' : '') + letter.toUpperCase(); })
       .replace(/([\s-])(Of|De|La)(?=[\s-])/g, function (all, before, word) { return before + word.toLowerCase(); });
   }
@@ -987,6 +990,7 @@
     samePlace,
     WMO_KEY,
     cityName,
+    asName,
     metWeather,
     sunDown,
     darkAt,
