@@ -54,6 +54,9 @@ test('the server keeps the places of a header, and only numbers and words it kno
   assert.deepEqual(keeps('airline-brand', { bare: true, laid }), { bare: true, laid });
   // every piece a header can have, the logo of the airport and the line
   assert.deepEqual(plain(server.laid).sort(), plain(server.facts).concat(['airport', 'line']).sort());
+  // (and where a header stands that staff moved, with a tab that was switched off)
+  const apart = { at: [0, 0, 100, 18], to: [0, 2, 100, 18], on: [0, 2, 100, 20], side: 'right', less: ['title'], pieces: { time: { at: [60, 2, 20, 6], size: 3 } } };
+  assert.deepEqual(keeps('airline-brand', { laid: apart }), { laid: apart });
   const more = plain(laid); more.words = '<b>'; more.side = 'up'; more.less = ['all']; more.pieces.ground = { at: [0, 0, 1, 1] }; more.pieces.time.color = 'red'; more.pieces.time.align = 'top'; more.pieces.time.size = 5000;
   const kept = keeps('airline-brand', { laid: more }).laid;
   assert.deepEqual([Object.keys(kept).sort(), kept.side, Object.keys(kept.pieces).sort(), kept.pieces.time], [['at', 'pieces', 'side', 'turned'], 'right', ['airline', 'time', 'title'], { at: [45.91, 1.96, 21.43, 10.44], size: 60 }]);
@@ -85,7 +88,7 @@ const hands = (s) => {
     p,
     open: async (doc) => { const kept = await s.staff('PUT', '/api/studio/designs/YQM/' + doc.id, { document: doc }); assert.equal(kept.status, 200, JSON.stringify(kept.json)); await p.goto('/studio/?design=' + doc.id); await p.editor(); await p.until('the header', `document.querySelector('#studioCanvas .canvas-module')`); await s.sleep(500); },
     apart: async () => { await p.click(on('head')); await p.click('#easyPanel [data-easy="pieces"]'); await p.until('in pieces', `document.querySelector('${on('head__time')}')`); await s.sleep(300); },
-    up: async () => { await p.js(`(function(b){if(b)b.click()})(document.querySelector('#easyPanel [data-easy="up"],#easyPanel [data-together="up"],#easyPanel [data-many="up"]'))`); await p.until('the whole screen', `document.querySelector('#easyPanel [data-choice="arrange"]')`); },
+    up: async () => { await p.js(`(function(b){if(b)b.click()})(document.querySelector('#easyPanel [data-easy="up"],#easyPanel [data-together="up"],#easyPanel [data-many="up"]'))`); await p.until('the whole screen', `document.querySelector('#easyPanel details[data-fold="all"]')`); },
     airline: async (code) => { await its.up(); await p.js(`document.querySelector('#easyPanel details[data-fold="all"]').open=true`); await p.click('#easyPanel [data-line="list"]'); await choose(p, '#easyAirline', code); await s.sleep(700); },
     look: async (name) => { await p.click('.easy-under-picture button', name); await s.sleep(500); },
     whole: async () => { await p.js(`(function(b){if(b)b.click()})([].find.call(document.querySelectorAll('#easyPanel .easy-link'),function(n){return n.innerText==='Back to the whole section'}))`); await p.until('the whole header', `[].some.call(document.querySelectorAll('#easyPanel button'),function(n){return n.innerText==='Smaller'})`); },
@@ -133,5 +136,41 @@ test('by hand: a piece staff had added is the one that is used, one they put els
   await h.open(design('full', [head(), list(), sign(1, 4)].concat(lines))); await h.apart(); await h.airline('AC'); await p.until('what did not fit', `/A screen holds 60 things at most\\. The line did not fit\\./.test(document.querySelector('#studioToast').innerText)`); const doc = await p.doc(() => true); assert.deepEqual([doc.modules.length, shows(doc, 'airline'), shows(doc, 'sign')], [60, 1, 0]);
   await h.open(design('signs', [list(), sign(1, 2, { x: 2, y: 60, w: 30.67, h: 28 }), sign(3, 4, { x: 34.67, y: 60, w: 30.66, h: 28 }), sign(5, 6, { x: 67.33, y: 60, w: 30.67, h: 28 })])); await p.click(on('sign3')); await p.click('#easyPanel [data-easy="delete"]');
   const left = await p.doc((d) => !d.modules.some((one) => one.id === 'sign3')); assert.deepEqual(['sign1', 'sign5'].map((id) => { const at = left.modules.find((one) => one.id === id).layout; return [Math.round(at.x), Math.round(at.w), at.y, at.h]; }), [[2, 47, 60, 28], [51, 47, 60, 28]]);
+  assert.deepEqual(s.errors, []);
+});
+
+test('by hand: the tab switched off, words staff typed for the counters, a band made higher and then the whole header moved, and a piece put elsewhere in one look: each stays', { timeout: 300000 }, async (t) => {
+  const s = await open(t, wide); if (!s) return;
+  const h = hands(s), p = s.studio, shows = (doc, what) => doc.modules.filter((one) => one.props.shows === what), ground = async () => { await h.up(); await p.js(`document.querySelector('#easyPanel details[data-fold="all"]').open=true`); await p.click('#easyPanel [data-line="head__ground"]'); };
+  // the tab off: the word Check-in is a piece of its own, and stays with another airline
+  await h.open(design('tab', [head('AC'), list('AC'), sign(1, 4)], {}, [night()])); await h.apart(); await ground(); await p.click('#easyPanel [data-onoff="showTitle"]'); await p.doc((d) => d.modules.find((one) => one.id === 'head__ground').props.showTitle === false);
+  await h.airline('PD'); assert.equal(shows(await p.doc(() => true), 'title').length, 1); await h.clear('without the tab', 'airline box counters date logo time title'); await h.airline(''); assert.equal(shows(await p.doc(() => true), 'title').length, 1); await h.clear('for every airline', ALL);
+  // a header that had no word before it was taken apart gets none
+  const bare = design('bare', [head('AC'), list('AC'), sign(1, 4)]); bare.modules[0].props.showTitle = false; await h.open(bare); await h.apart(); assert.equal(shows(await p.doc(() => true), 'title').length, 0); await h.airline('PD'); assert.equal(shows(await p.doc(() => true), 'title').length, 0);
+  // their words for the counters, on a screen with no counter sign
+  const typed = design('typed', [head('AC'), list('AC')]); typed.modules[0].props.counters = { en: 'Bag drop', fr: 'D\u00e9p\u00f4t bagages' }; await h.open(typed); await h.apart();
+  for (const code of ['PD', 'JX', '', 'AC']) { await h.airline(code); assert.deepEqual(shows(await p.doc(() => true), 'counters').map((one) => one.props.counters), [{ en: 'Bag drop', fr: 'D\u00e9p\u00f4t bagages' }], code || 'all'); await h.clear('their words, ' + code); }
+  // the band alone higher, then all of it lower and smaller
+  await h.open(design('taller', [head(), list('', { x: 2, y: 44, w: 96, h: 26 }), sign(1, 4, { x: 2, y: 72, w: 96, h: 26 })])); await h.apart(); await ground(); await p.js(`document.querySelector('#easyPanel details[data-fold="exact"]').open=true`); await p.type('[data-place="h"]', '281'); await p.key('Tab'); await p.doc((d) => d.modules.find((one) => one.id === 'head__ground').layout.h > 25.9);
+  await h.smaller(2); await p.saved(); await p.goto('/studio/?design=taller'); await p.editor(); await h.airline('AC'); await h.clear('higher, then smaller', AC); await h.airline(''); await h.clear('and for every airline', ALL);
+  // a piece they added, at the foot of the screen at night only
+  await h.open(design('foot2', [head(), list(), sign(1, 4)], {}, [night()])); await h.apart(); await h.up(); await p.click('#easyPanel [data-easy-add="head-piece"][data-shows="airline"]'); await s.sleep(400); const id = shows(await p.doc(() => true), 'airline')[0].id;
+  await h.look('Night'); await p.click(on(id)); await s.sleep(500); await p.drag(on(id), 0, 620); await s.sleep(500); const at = (doc) => doc.scenes.find((one) => one.id === 'night').overrides[id].layout, before = at(await p.doc(() => true)); assert.ok(before.y > 60, JSON.stringify(before));
+  await h.look('The usual look'); await h.airline('AC'); assert.deepEqual(at(await p.doc(() => true)), before); await h.clear('in its own place in the usual look', AC);
+  assert.deepEqual(s.errors, []);
+});
+
+test('by hand: a full screen says all that did not fit, and it comes when there is room; of two typefaces the last one pressed counts', { timeout: 300000 }, async (t) => {
+  const s = await open(t, wide); if (!s) return;
+  const h = hands(s), p = s.studio, shows = (doc, what) => doc.modules.filter((one) => one.props.shows === what), lines = Array.from({ length: 51 }, (_, i) => ({ id: 'line' + i, type: 'box', enabled: true, order: 10 + i, props: {}, layout: { x: 3 + i, y: 92, w: 0.6, h: 4 } }));
+  await h.open(design('fullnight', [head(), list(), sign(1, 4)].concat(lines), {}, [night()])); await h.apart(); await h.look('Night'); await h.airline('AC');
+  await p.until('all that did not fit', `/A screen holds 60 things at most\\. The airline and the line did not fit\\./.test(document.querySelector('#studioToast').innerText)`);
+  const full = (await p.doc(() => true)).scenes.find((one) => one.id === 'night').overrides.head__ground.props.laid; assert.deepEqual([full.pieces.airline, full.pieces.line], [undefined, undefined]);
+  await h.look('The usual look'); for (const i of [0, 1, 2, 3]) { await p.click('#easyPanel [data-line="line' + i + '"]').catch(async () => { await h.up(); await p.js(`document.querySelector('#easyPanel details[data-fold="all"]').open=true`); await p.click('#easyPanel [data-line="line' + i + '"]'); }); await p.click('#easyPanel [data-easy="delete"]'); await s.sleep(200); }
+  await h.look('Night'); await h.airline('WS'); await h.clear('with room again'); const now = await p.doc(() => true); assert.deepEqual([shows(now, 'airline').length, now.modules.filter((one) => one.type === 'box' && !/^line/.test(one.id)).length], [1, 1]);
+  // (the first typeface comes late)
+  await h.open(design('late', [head('AC'), list('AC'), sign(1, 4)])); await h.apart(); await h.up(); await p.js(`document.querySelector('#easyPanel details[data-fold="ck-letters"]').open=true`);
+  await p.js(`(function(){var load=document.fonts.load.bind(document.fonts),first=true;document.fonts.check=function(){return false};document.fonts.load=function(one){var late=/ossibility/i.test(one)?1500:0;return new Promise(function(go){setTimeout(go,late)}).then(function(){return load(one)})};return 1})()`);
+  await p.click('[data-ck-font="possibility"]'); await p.click('[data-ck-font="cabinet"]'); await p.doc((d) => d.canvas.font === 'cabinet'); await s.sleep(2200); assert.equal((await p.doc(() => true)).canvas.font, 'cabinet');
   assert.deepEqual(s.errors, []);
 });

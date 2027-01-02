@@ -51,6 +51,33 @@ test('each ready part of an older screen, whole and apart: the same words at the
     'destination-weather': 'box title icon value city under', 'boarding-state': 'box words', 'belt-hero': 'box title flight plate word belt', 'oversize-message': 'box title words' });
 });
 
+test('taken apart in one language and shown in the other, each thing of a ready part is at the side the whole part has it', { timeout: 300000 }, async (t) => {
+  const s = await open(t);
+  if (!s) return;
+  const p = s.studio;
+  await p.goto('/studio/?ap=YQM'); await p.start(); await p.js(IN_THE_PAGE); await p.js(OLDER); await p.js('document.fonts.ready.then(function(){return true;})');
+  const found = await p.js(`(function () {
+    document.documentElement.style.setProperty('--green', '#39d98f');
+    var S = window.OrionStudioSchema, out = { wrong: [], parts: 0, things: 0 };
+    [['en', 'ar'], ['ar', 'en']].forEach(function (pair) { ['fids', 'gids', 'bids'].forEach(function (family) { [[1920, 1080], [1080, 1920]].forEach(function (size) {
+      var said = function (lang) { return Object.assign(ctx(family, lang), { strictWords: true, nextLanguage: lang === 'en' ? 'FR' : 'EN', brandLogo: '/logos/airports/mark-CYQM-colour.svg' }); }, first = said(pair[0]), then = said(pair[1]), whole = olderDoc(family, size);
+      whole.modules.forEach(function (part) {
+        var doc = JSON.parse(JSON.stringify(whole)), ids = apartOf(doc, part.type, first); if (!ids) return; out.parts += 1;
+        var all = Object.keys(ids).map(function (role) { return ids[role]; }); if (S.turnsRound(part)) doc.modules.forEach(function (it) { if (all.indexOf(it.id) !== -1) it.props.reads = first.direction + ':g1'; });
+        var before = draw(whole, then).filter(function (it) { return it.id === part.id; }), after = draw(doc, then).filter(function (it) { return all.indexOf(it.id) !== -1; });
+        var wide = function (it) { return it.w === undefined ? it.letters : it.w; }, off = function (a, b) { return Math.min(Math.abs(a.x - b.x), Math.abs(a.x + wide(a) - b.x - wide(b)), Math.abs(a.x + wide(a) / 2 - b.x - wide(b) / 2)); };
+        before.forEach(function (was) {
+          var same = after.filter(function (it) { return it.says === was.says && Math.abs(it.y - was.y) < 20; }).sort(function (a, b) { return off(a, was) - off(b, was); })[0];
+          if (!same) { out.wrong.push([pair.join(), family, size[0], part.type, was.says.slice(0, 30), 'not there']); return; }
+          out.things += 1; if (off(same, was) > 25) out.wrong.push([pair.join(), family, size[0], same.id, was.says.slice(0, 30), Math.round(was.x), Math.round(same.x)]);
+        });
+      });
+    }); }); });
+    return out;
+  })()`);
+  assert.deepEqual(found.wrong, []); assert.ok(found.parts === 36 && found.things > 100, JSON.stringify([found.parts, found.things]));
+});
+
 test('the stripes and the plate of the top bar stand where they stood, slanted as they were, and are whole', { timeout: 120000 }, async (t) => {
   const s = await open(t);
   if (!s) return;

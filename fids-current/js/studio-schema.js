@@ -475,6 +475,87 @@
   }
   // how dark a picture, a photo or the background is made (0: as it is)
   function shadeOf(value) { return typeof value === 'number' && Number.isFinite(value) ? Math.round(Math.min(BEHIND.shade, Math.max(0, value))) : 0; }
+  // v24331 - WHICH WAY THE PIECES OF ONE PART STAND (props.reads, 'ltr:g3'): as
+  // they did in a language that is read that way; g3 are the things that were one
+  // part. In a language read the other way the whole part has its things the other
+  // way round, and so have its pieces, within the room all of them take. What a
+  // kind of part turns round by itself (words, clocks, lists) stays as it is.
+  const READS = /^(ltr|rtl):(g[1-9]\d{0,3})$/;
+  function readsOf(part) { const its = READS.exec(part && part.props && part.props.reads || ''); return its ? { way: its[1], group: its[2] } : null; }
+  // (a piece of the flight that staff lined up at one side stays there)
+  function turnsRound(module) { return module.type !== 'flight-piece' || GATE_FACTS.indexOf((module.props || {}).shows) !== -1 || ['left', 'right'].indexOf((module.props || {}).align) === -1; }
+  function otherSide(type, family, props) {
+    const out = {};
+    if (type === 'box') { if (Number(props.skew)) out.skew = -Number(props.skew); } else if ((type !== 'text' || family === 'checkin') && type !== 'clock' && (props.align === 'left' || props.align === 'right')) out.align = props.align === 'left' ? 'right' : 'left';
+    return out;
+  }
+  // the room the pieces of one part take: that of its ground, its list or its
+  // picture; without one, that of the largest of them and of what stands near. A
+  // piece that staff took away from there is not in it: it stays where they put it.
+  function readRoom(all) {
+    const first = all.slice().sort(function (a, b) { return b.layout.w * b.layout.h - a.layout.w * a.layout.h; })[0], room = Object.assign({}, first.layout), ground = ['flight-piece', 'text', 'clock', 'logo', 'head-piece', 'checkin-steps'].indexOf(first.type) === -1;
+    const wide = ground ? 1.5 : Math.max(3, room.w), high = ground ? 1.5 : Math.max(3, room.h), own = [first];
+    for (let found = true; found;) {
+      found = false;
+      all.forEach(function (part) {
+        const at = part.layout, x = at.x + at.w / 2, y = at.y + at.h / 2;
+        if (own.indexOf(part) !== -1) return;
+        if (ground ? x < room.x - wide || x > room.x + room.w + wide || y < room.y - high || y > room.y + room.h + high : at.x > room.x + room.w + wide + 0.05 || at.x + at.w < room.x - wide - 0.05 || at.y > room.y + room.h + high + 0.05 || at.y + at.h < room.y - high - 0.05) return;
+        own.push(part); found = true;
+        if (ground) return;
+        const right = Math.max(room.x + room.w, at.x + at.w), foot = Math.max(room.y + room.h, at.y + at.h);
+        room.x = Math.min(room.x, at.x); room.y = Math.min(room.y, at.y); room.w = right - room.x; room.h = foot - room.y;
+      });
+    }
+    return { from: room.x, to: room.x + room.w, own: own };
+  }
+  // those parts as they stand in a language that is read this way; the same list
+  // where nothing turns
+  function readRound(parts, way, family) {
+    const groups = {}, rooms = {};
+    parts.forEach(function (part) { const its = readsOf(part); if (its && its.way !== way && part.layout) (groups[its.group] = groups[its.group] || []).push(part); });
+    if (!Object.keys(groups).length) return parts;
+    Object.keys(groups).forEach(function (name) { rooms[name] = readRoom(groups[name]); });
+    return parts.map(function (part) {
+      const its = readsOf(part), at = part.layout;
+      if (!its || its.way === way || !at) return part;
+      if (rooms[its.group].own.indexOf(part) === -1) return Object.assign({}, part, { props: Object.assign({}, part.props, { reads: way + ':' + its.group }) });
+      return Object.assign({}, part, { layout: Object.assign({}, at, { x: hundredths(rooms[its.group].from + rooms[its.group].to - at.x - at.w) }), props: Object.assign({}, part.props, otherSide(part.type, family, part.props), { reads: way + ':' + its.group }) });
+    });
+  }
+  function hundredths(number) { return Math.round(number * 100) / 100; }
+  // The same for the design itself, in every look: in the editor things are moved
+  // where they are seen. It is the same design, said the other way round.
+  function turnReading(doc, way) {
+    if (!(doc.modules || []).some(function (part) { const its = readsOf(part); return !!its && its.way !== way; })) return false;
+    const usual = readRound(doc.modules, way, doc.family);
+    const looks = (doc.scenes || []).map(function (scene) {
+      const own = scene.overrides || {}, there = doc.modules.map(function (part) { const its = own[part.id] || {}; return Object.assign({}, part, { layout: Object.assign({}, part.layout, its.layout), props: Object.assign({}, part.props, its.props) }); });
+      return readRound(there, way, doc.family);
+    });
+    (doc.scenes || []).forEach(function (scene, index) {
+      doc.modules.forEach(function (part, at) {
+        if (!readsOf(part)) return;
+        const entry = (scene.overrides || {})[part.id], now = looks[index][at];
+        if (entry && entry.layout) entry.layout = now.layout;
+        else if (Math.abs(now.layout.x - usual[at].layout.x) > 0.02) { scene.overrides = scene.overrides || {}; scene.overrides[part.id] = Object.assign({}, entry, { layout: now.layout }); }
+        if (entry && entry.props) ['align', 'skew'].forEach(function (key) { if (key in entry.props) entry.props[key] = now.props[key]; });
+      });
+    });
+    doc.modules.forEach(function (part, at) { if (readsOf(part)) { part.layout = usual[at].layout; part.props = usual[at].props; } });
+    return true;
+  }
+  // things that come as new ones (a copy, another screen): one of their own each
+  function readsFresh(parts, doc) {
+    const used = (doc.modules || []).map(function (part) { return (readsOf(part) || {}).group; }), names = {};
+    const free = function () { let number = 1; while (used.indexOf('g' + number) !== -1) number += 1; used.push('g' + number); return 'g' + number; };
+    return parts.map(function (part) {
+      const its = readsOf(part);
+      if (!its) return part;
+      names[its.group] = names[its.group] || free();
+      return Object.assign({}, part, { props: Object.assign({}, part.props, { reads: its.way + ':' + names[its.group] }) });
+    });
+  }
   // v24325 - how narrow and low a part can be, in hundredths of the screen: a
   // Colour box is a line too; v24331: words are as low as one line of the smallest
   // letters of a list, its titles can be parts of their own
@@ -974,6 +1055,11 @@
     leastSide,
     titleLine,
     onTitleLine,
+    readsOf: readsOf,
+    turnsRound: turnsRound,
+    readRound: readRound,
+    turnReading: turnReading,
+    readsFresh: readsFresh,
     behindPictures,
     GATE_FACTS,
     PIECE_ONLY,

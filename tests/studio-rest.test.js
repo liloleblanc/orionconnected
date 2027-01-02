@@ -334,6 +334,83 @@ test('the two messages of a check-in screen, whole and apart: the same words at 
   assert.deepEqual(found.wrong, []); assert.equal(found.screens, 48); assert.equal(found.taken, 330); assert.deepEqual(found.inks, { '#ffffff': 'rgb(18, 22, 29)', '#0b2545': 'rgb(11, 37, 69)' }); assert.deepEqual(Object.keys(found.lays).sort(), ['side', 'under']); assert.ok(found.wraps >= 20, 'on more lines: ' + found.wraps); assert.equal(found.kept, 132);
 });
 
+// Few airports say when a flight lands, and one that is cancelled has one step.
+// The steps in pieces are all there can be: those a flight has share the room.
+test('the steps of a flight in pieces: those this flight has share the room, arrival too, as they do in the whole part', { timeout: 300000 }, async (t) => {
+  const s = await open(t);
+  if (!s) return;
+  const p = s.studio;
+  await p.goto('/studio/?ap=YQM'); await p.start(); await p.js(IN_THE_PAGE); await p.js('document.fonts.ready.then(function(){return true;})');
+  const found = await p.js(`(function () {
+    var out = { wrong: [], counts: {}, roles: {}, things: 0 }, T = window.OrionStudioTemplates, A = window.OrionStudioApart, S = window.OrionStudioSchema;
+    T.LIST.filter(function (one) { return one.family === 'gids'; }).forEach(function (template) { template.screens.forEach(function (screen, index) { ['wide', 'tall', 'strip'].forEach(function (shape) { ['en', 'fr', 'ja', 'ar'].forEach(function (lang) {
+      var whole = designOf(template, index, shape === 'strip' ? 'wide' : shape);
+      whole.modules.forEach(function (part) {
+        if (part.props.shows !== 'steps') return;
+        if (shape === 'strip') { whole.modules = [part]; whole.sections = []; delete part.section; part.layout = { x: 4, y: 30, w: 92, h: 34 }; }
+        var at = function (moment, more) { return Object.assign(ctx('gids', lang, moment), { languages: [lang], turns: [lang] }, more); };
+        var doc = JSON.parse(JSON.stringify(whole)), made = A.plan(doc, part.id, function (scene) { return [at('waiting', { scene: scene, forPieces: true })]; }, document), ids = A.put(doc, part.id, made), all = Object.keys(ids).map(function (role) { return ids[role]; });
+        doc.modules.forEach(function (one) { if (all.indexOf(one.id) !== -1) { one.section = 's1'; one.props.reads = (lang === 'ar' ? 'rtl' : 'ltr') + ':g1'; } }); doc.sections = [{ id: 's1', name: 'x' }]; out.roles[Object.keys(ids).sort().join(' ')] = 1;
+        var mine = function (one) { return one.id === part.id || one.id.indexOf(part.id + '__') === 0; };
+        ['one', 'two'].forEach(function (level) {
+          if (level === 'two') S.FLIGHT_STEPS.forEach(function (id) { var one = doc.modules.find(function (m) { return m.id === ids[id]; }), more = A.plan(doc, one.id, function (scene) { return [at('waiting', { scene: scene, forPieces: true })]; }, document); if (!more) { out.wrong.push([id, 'is one thing']); return; } out.roles[id + ': ' + more.pieces.map(function (its) { return its.role; }).join(' ')] = 1; var inner = A.put(doc, one.id, more); Object.keys(inner).forEach(function (role) { var its = doc.modules.find(function (m) { return m.id === inner[role]; }); its.section = 's1'; its.props.reads = (lang === 'ar' ? 'rtl' : 'ltr') + ':g1'; }); });
+          ['waiting', 'lands', 'noplane', 'boarding', 'final', 'closed', 'delayed', 'cancelled'].forEach(function (moment) {
+            var context = at(moment === 'lands' || moment === 'noplane' ? 'waiting' : moment), rows = context.rows.departures, facts = rows[0].facts;
+            // (the place it flies to is an hour behind: two hours later, an hour later there)
+            if (moment === 'lands') { var clock = new Date(facts.board._sortTs + 2 * 3600000 - 5 * 3600000).toISOString(); rows[0] = rows[0].slice(); Object.defineProperty(rows[0], 'facts', { value: { airline: facts.airline, code: facts.code, city: facts.city, board: Object.assign({}, facts.board, { _arrSchedLocal: clock.slice(0, 10) + ' ' + clock.slice(11, 16) + '-05:00' }), arrivals: facts.arrivals, departures: facts.departures } }); }
+            if (moment === 'noplane') { rows[0] = rows[0].slice(); Object.defineProperty(rows[0], 'facts', { value: { airline: facts.airline, code: facts.code, city: facts.city, board: facts.board, arrivals: [], departures: facts.departures } }); }
+            var was = draw(whole, context).filter(mine), now = draw(doc, context).filter(mine), name = [part.id, shape, lang, moment, level];
+            var steps = was.filter(function (one) { return /^sign/.test(one.says); }).length; out.counts[moment] = steps;
+            was.forEach(function (one) {
+              if (one.says === 'light') return; out.things += 1;
+              // (the letters may be a little larger or smaller: one of its sides, or its middle, is where it was)
+              var wide = function (it) { return it.w === undefined ? it.letters : it.w; }, off = function (it) { return Math.min(Math.abs(it.x - one.x), Math.abs(it.x + wide(it) - one.x - wide(one)), Math.abs(it.x + wide(it) / 2 - one.x - wide(one) / 2)); };
+              var same = now.filter(function (other) { return other.says === one.says; }).sort(function (a, b) { return Math.abs(a.y - one.y) + off(a) - Math.abs(b.y - one.y) - off(b); })[0];
+              if (!same) { out.wrong.push(name.concat(['not there', one.says.slice(0, 40)])); return; }
+              // (in a low strip the whole part chooses its letters anew for each number of steps, and says a word less where they are small)
+              var strip = shape === 'strip', inked = strip && / [ap]m$|\\d:\\d\\d/.test(one.says) ? one.ink : same.ink;
+              if (moment !== 'cancelled' && (Math.abs(same.y - one.y) > (strip ? 60 : 12) || off(same) > (strip ? 120 : 24) || same.letters < (strip ? 0.7 : 0.8) * one.letters) || inked !== one.ink || same.fit > Math.max(3, one.fit)) out.wrong.push(name.concat([one.says.slice(0, 40), [one, same].map(function (it) { return [Math.round(it.x), Math.round(it.y), Math.round(wide(it)), Math.round(it.high), it.ink, Math.round(it.fit)].join(' '); })]));
+            });
+            var extra = now.filter(function (one) { return one.says === 'line' || /^sign/.test(one.says); }).length - was.filter(function (one) { return one.says === 'line' || /^sign/.test(one.says); }).length; if (extra) out.wrong.push(name.concat(['signs and lines', extra]));
+          });
+        });
+      });
+    }); }); }); });
+    return out;
+  })()`);
+  assert.deepEqual(found.wrong, []); assert.ok(found.things > 2500, String(found.things));
+  assert.deepEqual(found.counts, { waiting: 4, lands: 5, noplane: 3, boarding: 4, final: 3, closed: 4, delayed: 4, cancelled: 1 });
+  assert.deepEqual(Object.keys(found.roles).sort(), ['aircraft arrival boarding box closes departure line-aircraft line-boarding line-closes line-departure', 'aircraft: light icon title under value', 'arrival: light icon title under value', 'boarding: light icon title value', 'closes: light icon title value', 'departure: light icon title value']);
+});
+
+test('the later flights of a gate in pieces, and the screen turned: their title never lies on a flight, and it is as before when turned back', { timeout: 300000 }, async (t) => {
+  const s = await open(t);
+  if (!s) return;
+  const p = s.studio;
+  await p.goto('/studio/?ap=YQM'); await p.start(); await p.js(IN_THE_PAGE); await p.js('document.fonts.ready.then(function(){return true;})');
+  const found = await p.js(`(function () {
+    var out = { wrong: [], seen: 0 }, T = window.OrionStudioTemplates;
+    T.LIST.filter(function (one) { return one.family === 'gids'; }).forEach(function (template) { template.screens.forEach(function (screen, index) { [['wide', 'tall'], ['tall', 'wide']].forEach(function (way) { ['en', 'ja', 'ar'].forEach(function (lang) {
+      var whole = designOf(template, index, way[0]), part = whole.modules.find(function (one) { return one.props.later; }); if (!part) return;
+      var context = ctx('gids', lang), doc = JSON.parse(JSON.stringify(whole)); apart(doc, part.id, context); var first = JSON.stringify(doc.modules);
+      // (and in a look where staff moved the list)
+      doc.scenes.push({ id: 'evening', label: 'Evening', priority: 20, rule: { kind: 'time', from: '18:00', to: '23:00' }, overrides: {} }); var list = doc.modules.find(function (one) { return one.props.later; }); doc.scenes[doc.scenes.length - 1].overrides[list.id] = { layout: Object.assign({}, list.layout, { y: list.layout.y - 1 }) };
+      var check = function (words, design, shape) {
+        var mine = draw(design, context).filter(function (one) { return (one.id === part.id || one.id.indexOf(part.id + '__') === 0) && one.w; }), title = mine.filter(function (one) { return /__title$/.test(one.id); }), rows = mine.filter(function (one) { return one.id === list.id && !/^(ground|line|sign)/.test(one.says); });
+        if (!title.length || rows.length < 3) out.wrong.push([index, way.join(), lang, words, 'not there', title.length, rows.length]);
+        title.forEach(function (one) { rows.forEach(function (row) { out.seen += 1; var high = (one.high + row.high) / 2 * 0.72; if (Math.abs(one.y - row.y) < high && one.x < row.x + row.w && row.x < one.x + one.w) out.wrong.push([index, way.join(), lang, words, one.says, 'on', row.says, one.y, row.y]); }); });
+        return Math.min.apply(null, rows.map(function (row) { return row.letters; }));
+      };
+      check('before', doc, way[0]); T.turn(doc, way[1]); var small = check('turned', doc, way[1]), other = designOf(template, index, way[1]), own = Math.min.apply(null, draw(other, context).filter(function (one) { return one.id === part.id && one.w && !/^(ground|line|sign)/.test(one.says); }).map(function (one) { return one.letters; }));
+      if (small < 0.75 * own) out.wrong.push([index, way.join(), lang, 'small', small, own]);
+      var look = doc.scenes.find(function (one) { return one.id === 'evening'; }).overrides[list.id].layout, usual = doc.modules.find(function (one) { return one.id === list.id; }).layout; if (Math.abs(look.h - usual.h) > 0.1 || Math.abs(look.w - usual.w) > 0.1) out.wrong.push([index, way.join(), 'the look', look, usual]);
+      T.turn(doc, way[0]); check('back', doc, way[0]); JSON.parse(first).forEach(function (one) { var now = doc.modules.find(function (its) { return its.id === one.id; }); ['x', 'y', 'w', 'h'].forEach(function (key) { if (Math.abs(now.layout[key] - one.layout[key]) > 0.06) out.wrong.push([index, way.join(), lang, 'not back', one.id, key, one.layout[key], now.layout[key]]); }); });
+    }); }); }); });
+    return out;
+  })()`);
+  assert.deepEqual(found.wrong, []); assert.ok(found.seen > 80, String(found.seen));
+});
+
 test('taken apart while a flight waits, all that was said is said at every other moment, in the same colour, and is not cut', { timeout: 300000 }, async (t) => {
   const s = await open(t);
   if (!s) return;
@@ -417,5 +494,65 @@ test('by hand: the message of a check-in screen is taken apart, gets a colour of
   await p.saved(); const kept = (await s.design(doc.id)).document; assert.deepEqual(kept.modules.filter((m) => /__/.test(m.id)).map((m) => [m.type, m.props.fill || m.props.color, m.props.halves || '']), [['box', '#f9c20b', ''], ['text', '#0b2545', 'under']]);
   for (let i = 0; i < 4; i += 1) { await p.click('#easyUndo'); await s.sleep(500); }
   doc = await p.doc((d) => d.modules.some((m) => m.type === 'passenger-message')); assert.deepEqual(doc.modules.map((m) => m.type).sort(), before.modules.map((m) => m.type).sort());
+  assert.deepEqual(s.errors, []);
+});
+
+test('by hand: a ready row gives a list its own titles again, and a copy of a list in pieces says From where it shows arrivals', { timeout: 240000 }, async (t) => {
+  const s = await open(t);
+  if (!s) return;
+  const p = s.studio, loose = (doc) => doc.modules.filter((m) => m.type === 'text' && /__(col|gateword|page)/.test(m.id)).length, list = (doc, n) => doc.modules.filter((m) => m.type === 'flight-table')[n || 0];
+  const up = async () => { for (const key of ['[data-row-do="close"]', '[data-easy="up"],[data-together="up"]']) { await p.js(`(function(){var b=document.querySelector('#easyPanel ${key}'.split(',').join(',#easyPanel '));if(b)b.click();})()`); await s.sleep(300); } };
+  const pick = async (id) => { await up(); await p.js(`document.querySelector('#easyPanel details[data-fold="all"]').open=true`); await p.click('#easyPanel [data-line="' + id + '"]'); };
+  const over = () => p.js(`[].map.call(document.querySelectorAll('#studioCanvas .fx-table.is-own .fx-cols'),function(n){return n.textContent.trim();}).join('')`);
+  await p.goto('/studio/?ap=YQM'); await p.start(); await p.click('[data-template="flight-list"]'); await p.editor();
+  await p.click('#studioCanvas [data-module-id="list-flights"]'); await p.click('#easyPanel [data-easy="pieces"]', 'Take it apart'); await p.doc((d) => loose(d) === 7);
+  // another row: the titles would stand over the wrong columns
+  for (const [row, heads, said] of [['time', false, /The titles went/], ['line', undefined, /its own titles again/]]) {
+    await pick('list-flights'); await p.click('#easyPanel [data-row-do="open"]'); await p.click('#easyPanel [data-row-do="ready"][data-row-of="' + row + '"]');
+    const doc = await p.doc((d) => loose(d) === 0); assert.equal(list(doc).props.row.heads, heads, row); assert.match(await p.js(`document.querySelector('#studioToast').textContent`), said);
+    if (row === 'line') assert.match(await over(), /Time[\s\S]*Status/);
+    assert.equal(doc.modules.some((m) => m.id === 'list-flights__ground'), false);
+    await p.click('#easyUndo'); assert.equal(list(await p.doc((d) => loose(d) === 7)).props.row.heads, 'apart');
+  }
+  // and so does the switch
+  await pick('list-flights'); await p.click('#easyPanel [data-row-do="open"]'); await p.click('#easyPanel [data-onoff="row-heads"]'); let doc = await p.doc((d) => loose(d) === 0); assert.match(await over(), /Time/); await p.click('#easyUndo'); await p.doc((d) => loose(d) === 7);
+  // a copy is a list of its own
+  await s.sleep(500); await pick('list-flights'); await p.click('#easyPanel .easy-link', 'Back to the whole section'); await s.sleep(300);
+  await p.click('#easyPanel [data-together="copy"]'); doc = await p.doc((d) => d.modules.filter((m) => m.type === 'flight-table').length === 2);
+  const copy = list(doc, 1), mine = (d) => d.modules.filter((m) => m.section === d.modules.find((one) => one.id === copy.id).section && m.type === 'text').map((m) => m.props.text.en);
+  assert.ok(mine(doc).includes('To') && copy.props.reads && copy.props.reads !== list(doc).props.reads, JSON.stringify([mine(doc), copy.props.reads]));
+  await pick(copy.id); await p.click('#easyPanel [data-choice="direction"][data-value="arrivals"]'); doc = await p.doc((d) => mine(d).includes('From'));
+  assert.equal(mine(doc).includes('To'), false); assert.ok(doc.modules.filter((m) => m.id.startsWith('list-flights__') && m.type === 'text').some((m) => m.props.text.en === 'To'), 'the first list still says To');
+  assert.deepEqual(s.errors, []);
+});
+
+test('by hand: another layout of a check-in screen: the steps in pieces stand where the whole part would, and the message stays at the foot', { timeout: 240000 }, async (t) => {
+  const s = await open(t);
+  if (!s) return;
+  const p = s.studio, up = async () => { await p.js(`(function(){var b=document.querySelector('#easyPanel [data-easy="up"],#easyPanel [data-together="up"]');if(b)b.click();})()`); await s.sleep(500); };
+  const lines = () => p.js(`(function(){var c=document.querySelector('#studioCanvas'),z=c.getBoundingClientRect(),out=[];c.querySelectorAll('.canvas-module').forEach(function(part){if(!/^desk-steps/.test(part.dataset.moduleId))return;part.querySelectorAll('span[lang],.fx-desk-what,.fx-desk-when,.is-second').forEach(function(n){if(n.querySelector('span'))return;var g=document.createRange();g.selectNodeContents(n);var b=g.getBoundingClientRect();out.push([n.textContent.trim(),Math.round((b.left+b.width/2-z.left)/z.width*1920),Math.round((b.top+b.height/2-z.top)/z.width*1920),Math.round(parseFloat(getComputedStyle(n).fontSize)/z.width*1920)]);});});return out;})()`);
+  const spots = async () => { const out = {}; for (const way of ['side', 'counters-top', 'flights-top']) { await up(); await p.click('#easyPanel [data-choice="arrange"][data-value="' + way + '"]'); await p.until(way, `document.querySelector('#easyPanel [data-choice="arrange"][data-value="${way}"]').getAttribute('aria-pressed')==='true'`); await s.sleep(400); out[way] = await lines(); } return out; };
+  await p.goto('/studio/?ap=YQM'); await p.start(); await p.click('[data-template="check-in"]'); await p.editor();
+  const whole = await spots(); assert.ok(whole.side.length >= 3, JSON.stringify(whole));
+  await p.click('#studioCanvas [data-module-id="desk-steps"]'); await p.click('#easyPanel [data-easy="pieces"]', 'Take it apart'); await p.doc((d) => d.modules.some((m) => m.id === 'desk-steps__online'));
+  const pieces = await spots();
+  for (const way of Object.keys(whole)) for (const [said, x, y, size] of whole[way]) {
+    const near = pieces[way].filter((one) => one[0] === said).sort((a, b) => Math.hypot(a[1] - x, a[2] - y) - Math.hypot(b[1] - x, b[2] - y))[0];
+    assert.ok(near && Math.hypot(near[1] - x, near[2] - y) < 14 && Math.abs(near[3] - size) <= 2, JSON.stringify([way, said, x, y, size, near]));
+  }
+  assert.deepEqual(s.errors, []);
+});
+
+test('by hand: What to do now in pieces at a gate with no flight: its sign and its words stand where the whole part has them', { timeout: 240000 }, async (t) => {
+  const s = await open(t);
+  if (!s) return;
+  const p = s.studio, seen = () => p.js(`(function(){var c=document.querySelector('#studioCanvas'),z=c.getBoundingClientRect(),out={};c.querySelectorAll('.canvas-module').forEach(function(part){if(!/^gate2-todo/.test(part.dataset.moduleId))return;part.querySelectorAll('.fx-symbol,.fx-todo-say').forEach(function(n){var b=n.getBoundingClientRect(),sign=n.classList.contains('fx-symbol'),w=sign?Math.min(b.width,b.height):0;if(!sign){var g=document.createRange();g.selectNodeContents(n);b=g.getBoundingClientRect();w=b.width;}out[sign?'sign':'words']=[Math.round((b.left+b.width/2-z.left)/z.width*1920),Math.round((b.top+b.height/2-z.top)/z.width*1920),Math.round(w/z.width*1920)];});});return out;})()`);
+  const moment = async (words) => { await p.click('.easy-under-picture button', words); await s.sleep(600); };
+  await p.goto('/studio/?ap=YQM'); await p.start(); await p.click('[data-template="gate-set"]'); await p.editor(); await p.click('#easySet [data-member]', 'Screen 2'); await p.until('the second screen', `document.querySelector('#easyName').value==='Gate, screen 2 of 3'`);
+  await moment('No flight'); const whole = await seen(); assert.ok(whole.sign && whole.words, JSON.stringify(whole));
+  await moment('Waiting'); await p.click('#studioCanvas [data-module-id="gate2-todo"]'); await p.click('#easyPanel [data-easy="pieces"]', 'Take it apart'); await p.until('in pieces', `!!document.querySelector('#studioCanvas [data-module-id="gate2-todo__icon"]')`);
+  await moment('No flight'); const now = await seen();
+  // (the words have room for a flight that went to another gate: their box is a little higher)
+  for (const [one, near] of [['sign', 6], ['words', 30]]) assert.ok(now[one] && now[one].every((value, index) => Math.abs(value - whole[one][index]) <= near), one + ' ' + JSON.stringify([whole, now]));
   assert.deepEqual(s.errors, []);
 });

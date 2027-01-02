@@ -3672,6 +3672,8 @@ const STUDIO_GATE_FACTS = ["todo", "steps", "aircraft"];
 const STUDIO_AIRLINE_COLOUR = "airline";
 const STUDIO_ONE_FLIGHT = ["gids", "bids"];
 const STUDIO_PROP_RULES = {
+  // v24331 - which way the pieces of one part stand (studio-schema.js READS)
+  reads: { like: /^(ltr|rtl):g[1-9]\d{0,3}$/ },
   color: { colour: true }, fill: { colour: true }, bg: { colour: true }, accent: { colour: true },
   // (v24328: to 60 for every part, studio-schema.js LETTERS)
   size: { min: 1, max: 60 }, weight: { min: 300, max: 900 }, opacity: { min: 5, max: 100 },
@@ -3998,8 +4000,10 @@ function studioLaid(v, at) {
   if (typeof v !== "object" || Array.isArray(v) || !v.pieces || typeof v.pieces !== "object") studioRefuse(at + " must be the places of a header");
   const out = { at: four(v.at), side: v.side === "left" ? "left" : "right", pieces: {} };
   if (out.at[2] < 1 || out.at[3] < 1) studioRefuse(at + " must be the places of a header");
+  // (where they stand now as one, and the header under them: staff moved them)
+  for (const k of ["to", "on"]) if (v[k] !== undefined) { const its = four(v[k]); if (its[2] >= 1 && its[3] >= 1) out[k] = its; }
   if (v.turned === true) out.turned = true;
-  const less = Array.isArray(v.less) ? ["time", "date", "counters"].filter((k) => v.less.indexOf(k) !== -1) : [];
+  const less = Array.isArray(v.less) ? ["time", "date", "counters", "title"].filter((k) => v.less.indexOf(k) !== -1) : [];
   if (less.length) out.less = less;
   for (const k of STUDIO_LAID_PIECES) {
     const its = v.pieces[k];
@@ -4073,6 +4077,7 @@ function studioProps(raw, type, where, family, look) {
     if (rule.colour) out[k] = studioColour(v, at);
     else if (rule.min !== undefined) out[k] = studioNum(v, rule.min, rule.max, rule.min);
     else if (rule.one) { if (rule.one.indexOf(v) === -1) studioRefuse(rule.said ? where + ": " + String(v).slice(0, 20) + " " + rule.said : at + " cannot be " + String(v).slice(0, 20)); out[k] = v; }
+    else if (rule.like) { if (typeof v === "string" && rule.like.test(v)) out[k] = v; }
     else if (rule.yes) { if (typeof v !== "boolean") studioRefuse(at + " must be true or false"); out[k] = v; }
     else if (rule.columns) {
       if (typeof v !== "object" || Array.isArray(v)) studioRefuse(at + " must be an object");
