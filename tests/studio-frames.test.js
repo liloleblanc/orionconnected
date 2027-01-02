@@ -32,6 +32,7 @@ Object.assign(globalThis, SHARED);
 const Schema = require('../fids-current/js/studio-schema.js');
 const Render = require('../fids-current/js/studio-render.js');
 const Templates = require('../fids-current/js/studio-templates.js');
+const Data = require('../fids-current/js/studio-data.js');
 
 const plain = (value) => JSON.parse(JSON.stringify(value));
 const AIR = { id: 'yqm', iata: 'YQM', name: 'Greater Moncton', timezone: 'America/Moncton', siteHost: 'yqm.orionconnected.com' };
@@ -129,7 +130,7 @@ test('a line round any part, in its colour, over it and with its corners; round 
   assert.match(drawn('logo', { src: PHOTO, plate: 'white', frame: { round: 0 } }), /^<div [^>]*border-radius:0cqw;--plate-corner:0cqw;">/); assert.match(read('fids-current/css/studio-modules.css'), /\.has-plate\{[^}]*border-radius:var\(--plate-corner,/);
   assert.match(drawn('box', { radius: 3, frame: LINE }), /^<div [^>]*border-radius:3cqw;">.*cm-line/); assert.doesNotMatch(drawn('box', { radius: 3 }), /^<div [^>]*border-radius/);
   // (slanted, its line goes along the sides where the place of the box cuts it)
-  assert.match(drawn('box', { skew: 10, frame: LINE }), /cm-line" style="[^"]*transform:skewX\(10deg\)"><i style="border-color:#f9c20b;border-width:0 0\.5cqw;inset:-0\.5cqw;transform:skewX\(-10deg\)"><\/i><\/i>/);
+  assert.match(drawn('box', { skew: 10, frame: LINE }), /cm-line" style="[^"]*transform:skewX\(10deg\)"><i style="border-color:#f9c20b;border-width:0\.5cqw;inset:-0\.5cqw;transform:skewX\(-10deg\)"><\/i><\/i>/);
   // one picture over two TVs: this one has the right half of it
   const wall = drawn('image', { src: PHOTO, spread: true, radius: 3, focus: 'e', frame: LINE }, { part: { at: 2, of: 2 } });
   assert.match(wall, /cm-line" style="[^"]*;left:-100%;width:200%[^"]*;border-radius:3cqw"/); assert.match(wall, /^<div [^>]*border-radius:0;clip-path:inset\(0 0% 0 -100% round 3cqw\);">/); assert.doesNotMatch(wall, /object-position/); assert.doesNotMatch(wall, /fx-image" style="[^"]*border-radius/, 'no corners where two TVs meet');
@@ -167,6 +168,48 @@ async function gate(s) {
     toast: () => p.js(`document.querySelector('#studioToast').innerText`),
     seen: (id) => p.js(`(function(){var n=document.querySelector('${on(id)}>.cm-line');if(!n)return null;var c=getComputedStyle(n),r=n.getBoundingClientRect(),m=n.parentNode.getBoundingClientRect(),w=document.querySelector('#studioCanvas').getBoundingClientRect().width;return {line:Math.round(parseFloat(c.borderTopWidth)/w*1000)/10,colour:c.borderTopColor,round:Math.round(parseFloat(c.borderTopLeftRadius)/w*1000)/10,same:Math.abs(r.width-m.width)+Math.abs(r.height-m.height)<1};})()`) };
 }
+
+test('in a low part the line gives way and not the words; and it stands clear of the name of who took a photo', () => {
+  const html = (type, props, layout, more) => Render.moduleHTML(Object.assign(part(type, props), { layout: Object.assign({ x: 5, y: 5, w: 40, h: 40 }, layout) }), context(more));
+  const thick = (its) => Number((/cm-line" style="border:([\d.]+)cqw/.exec(its) || [])[1] || 0), room = (its) => (/;padding:([^;"]+)/.exec(its.slice(0, its.indexOf('>'))) || [])[1] || '', letters = (its) => Math.max(...[...its.matchAll(/font-size:([\d.]+)cqw/g)].map((m) => Number(m[1])));
+  const FACTS = [['AC 8821', 'Toronto (YYZ)', '4', '2:00 PM', 'On time']], sun = { temperature: 21, unit: 'C', condition: 'Cloudy' };
+  // a card, as low as the number in it is only just read: two pixels of a line, and the number nearly as large
+  const card = (shows, h, frame) => html('flight-piece', Object.assign({ shows, fitBox: true }, frame ? { frame } : {}), { w: 27, h }, { destinationWeather: sun, weather: sun });
+  const low = card('weather', 7, LINE); assert.equal(thick(low), 0.1); assert.ok(Number(/max-height:([\d.]+)cqw/.exec(low)[1]) > 0.75, low); assert.equal(thick(card('weather', 30, LINE)), 0.5); assert.equal(thick(card('time', 30, LINE)), 0.5);
+  assert.ok(thick(card('time', 4, LINE)) >= 0.1 && thick(card('time', 4, LINE)) < 0.28); assert.ok(thick(card('status', 4, LINE)) >= 0.25, 'a Status has no small words that need the room');
+  const when = { utc: '2026-06-10 17:00Z', local: '2026-06-10 14:00-03:00' }, leaving = [{ number: 'AC 8821', status: 'Expected', airline: { iata: 'AC', name: 'Air Canada' }, aircraft: { model: 'E75' }, departure: { gate: '4', airline: { iata: 'AC', name: 'Air Canada' }, scheduledTime: when }, arrival: { airport: { name: 'Toronto', iata: 'YYZ' } } }].map((flight) => Data.normalizeOperationalFlight(flight, 'departures'));
+  const FULL = { departures: leaving.map((one) => Data.withFacts([one.flight, 'Toronto (YYZ)', '4', one.time, one.status], one, [], Data.boardList(leaving))), arrivals: [] };
+  // what the parts of a gate say has the height that its smallest letters need
+  const steps = { shows: 'steps', frame: LINE }; for (const shows of ['steps', 'todo', 'aircraft']) { const its = html('flight-piece', Object.assign({}, steps, { shows }), { w: 40, h: 7 }, { rows: FULL }); assert.ok(thick(its) >= 0.1 && parseFloat(room(its)) * 2 <= 7 * 1080 / 1920 - 3.2 + 0.02, shows + ' ' + room(its)); }
+  assert.equal(thick(html('flight-piece', steps, { w: 40, h: 40 }, { rows: FULL })), 0.5);
+  // the cards of the steps of check-in have room of their own: the line lies on their edge
+  for (const family of ['fids', 'checkin']) assert.equal(room(html('checkin-steps', { frame: LINE }, {}, { family })), '', family);
+  // the later flights are words: they stand inside it, and corners without a line or a ground would only cut them
+  const later = (frame) => html('flight-table', { later: true, frame }, {}, { rows: { departures: FACTS.concat([['WS 1', 'Calgary (YYC)', '4', '4:00 PM', 'On time']]), arrivals: [] } });
+  assert.match(room(later(LINE)), /^0\.\d+cqw 1\.2cqw$/); assert.doesNotMatch(later({ round: 2 }), /border-radius:2cqw/); assert.match(later(Object.assign({ round: 2 }, LINE)), /border-radius:2cqw/);
+  // (the list of a hall fills its place, as before)
+  assert.equal(room(html('flight-table', { frame: LINE }, {}, { family: 'fids' })), '');
+  // a clock inside a line is as large as there is room for, its date with it; and as it was without one, or with room enough
+  const clock = (frame, layout) => html('clock', Object.assign({ size: 3.2 }, frame ? { frame } : {}), layout, { clock: { time: '1:00pm', time24: '13:00', date: 'Saturday, January 2', minutes: 780 } });
+  const small = clock(LINE, { w: 20, h: 9 }), day = Number(/<small style="font-size:([\d.]+)cqw/.exec(small)[1]); assert.ok(letters(small) < 3 && letters(small) > 1.5 && day < 1.1 && day > 0.6, small); assert.ok(letters(small) + 1.35 * day <= 9 * 0.5625 - 2 * parseFloat(room(small)) + 0.01);
+  for (const its of [clock(null, { w: 20, h: 9 }), clock(LINE, { w: 30, h: 20 })]) assert.match(its, /<b data-fit style="font-size:3\.2cqw">1:00pm<\/b><small>Saturday/);
+  // a photo with a name to credit: under words it keeps the line it has, and elsewhere it stands clear of the corner and of a slant
+  const NAMED = '/logos/cities/YDF.jpg'; assert.ok(/fx-photo-credit/.test(html('image', { src: NAMED, fit: 'cover' })), 'this one has a name to credit');
+  const words = html('text', { text: { en: 'Hello' }, behind: { picture: NAMED, shade: 60 }, frame: LINE }); assert.match(room(words), /^0\.\d+cqw 1\.2cqw calc\(0\.\d+cqw \+ 30 \* var\(--dp\)\)$/);
+  assert.match(html('image', { src: NAMED, fit: 'cover', radius: 2, frame: LINE }), /--credit-in:1\.1cqw/); assert.match(html('box', { behind: { picture: NAMED }, radius: 2, skew: -35, frame: LINE }), /--credit-in:1\.1cqw;--credit-lean:7\.88cqw/);
+  for (const its of [html('image', { src: NAMED, fit: 'cover' }), html('box', { fill: '#d64545', frame: LINE }), html('box', { behind: { picture: NAMED }, skew: 20, frame: LINE })]) assert.doesNotMatch(its, /--credit-lean/);
+  assert.match(read('fids-current/css/studio-modules.css'), /\.fx-photo-credit\{[^}]*right:calc\([^}]*--credit-in[^}]*--credit-lean[^}]*bottom:calc\([^}]*--credit-in/);
+  // the band of an advert taken apart is straight at its top; the server keeps that
+  assert.match(html('box', { fill: '#06101f', radius: 2, foot: true, frame: LINE }), /border-radius:0 0 2cqw 2cqw;.*fx-boxfill" style="[^"]*border-radius:0 0 2cqw 2cqw/); assert.deepEqual(kept('box', { foot: true }), { foot: true });
+});
+
+test('the colour of an airline is a ground for its logo only where its lettering is drawn on it', () => {
+  const logo = (flight, plate) => Render.moduleHTML(part('flight-piece', { shows: 'logo', plate, frame: LINE }), context({ airlineGround: '#c8102e', rows: { departures: [[flight, 'Toronto (YYZ)', '4', '2:00 PM', 'On time']], arrivals: [] } }));
+  const inside = (its) => /;padding:0\.\d+cqw 1\.2cqw/.test(its.slice(0, its.indexOf('>'))), plated = (its) => /--plate-room:/.test(its);
+  assert.match(logo('AC 8821', 'airline'), /fx-piece-lettering/); assert.ok(plated(logo('AC 8821', 'airline')) && !inside(logo('AC 8821', 'airline')));
+  assert.doesNotMatch(logo('G4 101', 'airline'), /fx-piece-lettering/); assert.ok(inside(logo('G4 101', 'airline')) && !plated(logo('G4 101', 'airline')));
+  assert.ok(plated(logo('G4 101', 'white')) && inside(logo('G4 101', 'none')));
+});
 
 test('by hand: a line and round corners on a card, in the usual look and off in another one; taken apart it is the line of the box; and a TV shows it', { timeout: 240000 }, async (t) => {
   const s = await open(t);
@@ -265,12 +308,19 @@ test('by hand: a line never hides a final call, a card counts the room in it, an
   // taken apart the letters are as large
   await line('gate0-flight'); await fold('frame'); await choose('frame-line', '0.5'); await rest(); const whole = await words('gate0-flight'); await p.click('#easyPanel [data-easy="pieces"]'); await p.doc((d) => d.modules.some((m) => m.id === 'gate0-flight__value')); await rest();
   const apart = await words('gate0-flight__value'); assert.ok(Math.abs(apart.size - whole.size) < 0.5, whole.size + ' and apart ' + apart.size);
+  // a low card has a thinner line, and the box of it the same one
+  await line('gate0-status'); await place('gate0-status', 'h', 43); await fold('frame'); await choose('frame-line', '0.5'); await rest(); const was = await p.js(`document.querySelector('${on('gate0-status')}>.cm-line').style.borderTopWidth`); await p.click('#easyPanel [data-easy="pieces"]');
+  const ground = (await p.doc((d) => d.modules.some((m) => m.id === 'gate0-status__box'))).modules.find((m) => m.id === 'gate0-status__box'); assert.ok(parseFloat(was) < 0.4); assert.equal(ground.props.frame.line, parseFloat(was)); await rest(); assert.equal(await p.js(`document.querySelector('${on('gate0-status__box')}>.cm-line').style.borderTopWidth`), was);
+  // the steps of the flight in a low strip: their times end over the line
+  await up(); await p.click('#easyPanel [data-shows="steps"]'); const way = (await p.doc((d) => d.modules.some((m) => m.props.shows === 'steps'))).modules.find((m) => m.props.shows === 'steps').id; await place(way, 'w', 768); await place(way, 'h', 76); await fold('frame'); await choose('frame-line', '0.5'); await rest();
+  const strip = await p.js(`(function(){var w=document.querySelector('#studioCanvas').getBoundingClientRect().width/1920,m=document.querySelector('${on(way)}'),a=m.getBoundingClientRect(),n=document.createTreeWalker(m,NodeFilter.SHOW_TEXT),foot=0,size=0;while(n.nextNode()){if(!/\\d:\\d\\d/.test(n.currentNode.nodeValue))continue;var r=document.createRange();r.selectNodeContents(n.currentNode);foot=Math.max(foot,r.getBoundingClientRect().bottom);size=parseFloat(getComputedStyle(n.currentNode.parentNode).fontSize)/w}return {left:(a.bottom-foot)/w,line:parseFloat(getComputedStyle(m.querySelector('.cm-line')).borderTopWidth)/w,size:size}})()`);
+  assert.ok(strip.size > 14 && strip.left >= strip.line - 0.5, JSON.stringify(strip));
   // an advert with words: its picture keeps the line, and the band with the words stands inside it
   await up(); await p.click('#easyPanel [data-easy-add="advertisement"]'); await p.until('the pictures', `document.querySelectorAll('[data-pick-src]').length>0`); await p.click('[data-pick-src]'); const ad = (await p.doc((d) => d.modules.some((m) => m.type === 'advertisement'))).modules.find((m) => m.type === 'advertisement').id;
   await p.js(`(function(){var n=document.querySelector('#easyPanel textarea');n.value='Come and see us';n.dispatchEvent(new Event('input',{bubbles:true}));n.dispatchEvent(new Event('change',{bubbles:true}))})()`); await p.doc((d) => !!(d.modules.find((m) => m.type === 'advertisement').props.headline || {}).en);
   await fold('frame'); await choose('frame-line', '0.5'); await choose('frame-round', '2'); await rest(); const shown = (await at(ad)).layout; await p.click('#easyPanel [data-easy="pieces"]'); const pieces = (await p.doc((d) => d.modules.some((m) => m.id === ad + '__band'))).modules.filter((m) => m.id.startsWith(ad));
   assert.deepEqual(pieces.map((m) => [m.id.slice(ad.length + 2), !!m.props.frame]).sort(), [['band', false], ['headline', false], ['picture', true]]);
-  const band = pieces.find((m) => /__band$/.test(m.id)); assert.ok(band.layout.x > shown.x + 0.3 && band.layout.x + band.layout.w < shown.x + shown.w - 0.3 && band.layout.y + band.layout.h < shown.y + shown.h - 0.3, JSON.stringify([shown, band.layout])); assert.equal(Math.round(band.props.radius * 10) / 10, 1.5);
+  const band = pieces.find((m) => /__band$/.test(m.id)); assert.ok(band.layout.x > shown.x + 0.3 && band.layout.x + band.layout.w < shown.x + shown.w - 0.3 && band.layout.y + band.layout.h < shown.y + shown.h - 0.3, JSON.stringify([shown, band.layout])); assert.equal(Math.round(band.props.radius * 10) / 10, 1.5); assert.equal(band.props.foot, true);
   assert.ok((await all()).modules.length > 0); assert.deepEqual(s.errors, []);
 });
 

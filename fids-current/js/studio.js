@@ -6024,7 +6024,7 @@
       else if ((name === 'plate' || name === 'surface') && value === 'picture') { if (!(Schema.behindOf(module.type, now().props) || {}).picture) pictureBehind(module); return; }
       else if ((name === 'plate' || name === 'surface') && value === 'colour') { if (!(Schema.behindOf(module.type, now().props) || {}).colour) keepBehind(module, { colour: '#0b2545' }); }
       else if (name === 'frame-line') keepFrame(module, { line: Number(value) });
-      else if (name === 'frame-round') { if (Schema.FRAME.rounded.indexOf(module.type) !== -1) commitChoice(module, 'radius', Number(value), 0); else keepFrame(module, { round: Number(value) }); }
+      else if (name === 'frame-round') { if (Schema.FRAME.rounded.indexOf(module.type) !== -1) { commitChoice(module, 'radius', Number(value), 0); if (now().props.foot) commitChoice(module, 'foot', false, false); } else keepFrame(module, { round: Number(value) }); }
       else if (name === 'thick') thicken(module, Number(value));
       else if (name === 'showAll') commitChoice(module, 'showAll', value === 'all', false);
       else if (name === 'back-focus') { if (value === 'c') delete documentModel.canvas.backgroundFocus; else documentModel.canvas.backgroundFocus = value; }
