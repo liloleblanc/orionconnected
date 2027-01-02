@@ -110,7 +110,7 @@ test('one thing of a gate part says its one thing', () => {
   // the light is there while the flight is at that step, and only then (and not for
   // the only step there is, as of a cancelled flight)
   const light = (moment, name) => /fx-piece-light/.test(Render.moduleHTML(part({ shows: 'steps', step: name, only: 'light' }), context({ rows: { departures: rowsAt(moment), arrivals: [] } })));
-  assert.deepEqual([light('waiting', 'boarding'), light('boarding', 'boarding'), light('boarding', 'closes'), light('waiting', 'aircraft'), light('cancelled', 'aircraft')], [false, true, false, true, false]);
+  assert.deepEqual([light('waiting', 'boarding'), light('boarding', 'boarding'), light('boarding', 'closes'), light('waiting', 'aircraft'), light('cancelled', 'departure')], [false, true, false, true, false]);
   const plane = (only) => at('waiting', { shows: 'aircraft', only });
   assert.deepEqual([plane('icon'), plane('title'), plane('value')], ['', 'Your Aircraft', 'Embraer E175']); assert.match(plane('under'), /Montréal/);
 });
