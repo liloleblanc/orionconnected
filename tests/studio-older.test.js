@@ -51,6 +51,25 @@ test('each ready part of an older screen, whole and apart: the same words at the
     'destination-weather': 'box title icon value city under', 'boarding-state': 'box words', 'belt-hero': 'box title flight plate word belt', 'oversize-message': 'box title words' });
 });
 
+test('words of a ready part that only just fit in it, or only just do not, stand on as many lines when they are a part', { timeout: 300000 }, async (t) => {
+  const s = await open(t);
+  if (!s) return;
+  const p = s.studio;
+  await p.goto('/studio/?ap=YQM'); await p.start(); await p.js(IN_THE_PAGE); await p.js(OLDER); await p.js('document.fonts.ready.then(function(){return true;})');
+  const found = await p.js(`(function () {
+    var out = { wrong: [], seen: 0, lines: {} };
+    // (how wide the letters are is another thing on every computer: every width, a hair apart)
+    ['en', 'de'].forEach(function (lang) { for (var w = 24; w < 44; w += 0.17) {
+      var context = Object.assign(ctx('bids', lang), { strictWords: true, nextLanguage: 'FR' }), whole = olderDoc('bids', [1920, 1080]), part = whole.modules.find(function (one) { return one.type === 'belt-hero'; }); part.layout.w = w;
+      var doc = JSON.parse(JSON.stringify(whole)); if (!apartOf(doc, 'belt-hero', context)) { out.wrong.push([lang, w, 'one thing']); continue; }
+      var lines = function (one) { var its = {}; draw(one, context).forEach(function (it) { if (it.weight) its[it.says] = Math.round(it.high / it.letters / 1.15); }); return its; }, before = lines(whole), after = lines(doc);
+      Object.keys(before).forEach(function (says) { out.seen += 1; out.lines[before[says]] = true; if (before[says] !== after[says]) out.wrong.push([lang, w, says, before[says], after[says]]); });
+    } });
+    return out;
+  })()`);
+  assert.deepEqual(found.wrong, []); assert.ok(found.seen > 600, String(found.seen)); assert.ok(found.lines[1] && found.lines[2], 'on one line, and on two');
+});
+
 test('taken apart in one language and shown in the other, each thing of a ready part is at the side the whole part has it', { timeout: 300000 }, async (t) => {
   const s = await open(t);
   if (!s) return;
