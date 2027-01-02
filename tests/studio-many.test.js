@@ -100,7 +100,7 @@ function screen(more) {
 }
 const box4 = (doc, id, look) => { const m = Render.effectiveModules(doc, look || 'default').find((x) => x.id === id), at = m.layout; return [at.x, at.y, at.w, at.h]; };
 const boxes = (doc) => Object.fromEntries(doc.modules.map((m) => [m.id, [m.layout.x, m.layout.y, m.layout.w, m.layout.h]]));
-const NAMES = ['many', 'pickToo', 'pickSeveral', 'pickAll', 'severalNow', 'severalPanel', 'severalKeys', 'marksNow', 'pasteHere', 'takeAlong', 'copiedNow', 'choicesHere', 'doHere', 'chooseToo', 'doneChoosing', 'choosingPanel', 'inFrame', 'pasteLine'];
+const NAMES = ['many', 'pickToo', 'pickSeveral', 'pickAll', 'severalNow', 'severalPanel', 'severalKeys', 'marksNow', 'pasteHere', 'takeAlong', 'copiedNow', 'choicesHere', 'doHere', 'chooseToo', 'doneChoosing', 'choosingPanel', 'inFrame', 'pasteLine', 'colourAll'];
 function editor(doc, given) {
   const said = [], store = {};
   let steps = 0;
@@ -109,7 +109,7 @@ function editor(doc, given) {
   return { box, said, store, steps: () => { const n = steps; steps = 0; return n; }, pick: (...ids) => box.pickSeveral(ids), picked: () => box.selectedModuleId === 'several:' ? plain(box.several).sort() : box.selectedModuleId };
 }
 const words = (markup) => markup.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ');
-const look = (doc) => { doc.scenes.push({ id: 'evening', name: 'Evening', priority: 5, condition: { type: 'daily', start: '18:00', end: '23:00' }, overrides: {} }); return Schema.normalizeDocument(plain(doc)); };
+const look = (doc) => { doc.scenes.push({ id: 'evening', label: 'Evening', priority: 5, condition: { type: 'daily', start: '18:00', end: '23:00' }, overrides: {} }); return Schema.normalizeDocument(plain(doc)); };
 
 // ═══ THE RULES ════════════════════════════════════════════════════════════
 
@@ -126,7 +126,7 @@ test('what is picked: a section comes as one, or its things alone when all is pi
   const marks = plain(f.box.marksNow()); assert.equal(marks.chosen, true); assert.deepEqual(marks.frame, { id: 'several:', layout: { x: 4, y: 4, w: 56, h: 86.5 } });
   // more than half of a part in the frame that is drawn
   const at = (x, y, w, h) => plain(f.box.inFrame({ x, y, w, h })).sort();
-  assert.deepEqual(at(5, 25, 30, 30), ['a', 'b']); assert.deepEqual(at(5, 25, 28, 30), ['a']); assert.deepEqual(at(0, 0, 15, 22), ['logo', 'words'], 'one of a section brings the rest');
+  assert.deepEqual(at(5, 25, 30, 30), ['a', 'b']); assert.deepEqual(at(5, 25, 28, 30), ['a']); assert.deepEqual(at(0, 0, 15, 22), ['logo'], 'things of one section alone: these'); assert.deepEqual(at(0, 0, 25, 45), ['a', 'logo', 'words'], 'beside others, one of a section brings the rest');
   f.box.pointerState.add = ['city']; assert.deepEqual(at(5, 25, 28, 30), ['a', 'city'], 'with Shift the others stay');
   assert.equal(e.steps() + f.steps(), 0, 'to pick is no change');
   // the header of a check-in screen always stands in its own place
@@ -225,7 +225,7 @@ test('copied on a gate screen and pasted on others: as it stood, with its sectio
   assert.deepEqual(plain(Schema.normalizeDocument(plain(doc)).modules), plain(doc.modules));
   // once more: a little lower; and all of it stays on the screen
   list.box.pasteHere(null); assert.deepEqual(box4(doc, doc.modules[kinds.length].id).slice(0, 2), [6, 6]); assert.equal(doc.sections[1].name, 'Top line 2');
-  for (let i = 0; i < 4; i++) list.box.pasteHere({ x: 99, y: 99 }); for (const m of doc.modules) assert.ok(m.layout.x + m.layout.w <= 98.01 && m.layout.y + m.layout.h <= 98.01, m.id);
+  for (let i = 0; i < 4; i++) list.box.pasteHere({ x: 99, y: 99 }); for (const m of doc.modules) assert.ok(m.layout.x + m.layout.w <= 98.01 && m.layout.y + m.layout.h <= 98.01, m.type + JSON.stringify(m.layout));
   // a tall one: as big as it was, or as big as it can be
   const tall = empty('gids', 'tall-one'); tall.canvas.width = 1080; tall.canvas.height = 1920; const t = editor(tall, shared); t.box.pasteHere(null); assert.equal(tall.modules.length, 4); for (const m of tall.modules) assert.ok(m.layout.x >= 1.99 && m.layout.x + m.layout.w <= 98.01, m.id + JSON.stringify(m.layout));
   // one alone is one alone; and nothing copied is said
@@ -240,9 +240,108 @@ test('what was left in the browser and is no copy of ours changes nothing; the l
 });
 
 test('the right button has the same choices, for what is picked and for none', () => {
-  const e = editor(screen()), names = () => e.box.choicesHere().map((item) => item[0]);
+  const e = editor(screen()), names = () => plain(e.box.choicesHere()).map((item) => item[0]);
   assert.deepEqual(names(), ['all']); e.pick('a', 'b'); assert.deepEqual(names(), ['copy', 'take', 'front', 'forward', 'back', 'behind', 'together', 'hide', 'delete']);
   e.box.doHere('take'); assert.ok(names().includes('paste')); e.box.doHere('front'); assert.equal(e.steps(), 1); e.box.doHere('delete'); assert.equal(e.box.documentModel.modules.length, 5); assert.deepEqual(names(), ['paste', 'all']);
   e.box.selectedModuleId = 'section:s1'; assert.ok(!names().includes('together')); e.box.doHere('copy'); assert.equal(e.box.documentModel.modules.length, 7);
   e.box.selectedModuleId = 'c'; e.box.doHere('hide'); assert.equal(e.box.documentModel.modules.find((m) => m.id === 'c').enabled, false);
+});
+
+// ═══ BY HAND ══════════════════════════════════════════════════════════════
+
+const on = (id) => `#studioCanvas .canvas-module[data-module-id="${id}"]`;
+const MAC = 4, CTRL = 2, SHIFT = 8;
+async function at(s, template) {
+  const p = s.studio;
+  const go = async (words) => { await p.goto('/studio/?ap=YQM'); await p.start(); await p.click(`[data-template="${words}"]`); await p.editor(); };
+  await go(template || 'gate-one');
+  const mouse = (type, x, y, down, button, mods) => p.send('Input.dispatchMouseEvent', { type, x, y, button: type === 'mouseMoved' && !down ? 'none' : button || 'left', buttons: down ? button === 'right' ? 2 : 1 : 0, clickCount: type === 'mouseMoved' ? 0 : 1, modifiers: mods || 0 });
+  // a place on the picture, in hundredths of it
+  const spot = async (x, y) => { const r = await p.js(`(function(){var r=document.querySelector('#studioCanvas').getBoundingClientRect();return [r.left,r.top,r.width,r.height]})()`); return [r[0] + r[2] * x / 100, r[1] + r[3] * y / 100]; };
+  const rest = (ms) => p.js('new Promise(function(go){setTimeout(go,' + Number(ms || 500) + ')})');
+  const press = async (x, y, mods, button) => { await mouse('mouseMoved', x, y); await mouse('mousePressed', x, y, true, button, mods); await mouse('mouseReleased', x, y, false, button, mods); };
+  const pull = async (a, b, mods) => { await mouse('mouseMoved', a[0], a[1]); await mouse('mousePressed', a[0], a[1], true, 'left', mods); for (let i = 1; i <= 6; i++) await mouse('mouseMoved', a[0] + (b[0] - a[0]) * i / 6, a[1] + (b[1] - a[1]) * i / 6, true, 'left', mods); };
+  const middle = async (id) => p.js(`(function(){var r=document.querySelector('${on(id)}').getBoundingClientRect();return [r.left+r.width/2,r.top+r.height/2]})()`);
+  return { p, go, mouse, spot, rest, press, pull, middle,
+    command: (await p.js('navigator.platform')).indexOf('Mac') === 0 ? MAC : CTRL,
+    up: () => p.js(`(function(){var u=document.querySelector('#easyPanel [data-easy="up"],#easyPanel [data-together="up"],#easyPanel [data-many="up"]');if(u)u.click()})()`),
+    picked: () => p.js(`[].map.call(document.querySelectorAll('#easyPanel [data-line]'),function(n){return n.dataset.line})`),
+    title: () => p.js(`document.querySelector('#easyPanel h2').textContent`),
+    toast: () => p.js(`document.querySelector('#studioToast').innerText`),
+    menu: () => p.js(`[].map.call(document.querySelectorAll('#easyHere [data-here]'),function(n){return n.dataset.here})`),
+    // where things stand on the picture now, in hundredths
+    places: () => p.js(`(function(){var out={};document.querySelectorAll('#studioCanvas .canvas-module').forEach(function(n){var c=n.style;out[n.dataset.moduleId]=[c.left,c.top,c.width,c.height].map(parseFloat)});return out})()`),
+    give: (files, words) => p.js(`(async function(){var d=new DataTransfer(),c=document.createElement('canvas');c.width=640;c.height=360;c.getContext('2d').fillRect(0,0,640,360);for(var i=0;i<${Number(files)};i++){var b=await new Promise(function(go){c.toBlob(go,'image/png')});d.items.add(new File([b],'image.png',{type:'image/png'}))}if(${words ? 1 : 0})d.setData('text/plain',${words ? 'atob("' + Buffer.from(words).toString('base64') + '")' : '""'});document.body.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:d}))})()`) };
+}
+const near = (a, b, more) => assert.ok(Math.abs(a - b) < 0.06, `${a} and ${b} ${more || ''}`);
+
+test('by hand: a frame drawn on the picture picks what is in it; lined up, pulled, moved with the keys and coloured together, each one step back; Shift adds and leaves out', { timeout: 240000 }, async (t) => {
+  const s = await open(t);
+  if (!s) return;
+  const { p, mouse, spot, rest, press, pull, middle, picked, places, toast, title } = await at(s), command = (await p.js('navigator.platform')).indexOf('Mac') === 0 ? MAC : CTRL;
+  // from a place where only the photo lies: the photo stays where it is, and a frame is seen
+  const a = await spot(59.6, 17.5), b = await spot(1, 53); await pull(a, b); assert.equal(await p.js(`document.querySelectorAll('#studioCanvas .cm-pick').length`), 1); await mouse('mouseReleased', b[0], b[1]);
+  assert.equal(await p.js(`document.querySelectorAll('#studioCanvas .cm-pick').length`), 0); assert.deepEqual((await picked()).sort(), ['gate0-city', 'gate0-flight', 'gate0-status']); assert.equal(await title(), '3 things picked');
+  const was = await places(); assert.deepEqual(was['gate0-photo'], [0, 0, 100, 100]);
+  await p.click('#easyPanel [data-many="right"]'); let now = await places(); for (const id of ['gate0-city', 'gate0-flight', 'gate0-status']) near(now[id][0] + now[id][2], 58.5, id);
+  const words = (await p.doc((d) => d.modules.find((m) => m.id === 'gate0-city').props.align === 'right')); assert.equal(words.modules.find((m) => m.id === 'gate0-status').layout.x, was['gate0-status'][0]);
+  await p.click('#easyUndo'); await p.until('back', `parseFloat(document.querySelector('${on('gate0-flight')}').style.left)===2.5`); assert.deepEqual(await places(), was); assert.equal((await picked()).length, 3, 'they stay picked');
+  // pulled by one of them, all go, and as far
+  await rest(); const c = await middle('gate0-status'); await pull(c, [c[0] + 30, c[1] + 24]); await mouse('mouseReleased', c[0] + 30, c[1] + 24); now = await places();
+  const dx = now['gate0-status'][0] - was['gate0-status'][0], dy = now['gate0-status'][1] - was['gate0-status'][1]; assert.ok(dx > 1 && dy > 1, dx + ' ' + dy); for (const id of ['gate0-city', 'gate0-flight']) { near(now[id][0] - was[id][0], dx, id); near(now[id][1] - was[id][1], dy, id); } assert.deepEqual(now['gate0-clock'], was['gate0-clock']);
+  await p.key('ArrowUp', SHIFT); const keyed = await places(); for (const id of ['gate0-city', 'gate0-flight', 'gate0-status']) near(keyed[id][1], now[id][1] - 2, id); await p.click('#easyUndo'); await rest(200); assert.deepEqual(await places(), now); await p.click('#easyUndo'); await rest(200); assert.deepEqual(await places(), was);
+  // one colour for the words of all
+  await p.click('#easyPanel [data-swatch="many-ink"][data-colour="#f9c20b"]'); await p.doc((d) => ['gate0-city', 'gate0-flight'].every((id) => d.modules.find((m) => m.id === id).props.color === '#f9c20b'));
+  // Shift leaves one out and adds another; with one left it is a part as any other
+  await rest(); let m = await middle('gate0-status'); await press(m[0], m[1], SHIFT); assert.deepEqual((await picked()).sort(), ['gate0-city', 'gate0-flight']); await rest(); m = await middle('gate0-time'); await press(m[0], m[1], SHIFT); assert.deepEqual((await picked()).sort(), ['gate0-city', 'gate0-flight', 'gate0-time']);
+  // all but what fills the screen; deleted, and back with one step
+  await p.key('a', command); const all = (await picked()).length, before = Object.keys(await places()).length; assert.ok(all > 10 && !(await picked()).includes('gate0-photo')); await p.key('Delete'); assert.deepEqual(Object.keys(await places()), ['gate0-photo']); assert.match(await toast(), /Undo/); await p.click('#easyUndo'); await rest(200); assert.equal(Object.keys(await places()).length, before);
+  // a press on the photo picks the photo, and no frame is left behind
+  await rest(); const free = await spot(59.6, 17.5); await press(free[0], free[1]); assert.equal(await title(), 'City photo'); assert.deepEqual(s.errors, []);
+});
+
+test('by hand: copied and pasted on another screen with the keys and with the right button; the airport keeps it, and a TV shows it', { timeout: 240000 }, async (t) => {
+  const s = await open(t);
+  if (!s) return;
+  const { p, go, spot, rest, press, middle, picked, menu, toast, title, give, command } = await at(s);
+  // the right button: what is under it is picked, and the choices stand there
+  let m = await middle('gate0-clock'); await press(m[0], m[1], 0, 'right'); assert.equal(await title(), 'Clock'); assert.ok((await menu()).includes('take') && !(await menu()).includes('paste')); await p.key('Escape'); assert.deepEqual(await menu(), []);
+  await rest(); m = await middle('gate0-aircraft'); await press(m[0], m[1], SHIFT); assert.equal((await picked()).length, 2); await press(m[0], m[1], 0, 'right'); assert.equal((await picked()).length, 2, 'they stay picked'); await p.click('#easyHere [data-here="take"]'); assert.match(await toast(), /Copied\. Open the other screen/);
+  const kept = JSON.parse(await p.js(`localStorage.getItem('orion_studio_copied:v1')`)); assert.deepEqual(kept.modules.map((x) => x.id).sort(), ['gate0-aircraft', 'gate0-clock']);
+  // on the list of flights: the aircraft of a gate has no place there, and it is said
+  await go('flight-list'); assert.match(await p.js(`document.querySelector('#easyPanel [data-easy="paste"]').textContent`), /Paste/); await p.click('#easyPanel [data-easy="paste"]'); let doc = await p.doc((d) => d.modules.some((x) => /^module/.test(x.id))); assert.equal(doc.modules.filter((x) => /^module/.test(x.id)).length, 1); assert.match(await toast(), /left out: Your aircraft\./);
+  // where the right button is pressed
+  await p.click('#easyUndo'); await rest(); const a = await spot(50, 60); await press(a[0], a[1], 0, 'right'); await p.click('#easyHere [data-here="paste"]'); doc = await p.doc((d) => d.modules.some((x) => /^module/.test(x.id))); const one = doc.modules.find((x) => /^module/.test(x.id)); assert.ok(Math.abs(one.layout.x + one.layout.w / 2 - 50) < 0.3 && Math.abs(one.layout.y + one.layout.h / 2 - 60) < 0.3, JSON.stringify(one.layout));
+  await p.saved(); const there = (await s.design(doc.id)).document; assert.deepEqual(there.modules.find((x) => x.id === one.id).layout, one.layout);
+  await p.click('#easyPutOn'); await p.click('[data-tv-code="HALL22"]'); await p.click('#easyDialog .easy-go'); await p.title('Done'); await p.click('#easyDialog button'); const tv = await s.tv('HALL22', '10:00:00'); await tv.until('the clock', `!!document.querySelector('.canvas-module[data-module-id="${one.id}"]')`);
+  // the keys: the later copy counts, and what the computer holds: a picture is put on, other words are not
+  await up2(p); await p.click(on(one.id)); await p.key('c', command); assert.equal(JSON.parse(await p.js(`localStorage.getItem('orion_studio_copied:v1')`)).modules.length, 1);
+  await give(1); doc = await p.doc((d) => d.modules.some((x) => x.type === 'image')); assert.equal(await title(), 'Picture'); const count = doc.modules.length; await rest(); await give(0, 'some words'); assert.match(await toast(), /Add “Words” first/); await rest(300); assert.equal((await p.doc(() => true)).modules.length, count);
+  // in a field for words a paste is a paste of words
+  await up2(p); await p.click('#easyPanel [data-easy-add="text"]'); await p.doc((d) => d.modules.some((x) => x.type === 'text')); const full = (await p.doc(() => true)).modules.length; await p.js(`(function(){var f=document.querySelector('#easyPanel textarea'),d=new DataTransfer();d.setData('text/plain','x');f.focus();window.stopped=!f.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:d}))})()`); assert.equal(await p.js('window.stopped'), false); assert.equal((await p.doc(() => true)).modules.length, full);
+  assert.deepEqual(s.errors, []);
+});
+async function up2(p) { await p.js(`(function(){var u=document.querySelector('#easyPanel [data-easy="up"],#easyPanel [data-together="up"],#easyPanel [data-many="up"]');if(u)u.click()})()`); }
+
+test('by hand: a card taken apart counts as one among the things picked, and its own things line up inside it; in another look only that look changes; a check-in screen and a tall one', { timeout: 240000 }, async (t) => {
+  const s = await open(t);
+  if (!s) return;
+  const { p, go, rest, press, middle, picked, places, title, up, pull, mouse } = await at(s);
+  await p.click(on('gate0-time')); await p.click('#easyPanel [data-easy="pieces"]'); await p.doc((d) => (d.sections || []).length === 1); await up(); await up(); await rest();
+  let m = await middle('gate0-boarding'); await press(m[0], m[1]); await rest(); m = await middle('gate0-time__value'); await press(m[0], m[1], SHIFT); assert.deepEqual((await picked()).sort(), ['gate0-boarding', 'gate0-time__box', 'gate0-time__title', 'gate0-time__value', 'section:s1']);
+  const was = await places(), ids = ['gate0-time__box', 'gate0-time__title', 'gate0-time__value']; await p.click('#easyPanel [data-many="left"]'); let now = await places(); const by = now[ids[0]][0] - was[ids[0]][0]; assert.ok(by < -10); for (const id of ids) near(now[id][0] - was[id][0], by, id); await p.click('#easyUndo'); await rest(200);
+  // another look
+  await up(); await p.click('.easy-under-picture [data-choice="look"][data-value="gate-cancelled"]'); await rest(); m = await middle('gate0-gate'); await press(m[0], m[1]); await rest(); m = await middle('gate0-clock'); await press(m[0], m[1], SHIFT); await p.click('#easyPanel [data-many="bottom"]');
+  const doc = await p.doc((d) => !!((d.scenes.find((x) => x.id === 'gate-cancelled') || {}).overrides || {})['gate0-clock']); const clock = doc.modules.find((x) => x.id === 'gate0-clock').layout, own = doc.scenes.find((x) => x.id === 'gate-cancelled').overrides['gate0-clock'].layout; near(own.y + own.h, 16); assert.deepEqual([clock.x, clock.y, clock.w, clock.h], was['gate0-clock']);
+  // the header of a check-in screen has its own place
+  await go('check-in'); await p.click('#easyPanel [data-easy-add="box"]:not([data-shows])'); await p.doc((d) => d.modules.some((x) => /^module/.test(x.id))); await rest(); m = await middle('desk-airline'); await press(m[0], m[1], SHIFT); assert.equal(await title(), 'Colour box'); assert.match(await p.js(`document.querySelector('#studioToast').innerText`), /own place/);
+  // a tall screen: the frame is drawn there as well
+  await go('gate-one'); await p.click('#easyPanel [data-choice="shape"][data-value="tall"]'); await p.doc((d) => d.canvas.height > d.canvas.width); await rest(); const tall = await places(), box = Object.entries(tall).filter(([id]) => /boarding|-time$/.test(id)).map(([, b]) => b), left = Math.min(...box.map((b) => b[0])) - 1, top = Math.min(...box.map((b) => b[1])) - 0.6, right = Math.max(...box.map((b) => b[0] + b[2])) + 1, foot = Math.max(...box.map((b) => b[1] + b[3])) + 0.6;
+  const r = await p.js(`(function(){var r=document.querySelector('#studioCanvas').getBoundingClientRect();return [r.left,r.top,r.width,r.height]})()`), to = (x, y) => [r[0] + r[2] * x / 100, r[1] + r[3] * y / 100]; await pull(to(left, top), to(right, foot)); await mouse('mouseReleased', ...to(right, foot)); assert.deepEqual((await picked()).sort(), ['gate0-boarding', 'gate0-time']);
+  assert.deepEqual(s.errors, []);
+});
+
+test('the words of it are short and plain', () => {
+  for (const words of ['Draw a frame round things to pick several.', 'Some lie on each other now. Undo takes it back.', 'There is no room between them. Make them smaller first.', 'Nothing is copied yet.']) assert.ok(STUDIO.includes(words), words);
+  assert.doesNotMatch(read('fids-current/js/studio-render.js'), /pick several|lie on each other/, 'no words of the editor on a TV');
 });

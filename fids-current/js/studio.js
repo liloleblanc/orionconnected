@@ -1608,11 +1608,12 @@
   }
   // put on the picture as they are, what was kept together in a section of its own
   function putSeveral(parts, names) {
-    const fresh = {};
+    const fresh = {}, here = (documentModel.sections || []).map(function (section) { return section.name; });
     Object.keys(names).forEach(function (old) {
       if (parts.filter(function (part) { return part.section === old; }).length < 2) return;
       fresh[old] = freeSection();
-      nameSection(fresh[old], copyName(names[old]));
+      // (on another screen it keeps its name)
+      nameSection(fresh[old], here.indexOf(names[old]) === -1 && !/^Section \d+$/.test(names[old]) ? names[old] : copyName(names[old]));
     });
     const made = putNew(parts, function (part) { return fresh[part.section] || ''; });
     Schema.tidySections(documentModel);
@@ -1706,13 +1707,14 @@
   // In the place it had, made smaller when this screen has no room for it
   // there; a little lower each time, where the very same stands already.
   function whereItStood(here, spot) {
-    const was = rowOf(here.parts), edge = here.same ? 0 : SAFE_INSET, most = 100 - edge * 2, by = Math.min(1, most / was.w, most / was.h), w = was.w * by, h = was.h * by;
+    // (what may touch the edge of a screen like this one keeps that; the rest stays a little inside)
+    const was = rowOf(here.parts), inside = here.same && !here.parts.some(moduleKeepsSafe) ? 0 : SAFE_INSET, edge = here.same && !spot ? 0 : inside, most = 100 - edge * 2, by = Math.min(1, most / was.w, most / was.h), w = was.w * by, h = was.h * by;
     const fit = function (at, size) { return Math.min(100 - edge - size, Math.max(edge, at)); };
     const there = placed(), taken = function (box) {
       return fittedIn(here.parts, box).every(function (part) { return there.some(function (other) { return other.type === part.type && Math.abs(other.layout.x - part.layout.x) + Math.abs(other.layout.y - part.layout.y) < 0.1; }); });
     };
     let box = { x: fit(spot ? spot.x - w / 2 : was.x, w), y: fit(spot ? spot.y - h / 2 : was.y, h), w: w, h: h };
-    for (let times = 0; times < 20 && taken(box); times += 1) box = { x: fit(box.x + 2, w), y: fit(box.y + 2, h), w: w, h: h };
+    for (let times = 0; times < 20 && taken(box); times += 1) box = { x: Math.min(100 - inside - w, box.x + 2), y: Math.min(100 - inside - h, box.y + 2), w: w, h: h };
     return fittedIn(here.parts, box);
   }
 
