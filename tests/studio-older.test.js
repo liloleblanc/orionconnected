@@ -104,9 +104,10 @@ test('by hand: an older gate screen taken apart is kept, looks the same on a TV,
   await tv.until('and the line at the foot', `(function(){var f=${says('gate-flight__flight')};return f&&${says('boarding-state__words')}.indexOf(f)===0&&/^(Gate|Porte) /.test(${says('gate-flight__gate')})})()`);
   // nothing says it twice while its pieces are there; with the pieces gone the screen says it
   await moment('Final call'); assert.equal(await p.js(`document.querySelectorAll('#studioCanvas .cm-always').length`), 0); assert.match(await words(), /Final/);
-  kept.modules = kept.modules.filter((one) => !/^(gate-flight|boarding-state)__/.test(one.id) || /__box$/.test(one.id)); Schema.tidySections(kept);
-  const again = await s.staff('PUT', '/api/studio/designs/YQM/older', { document: kept }); assert.equal(again.status, 200, JSON.stringify(again.json));
-  await p.goto('/studio/?design=older'); await p.editor(); await moment('Final call');
+  // (the line at the foot says it too: with that alone there is still no band over it)
+  const keep = async (gone) => { kept.modules = kept.modules.filter((one) => !gone.test(one.id)); Schema.tidySections(kept); const put = await s.staff('PUT', '/api/studio/designs/YQM/older', { document: kept }); assert.equal(put.status, 200, JSON.stringify(put.json)); await p.goto('/studio/?design=older'); await p.editor(); };
+  await keep(/^gate-flight__status$/); await moment('Final call'); assert.equal(await p.js(`document.querySelectorAll('#studioCanvas .cm-always').length`), 0); assert.match(await words(), /Final/);
+  await keep(/^gate-flight__[^b]|^boarding-state__words$/); await moment('Final call');
   await p.until('the screen says it by itself', `document.querySelectorAll('#studioCanvas .cm-always.is-final').length===1`);
   await moment('Cancelled'); await p.until('and a cancelled flight', `document.querySelectorAll('#studioCanvas .cm-always.is-cancelled').length===1`);
   assert.deepEqual(s.errors, []);

@@ -5370,7 +5370,7 @@
   // screen: the next departure (a check-in screen has its own flights, and the
   // next one of the airport is not one of them), the next arrival on a belt
   // screen, the airport, its clock and its weather (studio-render.js tokenValues).
-  const LIVE_OUT = [['{flight.flight}', 'Flight number'], ['{flight.airline}', 'Airline'], ['{flight.city}', 'City'], ['{gate}', 'Gate'], ['{flight.time}', 'Time'], ['{flight.status}', 'Status']];
+  const LIVE_OUT = [['{flight.flight}', 'Flight number'], ['{flight.airline}', 'Airline'], ['{flight.city}', 'City'], ['{flight.place}', 'City alone'], ['{gate}', 'Gate'], ['{flight.time}', 'Time'], ['{flight.status}', 'Status']];
   const LIVE_IN = [['{arrival.flight}', 'Flight number'], ['{arrival.city}', 'City'], ['{arrival.belt}', 'Belt'], ['{arrival.time}', 'Time'], ['{arrival.status}', 'Status']];
   const LIVE_HERE = [['{airport.name}', 'Airport name'], ['{date}', 'Date'], ['{time}', 'Clock'], ['{weather.condition}', 'Weather'], ['{weather.temp}', 'Temperature'], ['{language.next}', 'Next language']];
   // the live words of the flight a kind of screen has; none on a check-in screen
