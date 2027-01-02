@@ -1096,7 +1096,11 @@
   // its own and stays where it was, in every look of the screen. They move
   // together until staff let them go. One undo makes them one part again.
   function intoPieces(module) {
-    if (overrideTargetScene()) { toast('Go to the usual look first.'); return; }
+    // (v24335: a part that the usual look does not have can only be picked in the
+    // look that shows it: there it comes apart, for every look that has it)
+    const own = overrideTargetScene() && moduleById(module.id);
+    if (own && own.enabled !== false) { toast('Go to the usual look first.'); return; }
+    if (own) module = own;
     // (read while the flight waits, whatever moment is on the picture: then every
     // part has its number, and none is smaller for a while)
     const at = function (moment, scene) { const was = previewMoment; previewMoment = moment; try { return Object.assign(renderContext({ scene: scene }), { forPieces: true }); } finally { previewMoment = was; } };

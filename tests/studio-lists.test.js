@@ -86,6 +86,13 @@ test('what stands under each other is one column, to halfway the next one and to
   for (const one of Templates.ROWS) for (const shape of SHAPES) { const parts = Schema.rowOf('flight-table', Templates.readyRow(one.id, shape)), its = Schema.rowColumns(parts); parts.parts.forEach((part) => { const column = its.filter((group) => group.shows.includes(part.shows)); assert.equal(column.length, 1); assert.ok(column[0].from <= part.x && column[0].to >= part.x + part.w - 0.01, one.id + ' ' + part.shows); }); }
 });
 
+test('a title that would be cut even at its smallest is left out, and there as soon as its column has the room', () => {
+  const titles = (wide) => { const row = Templates.readyRow('line', 'wide'), gate = row.parts.find((part) => part.shows === 'gate'), time = row.parts.find((part) => part.shows === 'time'), status = row.parts.find((part) => part.shows === 'status'); time.x += wide - gate.w; gate.w = wide; status.w -= Math.max(0, time.x + time.w - status.x); status.x = Math.max(status.x, time.x + time.w);
+    return [...drawn(Object.assign(list({ row }), { type: 'claim-table', layout: { x: 37.5, y: 17, w: 60, h: 78.6 } }), { family: 'bids' }).matchAll(/data-fit-floor="0.45"[^>]*>([^<]*)</g)].map((found) => found[1]); };
+  const narrow = titles(5), wide = titles(12);
+  assert.ok(!narrow.some((word) => /carousel/i.test(word)), narrow.join(' ')); assert.ok(wide.some((word) => /carousel/i.test(word)), wide.join(' ')); assert.deepEqual(narrow, wide.filter((word) => !/carousel/i.test(word)), 'the others stay');
+});
+
 test('with one thing less the others take its room, with one more they come closer together; nothing stands on anything else', () => {
   for (const one of Templates.ROWS) for (const shape of SHAPES) for (const fact of Schema.ROW_FACTS) {
     const row = Templates.readyRow(one.id, shape), was = plain(row), name = one.id + ' ' + shape + ' ' + fact; row.ground = '#0b2545';
@@ -295,7 +302,11 @@ test('by hand: what is added to a row of one line stands beside the others, in i
   const BAGS = 'bags-flights', { p, act, on, kept } = await at(s, 'baggage', BAGS), heads = () => p.js(`[].map.call(document.querySelectorAll('${ON(BAGS)} .fx-cols [data-fit]'),function(n){return n.textContent})`);
   await act('open'); await kept((props) => !!props.row); const was = await heads(); let row;
   for (const fact of ['time', 'gate', 'airline']) { await act('add', fact); row = (await kept((props) => !!(props.row || { parts: [] }).parts.find((part) => part.shows === fact))).row; await act('up'); assert.ok(Templates.rowIsLine(row), fact + ': ' + JSON.stringify(row.parts)); assert.ok(!meets(row.parts)); }
-  const now = await heads(); was.forEach((word) => assert.ok(now.includes(word), word + ' in ' + now.join(' '))); assert.equal(now.length, was.length + 3);
+  const now = await heads(); was.forEach((word) => assert.ok(now.includes(word), word + ' in ' + now.join(' '))); const belt = row.parts.find((part) => part.shows === 'gate');
+  // (v24335: the title of the narrow column of the belt would be cut even at its smallest, and made all of them small: it
+  // is left out, the others are whole, and it is there as soon as its column has the room)
+  assert.ok(belt.w < 7); assert.equal(now.length, was.length + 2); assert.ok(!now.some((word) => /carousel/i.test(word)), now.join(' '));
+  assert.deepEqual(await p.js(`[].filter.call(document.querySelectorAll('${ON(BAGS)} .fx-cols [data-fit]'),function(n){return n.scrollWidth-n.clientWidth>1;}).map(function(n){return n.textContent;})`), []);
   const order = row.parts.slice().sort((a, b) => a.x - b.x).map((part) => part.shows); assert.deepEqual(order, plain(Schema.ROW_FACTS).filter((fact) => order.includes(fact)));
   // a flight list with small letters: taken off and added again it stands where it stood
   const LIST = 'list-flights', list = await at(s, 'flight-list', LIST); await list.on('big'); await list.act('open'); const first = (await list.kept((props) => !!props.row)).row.parts.find((part) => part.shows === 'airline'); assert.ok(first);

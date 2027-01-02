@@ -92,8 +92,8 @@
   function cardPlaces(at, shape) {
     const by = shape === 'tall' ? 1920 / 1080 : 1080 / 1920, x = at[0], y = at[1], w = at[2], h = at[3], high = h * by, round = 0.53 * high, from = Math.min(0.61 * high, w * 0.27);
     const two = function (list) { return list.map(function (value) { return Math.round(value * 100) / 100; }); };
-    return { box: two([x, y, w, h]), title: two([x + from, y, w - from, 0.167 * h]), line: two([x + from, y + 0.167 * h, w - from, Math.max(0.16, 0.018 * h)]),
-      sign: two([x + 0.045 * high, y + 0.265 * h, round, round / by]), value: two([x + from, y + 0.2 * h, w - from - 0.02 * w, 0.76 * h]), letters: two([0.118 * high, 0.45 * high]) };
+    return { box: two([x, y, w, h]), title: two([x + from, y, w - from, 0.176 * h]), line: two([x + from, y + 0.176 * h, w - from, Math.max(0.16, 0.018 * h)]),
+      sign: two([x + 0.045 * high, y + 0.265 * h, round, round / by]), value: two([x + from, y + 0.2 * h, w - from - 0.02 * w, 0.76 * h]), letters: two([0.115 * high, 0.45 * high]) };
   }
   function factCard(name, shows, drawing, wide, tall, more) {
     const a = cardPlaces(wide, 'wide'), b = cardPlaces(tall, 'tall');
