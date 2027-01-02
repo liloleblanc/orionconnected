@@ -3391,7 +3391,7 @@
   }
   // words in a colour that is lost there are drawn in another one: it is said
   function inkLine(module) {
-    const wanted = module.props.color, set = function (part) { return !!Schema.behindOf(part.type, part.props); };
+    const wanted = module.props.color, set = function (part) { return !!Schema.behindOf(part.type, part.props) || part.props.fillFrom === Schema.CARD_COLOUR; };
     const ink = wanted && (set(module) || documentModel.modules.some(set) || looksOf(documentModel).some(function (look) { return Object.keys(look.overrides).some(function (id) { const its = look.overrides[id].props; return !!its && !!its.behind; }); })) ? Render.inkBehind(module, wanted, documentModel, renderContext()) : wanted;
     return ink === wanted ? '' : '<p class="easy-line easy-under">That colour cannot be read here. The words show in ' + (ink === '#ffffff' ? 'white' : 'a dark colour') + '.</p>';
   }
@@ -6063,15 +6063,16 @@
     const desk = isDeskPiece(module), step = isStepPiece(module), piece = type === 'flight-piece' || desk, logo = piece && props.shows === 'logo' || type === 'logo', sky = piece && isArtPiece(module);
     // (v24331: the light behind a step and the arrow to the next have a colour too)
     // (and so has a sign of the boards; the picture of a plane and the sky have their own)
+    if (type === 'text' && documentModel.family === 'checkin' && checkinPair(documentModel).length > 1) html += '<h3>Its two languages</h3>' + choiceRow('halves', [['side', 'Side by side'], ['under', 'One under the other']], props.halves === 'side' ? 'side' : 'under');
     const sign = sky && isGateFact(module) && props.shows !== 'aircraft' && Schema.pieceOnly(props) === 'icon';
     if (sky && (sign || Schema.pieceOnly(props) !== 'icon')) html += '<h3>Colour</h3>' + swatches('color', props.color || (desk ? '#68bbf3' : sign ? Render.pieceInk(documentModel.canvas, props) : '#ffffff'));
     const behind = Schema.behindOf(type, props), usual = function (ink) { return behind && !card ? Render.inkBehind(module, '#ffffff') : ink; };
     if (piece && !logo && !sky && (props.shows !== 'status' || !Schema.saysFact(props))) html += '<h3>Colour</h3>' + swatches('color', props.color || (desk ? '#ffffff' : usual(Render.pieceInk(documentModel.canvas, props)))) + inkLine(module);
     if (type === 'text' || type === 'clock') html += '<h3>Colour</h3>' + swatches('color', props.color || (card ? '' : usual(isDateAlone(module) ? '#9db4cf' : '#ffffff'))) + (card ? '' : inkLine(module));
     if (type === 'clock' && !card && props.showDate !== false && props.showTime !== false) html += '<h3>Colour of the date</h3>' + swatches('dateColor', props.dateColor || usual('#9db4cf'));
-    const theirs = type === 'box' && props.fillFrom === Schema.AIRLINE_COLOUR && Schema.followsOneFlight(documentModel.family), inked = type === 'box' && props.fillFrom === Schema.INK_COLOUR;
-    if (type === 'box') html += (behind ? '<p class="easy-line">Take the picture out to see its colour again.</p>' : '<h3>Colour</h3>' + swatches('fill', theirs || inked ? '' : props.fill || '#f9c20b') + airlineChoice('fill', theirs) +
-      (documentModel.family === 'checkin' && isThin(module) ? onOff('ink-fill', 'The colour of the words beside it', inked) : '')) +
+    const theirs = type === 'box' && props.fillFrom === Schema.AIRLINE_COLOUR && Schema.followsOneFlight(documentModel.family), inked = type === 'box' && props.fillFrom === Schema.INK_COLOUR, carded = type === 'box' && documentModel.family === 'checkin' && props.fillFrom === Schema.CARD_COLOUR;
+    if (type === 'box') html += (behind ? '<p class="easy-line">Take the picture out to see its colour again.</p>' : '<h3>Colour</h3>' + swatches('fill', theirs || inked || carded ? '' : props.fill || '#f9c20b') + airlineChoice('fill', theirs) +
+      (documentModel.family === 'checkin' && isThin(module) ? onOff('ink-fill', 'The colour of the words beside it', inked) : documentModel.family === 'checkin' ? onOff('card-fill', 'The same as the other parts', carded) : '')) +
       (isThin(module) ? (behind ? '<div class="easy-row"><button type="button" class="easy-button" data-easy="no-behind">Take the picture out</button></div>' : '') + thickness(module) : '<h3>A picture in it</h3>' + (behind ? pictureLines(module, behind) : '<div class="easy-row"><button type="button" class="easy-button" data-easy="behind-picture">Choose a picture</button></div>'));
     // (those that are as big as their box, however big it is)
     const filled = isGatePiece(module);
@@ -6748,6 +6749,7 @@
       else if (name === 'instead') commitChoice(module, 'instead', turned, false);
       else if (name === 'airline-background') { if (turned) documentModel.canvas.backgroundFrom = Schema.AIRLINE_COLOUR; else delete documentModel.canvas.backgroundFrom; }
       else if (name === 'ink-fill') commitChoice(module, 'fillFrom', turned ? Schema.INK_COLOUR : 'none', 'none');
+      else if (name === 'card-fill') commitChoice(module, 'fillFrom', turned ? Schema.CARD_COLOUR : 'none', 'none');
       else if (name === 'airline-fill') commitChoice(module, 'fillFrom', turned ? Schema.AIRLINE_COLOUR : 'none', 'none');
       else {
         // of the part itself, in every look

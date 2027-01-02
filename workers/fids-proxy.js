@@ -3706,7 +3706,7 @@ const STUDIO_PROP_RULES = {
   // v24310 — a Colour box in the colour of the airline of the flight ("none": a
   // look that takes it off), a piece whose words fill its box, and the list of
   // a gate with only the flights after the one on the screen
-  fillFrom: { one: ["", "none", "airline", "ink"] }, fitBox: { yes: true }, later: { yes: true },
+  fillFrom: { one: ["", "none", "airline", "ink", "card"] }, fitBox: { yes: true }, later: { yes: true },
   // the same version — the weather or the photo of the city of the airport
   // itself and not of the flight, what the place of the minutes to boarding says
   // when nothing is counted, and a place for adverts that is clear until it has one

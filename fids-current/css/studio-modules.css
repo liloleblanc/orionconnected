@@ -485,10 +485,10 @@
    that is still too long. The typeface is the airport's (css/font.css, at the
    top of this file), the paint in --ck-... is the airline's or the airport's. */
 .ck-ground{position:absolute;inset:0;z-index:0;pointer-events:none;background-image:url("/textures/ac-back-lines.jpg?v=22911");background-size:calc(960 * var(--dp)) auto;background-blend-mode:screen}
-.ck-head .bs-sep,.ck-cols .bs-sep,.ck-counter .bs-sep,.ck-line .bs-sep,.ck-label .bs-sep{margin:0 .18em;font-weight:400;opacity:.6}
+.ck-head .bs-sep,.ck-cols .bs-sep,.ck-counter .bs-sep,.ck-line .bs-sep,.fx-text .bs-sep,.ck-label .bs-sep{margin:0 .18em;font-weight:400;opacity:.6}
 .ck-line-half{display:block}
 /* the plate of a card of the gate sign: its picture, its edge, its shade */
-.ck-card,.ck-line,.ck-counter.is-open,.ck-flights.is-none{background:var(--ck-plate) center/cover no-repeat var(--ck-base);background-blend-mode:var(--ck-blend);box-shadow:0 calc(4 * var(--dp)) calc(14 * var(--dp)) rgba(3,8,18,.55),inset 0 0 0 calc(1.5 * var(--dp)) rgba(255,255,255,.2);color:var(--ck-ink)}
+.ck-card,.fx-boxfill.is-desk-card,.ck-line,.ck-counter.is-open,.ck-flights.is-none{background:var(--ck-plate) center/cover no-repeat var(--ck-base);background-blend-mode:var(--ck-blend);box-shadow:0 calc(4 * var(--dp)) calc(14 * var(--dp)) rgba(3,8,18,.55),inset 0 0 0 calc(1.5 * var(--dp)) rgba(255,255,255,.2);color:var(--ck-ink)}
 .ck-ico{display:inline-block;flex:none;width:1em;height:1em;background:currentColor;-webkit-mask:var(--ck-ico) center/contain no-repeat;mask:var(--ck-ico) center/contain no-repeat}
 .ck-ico-away{--ck-ico:url("/logos/icons/takeoff.svg")}
 .ck-ico-pass{--ck-ico:url("/logos/icons/boarding-pass.svg")}
@@ -804,8 +804,8 @@
 /* a line of words at the foot */
 .ck-line{height:100%;display:flex;align-items:center;justify-content:center;padding:0 .9em;border-radius:calc(14 * var(--dp) * var(--ck-round,1));font-weight:700;line-height:1.16;text-align:center;overflow:hidden}
 .ck-line.ck-example,.ck-ask{border:calc(2 * var(--dp)) dashed #7C8CA0;background:rgba(6,16,31,.35);box-shadow:none;color:#B9C6D6}
-.ck-line.is-wrapped{text-wrap:balance}
-.ck-line.is-wrapped .ck-line-half+.ck-line-half{margin-top:.2em}
+.ck-line.is-wrapped,.fx-text>.is-wrapped{text-wrap:balance}
+.ck-line.is-wrapped .ck-line-half+.ck-line-half,.fx-text>.is-wrapped .ck-line-half+.ck-line-half{margin-top:.2em}
 .ck-time{gap:.5em;line-height:1}
 .ck-time.is-over{flex-direction:column;gap:.1em}
 .ck-time b{font-weight:800;white-space:nowrap}

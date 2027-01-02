@@ -1755,10 +1755,19 @@
     const shown = modules.filter(function (module) { return module.enabled !== false; });
     if (context.editing) return shown;
     const look = ckChosen(context), side = look.arrange === 'side';
-    const drawn = shown.filter(function (module) { return !ckEmpty(module); });
+    const all = shown.filter(function (module) { return !ckEmpty(module); });
     const box = function (module) { const l = module.layout || {}; return { x: Number(l.x) || 0, y: Number(l.y) || 0, r: (Number(l.x) || 0) + (Number(l.w) || 0), b: (Number(l.y) || 0) + (Number(l.h) || 0) }; };
     const meet = function (a, b) { return a.x < b.r - 0.5 && b.x < a.r - 0.5 && a.y < b.b - 0.2 && b.y < a.b - 0.2; };
     const head = function (module) { return module.type === 'airline-brand'; };
+    // v24331 - the card of a message that was taken apart stands for the message:
+    // it is a row as that was, and what stands on the card goes along with it
+    const cards = all.filter(function (module) { return isDeskCard(module, context); }), cardOf = {};
+    const drawn = !cards.length ? all : all.filter(function (module) {
+      const at = box(module), x = (at.x + at.r) / 2, y = (at.y + at.b) / 2;
+      if (CK_PARTS.indexOf(module.type) !== -1 || head(module) || cards.indexOf(module) !== -1) return true;
+      cardOf[module.id] = cards.find(function (card) { const its = box(card); return x > its.x && x < its.r && y > its.y && y < its.b; });
+      return !cardOf[module.id];
+    });
     const parts = modules.filter(function (module) { return CK_PARTS.indexOf(module.type) !== -1 || head(module) && module.enabled === false; });
     // a part staff deleted gives its place as one they hid does
     CK_PARTS.forEach(function (type) {
@@ -1769,6 +1778,8 @@
     // the column too: it moves along, and what stands over a part does not
     const top = Math.min.apply(null, parts.map(function (module) { return box(module).y; }));
     const foot = Math.max.apply(null, parts.map(function (module) { return box(module).b; }));
+    // (and the place it has is no empty one of a message)
+    parts.slice().forEach(function (part) { if (drawn.indexOf(part) === -1 && cards.some(function (card) { return meet(box(part), box(card)); })) parts.splice(parts.indexOf(part), 1); });
     drawn.filter(function (module) {
       const at = box(module);
       return CK_PARTS.indexOf(module.type) === -1 && at.y >= top - 0.2 && at.b <= foot + 0.2 && !parts.some(function (part) { return meet(box(part), at); });
@@ -1776,7 +1787,7 @@
     const free = parts.filter(function (module) {
       return drawn.indexOf(module) === -1 && !drawn.some(function (other) { return meet(box(module), box(other)); });
     });
-    if (!free.length) return drawn;
+    if (!free.length) return all;
     // (v24330: the signs of the counters, where one was split, are one thing when
     // together they fill one place: things of a list, each { parts, x, y, r, b })
     const round = function (list) { const boxes = list.map(box); return { parts: list, x: Math.min.apply(null, boxes.map(function (at) { return at.x; })), y: Math.min.apply(null, boxes.map(function (at) { return at.y; })), r: Math.max.apply(null, boxes.map(function (at) { return at.r; })), b: Math.max.apply(null, boxes.map(function (at) { return at.b; })) }; };
@@ -1843,7 +1854,11 @@
         y += h + gap;
       });
     }
-    return drawn.map(function (module) { return placed[module.id] ? Object.assign({}, module, { layout: Object.assign({}, module.layout, placed[module.id]) }) : module; });
+    return all.map(function (module) {
+      const card = cardOf[module.id];
+      if (card && placed[card.id]) fill([module], box(card), now(card));
+      return placed[module.id] ? Object.assign({}, module, { layout: Object.assign({}, module.layout, placed[module.id]) }) : module;
+    });
   }
 
   // v24330 - THE COUNTERS OF A SCREEN, those of every counter sign on it: 1 to 4
@@ -2626,10 +2641,15 @@
     // the placeholder is for the editor only; a published screen shows nothing
     // the editor's hint for an empty block, never on a passenger screen — i18n-ok: operator
     const text = props.text || (context.editing ? 'Text block — edit me' : '');
+    // (v24331: on a check-in screen its two languages side by side or one under the
+    // other, as staff chose; on more lines than one these are of one length)
+    const lay = desk && both.length && (props.halves === 'side' || props.halves === 'under') ? props.halves : '';
+    const wraps = lay === 'under' && !full && both.some(function (half) { return ckLinesOf(half.text, boxOf(module, context).w / safeNumber(props.size, 1, Schema.lettersMost(), 2)) > 1; });
+    const halves = lay ? '<div' + (context.direction === 'rtl' ? ' dir="rtl"' : '') + (wraps ? ' class="is-wrapped"' : '') + '>' + (lay === 'side' ? ckSide(both) : ckStack(both)) + '</div>' : both.length > 1 ? '<div>' + ckStack(both) + '</div>' : '';
     // (v24331: the titles of a list that was taken apart are of one size, as they
     // were on it, while staff leave them so)
     const titles = !full && /^(.+)__(?:col[a-z]+|gateword)\d*$/.exec(module.id || '');
-    return '<div class="fx-text" data-fit' + (full ? ' data-fit-full' : '') + (titles ? ' data-fit-group="' + escapeHTML(titles[1] + ':titles:' + safeNumber(props.size, 1, Schema.lettersMost(), 2)) + '"' : '') + ' style="' + style + '">' + (both.length > 1 ? '<div>' + ckStack(both) + '</div>' : props.text ? typed(module, 'text', context) : resolveTokens(text, context)) + '</div>';
+    return '<div class="fx-text" data-fit' + (full ? ' data-fit-full' : '') + (titles ? ' data-fit-group="' + escapeHTML(titles[1] + ':titles:' + safeNumber(props.size, 1, Schema.lettersMost(), 2)) + '"' : '') + ' style="' + style + '">' + (halves ? halves : props.text ? typed(module, 'text', context) : resolveTokens(text, context)) + '</div>';
   }
 
   // ── THE FLIGHT OF A SCREEN, AND ITS PIECES (v24307) ─────────────────────
@@ -2774,6 +2794,10 @@
   function brandBox(module, context) {
     return module.type === 'box' && module.props && module.props.fillFrom === Schema.AIRLINE_COLOUR && context && context.airlineGround || '';
   }
+  // (v24331: a box in the dress of the cards of a check-in screen. The two gold
+  // cards have a dark colour only until their picture is there: this is the picture)
+  const CARD_PALE = '#c49a66';
+  function isDeskCard(module, context) { return module.type === 'box' && !!module.props && module.props.fillFrom === Schema.CARD_COLOUR && !!context && context.family === 'checkin'; }
   // WHAT A PART STANDS ON, where that is the colour of the airline: its own
   // ground, else the topmost thing under it that takes up most of its place,
   // else the background. '' for every other ground, whose colours staff see as
@@ -2844,6 +2868,7 @@
         if (other.type === 'box') ground = ckMix(back || (ckRgb(screen.background) ? screen.background : '#061326'), ground, clear);
         break;
       }
+      if (isDeskCard(other, context)) { const paint = ckPaint(context); return { ground: !ckRgb(paint.base) ? '' : darkInk(paint.ink) && darkInk(paint.base) ? CARD_PALE : paint.base, staff: true, ink: paint.ink }; }
       if (colour) { ground = ckMix(back || (ckRgb(screen.background) ? screen.background : '#061326'), colour, clear); break; }
       // (what lets most of it through is no ground, nor a word with none of its own)
       if (clear < 0.5 || takesSurface(other.type) && !its.surface) continue;
@@ -2870,6 +2895,9 @@
   function inkOf(module, context, wanted, plain) {
     const under = underOf(module, context, plain), ground = under.ground;
     if (plain && under.picture && !ground) return '#ffffff';
+    // (on a card of a check-in screen: theirs where it is read, else that of the
+    // cards, which goes along with the airline)
+    if (under.ink) return ckRgb(wanted) && ground && ckContrast(wanted, ground) >= 3 ? wanted : under.ink;
     // on a ground staff chose, the letters of a screen are large: the colour they
     // gave them holds from 3 to 1 on. On a picture the words are light ones.
     if (ground && under.staff) return ckRgb(wanted) && ckContrast(wanted, ground) >= 3 && !(under.picture && ckRel(wanted) < ckRel(ground)) ? wanted : inkOn(ground, wanted);
@@ -3831,12 +3859,13 @@
   }
   function boxBlockContent(module, context) {
     const props = module.props, inked = props.fillFrom === Schema.INK_COLOUR, fill = inked ? 'currentColor' : brandBox(module, context) || safeColor(props.fill, '#f9c20b'), set = behindNow(module, context);
-    const style = 'background:' + (set ? behindCSS(set, fill) : fill) + ';' +
+    const card = !set && isDeskCard(module, context);
+    const style = (card ? ckVars(context) : 'background:' + (set ? behindCSS(set, fill) : fill) + ';') +
       'opacity:' + (safeNumber(props.opacity, 5, 100, 100) / 100 * (inked ? INK_LINE : 1)) + ';' +
       (inked ? 'color:' + inkOf(module, context, '#ffffff', true) + ';' : '') +
       'border-radius:' + boxCorners(props) + ';' +
       (safeNumber(props.skew, -45, 45, 0) !== 0 ? 'transform:skewX(' + safeNumber(props.skew, -45, 45, 0) + 'deg);' : '') + joinsHalf(module, context);
-    return '<div class="fx-boxfill"' + (inked ? ' data-ink-head' : '') + ' style="' + style + '"></div>' + (set ? photoCredit(set.picture, context) : '');
+    return '<div class="fx-boxfill' + (card ? ' is-desk-card' : '') + '"' + (inked ? ' data-ink-head' : '') + ' style="' + style + '"></div>' + (set ? photoCredit(set.picture, context) : '');
   }
 
   function imageBlockContent(module, context) {

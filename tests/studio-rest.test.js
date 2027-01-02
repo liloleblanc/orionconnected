@@ -68,6 +68,7 @@ test('the page and the server know the same things, and the server keeps them', 
   assert.deepEqual(plain(rules.joins.one).sort(), pairs.sort());
   const all = { shows: 'steps', step: 'boarding', only: 'value', stand: 'over' }; assert.deepEqual(keeps('flight-piece', all), all);
   assert.deepEqual(keeps('box', { fill: '#ffffff99', joins: 'boarding closes' }), { fill: '#ffffff99', joins: 'boarding closes' });
+  assert.deepEqual(plain(SERVER.props({ fillFrom: Schema.CARD_COLOUR }, 'box', 'Module 1', 'checkin')), { fillFrom: 'card' });
   assert.deepEqual(keeps('text', { lean: true }), { lean: true }); assert.deepEqual(keeps('clock', { lean: true }), {});
   for (const wrong of [{ step: 'landing' }, { stand: 'under' }, { joins: 'closes boarding' }, { only: 'half' }]) assert.throws(() => keeps('flight-piece', Object.assign({ shows: 'steps' }, wrong)));
   const row = Object.assign(plain(Templates.readyRow('line', 'wide')), { heads: 'apart' });
@@ -78,7 +79,7 @@ test('the page and the server know the same things, and the server keeps them', 
 // What is one thing already, each by what it is. Everything else comes apart.
 // (old: parts of older designs that can no longer be added, which have no recipe yet)
 const ONE_THING = ['box', 'logo', 'image', 'city-photo', 'earth-map', 'counter-status', 'flight-assignment'];
-const OLD = ['airport-header', 'gate-flight', 'boarding-state', 'belt-hero', 'destination-weather', 'weather', 'oversize-message', 'passenger-message', 'queue-guidance'];
+const OLD = ['airport-header', 'gate-flight', 'boarding-state', 'belt-hero', 'destination-weather', 'weather', 'oversize-message'];
 
 test('every kind of part comes apart, or is one thing and is named here', () => {
   const kinds = new Set(Object.values(Schema.MODULE_REGISTRY).flat().concat(Schema.BUILDING_BLOCKS).map((one) => one.type).concat(Object.values(Schema.OPEN_PARTS).flat()));
@@ -110,7 +111,7 @@ test('one thing of a gate part says its one thing', () => {
   // the light is there while the flight is at that step, and only then (and not for
   // the only step there is, as of a cancelled flight)
   const light = (moment, name) => /fx-piece-light/.test(Render.moduleHTML(part({ shows: 'steps', step: name, only: 'light' }), context({ rows: { departures: rowsAt(moment), arrivals: [] } })));
-  assert.deepEqual([light('waiting', 'boarding'), light('boarding', 'boarding'), light('boarding', 'closes'), light('waiting', 'aircraft'), light('cancelled', 'aircraft')], [false, true, false, true, false]);
+  assert.deepEqual([light('waiting', 'boarding'), light('boarding', 'boarding'), light('boarding', 'closes'), light('waiting', 'aircraft'), light('cancelled', 'departure')], [false, true, false, true, false]);
   const plane = (only) => at('waiting', { shows: 'aircraft', only });
   assert.deepEqual([plane('icon'), plane('title'), plane('value')], ['', 'Your Aircraft', 'Embraer E175']); assert.match(plane('under'), /Montréal/);
 });
@@ -266,7 +267,7 @@ const IN_THE_PAGE = `(function () {
       var thing = function (says, its, ink, node) { if (its.width > 0.5 && its.height > 0.5) out.push({ id: part.dataset.moduleId, says: says, x: its.left - zero.left, y: its.top - zero.top + its.height / 2, letters: its.width, ink: ink, weight: '', seen: seenOf(node, host), high: its.height }); };
       // what is behind it: its own colour, or the box it became
       var ground = function (node, its) { var css = getComputedStyle(node), leant = node.classList.contains('is-leaned') && getComputedStyle(node, '::before'), colour = leant ? leant.content === 'none' || leant.clipPath === 'none' ? 'not slanted, 1)' : leant.backgroundColor : css.backgroundColor; if (colour && !/, 0\\)$/.test(colour) && colour !== 'transparent') thing('ground ' + colour.replace(/[\\d.]+\\)$/, function (one) { return /^rgba/.test(colour) ? Math.round(Number(one.slice(0, -1)) * 20) / 20 + ')' : one; }), its || node.getBoundingClientRect(), '', node); };
-      ground(part); part.querySelectorAll(/__line-/.test(part.dataset.moduleId) ? '.none' : '.fx-boxfill,.fx-cols,.fx-page,.fx-text,.fx-desk').forEach(function (node) { ground(node); });
+      ground(part); part.querySelectorAll(/__line-/.test(part.dataset.moduleId) ? '.none' : '.fx-boxfill,.fx-cols,.fx-page,.fx-text,.fx-desk,.ck-line').forEach(function (node) { ground(node); });
       // a sign stands in the middle of its place, as large as that lets it
       var held = function (node, ratio) { var b = node.getBoundingClientRect(), w = Math.min(b.width, b.height * ratio), h = w / ratio, to = getComputedStyle(node).objectPosition || '', x = /^0/.test(to) ? 0 : /^100/.test(to) ? 1 : 0.5; return { left: b.left + (b.width - w) * x, top: b.top + (b.height - h) / 2, width: w, height: h }; };
       part.querySelectorAll('.fx-symbol').forEach(function (node) { thing('sign ' + (/url\\(([^)]*)/.exec(getComputedStyle(node).maskImage || getComputedStyle(node).webkitMaskImage) || ['', node.className])[1].slice(-40), held(node, 1), getComputedStyle(node).color, node); });
@@ -364,6 +365,48 @@ test('the steps of check-in, whole and apart: nothing moves and nothing changes'
   assert.equal(found.kinds, 'box online online-words online-when online-next bags bags-words bags-next security security-words');
 });
 
+test('the two messages of a check-in screen, whole and apart: the same words at the same place on the same card', { timeout: 300000 }, async (t) => {
+  const s = await open(t);
+  if (!s) return;
+  const p = s.studio;
+  await p.goto('/studio/?ap=YQM'); await p.start(); await p.js(IN_THE_PAGE); await p.js('document.fonts.ready.then(function(){return true;})');
+  const found = await p.js(`(function () {
+    var out = { wrong: [], taken: 0, lays: {}, inks: {}, wraps: 0, kept: 0 }, T = window.OrionStudioTemplates, A = window.OrionStudioApart, S = window.OrionStudioSchema, template = T.find('check-in');
+    var SAID = [null, { title: { en: 'Bags close 45 minutes before', fr: 'Fermeture des bagages 45 minutes avant' } }, { title: { en: 'Welcome', fr: 'Bienvenue' }, body: { en: 'Have a good flight', fr: 'Bon vol' } },
+      { title: { en: 'Please have your passport, your boarding pass and your visa ready before you reach the counter, and weigh your bags on the scale beside the door', fr: 'Ayez en main votre passeport, votre carte d’embarquement et votre visa avant d’arriver au comptoir, et pesez vos bagages sur la balance près de la porte' } }];
+    [['en', 'fr'], ['fr', 'en'], ['en'], ['ar', 'en'], ['ja', 'en']].forEach(function (pair) { ['AC', 'AA', 'LH', 'TR', ''].forEach(function (airline) { [[1920, 1080], [1080, 1920]].forEach(function (size) { SAID.forEach(function (said, which) { ['passenger-message', 'queue-guidance'].forEach(function (type) {
+      if (type === 'queue-guidance' && !said) return;
+      var whole = designOf(template, 0, 'wide'), context = Object.assign(ctx('checkin', pair[0]), { languages: pair, turns: pair, strictWords: true }); whole.canvas.width = size[0]; whole.canvas.height = size[1];
+      whole.modules = whole.modules.filter(function (one) { return one.type === 'airline-brand'; }); whole.modules.forEach(function (one) { if (airline) one.props.airline = airline; else delete one.props.airline; });
+      if (which === 2 && pair[0] === 'ar') return; // (two English halves between Arabic marks stood the other way round: now they are read in their order)
+      whole.modules.push({ id: 'said', type: type, enabled: true, order: 9, props: !said ? {} : type === 'queue-guidance' ? { body: said.title } : said, layout: { x: 2, y: 84, w: which === 2 ? 47 : 96, h: 12 } }); whole = S.normalizeDocument(whole); context.canvas = whole.canvas;
+      var mine = function (one) { return /^said/.test(one.id); }, was = draw(whole, context).filter(mine), doc = JSON.parse(JSON.stringify(whole)), its = apart(doc, 'said', context), name = [type, pair.join('+'), airline, size[0], which];
+      if (!its) { out.wrong.push(name.concat(['one thing'])); return; }
+      out.taken += 1; if (Object.keys(its.ids).join(' ') !== 'box words') out.wrong.push(name.concat([its.ids])); out.lays[doc.modules.find(function (one) { return one.id === its.ids.words; }).props.halves] = true;
+      var now = draw(doc, context).filter(mine), bad = moved(was, now, 2);
+      if (bad.length) out.wrong.push(name.concat([bad.length, bad[0]])); if (was.some(function (one) { return one.high > 1.9 * one.letters; })) out.wraps += 1;
+      // another airline: the card and its words are those of that one, as they were
+      if (airline === 'AC' && size[0] === 1920) ['TR', 'LH', 'QR', 'AA'].forEach(function (code) { [whole, doc].forEach(function (one) { one.modules[0].props.airline = code; }); var other = moved(draw(whole, context).filter(mine), draw(doc, context).filter(mine), 2); if (other.length) out.wrong.push(name.concat(['as ' + code, other[0]])); else out.kept += 1;
+        // (a colour staff chose holds where it is read, and never where it is not)
+        if (code !== 'LH' || pair[0] !== 'en') return; var its2 = doc.modules.find(function (one) { return one.type === 'text'; }); ['#ffffff', '#0b2545'].forEach(function (ink) { its2.props.color = ink; out.inks[ink] = draw(doc, context).filter(mine).map(function (one) { return one.ink; }).filter(Boolean)[0]; }); delete its2.props.color; });
+      // the kept design says the same
+      var again = S.normalizeDocument(JSON.parse(JSON.stringify(doc))); if (moved(draw(doc, context).filter(mine), draw(again, context).filter(mine)).length) out.wrong.push(name.concat(['kept otherwise']));
+    }); }); }); }); });
+    // on a whole screen nothing else moves, whatever is hidden or has nothing to say beside it
+    out.screens = 0;
+    [[1920, 1080], [1080, 1920]].forEach(function (size) { ['flights-top', 'counters-top', 'side'].forEach(function (arrange) { [0, 1, 2, 3].forEach(function (less) { ['passenger-message', 'queue-guidance'].forEach(function (type) {
+      var made = function (id, kind, props) { return { id: id, type: kind, enabled: true, order: 1, props: props, layout: S.checkinSpot(arrange, kind) }; }, context = Object.assign(ctx('checkin', 'en'), { languages: ['en', 'fr'], turns: ['en', 'fr'], strictWords: true }), whole = designOf(template, 0, 'wide');
+      whole.canvas.width = size[0]; whole.canvas.height = size[1]; if (arrange !== 'flights-top') whole.canvas.arrange = arrange;
+      whole.modules = [made('top', 'airline-brand', { airline: 'AC' }), made('list', 'flight-assignment', { airline: 'AC' }), made('signs', 'counter-status', less & 1 ? {} : { counterFrom: 1, counterTo: 4 }), made('said', type, { title: SAID[1].title, body: SAID[1].title })];
+      if (!(less & 2)) whole.modules.push(type === 'queue-guidance' ? made('other', 'passenger-message', {}) : made('other', 'queue-guidance', { body: { en: 'Line up here', fr: 'Faites la file ici' } }));
+      whole = S.normalizeDocument(whole); context.canvas = whole.canvas; var was = draw(whole, context), doc = JSON.parse(JSON.stringify(whole)), its = apart(doc, 'said', context), name = [type, arrange, size[0], less]; if (!its) { out.wrong.push(name.concat(['one thing'])); return; }
+      var bad = moved(was, draw(doc, context), 2); out.screens += 1; if (bad.length) out.wrong.push(name.concat([bad.length, bad[0]]));
+    }); }); }); });
+    return out;
+  })()`);
+  assert.deepEqual(found.wrong, []); assert.equal(found.screens, 48); assert.equal(found.taken, 330); assert.deepEqual(found.inks, { '#ffffff': 'rgb(18, 22, 29)', '#0b2545': 'rgb(11, 37, 69)' }); assert.deepEqual(Object.keys(found.lays).sort(), ['side', 'under']); assert.ok(found.wraps >= 20, 'on more lines: ' + found.wraps); assert.equal(found.kept, 132);
+});
+
 test('taken apart while a flight waits, all that was said is said at every other moment, in the same colour, and is not cut', { timeout: 300000 }, async (t) => {
   const s = await open(t);
   if (!s) return;
@@ -424,5 +467,28 @@ test('by hand: a list is taken apart, its titles follow it from departures to ar
   await p.click('#easyPutOn'); await p.until('the window of the TVs', `document.querySelector('#easyDialog').open&&!!document.querySelector('[data-tv-code="HALL22"]')`); await p.click('[data-tv-code="HALL22"]'); await p.click('#easyDialog .easy-go'); await p.title('Done');
   const wall = await s.tv('HALL22', '10:00:00'); await wall.until('the titles', `location.pathname==='/studio/player.html'&&!!document.querySelector('#playerFrame [data-module-id="list-flights__colstatus"]')`, 40000);
   assert.match(await wall.js(`document.querySelector('#playerFrame [data-module-id="list-flights__colto"]').textContent`), /To/); assert.equal((await wall.js(`[].map.call(document.querySelectorAll('#playerFrame .fx-table.is-own .fx-cols'),function(n){return n.textContent;}).join('')`)).trim(), '', 'the list keeps the line free');
+  assert.deepEqual(s.errors, []);
+});
+
+test('by hand: the message of a check-in screen is taken apart, gets a colour of its own, and is as before after an undo', { timeout: 240000 }, async (t) => {
+  const s = await open(t);
+  if (!s) return;
+  const p = s.studio, panel = () => p.js(`document.querySelector('#easyPanel').innerText`), up = async () => { await p.js(`(function(){var b=document.querySelector('#easyPanel [data-easy="up"]');if(b)b.click();})()`); await s.sleep(500); };
+  const show = (words) => p.js(`(function(){var d=[].find.call(document.querySelectorAll('#easyPanel .easy-hidden div'),function(n){return n.innerText.indexOf('${words}')===0;});d.querySelector('button').click();return true;})()`);
+  await p.goto('/studio/?ap=YQM'); await p.start(); await p.click('#easyBlank'); await p.click('[data-purpose="checkin"]'); await p.editor();
+  // (a message that says nothing yet has nothing to take apart)
+  await show('Queue message'); await s.sleep(400); assert.doesNotMatch(await panel(), /Take it apart/); await p.click('#easyUndo'); await up();
+  await show('Message'); await p.until('the button', `!!document.querySelector('#easyPanel [data-easy="pieces"]')`); const before = await p.doc((d) => d.modules.some((m) => m.type === 'passenger-message'));
+  await p.click('#easyPanel [data-easy="pieces"]'); let doc = await p.doc((d) => d.modules.some((m) => m.type === 'text'));
+  const its = (type) => doc.modules.find((m) => m.type === type && /__/.test(m.id));
+  assert.deepEqual([its('box').props.fillFrom, its('text').props.halves, its('text').props.text.en, its('text').props.text.fr], ['card', 'side', 'Welcome', 'Bienvenue']); assert.equal(Object.keys(its('text').props.text).length, 9);
+  await up(); await p.js(`document.querySelector('#easyPanel details[data-fold="all"]').open=true`); await p.click('#easyPanel [data-line="' + its('box').id + '"]');
+  assert.equal(await p.js(`document.querySelector('#easyPanel [data-onoff="card-fill"]').getAttribute('aria-checked')||String(document.querySelector('#easyPanel [data-onoff="card-fill"]').checked)`), 'true');
+  await p.click('#easyPanel [data-swatch="fill"][data-colour="#f9c20b"]'); doc = await p.doc((d) => d.modules.some((m) => m.type === 'box' && m.props.fill === '#f9c20b')); assert.notEqual(its('box').props.fillFrom, 'card');
+  await up(); await p.js(`document.querySelector('#easyPanel details[data-fold="all"]').open=true`); await p.click('#easyPanel [data-line="' + its('text').id + '"]');
+  await p.click('#easyPanel [data-swatch="color"][data-colour="#0b2545"]'); await p.click('#easyPanel [data-choice="halves"][data-value="under"]'); doc = await p.doc((d) => d.modules.some((m) => m.type === 'text' && m.props.halves === 'under' && m.props.color === '#0b2545'));
+  await p.saved(); const kept = (await s.design(doc.id)).document; assert.deepEqual(kept.modules.filter((m) => /__/.test(m.id)).map((m) => [m.type, m.props.fill || m.props.color, m.props.halves || '']), [['box', '#f9c20b', ''], ['text', '#0b2545', 'under']]);
+  for (let i = 0; i < 4; i += 1) { await p.click('#easyUndo'); await s.sleep(500); }
+  doc = await p.doc((d) => d.modules.some((m) => m.type === 'passenger-message')); assert.deepEqual(doc.modules.map((m) => m.type).sort(), before.modules.map((m) => m.type).sort());
   assert.deepEqual(s.errors, []);
 });

@@ -243,6 +243,23 @@
     return out;
   }
 
+  // the two lines of a message are one, in every language of the first
+  function bothSaid(first, more) {
+    const join = function (a, b) { return b ? a + ' · ' + b : a; };
+    if (typeof first === 'string') return join(first, typeof more === 'string' ? more : '');
+    return Object.keys(first).reduce(function (all, lang) { if (first[lang]) all[lang] = join(first[lang], more && typeof more === 'object' ? more[lang] : ''); return all; }, {});
+  }
+  function messageParts(drawn, module, read, text) {
+    const line = drawn.querySelector('.ck-line:not(.ck-example)');
+    if (!line || !text) return null;
+    const comes = some(module.props, COMES), inside = read.inside(line), under = line.classList.contains('is-wrapped') || !!line.querySelector('.ck-line-half');
+    // (no colour of their own: they have that of the card, for any airline)
+    return [
+      { role: 'box', type: 'box', at: read.box(line), props: Object.assign({ fill: read.fill(line), fillFrom: Schema.CARD_COLOUR, radius: read.round(line), card: true }, comes) },
+      { role: 'words', type: 'text', at: inside, props: Object.assign({ text: text, size: read.size(line, Schema.lettersMost(), 1000), weight: read.weight(line), align: 'center', halves: under ? 'under' : 'side', uppercase: false }, comes) }
+    ];
+  }
+
   // ── The recipes ─────────────────────────────────────────────────────────
   const RECIPES = {
     // ground, number, and over it the title, under it the small words, beside it the weather
@@ -312,6 +329,11 @@
       ['surface', 'behind', 'frame'].forEach(function (key) { delete props[key]; });
       return [{ role: 'words', type: 'text', at: inside, props: props }];
     },
+    // v24331 - THE TWO MESSAGES OF A CHECK-IN SCREEN: the card, and its words as
+    // words of staff's own. What they say when nothing is typed is written down
+    // in all languages.
+    'queue-guidance': function (drawn, module, read) { return messageParts(drawn, module, read, module.props.body); },
+    'passenger-message': function (drawn, module, read) { const props = module.props; return messageParts(drawn, module, read, props.title ? bothSaid(props.title, props.body) : props.body || Render.wordsIn('greetBoard')); },
     // (a thing of a check-in header, with what it stands on)
     'head-piece': function (drawn, module, read, ground, inked, usual) {
       const its = drawn.querySelector('.ck-piece');
@@ -416,6 +438,8 @@
     // (the number of a page and what is behind it come and go together)
     if (type === 'text' || type === 'head-piece') return ground && !Render.saysPageAlone(module);
     if (type === 'checkin-steps') return !Schema.pieceOnly(props);
+    // (a message that says nothing has nothing to take apart)
+    if (type === 'queue-guidance' || type === 'passenger-message') return !!(node && node.querySelector('.ck-line:not(.ck-example)'));
     if (family === 'checkin' || type === 'flight-assignment') return false;
     if (type === 'flight-table' && props.later === true) return props.showTitle !== false;
     // (a list opens its row for it where it has none yet, studio.js)
