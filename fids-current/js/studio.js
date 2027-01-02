@@ -183,6 +183,7 @@
     }
     clearTimeout(keepTimer);
     keepTimer = null;
+    headsFollowed();
     if (untouched()) { if (message) toast(message); return; }
     keepFresh();
     documentModel.updatedAt = new Date().toISOString();
@@ -1141,13 +1142,16 @@
   // THE PLACES IT GAVE THEM are kept with the header (props.laid), and never
   // worked out again: another day has another date, another screen other
   // counters, and each would give other places than the ones that were given.
-  //   at      where the header stood
+  //   at      where the header stood when its things were laid out on it
+  //   to, on  (where they differ from that) where they stand now as one, and the
+  //           header under them: staff can make that alone higher, and then move both
   //   side    on which side these languages have its tab; turned: staff chose the other
   //   less    what it was without before it was taken apart
   //   pieces  by what it is: at, off, and its letters (LAID)
-  const HEAD_WAYS = [['time', 'showClock'], ['date', 'showDate'], ['counters', 'showCounters']];
+  const HEAD_WAYS = [['time', 'showClock'], ['date', 'showDate'], ['counters', 'showCounters'], ['title', 'showTitle']];
   function fourOf(box) { const its = tidyBox(box); return [its.x, its.y, its.w, its.h]; }
   function boxFrom(four) { return { x: four[0], y: four[1], w: four[2], h: four[3] }; }
+  function carry(at, from, to) { const w = to.w / from.w, h = to.h / from.h; return { x: to.x + (at.x - from.x) * w, y: to.y + (at.y - from.y) * h, w: at.w * w, h: at.h * h }; }
   // (never lower or narrower than a part can be, round its middle: studio-apart.js placeOf)
   function leastPlace(box, role) {
     const out = Object.assign({}, box);
@@ -1160,6 +1164,7 @@
   function keepLaid(head, laid) {
     looksAll().forEach(function (look, index) {
       const its = laid[look], kept = { at: fourOf(its.at), side: its.side, pieces: {} };
+      if (!nearBox(its.at, its.on, 0.02)) kept.on = fourOf(its.on);
       if (its.turned) kept.turned = true;
       if (its.less.length) kept.less = its.less;
       Object.keys(its.pieces).forEach(function (role) {
@@ -1168,41 +1173,44 @@
         if (!piece.enabled) one.off = true;
         LAID.forEach(function (key) { if (piece.props[key] !== undefined) one[key] = piece.props[key]; });
       });
-      if (!index) { head.props.laid = kept; return; }
-      inLook(look, function () { if (JSON.stringify(kept) === JSON.stringify(head.props.laid)) { if (((overrideTargetScene().overrides || {})[head.id] || {}).props) commitProp(head, 'laid', null); } else commitProp(head, 'laid', kept); });
+      keepLaidIn(head, look, kept, !index);
     });
+  }
+  function keepLaidIn(head, look, kept, usual) {
+    if (usual) { head.props.laid = kept; return; }
+    inLook(look, function () { if (JSON.stringify(kept) === JSON.stringify(head.props.laid)) { if (((overrideTargetScene().overrides || {})[head.id] || {}).props) commitProp(head, 'laid', null); } else commitProp(head, 'laid', kept); });
   }
   // (how the header was just taken apart, as the places to keep)
   function laidFirst(head, whole, made) {
     const laid = {};
     looksAll().forEach(function (look) {
-      const its = laid[look] = { at: partIn(look, head.id).layout, side: headSide(laidPiece(made, 'ground', look).props), less: lessOf(whole[look]), pieces: {} };
+      const at = partIn(look, head.id).layout, its = laid[look] = { at: at, on: at, side: headSide(laidPiece(made, 'ground', look).props), less: lessOf(whole[look]), pieces: {} };
       made.pieces.forEach(function (one) { its.pieces[one.role] = laidPiece(made, one.role, look); });
     });
     keepLaid(head, laid);
   }
   // Those places on the header as it stands in a look now: as large as it is there.
   // (still: the header alone was made another size, and its things stayed)
-  function laidThere(head, still) {
-    const out = {};
-    looksAll().forEach(function (look) {
-      const now = partIn(look, head.id), kept = now.props.laid, from = boxFrom(kept.at), to = still ? from : now.layout, by = Math.min(to.w / from.w, to.h / from.h), its = out[look] = { side: kept.side, turned: kept.turned === true, less: kept.less || [], pieces: {} };
-      Object.keys(kept.pieces).forEach(function (role) {
-        const one = kept.pieces[role], props = {};
-        LAID.forEach(function (key) { if (one[key] !== undefined) props[key] = one[key]; });
-        if (props.size) props.size = smallerLetters(props.size, by);
-        its.pieces[role] = { enabled: one.off !== true, layout: leastPlace(onto(boxFrom(one.at), from, to), role), props: props };
-      });
+  function laidThere(head, look, still) {
+    const now = partIn(look, head.id), kept = now.props.laid, from = boxFrom(kept.at), stood = kept.to ? boxFrom(kept.to) : from, to = still ? stood : carry(stood, kept.on ? boxFrom(kept.on) : from, now.layout);
+    const by = Math.min(to.w / from.w, to.h / from.h), its = { to: to, on: now.layout, side: kept.side, turned: kept.turned === true, less: kept.less || [], pieces: {} };
+    Object.keys(kept.pieces).forEach(function (role) {
+      const one = kept.pieces[role], props = {};
+      LAID.forEach(function (key) { if (one[key] !== undefined) props[key] = one[key]; });
+      if (props.size) props.size = smallerLetters(props.size, by);
+      its.pieces[role] = { enabled: one.off !== true, layout: leastPlace(onto(boxFrom(one.at), from, to), role), props: props };
     });
-    return out;
+    return its;
   }
   // The header as if it had never been taken apart, standing where it did when it
   // was. Where each of its pieces would be, by look.
   function headPlan(was) {
     const head = was.head, gone = was.parts.map(function (part) { return part.id; });
+    // (the words staff typed for the counters went along with their piece)
+    const typed = function (look) { const its = was.part.counters && partIn(look, was.part.counters.id); return its && its.props.counters; };
     const whole = function (props, look) {
-      const out = Object.assign({}, props);
-      ['bare', 'tabSide', 'laid', 'showDate', 'showCounters', 'showClock'].forEach(function (key) { delete out[key]; });
+      const out = Object.assign({}, props, typed(look) ? { counters: typed(look) } : {});
+      ['bare', 'tabSide', 'laid', 'showDate', 'showCounters', 'showClock', 'showTitle'].forEach(function (key) { delete out[key]; });
       HEAD_WAYS.forEach(function (pair) { if (was.laid[look].less.indexOf(pair[0]) !== -1) out[pair[1]] = false; else if (look !== 'default') out[pair[1]] = true; });
       return out;
     };
@@ -1224,8 +1232,8 @@
   function laidNow(was, plan) {
     const out = {};
     looksAll().forEach(function (look) {
-      const now = partIn(look, was.head.id), from = was.at, to = was.still ? from : now.layout, by = Math.min(to.w / from.w, to.h / from.h), ground = laidPiece(plan, 'ground', look);
-      const turned = headSide(ground.props) !== headSide(now.props), its = out[look] = { at: to, side: headSide(ground.props), turned: turned, less: was.laid[look].less, pieces: {} };
+      const now = partIn(look, was.head.id), from = was.at, to = was.laid[look].to, by = Math.min(to.w / from.w, to.h / from.h), ground = laidPiece(plan, 'ground', look);
+      const turned = headSide(ground.props) !== headSide(now.props), its = out[look] = { at: to, on: now.layout, side: headSide(ground.props), turned: turned, less: was.laid[look].less, pieces: {} };
       plan.pieces.forEach(function (one) {
         const piece = laidPiece(plan, one.role, look), at = piece.layout;
         piece.layout = leastPlace(onto(turned ? { x: from.x * 2 + from.w - at.x - at.w, y: at.y, w: at.w, h: at.h } : at, from, to), one.role);
@@ -1245,29 +1253,43 @@
   }
   // (read before the change: which of them still stand where the header had them)
   function headLaid(head) {
-    const parts = thingsOn(head);
-    let best = null;
-    if (head.props.laid) [false, true].some(function (still) {
-      const was = { head: head, parts: parts, at: boxFrom(head.props.laid.at), still: still, part: {}, count: 0 };
-      was.laid = laidThere(head, still);
-      was.roles = looksAll().reduce(function (all, look) { return all.concat(Object.keys(was.laid[look].pieces).filter(function (role) { return all.indexOf(role) === -1; })); }, []);
-      was.roles.forEach(function (role) {
-        const all = parts.filter(function (part) { return headRole(part) === role; }), its = all.find(function (part) { return looksAll().some(function (look) { const old = was.laid[look].pieces[role]; return !!old && standsStill(partIn(look, part.id), old); }); });
-        if (its || all[0]) was.part[role] = its || all[0];
-        was.count += its ? 1 : 0;
+    if (!head.props.laid) return null;
+    const parts = thingsOn(head), was = { head: head, parts: parts, at: boxFrom(head.props.laid.at), laid: {}, part: {}, roles: [] };
+    const stands = function (look, laid, role) { return parts.find(function (part) { return headRole(part) === role && standsStill(partIn(look, part.id), laid.pieces[role]); }); };
+    looksAll().forEach(function (look) {
+      const went = laidThere(head, look, false), stayed = laidThere(head, look, true), many = function (laid) { return Object.keys(laid.pieces).filter(function (role) { return stands(look, laid, role); }).length; };
+      const laid = was.laid[look] = many(stayed) > many(went) ? stayed : went;
+      Object.keys(laid.pieces).forEach(function (role) {
+        if (was.roles.indexOf(role) === -1) was.roles.push(role);
+        if (!was.part[role] && stands(look, laid, role)) was.part[role] = stands(look, laid, role);
       });
-      if (!best || was.count > best.count) best = was;
-      return was.count === was.roles.length;
     });
-    return best;
+    was.roles.forEach(function (role) { const any = was.part[role] || parts.find(function (part) { return headRole(part) === role; }); if (any) was.part[role] = any; });
+    return was;
+  }
+  // After every change: the header that was moved, or made another size with its
+  // things or without them, is known where it is now.
+  function headsFollowed() {
+    if (documentModel.family !== 'checkin') return;
+    documentModel.modules.filter(isBareHeader).forEach(function (head) {
+      const looks = looksAll(), stood = function (look) { const its = partIn(look, head.id), kept = its.props.laid; return !kept || nearBox(its.layout, boxFrom(kept.on || kept.at), 0.02); };
+      if (looks.every(stood)) return;
+      const was = headLaid(head), all = {};
+      if (!was) return;
+      looks.forEach(function (look) { const its = was.laid[look]; all[look] = Object.assign({}, partIn(look, head.id).props.laid, { to: fourOf(its.to), on: fourOf(its.on) }); });
+      looks.forEach(function (look, index) { keepLaidIn(head, look, all[look], !index); });
+    });
   }
   // (and its letters are here, in every thickness a header has, before it is laid
   // out with them; a typeface that does not come is not waited for)
+  // (of two pressed one after the other the last one counts)
+  let lettersAsked = 0;
   function withLetters(font, then) {
+    const mine = ++lettersAsked;
     const family = (Render.deskLetters(Object.assign({}, renderContext(), { canvas: Object.assign({}, documentModel.canvas, { font: font || undefined }) })).match(/'[^']+'/g) || ['serif']).join(','), all = [500, 600, 700, 800, 900].map(function (weight) { return weight + ' 40px ' + family; });
     if (!document.fonts || all.every(function (one) { return document.fonts.check(one); })) { then(); return; }
     let went = false;
-    const go = function () { if (!went) { went = true; then(); } };
+    const go = function () { if (!went) { went = true; if (mine === lettersAsked) then(); } };
     setTimeout(go, 4000);
     Promise.all(all.map(function (one) { return document.fonts.load(one); })).then(go, go);
   }
@@ -1284,17 +1306,27 @@
       const side = headSide(laidPiece(plan, 'ground', look).props), old = was.laid[look];
       if (!old.turned && old.side !== side) inLook(look, function () { commitChoice(head, 'tabSide', side, 'right'); });
     });
-    const now = laidNow(was, plan), looks = looksAll(), roles = plan.pieces.map(function (one) { return one.role; }).filter(function (role) { return role !== 'ground'; });
+    const now = laidNow(was, plan), looks = looksAll(), unfit = [], roles = plan.pieces.map(function (one) { return one.role; }).filter(function (role) { return role !== 'ground'; });
     // (what goes makes room for what comes)
     was.roles.filter(function (role) { return roles.indexOf(role) === -1; }).concat(roles).forEach(function (role) {
       const part = was.part[role], old = function (look) { return was.laid[look].pieces[role] || null; }, next = function (look) { return now[look].pieces[role] || null; };
-      if (!part) { if (was.roles.indexOf(role) === -1) comesNew(was, role, looks, next); return; }
+      if (!part) {
+        // (what found no room is not kept as a thing it has: it comes when there is)
+        if (was.roles.indexOf(role) === -1 && !comesNew(was, role, looks, next)) { unfit.push(role); looks.forEach(function (look) { delete now[look].pieces[role]; }); }
+        return;
+      }
       const own = looks.map(function (look) { return laidAgain(partIn(look, part.id), old(look), next(look)); });
       if (own.every(function (its) { return its.gone; })) { dropPart(part.id); if (selectedModuleId === part.id) selectedModuleId = head.id; return; }
       keepLooks(part, looks, own);
     });
     keepLaid(head, now);
     Schema.tidySections(documentModel);
+    if (unfit.length) setTimeout(function () { toast('A screen holds ' + PARTS_MOST + ' things at most. ' + notFit(unfit)); }, 0);
+  }
+  function notFit(roles) {
+    const said = roles.map(function (role) { return 'the ' + ({ airline: 'airline', airport: 'airport logo', sign: 'ticket sign', title: 'word Check-in', time: 'clock' }[role] || role); });
+    const all = said.length > 1 ? said.slice(0, -1).join(', ') + ' and ' + said[said.length - 1] : said[0];
+    return all.charAt(0).toUpperCase() + all.slice(1) + ' did not fit.';
   }
   function laidAgain(now, old, next) {
     const out = { enabled: now.enabled !== false, layout: now.layout, props: Object.assign({}, now.props) }, still = old ? standsStill(now, old) : !out.enabled;
@@ -1328,20 +1360,26 @@
   }
   // A thing the header has now and did not have before, over the others of it, in
   // the looks the header is in. One staff added before that is taken for it: to
-  // its own place where it is still in the middle, else where they put it.
+  // its own place in each look where it is still in the middle, else where they
+  // put it. Says whether it is there.
   function comesNew(was, role, looks, next) {
     const there = was.parts.find(function (part) { return headRole(part) === role && documentModel.modules.indexOf(part) !== -1; });
     const own = looks.map(function (look) { const its = next(look); return its ? Object.assign({}, its, { enabled: its.enabled && partIn(look, was.head.id).enabled !== false }) : { type: '', enabled: false, layout: null, props: {} }; });
     const made = own.find(function (its) { return its.layout; });
     own.forEach(function (its) { if (!its.layout) its.layout = made.layout; });
-    if (there) { if (nearBox(there.layout, middleSpot(was.head.layout, role).layout, 0.3)) keepLooks(there, looks, own); return; }
-    if (documentModel.modules.length >= PARTS_MOST) { setTimeout(function () { toast('A screen holds ' + PARTS_MOST + ' things at most. The ' + (role === 'airline' ? 'airline' : role === 'sign' ? 'ticket sign' : role) + ' did not fit.'); }, 0); return; }
+    if (there) {
+      const stands = looks.map(function (look) { return nearBox(partIn(look, there.id).layout, middleSpot(partIn(look, was.head.id).layout, role).layout, 0.3); });
+      if (stands.some(Boolean)) keepLooks(there, looks, looks.map(function (look, index) { const its = partIn(look, there.id); return stands[index] ? own[index] : { enabled: its.enabled !== false, layout: its.layout, props: Object.assign({}, its.props) }; }));
+      return true;
+    }
+    if (documentModel.modules.length >= PARTS_MOST) return false;
     const part = Schema.normalizeModule(Object.assign({ type: made.type, enabled: own[0].enabled, order: topOrder(), props: JSON.parse(JSON.stringify(made.props)), layout: made.layout }, was.head.section ? { section: was.head.section } : {}), documentModel.family, documentModel.modules.length);
     const order = inOrder(documentModel.modules), last = Math.max.apply(null, [was.head].concat(was.parts).map(function (one) { return order.indexOf(one); }));
     order.splice(last + 1, 0, part);
     order.forEach(function (one, index) { one.order = index; });
     documentModel.modules.push(part);
     keepLooks(part, looks, own);
+    return true;
   }
   function middleSpot(at, role) {
     const size = role === 'sign' ? { w: 5, h: at.h * 0.5 } : role === 'airport' ? { w: 12, h: at.h * 0.6 } : { w: 24, h: at.h * 0.4 };
