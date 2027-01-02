@@ -64,7 +64,7 @@ test('the page and the server know the same pieces of a header', () => {
   assert.deepEqual(list('STUDIO_HEAD_FACTS'), plain(Schema.HEAD_FACTS));
   assert.deepEqual(plain(vm.runInNewContext('(' + /const STUDIO_OPEN_TYPES = (\{[\s\S]*?\n\});/.exec(WORKER)[1] + ')').checkin), plain(Schema.OPEN_PARTS.checkin));
   const rules = vm.runInNewContext('(' + /const STUDIO_PROP_RULES = (\{[\s\S]*?\n\});\n/.exec(WORKER)[1] + ')');
-  assert.deepEqual(plain(rules.halves.one), ['', 'fits', 'side', 'under']);
+  assert.deepEqual(plain(rules.halves.one), ['', 'fits', 'turn', 'side', 'under']);
   assert.equal(Schema.headShows({}), 'title'); assert.equal(Schema.headShows({ shows: 'gate' }), 'title');
 });
 
