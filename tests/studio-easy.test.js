@@ -1854,7 +1854,7 @@ test('the exact place and size: pixels of the screen, the finish, and the edge, 
 
 test('something live goes into the words where the cursor is, and stands in nine languages by itself', () => {
   const groups = (family) => { const doc = design(family, 'A', 'a'); return [...studio(['liveList'], [], { documentModel: doc, foldsOpen: {} }).liveList('text').matchAll(/<p>([^<]+)<\/p>|data-live="([^"]+)"/g)].map((m) => m[1] || m[2]); };
-  assert.deepEqual(groups('fids'), ['The next flight out', '{flight.flight}', '{flight.airline}', '{flight.city}', '{gate}', '{flight.time}', '{flight.status}', 'The list beside it', '{list.page}', 'The airport', '{airport.name}', '{date}', '{time}', '{weather.condition}', '{weather.temp}']);
+  assert.deepEqual(groups('fids'), ['The next flight out', '{flight.flight}', '{flight.airline}', '{flight.city}', '{flight.place}', '{gate}', '{flight.time}', '{flight.status}', 'The list beside it', '{list.page}', 'The airport', '{airport.name}', '{date}', '{time}', '{weather.condition}', '{weather.temp}', '{language.next}']);
   assert.equal(groups('gids')[0], 'The next flight at the gate');
   assert.deepEqual(groups('bids').slice(0, 6), ['The next flight in', '{arrival.flight}', '{arrival.city}', '{arrival.belt}', '{arrival.time}', '{arrival.status}']);
   assert.deepEqual(groups('checkin').slice(0, 2), ['The airport', '{airport.name}']);

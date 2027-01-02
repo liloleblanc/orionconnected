@@ -265,9 +265,12 @@
     clock: Object.freeze(['lineUp', 'thick', 'dateColor', 'dateShare']),
     least: 1, most: 60
   });
+  // (v24332: the letters a screen made before v24307 has: those of the page. What
+  // its ready parts are made of keeps them, until staff choose others)
+  const OLDER_LETTERS = 'older';
   function fontOf(type, props) {
     const own = props && props.font;
-    return LETTERS.font.indexOf(type) !== -1 && typeof own === 'string' && CHECKIN_LOOK.font.indexOf(own) !== -1 ? own : '';
+    return LETTERS.font.indexOf(type) !== -1 && typeof own === 'string' && (own === OLDER_LETTERS || CHECKIN_LOOK.font.indexOf(own) !== -1) ? own : '';
   }
   // (of a piece of the flight: one thing of it alone. A whole one that fills its
   // box is a card, fitBox)
@@ -1098,6 +1101,7 @@
     TOGETHER,
     togetherOf,
     fontOf,
+    OLDER_LETTERS,
     fillsFull,
     saysFact,
     NO_MINUTES,

@@ -1120,6 +1120,9 @@
       nameSection(id, name);
     }
     Schema.tidySections(documentModel);
+    // (v24332: on an older gate screen a ready part said a final call: from now on
+    // the screen says it by itself where nothing on it does)
+    if (documentModel.family === 'gids' && ['gate-flight', 'boarding-state'].indexOf(module.type) !== -1) documentModel.canvas.always = true;
     if (module.type === 'airline-brand') { if (ids.ground) laidFirst(moduleById(ids.ground), whole, made); }
     // (and they turn round with the language, as the part did)
     else if (Schema.turnsRound(module)) {
@@ -5447,9 +5450,9 @@
   // screen: the next departure (a check-in screen has its own flights, and the
   // next one of the airport is not one of them), the next arrival on a belt
   // screen, the airport, its clock and its weather (studio-render.js tokenValues).
-  const LIVE_OUT = [['{flight.flight}', 'Flight number'], ['{flight.airline}', 'Airline'], ['{flight.city}', 'City'], ['{gate}', 'Gate'], ['{flight.time}', 'Time'], ['{flight.status}', 'Status']];
+  const LIVE_OUT = [['{flight.flight}', 'Flight number'], ['{flight.airline}', 'Airline'], ['{flight.city}', 'City'], ['{flight.place}', 'City alone'], ['{gate}', 'Gate'], ['{flight.time}', 'Time'], ['{flight.status}', 'Status']];
   const LIVE_IN = [['{arrival.flight}', 'Flight number'], ['{arrival.city}', 'City'], ['{arrival.belt}', 'Belt'], ['{arrival.time}', 'Time'], ['{arrival.status}', 'Status']];
-  const LIVE_HERE = [['{airport.name}', 'Airport name'], ['{date}', 'Date'], ['{time}', 'Clock'], ['{weather.condition}', 'Weather'], ['{weather.temp}', 'Temperature']];
+  const LIVE_HERE = [['{airport.name}', 'Airport name'], ['{date}', 'Date'], ['{time}', 'Clock'], ['{weather.condition}', 'Weather'], ['{weather.temp}', 'Temperature'], ['{language.next}', 'Next language']];
   // the live words of the flight a kind of screen has; none on a check-in screen
   function liveFlight(family) { return family === 'checkin' ? [] : family === 'bids' ? LIVE_IN : LIVE_OUT; }
   function liveList(where) {
@@ -6157,6 +6160,7 @@
     const type = module.type, props = module.props, full = fillsItsBox(module), exact = !full && lettersOf(module) > 0;
     return '<h3>Typeface</h3>' + typefaces('font', Schema.fontOf(type, props)) + '<p class="easy-line easy-under">Japanese, Chinese and Arabic keep their own letters.</p>' +
       (Schema.LETTERS.uppercase.indexOf(type) !== -1 && !isGatePiece(module) && !isStepPiece(module) ? onOff('uppercase', 'Capital letters', type === 'text' ? props.uppercase !== false : props.uppercase === true) : '') +
+      (type === 'text' || type === 'flight-piece' && props.only ? onOff('airy', 'Farther from each other', props.airy >= 0.1) : '') +
       (exact ? '<h3>How high</h3><div class="easy-count"><button type="button" data-letters="-1" aria-label="Smaller">−</button><input type="number" inputmode="numeric" data-letters-size aria-label="How high the letters are" value="' + letterPixels(module) + '"><button type="button" data-letters="1" aria-label="Larger">+</button></div><p class="easy-line easy-under">' + (lettersCut(module.id) ? 'Smaller on the picture now: its box is full.' : 'In pixels of the screen.') + '</p>' : '');
   }
   // the letters as high as that, and a line of them has room in the box
@@ -6237,6 +6241,8 @@
     if (type === 'clock' && !card && props.showDate !== false && props.showTime !== false) html += '<h3>Colour of the date</h3>' + swatches('dateColor', props.dateColor || usual('#9db4cf'));
     const theirs = type === 'box' && props.fillFrom === Schema.AIRLINE_COLOUR && Schema.followsOneFlight(documentModel.family), inked = type === 'box' && props.fillFrom === Schema.INK_COLOUR, carded = type === 'box' && documentModel.family === 'checkin' && props.fillFrom === Schema.CARD_COLOUR;
     if (type === 'box') html += (behind ? '<p class="easy-line">Take the picture out to see its colour again.</p>' : '<h3>Colour</h3>' + swatches('fill', theirs || inked || carded ? '' : props.fill || '#f9c20b') + airlineChoice('fill', theirs) +
+      (theirs || inked || carded || isThin(module) ? '' : onOff('two-colours', 'It runs into a second colour', !!Render.runsInto(props)) + (Render.runsInto(props) ? '<h3>Second colour</h3>' + swatches('fill2', props.fill2) : '')) +
+      (props.lean === undefined ? '' : onOff('lean', 'Slanted edge', props.lean === true)) +
       (documentModel.family === 'checkin' && isThin(module) ? onOff('ink-fill', 'The colour of the words beside it', inked) : documentModel.family === 'checkin' ? onOff('card-fill', 'The same as the other parts', carded) : '')) +
       (isThin(module) ? (behind ? '<div class="easy-row"><button type="button" class="easy-button" data-easy="no-behind">Take the picture out</button></div>' : '') + thickness(module) : '<h3>A picture in it</h3>' + (behind ? pictureLines(module, behind) : '<div class="easy-row"><button type="button" class="easy-button" data-easy="behind-picture">Choose a picture</button></div>'));
     // (those that are as big as their box, however big it is)
@@ -6287,7 +6293,7 @@
   function behindControl(module) {
     const props = module.props, its = Schema.behindOf(module.type, props), list = mayOwnRow(module), items = list ? [['none', 'Nothing']] : behindChoices([['none', 'Nothing'], ['glass', 'Half dark'], ['solid', 'Dark']]);
     if (Schema.BEHIND.types.indexOf(module.type) === -1) return '<h3>Behind it</h3>' + choiceRow('surface', items, behindNow(props.surface));
-    return groundChoices('surface', items, its ? its.picture ? 'picture' : 'colour' : list ? 'none' : behindNow(props.surface), groundLines(module)) + (Render.saysPageAlone(module) && its && its.colour ? onOff('lean', 'Slanted edge', props.lean === true) : '') + (list && its ? '<p class="easy-line">' + ((Schema.rowOf(module.type, props.row) || {}).gap === 'none' ? 'The rows touch, so little of it is seen. Give them room in “Lay out the row”.' : 'It is seen between the rows.') + '</p>' : '');
+    return groundChoices('surface', items, its ? its.picture ? 'picture' : 'colour' : list ? 'none' : behindNow(props.surface), groundLines(module)) + (module.type === 'text' && its && its.colour ? onOff('lean', 'Slanted edge', props.lean === true) : '') + (list && its ? '<p class="easy-line">' + ((Schema.rowOf(module.type, props.row) || {}).gap === 'none' ? 'The rows touch, so little of it is seen. Give them room in “Lay out the row”.' : 'It is seen between the rows.') + '</p>' : '');
   }
 
   // Whose logo it is, and where it is changed. That of the company is one for
@@ -6438,7 +6444,7 @@
   // one that is chosen (''/none: that of the airport)
   function typefaces(name, chosen) {
     const letters = Boards.LETTERS, group = letters.find(function (item) { return item.cuts.some(function (cut) { return cut[0] === chosen; }); });
-    return '<div class="board-letters"><button type="button" data-' + name + '="" aria-pressed="' + (!group && !chosen) + '">The airport’s</button>' + letters.map(function (item) {
+    return '<div class="board-letters">' + (chosen === Schema.OLDER_LETTERS ? '<button type="button" data-' + name + '="' + chosen + '" aria-pressed="true">As it was</button>' : '') + '<button type="button" data-' + name + '="" aria-pressed="' + (!group && !chosen) + '">The airport’s</button>' + letters.map(function (item) {
       return '<button type="button" data-' + name + '="' + item.cuts[0][0] + '" aria-pressed="' + (item === group) + '" style="font-family:\'' + item.face + '\',sans-serif">' + item.label + '</button>';
     }).join('') + '</div>' + (group && group.cuts.length > 1 ? '<h3>' + (group.wide ? 'How wide' : 'How heavy') + '</h3><div class="board-cuts">' + group.cuts.map(function (cut) {
       return '<button type="button" data-' + name + '="' + cut[0] + '" aria-pressed="' + (cut[0] === chosen) + '" style="font-family:\'' + cut[2] + '\',sans-serif">' + cut[1] + '</button>';
@@ -6600,7 +6606,7 @@
     }).join('') + '</div><p class="easy-line easy-under">In pixels. The screen is ' + documentModel.canvas.width + ' wide and ' + documentModel.canvas.height + ' high.</p>' +
       onOff('edge', 'May touch the edge of the screen', !moduleKeepsSafe(moduleById(module.id) || module)) +
       (type === 'box' || type === 'image' || type === 'city-photo' || type === 'earth-map' ? slide('radius', 'Round corners', 0, 20, number(props.radius, 0), '') + slide('opacity', 'See-through', 0, 95, 100 - number(props.opacity, 100), ' percent') : '') +
-      (type === 'box' ? slide('skew', 'Slant', -45, 45, number(props.skew, 0), ' degrees') : '');
+      (type === 'box' ? slide('skew', 'Slant', -45, 45, Math.round(number(props.skew, 0)), ' degrees') : '');
   }
   function placeNumber(key, layout) { return pxFromPercent(layout[key], key === 'x' || key === 'w' ? 'x' : 'y'); }
   // the numbers follow the hand on the picture
@@ -6955,12 +6961,16 @@
       else if (['stepOnline', 'stepBags', 'stepSecurity'].indexOf(name) !== -1) commitChoice(module, name, turned, true);
       else if (name === 'showLabel') commitChoice(module, 'showLabel', turned, Render.pieceLabelled({ shows: module.props.shows }));
       else if (name.indexOf('col-') === 0) setColumn(module, name.slice(4), turned);
+      // (of a box it can only be put back: it stays written down)
+      else if (name === 'lean' && module.type === 'box') commitProp(module, name, turned);
       else if (name === 'clock24' || name === 'big' || name === 'white' || name === 'spread' || name === 'fitFull' || name === 'lean') commitChoice(module, name, turned, false);
+      else if (name === 'airy') commitChoice(module, name, turned ? 0.12 : 0, 0);
       else if (name === 'uppercase') commitChoice(module, name, turned, module.type === 'text');
       else if (name === 'logoAs') commitChoice(module, name, turned ? 'name' : 'sign', 'sign');
       else if (name === 'instead') commitChoice(module, 'instead', turned, false);
       else if (name === 'airline-background') { if (turned) documentModel.canvas.backgroundFrom = Schema.AIRLINE_COLOUR; else delete documentModel.canvas.backgroundFrom; }
       else if (name === 'ink-fill') commitChoice(module, 'fillFrom', turned ? Schema.INK_COLOUR : 'none', 'none');
+      else if (name === 'two-colours') commitProp(module, 'fill2', turned ? '#0b2545' : overrideTargetScene() && module.props.fill2 ? now().props.fill || '#f9c20b' : null);
       else if (name === 'card-fill') commitChoice(module, 'fillFrom', turned ? Schema.CARD_COLOUR : 'none', 'none');
       else if (name === 'airline-fill') commitChoice(module, 'fillFrom', turned ? Schema.AIRLINE_COLOUR : 'none', 'none');
       else {
