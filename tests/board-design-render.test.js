@@ -510,7 +510,10 @@ test('on a TV: a published design plays, follows a new version without a reload,
   const measured = async () => { await w.js('_fidsBannerBand();1'); return w.still(); };
   const settled = () => w.till('the board at rest', async () => { const a = await measured(), b = await measured(); return differ(a, b) === 0 && b; }, 20000);
   const where = (a, b) => { const r = { l: a.w, t: -1, r: 0, b: 0 }; for (let y = 0; y < a.h; y++) if (differ(a, b, { x: 0, y, w: a.w, h: 1 })) { if (r.t < 0) r.t = y; r.b = y; for (let x = 0; x < a.w; x++) if (differ(a, b, { x, y, w: 1, h: 1 })) { r.l = Math.min(r.l, x); r.r = Math.max(r.r, x); } } return differ(a, b) + ' pixels changed, from ' + r.l + ',' + r.t + ' to ' + r.r + ',' + r.b; };
-  const asUsual = async (what) => { let now = null; await w.till(what, async () => { now = await w.grab(); return differ(usual, now) === 0; }, 20000).catch(() => { w.keep('tv-after', now); assert.fail(what + ': ' + where(usual, now)); }); };
+  // (an airline's logo is drawn by the browser anew each time the page opens, and a few
+  // pixels at the edge of its letters can come out a shade apart, as on a gate (studio,
+  // above); a part of a design that stays is hundreds)
+  const asUsual = async (what) => { let now = null; await w.till(what, async () => { now = await w.grab(); return differ(usual, now) <= 24; }, 20000).catch(() => { w.keep('tv-after', now); assert.fail(what + ': ' + where(usual, now)); }); };
   const shown = () => w.js("JSON.stringify([getComputedStyle(document.body).getPropertyValue('--fids-band-1').trim(),document.querySelectorAll('#ocDesignFoot').length,document.body.getAttribute('data-fids-theme')])");
   await go(''); const usual = w.keep('tv-usual', await settled());
   // no design behind the id: the board of every day, pixel for pixel
