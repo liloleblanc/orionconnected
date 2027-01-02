@@ -7,6 +7,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const vm = require('node:vm');
+const zlib = require('node:zlib');
 const { open } = require('./render/studio-browser.js');
 
 const STUDIO = fs.readFileSync(path.join(__dirname, '..', 'fids-current', 'js', 'studio.js'), 'utf8');
@@ -50,13 +52,15 @@ test('by hand: the list has every part, the one in front first, and picks what l
   await p.click(part('gate0-time')); await p.click('#easyPanel [data-easy="pieces"]'); let doc = await p.doc((d) => d.sections && d.sections.length === 1);
   await p.click('#easyPanel [data-together="whole"]'); assert.match(await p.js(`document.querySelector('#easyPanel').innerText`), /They move together\. Pick one to change it alone\./);
   assert.deepEqual(await p.js(`[].map.call(document.querySelectorAll('#easyPanel [data-line]'),function(b){return b.dataset.line})`), ['gate0-time__title', 'gate0-time__value', 'gate0-time__box']);
-  await up(); const at = (await lines()).indexOf('section:s1'); assert.deepEqual((await lines()).slice(at, at + 4), ['section:s1', 'gate0-time__title in', 'gate0-time__value in', 'gate0-time__box in']);
+  await up(); const at = (await lines()).indexOf('section:s1'); assert.deepEqual((await lines()).slice(at, at + 4), ['section:s1', 'gate0-time__title in', 'gate0-time__value in', 'gate0-time__box in']); assert.equal(new Set(await lines()).size, (await lines()).length, 'each of them once');
   await p.click('#easyPanel [data-line="section:s1"]'); assert.equal(await title(), 'Time'); await up();
   // its ground lies under its number: picked in the list and pulled by its middle, it is the ground that moves
   await p.click('#easyPanel [data-line="gate0-time__box"]'); assert.equal(await title(), 'Colour box');
   const was = doc.modules.find((m) => m.id === 'gate0-time__box').layout, value = doc.modules.find((m) => m.id === 'gate0-time__value').layout;
   // (a press alone picks what is on top, as ever: then it is picked in the list again)
-  await p.js('new Promise(function(go){setTimeout(go,500)})'); await p.click(part('gate0-time__value')); assert.equal(await title(), 'Time');
+  // (that thing alone, for another one of its card was picked; not the whole card)
+  const alone = () => p.js(`!!document.querySelector('#easyPanel [data-easy="front"]')`);
+  await p.js('new Promise(function(go){setTimeout(go,500)})'); await p.click(part('gate0-time__value')); assert.equal(await title(), 'Time'); assert.equal(await alone(), true);
   await up(); await p.click('#easyPanel [data-line="gate0-time__box"]'); assert.equal(await title(), 'Colour box');
   await p.js('new Promise(function(go){setTimeout(go,500)})'); await p.drag(part('gate0-time__value'), 0, -60);
   doc = await p.doc((d) => d.modules.find((m) => m.id === 'gate0-time__box').layout.y < was.y - 3); assert.deepEqual(doc.modules.find((m) => m.id === 'gate0-time__value').layout, value); assert.equal(await title(), 'Colour box');
@@ -65,6 +69,56 @@ test('by hand: the list has every part, the one in front first, and picks what l
   // hidden, it is no longer in the list, and stands under "Not on the picture"
   await p.click('#easyPanel [data-easy="hide"]'); assert.equal((await lines()).includes('gate0-time__value in'), false); assert.match(await p.js(`document.querySelector('.easy-hidden').innerText`), /Time/);
   assert.deepEqual(s.errors, []); assert.equal(typeof (await toast()), 'string');
+});
+
+test('by hand: what was picked in the list is pulled from under another only while it stays picked; a whole card too; a double click still opens the words', { timeout: 240000 }, async (t) => {
+  const s = await open(t);
+  if (!s) return;
+  const { p, up, lines, title, drawn } = await gateOne(s);
+  const rest = () => p.js('new Promise(function(go){setTimeout(go,500)})'), at = async (id) => (await p.doc(() => true)).modules.find((m) => m.id === id).layout, line = async (id) => { await up(); await p.click('#easyPanel [data-line="' + id + '"]'); };
+  await p.click('#easyPanel details[data-fold="all"] summary');
+  // the photo fills the screen and cannot move: the card on it is the one that is pulled
+  await p.click(part('gate0-time')); await p.key('ArrowUp'); await p.doc(() => true);
+  await line('gate0-photo'); await rest(); let was = await at('gate0-time'); await p.drag(part('gate0-time'), 0, -40); await p.doc((d) => d.modules.find((m) => m.id === 'gate0-time').layout.y < was.y - 3); assert.equal(await title(), 'Time');
+  await p.click('#easyUndo');
+  // a Colour box under the card: picked in the list it moves, picked on the picture later the card does
+  await up(); await p.click('#easyPanel [data-easy-add="box"]'); let doc = await p.doc((d) => d.modules.some((m) => m.type === 'box' && /^module/.test(m.id))); const mine = doc.modules.find((m) => m.type === 'box' && /^module/.test(m.id)).id, card = doc.modules.find((m) => m.id === 'gate0-time').layout;
+  await p.js(`document.querySelector('#easyPanel details[data-fold="exact"]').open=true`); for (const [key, value] of [['w', 19.2 * (card.w + 3)], ['h', 10.8 * (card.h + 2)], ['x', 19.2 * (card.x - 1.5)], ['y', 10.8 * (card.y - 1)]]) { await p.type('#easyPanel [data-place="' + key + '"]', String(Math.round(value))); await p.key('Tab'); }
+  await p.click('#easyPanel [data-easy="back"]'); doc = await p.doc((d) => d.modules.find((m) => m.id === mine).order < d.modules.find((m) => m.id === 'gate0-time').order);
+  was = await at('gate0-time'); let box = await at(mine); await line(mine); await rest(); await p.drag(part('gate0-time'), 0, -40); await p.doc((d) => d.modules.find((m) => m.id === mine).layout.y < box.y - 3); assert.deepEqual(await at('gate0-time'), was);
+  await up(); await rest(); const edge = await p.js(`(function(){var r=document.querySelector('${part(mine)}').getBoundingClientRect();return [r.left+4,r.top+4]})()`); await p.press(edge[0], edge[1]); assert.equal(await title(), 'Colour box');
+  box = await at(mine); await rest(); await p.drag(part('gate0-time'), 0, -30); await p.doc((d) => d.modules.find((m) => m.id === 'gate0-time').layout.y < was.y - 2); assert.deepEqual(await at(mine), box); assert.equal(await title(), 'Time');
+  // a card in pieces with the box over all of it: its line is picked, all of it is pulled
+  await p.click('#easyPanel [data-easy="pieces"]'); await p.doc((d) => d.sections && d.sections.length === 1); await line(mine); await p.click('#easyPanel [data-easy="front"]'); assert.equal((await drawn()).pop(), mine);
+  await line('section:s1'); assert.equal(await p.js(`!!document.querySelector('#easyPanel [data-together="apart"]')`), true); await rest(); box = await at(mine); was = await at('gate0-time__box'); const word = await at('gate0-time__title'); await p.drag(part(mine), 0, -40);
+  await p.doc((d) => d.modules.find((m) => m.id === 'gate0-time__box').layout.y < was.y - 3); assert.deepEqual(await at(mine), box); assert.ok((await at('gate0-time__title')).y < word.y - 3);
+  await rest(); await p.click(part(mine)); assert.equal(await title(), 'Colour box'); assert.equal((await p.js(`document.querySelectorAll('#easyPanel [data-together="apart"]').length`)), 0);
+  // one thing left of the card: a line as any other, that picks it
+  await line('gate0-time__box'); await p.click('#easyPanel [data-easy="hide"]'); await p.click('#easyPanel [data-line="gate0-time__title"]'); await p.click('#easyPanel [data-easy="hide"]');
+  assert.ok((await lines()).includes('gate0-time__value')); assert.equal((await lines()).some((l) => /^section:/.test(l)), false); await p.click('#easyPanel [data-line="gate0-time__value"]'); assert.equal(await title(), 'Time');
+  // words on the photo, with the photo picked in the list: a double click puts the cursor in them
+  await up(); await p.click('#easyPanel [data-easy-add="text"]'); await p.doc((d) => d.modules.some((m) => m.type === 'text')); const words = (await p.doc(() => true)).modules.find((m) => m.type === 'text').id;
+  await line('gate0-photo'); await rest(); const [x, y] = await p.js(`(function(){var r=document.querySelector('${part(words)}').getBoundingClientRect();return [r.left+r.width/2,r.top+r.height/2]})()`); await p.press(x, y); await p.press(x, y);
+  await p.until('the cursor is in the words', `document.activeElement&&document.activeElement.tagName==='TEXTAREA'`);
+  // and so with a box under them, that could be pulled
+  const on = await at(words); await line(mine); await p.js(`document.querySelector('#easyPanel details[data-fold="exact"]').open=true`); for (const [key, value] of [['w', 19.2 * Math.min(90, on.w + 4)], ['h', 10.8 * (on.h + 6)], ['x', 19.2 * Math.max(2, on.x - 2)], ['y', 10.8 * (on.y - 3)]]) { await p.type('#easyPanel [data-place="' + key + '"]', String(Math.round(value))); await p.key('Tab'); }
+  await p.click('#easyPanel [data-easy="behind"]'); await up(); await line(mine); await rest(); await p.press(x, y); await p.press(x, y);
+  await p.until('the cursor is in the words again', `document.activeElement&&document.activeElement.tagName==='TEXTAREA'`);
+  assert.deepEqual(s.errors, []);
+});
+
+test('by hand: what is hidden of a card goes with it to the front, and is on it again when it is shown', { timeout: 240000 }, async (t) => {
+  const s = await open(t);
+  if (!s) return;
+  const { p, up, drawn } = await gateOne(s);
+  const order = async () => (await p.doc(() => true)).modules.slice().sort((a, b) => a.order - b.order).map((m) => m.id);
+  await p.click(part('gate0-time')); await p.click('#easyPanel [data-easy="pieces"]'); await p.doc((d) => d.sections && d.sections.length === 1);
+  await up(); await p.click('#easyPanel details[data-fold="all"] summary'); await p.click('#easyPanel [data-line="gate0-time__title"]'); await p.click('#easyPanel [data-easy="hide"]');
+  const first = await order(), its = first.filter((id) => id.startsWith('gate0-time__'));
+  for (const what of ['front', 'behind', 'forward', 'forward', 'back']) { await p.click('#easyPanel [data-line="section:s1"]'); await p.click('#easyPanel [data-together="' + what + '"]'); const now = await order(); assert.deepEqual(now.filter((id) => id.startsWith('gate0-time__')), its, what); const from = now.indexOf(its[0]); assert.deepEqual(now.slice(from, from + 3), its, what + ': still side by side'); await up(); }
+  await p.js(`[].slice.call(document.querySelectorAll('#easyPanel .easy-hidden button')).pop().click()`); await p.doc((d) => d.modules.find((m) => m.id === 'gate0-time__title').enabled !== false);
+  const now = await drawn(); assert.ok(now.indexOf('gate0-time__title') > now.indexOf('gate0-time__box'), 'its title is on its ground');
+  assert.deepEqual(s.errors, []);
 });
 
 test('by hand: one step forward and one back go past the next thing that it touches, a card as one; to the front and to the back go all the way', { timeout: 240000 }, async (t) => {
@@ -142,6 +196,127 @@ test('by hand: a picture dropped on the screen: one more in its own shape, in pl
   assert.equal((await drop(spot, 200, 200, 'image/png'))[1], 'Drop it here: one more picture'); doc = await p.doc((d) => images(d).length === 2); assert.equal(one(doc, mine.id).props.src, large);
   await p.click('#easyUndo'); await p.doc((d) => images(d).length === 1);
   assert.deepEqual(s.errors, []);
+});
+
+// a file let go on the screen, with bytes of its own
+const chunk = (type, data) => { const body = Buffer.concat([Buffer.from(type, 'latin1'), data]), out = Buffer.alloc(body.length + 8); out.writeUInt32BE(data.length, 0); body.copy(out, 4); out.writeUInt32BE(zlib.crc32(body) >>> 0, body.length + 4); return out; };
+const number = (...all) => { const out = Buffer.alloc(all.length * 4); all.forEach((one, i) => out.writeUInt32BE(one, i * 4)); return out; };
+// (of black and white alone, one bit each, as a scan is)
+function png(w, h, more) {
+  const row = Math.ceil(w / 8) + 1, lines = Buffer.alloc(row * h); let seed = 11;
+  for (let i = 0; i < lines.length; i++) { seed = (seed * 16807) % 2147483647; lines[i] = i % row ? (more ? 255 : seed & 255) : 0; }
+  const head = Buffer.concat([number(w, h), Buffer.from([1, 0, 0, 0, 0])]), data = zlib.deflateSync(lines), frame = (n) => chunk('fcTL', Buffer.concat([number(n, w, h, 0, 0), Buffer.from([0, 1, 0, 1, 0, 0])]));
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', head)].concat(more ? [chunk('acTL', number(2, 0)), frame(0)] : [], [chunk('IDAT', data)], more ? [frame(1), chunk('fdAT', Buffer.concat([number(2), data])), chunk('tEXt', Buffer.concat([Buffer.from('Note\0'), Buffer.alloc(900000, 65)]))] : [], [chunk('IEND', Buffer.alloc(0))]));
+}
+async function dropper(s, p) {
+  // (what the page says, all of it; and an upload takes as long as we like)
+  await p.js(`(function(){window.slow=0;window.said=[];var was=window.fetch,t=document.querySelector('#studioToast');window.fetch=function(a,b){return /media-library\\/upload/.test(String(a&&a.url||a))?new Promise(function(go){setTimeout(go,window.slow)}).then(function(){return was(a,b)}):was(a,b)};new MutationObserver(function(){window.said.push(t.textContent)}).observe(t,{childList:true,characterData:true,subtree:true});})()`);
+  const spot = (id, fx, fy) => p.js(`(function(){var r=document.querySelector('${part(id)}').getBoundingClientRect();return [r.left+r.width*${Number(fx)},r.top+r.height*${Number(fy)}]})()`);
+  // files: [{ name, type, bytes }]; without bytes a picture of 400 x 200 is drawn
+  const drop = (at, files) => p.js(`(async function(){
+    var given = JSON.parse(decodeURIComponent(escape(atob('${Buffer.from(JSON.stringify((files || [{}]).map((f) => ({ name: f.name || 'a.jpg', type: f.type || 'image/jpeg', bytes: f.bytes ? f.bytes.toString('base64') : '' })))).toString('base64')}')))), data = new DataTransfer();
+    for (var one of given) { var blob = one.bytes ? new Blob([Uint8Array.from(atob(one.bytes), function (c) { return c.charCodeAt(0); })], { type: one.type }) : await new Promise(function (go) { var c = document.createElement('canvas'); c.width = 400; c.height = 200; c.getContext('2d').fillRect(0, 0, 400, 200); c.toBlob(go, one.type); }); data.items.add(new File([blob], one.name, { type: one.type })); }
+    window.said.length = 0; document.elementFromPoint(${Number(at[0])}, ${Number(at[1])}).dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, clientX: ${Number(at[0])}, clientY: ${Number(at[1])}, dataTransfer: data })); return true;
+  })()`);
+  const said = () => p.js('window.said.slice()'), heard = (words) => p.until('said: ' + words, `window.said.indexOf(atob('${Buffer.from(words).toString('base64')}'))!==-1`);
+  // a place on the photo behind it all (on the empty ground without one) where nothing else lies, with room round it
+  const free = (round) => p.js(`(function(){var room=(document.querySelector('#studioCanvas .cm-room')||document.querySelector('#studioCanvas')).getBoundingClientRect(),m=${Number(round || 0.02)};for(var y=m;y<=1-m;y+=.02)for(var x=m;x<=1-m;x+=.02){var n=document.elementFromPoint(room.left+room.width*x,room.top+room.height*y),b=n&&n.closest('#studioCanvas .canvas-module');if(b?b.dataset.moduleId==='gate0-photo':n&&n.closest('#studioCanvas'))return [room.left+room.width*x,room.top+room.height*y];}return null;})()`);
+  // a place on a part where nothing covers it
+  const onto = (id) => p.js(`(function(){var m=document.querySelector('${part(id)}'),r=m.getBoundingClientRect();for(var y=.1;y<1;y+=.1)for(var x=.1;x<1;x+=.1){var n=document.elementFromPoint(r.left+r.width*x,r.top+r.height*y);if(n&&n.closest('#studioCanvas .canvas-module')===m)return [r.left+r.width*x,r.top+r.height*y];}return null;})()`);
+  return { spot, free, onto, drop, said, heard, slow: (ms) => p.js('window.slow=' + Number(ms)) };
+}
+const images = (d) => d.modules.filter((m) => m.type === 'image');
+
+test('by hand: while a dropped picture is on its way staff go on: a step back, words being typed, a part being pulled, another look, the way home; nothing is lost and nothing is said that is not so', { timeout: 240000 }, async (t) => {
+  const s = await open(t);
+  if (!s) return;
+  const { p, up } = await gateOne(s), d = await dropper(s, p), kept = () => p.doc(() => true);
+  const time = async () => (await kept()).modules.find((m) => m.id === 'gate0-time').layout;
+  // a step back
+  await p.click(part('gate0-weather')); await p.click('#easyPanel [data-easy="hide"]'); await p.doc((doc) => doc.modules.find((m) => m.id === 'gate0-weather').enabled === false);
+  await d.slow(1200); await d.drop(await d.free()); await p.click('#easyUndo'); let doc = await p.doc((one) => images(one).length === 1); assert.notEqual(doc.modules.find((m) => m.id === 'gate0-weather').enabled, false); await d.heard('The picture is on the screen.');
+  // words being typed: they stay in hand, and Backspace takes a letter
+  await up(); await p.click('#easyPanel [data-easy-add="text"]'); await p.until('the words', `!!document.querySelector('#easyPanel textarea')`); const words = (await p.doc((one) => one.modules.some((m) => m.type === 'text'))).modules.find((m) => m.type === 'text').id;
+  await d.drop(await d.free()); await p.js(`(function(){var n=document.querySelector('#easyPanel textarea');n.focus();n.value='Please wa';n.dispatchEvent(new Event('input',{bubbles:true}));})()`); await p.doc((one) => images(one).length === 2);
+  assert.deepEqual(await p.js(`[document.activeElement.tagName,document.activeElement.value]`), ['TEXTAREA', 'Please wa']); await p.key('Backspace'); doc = await p.doc((one) => JSON.stringify(one.modules.find((m) => m.id === words).props.text).includes('Please w"')); assert.equal(images(doc).length, 2);
+  // a part being pulled
+  await up(); await p.js('new Promise(function(go){setTimeout(go,500)})'); const was = await time(), c = await d.spot('gate0-time', 0.5, 0.5), mouse = (type, y, down) => p.send('Input.dispatchMouseEvent', { type, x: c[0], y, button: 'left', buttons: down ? 1 : 0, clickCount: type === 'mouseMoved' ? 0 : 1 });
+  await d.slow(400); await d.drop(await d.free()); await mouse('mousePressed', c[1], true); await mouse('mouseMoved', c[1] - 20, true); await mouse('mouseMoved', c[1] - 60, true); await p.js('new Promise(function(go){setTimeout(go,1200)})'); assert.equal(images(await kept()).length, 2, 'it waits for the hand'); await mouse('mouseReleased', c[1] - 60, false);
+  doc = await p.doc((one) => images(one).length === 3); assert.ok(doc.modules.find((m) => m.id === 'gate0-time').layout.y < was.y - 3);
+  // another look by then, or the page with all screens: it is not put on, and that is what is said
+  for (const away of ['.easy-under-picture [data-choice="look"][data-value="gate-cancelled"]', '#easyHome']) { await d.slow(700); await d.drop(await d.free()); await p.click(away); await d.heard('The picture is with your pictures. It is not on the screen.'); assert.equal((await d.said()).includes('The picture is on the screen.'), false); if (away !== '#easyHome') { assert.equal(images(await kept()).length, 3); await p.click('.easy-under-picture [data-choice="look"][data-value="default"]'); } }
+  await p.click('[data-template="gate-one"]'); await p.until('a new one', `!!document.querySelector('${part('gate0-photo')}')&&!document.querySelector('#studioCanvas .canvas-module[data-module-type="image"]')`);
+  await d.slow(3000); await d.drop(await d.free()); await p.click('#easyHome'); await p.click('[data-template="gate-one"]'); await p.until('another one', `!!document.querySelector('${part('gate0-photo')}')`); await d.heard('The picture is with your pictures. It is not on the screen.'); assert.equal(await p.js(`document.querySelectorAll('#studioCanvas .canvas-module[data-module-type="image"]').length`), 0);
+  assert.deepEqual(s.errors, []);
+});
+
+test('by hand: odd files on the screen: several at once, one that is broken, a name of signs, one that moves, a scan of black and white', { timeout: 240000 }, async (t) => {
+  const s = await open(t);
+  if (!s) return;
+  const { p, up } = await gateOne(s), d = await dropper(s, p), bytes = async (src) => s.files.get('media-library/' + src.split('/').pop());
+  // beside the message that always shows, where it was let go: on the empty ground too
+  await p.click('#easyPanel details[data-fold="all"] summary'); await p.click('#easyPanel [data-line="gate0-photo"]'); await p.click('#easyPanel [data-easy="hide"]'); await p.click('.easy-under-picture button', 'Gate change'); await p.until('the message', `!!document.querySelector('#studioCanvas .cm-room')`); const low = await d.free(0.2);
+  await d.drop(low); let doc = await p.doc((one) => images(one).length === 1); const at = await d.spot(images(doc)[0].id, 0.5, 0.5); assert.ok(Math.abs(at[0] - low[0]) < 4 && Math.abs(at[1] - low[1]) < 4, at + ' ' + low); await p.click('.easy-under-picture button', 'Waiting'); await up(); await p.js(`document.querySelector('#easyPanel .easy-hidden button').click()`); await p.doc((one) => one.modules.find((m) => m.id === 'gate0-photo').enabled !== false); await up();
+  await d.drop(await d.free(), [{ name: 'one.jpg' }, { name: 'two.jpg' }]); doc = await p.doc((one) => images(one).length === 2); await d.heard('The first one is on the screen. Drop them one by one.');
+  await d.drop(await d.free(), [{ name: 'broken.png', type: 'image/png', bytes: png(64, 64).subarray(0, 40) }]); await d.heard('That file cannot be read as a picture.'); assert.equal(images(await p.doc(() => true)).length, 2);
+  const last = async (n) => images(await p.doc((one) => images(one).length === n)).sort((a, b) => a.order - b.order).pop();
+  await d.drop(await d.free(), [{ name: 'a'.repeat(79) + '\u{1F600}\u{1F600}.png', type: 'image/png', bytes: png(640, 160, true) }]); let mine = await last(3);
+  assert.ok(Math.abs(mine.layout.w * 16 / (mine.layout.h * 9) - 4) < 0.05, 'its own shape');
+  // and so when it is picked among the pictures
+  await up(); await p.click('#easyPanel [data-easy-add="image"]'); await p.click('[data-pick-src="' + mine.props.src + '"]'); const again = await last(4); assert.ok(again.id !== mine.id && Math.abs(again.layout.w * 16 / (again.layout.h * 9) - 4) < 0.05, 'its own shape there too');
+  const moving = png(4000, 100, true), scan = png(4800, 1200);
+  await d.drop(await d.free(), [{ name: 'moves.png', type: 'image/png', bytes: moving }]); mine = await last(5); assert.ok((await bytes(mine.props.src)).equals(moving), 'it goes on moving');
+  await d.drop(await d.free(), [{ name: 'scan.png', type: 'image/png', bytes: scan }]); mine = await last(6); assert.ok((await bytes(mine.props.src)).length <= scan.length, 'never heavier than it was: ' + (await bytes(mine.props.src)).length + ' ' + scan.length);
+  assert.deepEqual(s.errors, []);
+});
+
+test('by hand: no more than a screen holds, also with two on their way: eight pictures behind things, sixty things, the rows of a check-in screen', { timeout: 240000 }, async (t) => {
+  const s = await open(t);
+  if (!s) return;
+  const { p, up } = await gateOne(s), d = await dropper(s, p);
+  // nine boxes, a picture in seven of them, and two more let go one after the other
+  const boxes = []; for (let n = 0; n < 9; n++) { await up(); await p.click('#easyPanel [data-easy-add="box"]'); const doc = await p.doc((one) => one.modules.filter((m) => m.type === 'box' && /^module/.test(m.id)).length === n + 1); boxes.push(doc.modules.filter((m) => m.type === 'box' && /^module/.test(m.id)).map((m) => m.id).find((id) => !boxes.includes(id))); }
+  const behind = (doc) => doc.modules.filter((m) => m.props.behind && m.props.behind.picture).length;
+  for (let n = 0; n < 7; n++) { const at = await d.onto(boxes[n]); assert.ok(at, 'box ' + n); await d.drop(at); await p.doc((one) => behind(one) === n + 1); }
+  await d.slow(500); await d.drop(await d.onto(boxes[7])); await d.drop(await d.onto(boxes[8])); await d.heard('Eight parts can have a picture. Take one off first.'); await p.js('new Promise(function(go){setTimeout(go,1500)})'); assert.equal(behind(await p.doc(() => true)), 8);
+  await d.slow(0);
+  await p.js(`(function(){for(var i=0;i<90&&document.querySelectorAll('#studioCanvas .canvas-module').length<58;i++){var u=document.querySelector('#easyPanel [data-easy="up"]');if(u)u.click();document.querySelector('#easyPanel [data-easy-add="box"]').click();}})()`); let doc = await p.doc((one) => one.modules.length >= 58);
+  while (doc.modules.length < 59) { await up(); await p.click('#easyPanel [data-easy-add="box"]'); const n = doc.modules.length; doc = await p.doc((one) => one.modules.length > n); }
+  await up(); await d.slow(500); const cover = await p.js(`(function(){var c=document.querySelector('#studioCanvas').getBoundingClientRect();for(var y=.95;y>.1;y-=.03)for(var x=.03;x<1;x+=.03){var n=document.elementFromPoint(c.left+c.width*x,c.top+c.height*y),m=n&&n.closest('.canvas-module');if(m&&['box','image','logo'].indexOf(m.dataset.moduleType)===-1)return [c.left+c.width*x,c.top+c.height*y];}return null;})()`);
+  assert.ok(cover); await d.drop(cover); await d.drop(cover); await p.doc((one) => one.modules.length === 60); await d.heard('A screen holds 60 things at most. Delete some first.'); await p.js('new Promise(function(go){setTimeout(go,900)})'); assert.equal((await p.doc(() => true)).modules.length, 60);
+  // a check-in screen whose rows are full: nothing is sent
+  await p.click('#easyHome'); await p.click('[data-template="check-in"]'); await p.until('the desk', `document.querySelectorAll('#studioCanvas .canvas-module').length>0`);
+  const ground = () => p.js(`(function(){var c=document.querySelector('#studioCanvas').getBoundingClientRect();for(var y=.05;y<1;y+=.03)for(var x=.03;x<1;x+=.03){var n=document.elementFromPoint(c.left+c.width*x,c.top+c.height*y),m=n&&n.closest('.canvas-module');if(!m||['box','image','logo'].indexOf(m.dataset.moduleType)===-1)return [c.left+c.width*x,c.top+c.height*y];}return null;})()`);
+  let full = false; for (let n = 0; n < 8 && !full; n++) { const was = s.files.size; await d.drop(await ground()); await p.until('an answer', `window.said.some(function(w){return w==='The picture is on the screen.'||/^There is no room left/.test(w);})`); full = (await d.said()).some((w) => /^There is no room left/.test(w)); if (full) { assert.equal((await d.said()).includes('Sending the picture…'), false); assert.equal(s.files.size, was, 'nothing was sent'); } }
+  assert.ok(full);
+  assert.deepEqual(s.errors, []);
+});
+
+// ═══ THE RULE ═════════════════════════════════════════════════════════════
+
+test('one step passes the next thing that it touches, and says its name: on any screen, with sections whose things lie apart from each other', () => {
+  const lift = (name) => new RegExp('\\n  function ' + name + '\\([\\s\\S]*?\\n  \\}\\n|\\n  function ' + name + '\\(.*\\}\\n').exec(STUDIO)[0];
+  const box = { documentModel: null, partName: (part) => part.id, sectionById: (id) => ({ id, name: 'section ' + id }) };
+  vm.createContext(box); vm.runInContext(['inOrder', 'boxesMeet', 'oneStep'].map(lift).join(''), box);
+  let seed = 7; const any = (n) => { seed = (seed * 16807) % 2147483647; return seed % n; };
+  let steps = 0, sections = 0, none = 0;
+  for (let round = 0; round < 1500; round++) {
+    const parts = Array.from({ length: 4 + any(14) }, (_, order) => Object.assign({ id: 'p' + order, order, enabled: any(8) !== 0, layout: { x: any(70), y: any(70), w: 10 + any(30), h: 10 + any(30) } }, any(3) ? {} : { section: 's' + any(3) }));
+    box.documentModel = { modules: parts };
+    const pick = parts[any(parts.length)], moved = pick.section && any(2) ? parts.filter((part) => part.section === pick.section) : [pick], ahead = any(2) === 1;
+    if (!moved.some((part) => part.enabled)) continue;
+    const rest = (list) => list.filter((part) => !moved.includes(part)).map((part) => part.id).join(), its = (list) => list.filter((part) => moved.includes(part)).map((part) => part.id).join(), now = () => parts.slice().sort((a, b) => a.order - b.order);
+    const before = now(), pairs = []; for (const part of moved) for (const other of parts) if (part.enabled && other.enabled && !moved.includes(other) && box.boxesMeet(part.layout, other.layout)) pairs.push([part, other, part.order < other.order]);
+    const said = box.oneStep(moved, ahead), after = now(); steps += 1;
+    assert.equal(rest(after), rest(before), 'the others keep their order'); assert.equal(its(after), its(before), 'and so do its own');
+    assert.deepEqual(after.map((part) => part.order), after.map((_, index) => index));
+    const passed = pairs.filter(([part, other, under]) => (part.order < other.order) !== under);
+    if (!said) { none += 1; assert.equal(pairs.some(([, , under]) => under === ahead), false, 'nothing lies there'); assert.equal(passed.length, 0); continue; }
+    assert.ok(passed.length, 'every press is seen'); assert.ok(passed.every(([, , under]) => under === ahead), 'the way it was asked');
+    const names = [...new Set(passed.map(([, other]) => other))];
+    if (/^section/.test(said)) { sections += 1; assert.ok(names.every((other) => 'section ' + other.section === said), said + ' ' + names.map((other) => other.id)); } else assert.deepEqual(names.map((other) => other.id), [said], 'one thing, and that is the one it names');
+  }
+  assert.ok(steps > 1000 && sections > 30 && none > 100, [steps, sections, none].join());
 });
 
 test('the words of it are short, and no old button is left', () => {

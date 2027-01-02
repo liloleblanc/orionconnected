@@ -1395,7 +1395,8 @@
     if (what === 'whole') { selectedModuleId = SECTION_KEY + section.id; renderCanvas(); renderEasyPanel(); }
     else if (what === 'change') chooseWith(partsOf(section.id)[0]);
     else if (what === 'smaller' || what === 'bigger') growSection(section, what === 'bigger');
-    else if (isOrder(what)) putOver(partsOf(section.id), what);
+    // (with what is hidden of it: shown again, or in another look, it lies where it lay)
+    else if (isOrder(what)) putOver(partsOf(section.id, true), what);
     else if (what === 'apart') takeApart(section);
     else if (what === 'keep') keepSection(section);
     else if (what === 'copy') copySection(section);
@@ -1412,9 +1413,17 @@
   // press was on, picked alone when nothing moved)
   const pointerState = { mode: null, moduleId: null, handle: '', startX: 0, startY: 0, origin: null, moved: false, parts: null, inside: '', over: '' };
   const doublePress = { id: null, time: 0, x: 0, y: 0 };
-  // v24324 - a part that was picked in the list can lie under another: pulled on
-  // the picture it is the one that moves, and a press alone picks what is on top
+  // v24324 - what was picked in the list can lie under another: pulled on the
+  // picture it is what moves, and a press alone picks what is on top. Only while
+  // it stays picked (renderEasyPanel), and has room to move.
   let listed = '';
+  function pulledFromUnder(top, spot) {
+    if (!listed || listed === top || !spot) return '';
+    const whole = sectionNow(), its = whole ? inOrder(partsOf(whole.id)).reverse() : [effectiveModuleById(listed)], room = whole ? rowOf(its) : its[0] && its[0].layout;
+    if (its.some(function (part) { return part && part.id === top; }) || !room || room.w >= 96 && room.h >= 96) return '';
+    const held = its.find(function (part) { return part.enabled !== false && holdsSpot(part.layout, spot); });
+    return held ? held.id : '';
+  }
   // where the last press on a part was, in % of the picture
   let pressedAt = null;
   function spotIn(element, event) {
@@ -1529,8 +1538,7 @@
     }
     const top = moduleElement.dataset.moduleId || moduleElement.dataset.frame, spot = handle ? null : spotIn(moduleElement, event);
     if (spot) pressedAt = spot;
-    const low = listed && listed === selectedModuleId && listed !== top && spot && !event.shiftKey ? effectiveModuleById(listed) : null;
-    const id = low && low.enabled !== false && holdsSpot(low.layout, spot) ? listed : top;
+    const id = !event.shiftKey && pulledFromUnder(top, spot) || top;
     // Shift and a second thing: the two are kept together, and more can come
     const first = selectedModule(), whole = sectionNow(), pressed = moduleById(id), start = whole ? partsOf(whole.id)[0] : first;
     if (event.shiftKey && !handle && pressed && start && start.id !== id && !(start.section && start.section === pressed.section) && mayJoin(effectiveModuleById(start.id))) {
@@ -1540,10 +1548,10 @@
       return;
     }
     const now = Date.now();
-    const isDouble = doublePress.id === id && now - doublePress.time < 450 &&
+    const isDouble = doublePress.id === top && now - doublePress.time < 450 &&
       Math.abs(event.clientX - doublePress.x) < 8 && Math.abs(event.clientY - doublePress.y) < 8;
-    doublePress.id = id; doublePress.time = now; doublePress.x = event.clientX; doublePress.y = event.clientY;
-    const moduleForDouble = moduleById(id);
+    doublePress.id = top; doublePress.time = now; doublePress.x = event.clientX; doublePress.y = event.clientY;
+    const moduleForDouble = moduleById(top);
     if (isDouble && moduleForDouble) {
       doublePress.time = 0;
       // after the browser is done with this press: it takes the cursor out of
@@ -1559,7 +1567,7 @@
     const module = moduleById(id);
     if (!module && !together) return;
     pointerState.parts = together ? partsOf(together.id) : null;
-    pointerState.inside = together && again && module && !handle ? id : '';
+    pointerState.inside = together && again && module && !handle && id === top ? id : '';
     pointerState.over = id === top ? '' : top;
     const effective = together ? { layout: rowOf(pointerState.parts) } : effectiveModuleById(id) || module;
     pointerState.mode = handle ? 'resize' : 'pending';
@@ -1593,7 +1601,7 @@
       commitSection(section, sectionPointer(event));
       saveDraft();
     } else if (section && pointerState.inside) selectedModuleId = pointerState.inside;
-    else if (pointerState.over && !pointerState.moved) { const its = sectionAt(pointerState.over); selectedModuleId = its ? SECTION_KEY + its.id : pointerState.over; }
+    else if (pointerState.over && !pointerState.moved) { const its = module && module.section === (moduleById(pointerState.over) || {}).section ? null : sectionAt(pointerState.over); selectedModuleId = its ? SECTION_KEY + its.id : pointerState.over; }
     if (module && pointerState.moved) {
       commitLayout(module, pointerLayout(event));
       saveDraft();
@@ -2068,7 +2076,7 @@
       if (!/^video\/(mp4|webm)$/.test(type)) { toast('A video is an MP4 or WebM file.'); return; }
       if (file.size > VIDEO_MB * 1024 * 1024) { toast('A video can be ' + VIDEO_MB + ' MB at most.'); return; }
       toast('Sending the video… A large one takes a few minutes.');
-      api('POST', '/api/media-library/upload?category=ads&label=' + encodeURIComponent(file.name.replace(/\.[a-z0-9]+$/i, '').slice(0, 80)), file, type).then(function (answer) {
+      api('POST', '/api/media-library/upload?category=ads&label=' + encodeURIComponent(fileName(file)), file, type).then(function (answer) {
         if (answer.status !== 200 || !answer.data.item || !answer.data.item.url) { toast(cloudRefusal(answer, 'Not uploaded')); return; }
         toast('The video is in the library.');
         then(answer.data.item.url);
@@ -2093,7 +2101,7 @@
       input.remove();
       if (!file) return;
       toast('Sending the picture…');
-      uploadPicture(file, file.name.replace(/\.[a-z0-9]+$/i, '').slice(0, 80), kind).then(function (address) { if (address) then(address); });
+      uploadPicture(file, fileName(file), kind).then(function (address) { if (address) then(address); });
     });
     input.click();
   }
@@ -2274,22 +2282,41 @@
       return Promise.resolve('');
     }
     if (!PICTURE_TYPES.test(file.type || 'image/png')) { toast('A picture is a PNG, JPEG, SVG, WebP or GIF file.'); return Promise.resolve(''); }
-    return smallerPicture(file).then(function (ready) { return sendPicture(ready, label, kind); });
+    return fileShape(file).then(function (shape) {
+      if (shape < 0) { toast('That file cannot be read as a picture.'); return ''; }
+      return smallerPicture(file).then(function (ready) { return sendPicture(ready, label, kind); });
+    });
+  }
+  // (by whole characters: half of one is no name for the server)
+  function fileName(file) { return Array.from(String(file.name || '').replace(/\.[a-z0-9]+$/i, '')).slice(0, 80).join(''); }
+  // the shape of a picture that is still on this computer: 0 when it is not
+  // known, less when the file cannot be read as one
+  function fileShape(file) {
+    if (typeof Image !== 'function' || typeof URL !== 'function' || typeof URL.createObjectURL !== 'function') return Promise.resolve(0);
+    const address = URL.createObjectURL(file), picture = new Image();
+    return new Promise(function (done) {
+      picture.onload = function () { done(picture.naturalWidth && picture.naturalHeight ? picture.naturalWidth / picture.naturalHeight : 0); };
+      picture.onerror = function () { done(-1); };
+      picture.src = address;
+    }).then(function (shape) { URL.revokeObjectURL(address); return shape; });
   }
   const PICTURE_TYPES = /^image\/(png|jpeg|svg\+xml|webp|gif)$/;
   // v24324 - a photo of a camera is far larger than any TV, and a TV has to hold
   // all of it: it is sent at the size of the largest screen (4K)
+  // (one that moves stays as it is: made smaller it would stand still. And so
+  // does one that would only get heavier, as a drawing of few colours can)
   const PICTURE_MOST = 3840;
   function smallerPicture(file) {
     if (!/^image\/(png|jpeg|webp)$/.test(file.type) || typeof createImageBitmap !== 'function') return Promise.resolve(file);
-    return createImageBitmap(file).then(function (picture) {
-      const fit = PICTURE_MOST / Math.max(picture.width, picture.height);
-      if (fit >= 1) return file;
+    return Promise.all([createImageBitmap(file), file.slice(0, 65536).text()]).then(function (known) {
+      const picture = known[0], fit = PICTURE_MOST / Math.max(picture.width, picture.height);
+      if (fit >= 1 || file.type !== 'image/jpeg' && /acTL|ANIM/.test(known[1])) return file;
       const sheet = document.createElement('canvas'), pen = sheet.getContext('2d');
       sheet.width = Math.max(1, Math.round(picture.width * fit)); sheet.height = Math.max(1, Math.round(picture.height * fit));
       pen.imageSmoothingQuality = 'high';
       pen.drawImage(picture, 0, 0, sheet.width, sheet.height);
-      return new Promise(function (done) { sheet.toBlob(function (blob) { done(blob && PICTURE_TYPES.test(blob.type) ? blob : file); }, file.type, 0.9); });
+      const as = function (type) { return new Promise(function (done) { sheet.toBlob(function (blob) { done(blob && blob.type === type && blob.size < file.size ? blob : null); }, type, 0.9); }); };
+      return as(file.type).then(function (same) { return same || as('image/webp'); }).then(function (ready) { return ready || file; });
     }).catch(function () { return file; });
   }
   function sendPicture(file, label, kind) {
@@ -5190,6 +5217,7 @@
     if (onBoard()) { boardEditor.panel(always); return; }
     const module = selectedModule(), section = choosing || module ? null : sectionNow(), picked = module || section || choosing;
     const line = choosing ? null : rowNow();
+    if (listed !== selectedModuleId) listed = '';
     const key = (choosing ? 'choosing' : picked ? selectedModuleId : '') + (line ? ':row-' + rowOpen.part : '') + '|' + selectedScene;
     // someone is typing in it: what they type is on the picture already
     if (!always && box.dataset.module === key && box.contains(document.activeElement) && isField(document.activeElement)) return;
@@ -5233,10 +5261,11 @@
     const one = function (part, inside) { return line(part.id, partName(part), lineSays(part), inside); };
     return '<div class="board-list easy-lines">' + first.map(function (part) {
       const section = grouped && part.section ? sectionById(part.section) : null;
-      if (!section) return one(part);
+      const its = section ? first.filter(function (other) { return other.section === section.id; }) : [];
+      // (one that is left alone of it is a part as any other)
+      if (its.length < 2) return one(part);
       if (shownOnce.indexOf(section.id) !== -1) return '';
       shownOnce.push(section.id);
-      const its = first.filter(function (other) { return other.section === section.id; });
       return line(SECTION_KEY + section.id, section.name, '<span>' + its.length + ' together</span>') + its.map(function (other) { return one(other, true); }).join('');
     }).join('') + '</div>';
   }
@@ -5606,18 +5635,22 @@
     renderCanvas(); renderEasyPanel(true); saveDraft(said);
   }
   // v24324 - ONE STEP: past the next thing that it touches, so that every press
-  // is seen. Things kept together are passed as one, unless it is one of them.
+  // is seen. Of a section only those go that are not past it yet: they can have
+  // other parts between them. What is kept together is passed as one, unless it
+  // is one of them, or something else that they touch lies in between.
   // The name of what was passed, or ''.
   function oneStep(moved, ahead) {
-    const all = inOrder(documentModel.modules), places = moved.map(function (part) { return all.indexOf(part); });
-    const boxes = moved.map(function (part) { return part.layout; }), way = ahead ? all.slice(Math.max.apply(null, places) + 1) : all.slice(0, Math.min.apply(null, places)).reverse();
-    const next = way.find(function (other) { return other.enabled !== false && moved.indexOf(other) === -1 && boxes.some(function (box) { return boxesMeet(box, other.layout); }); });
+    const all = inOrder(documentModel.modules), line = ahead ? all : all.slice().reverse(), at = function (part) { return line.indexOf(part); };
+    const touches = function (other, before) { return other.enabled !== false && moved.indexOf(other) === -1 && moved.some(function (part) { return part.enabled !== false && at(part) < at(before) && boxesMeet(part.layout, other.layout); }); };
+    const next = line.find(function (other) { return touches(other, other); });
     if (!next) return '';
     const own = !next.section || moved.some(function (part) { return part.section === next.section; });
-    const group = own ? [next] : all.filter(function (other) { return other.section === next.section; }), rest = all.filter(function (other) { return moved.indexOf(other) === -1; });
-    rest.splice.apply(rest, [ahead ? rest.indexOf(group[group.length - 1]) + 1 : rest.indexOf(group[0]), 0].concat(inOrder(moved)));
-    rest.forEach(function (other, index) { other.order = index; });
-    return own ? partName(next) : sectionById(next.section).name;
+    const mates = own ? [next] : line.filter(function (other) { return other.section === next.section; }), last = mates[mates.length - 1];
+    const whole = mates.length > 1 && !line.slice(at(next), at(last)).some(function (other) { return mates.indexOf(other) === -1 && touches(other, other); }), to = whole ? last : next;
+    const going = line.filter(function (part) { return moved.indexOf(part) !== -1 && at(part) < at(to); }), rest = line.filter(function (part) { return going.indexOf(part) === -1; });
+    rest.splice.apply(rest, [rest.indexOf(to) + 1, 0].concat(going));
+    (ahead ? rest : rest.reverse()).forEach(function (other, index) { other.order = index; });
+    return whole ? sectionById(next.section).name : partName(next);
   }
   function putInOrder(which, front) {
     const moved = [].concat(which), rest = inOrder(documentModel.modules.filter(function (other) { return moved.indexOf(other) === -1; }));
@@ -5843,18 +5876,22 @@
   // how big a list and an advert are made: room for five flights, a third of the screen
   function laterBox() { return documentModel.canvas.width < documentModel.canvas.height ? { w: 92, h: 12 } : { w: 50, h: 18 }; }
   const LIST_BOX = { 'flight-table': { w: 62, h: 60 }, 'claim-table': { w: 62, h: 60 }, advertisement: { w: 30, h: 50 }, 'checkin-steps': { w: 92, h: 44 } };
-  // (given: { path, at }, a picture that was dropped on the screen, and where)
+  // (a check-in screen has its rows: they are full)
+  function noRoomFor(kind) { return makesRoom() && roomGivers(placed()).length > 0 && !checkinRoom(placed(), kind); }
+  // (given: { path, at, shape, quiet }, a picture that was dropped on the screen,
+  // where, and quiet when somebody is busy with something else. Then: is it on?)
   function easyAdd(type, shows, given) {
     if (!roomFor(1)) return;
     const look = overrideTargetScene();
     // on a check-in screen words are one more message, in the look of the one at its foot
     const kind = type === 'text' && makesRoom() ? 'passenger-message' : type;
-    const full = function () { return makesRoom() && roomGivers(placed()).length > 0 && !checkinRoom(placed(), kind); };
+    const full = function () { return noRoomFor(kind); };
     if (full()) { toast(NO_ROOM); return; }
     const put = function (module) {
       // made in another look, it stands in that look only
       if (look) { module.enabled = false; (look.overrides = look.overrides || {})[module.id] = { enabled: true }; }
       documentModel.modules.push(module);
+      if (given && given.quiet) { renderCanvas(); renderEasyPanel(); saveDraft(); return; }
       selectedModuleId = module.id;
       renderCanvas(); renderEasyPanel(true); saveDraft();
     };
@@ -5884,8 +5921,9 @@
     };
     if (type === 'image') {
       // (on a check-in screen it stands in the room there is)
+      if (given) { place({ src: given.path }, pictureBox(given.shape)); return true; }
       const here = documentModel, add = makesRoom() ? function (path) { place({ src: path }); } : function (path) { shapeOf(path).then(function (shape) { if (view === 'simple' && documentModel === here) place({ src: path }, pictureBox(shape)); }); };
-      if (given) add(given.path); else openAssetPicker(add);
+      openAssetPicker(add);
       return;
     }
     if (type === 'logo' && shows === 'other') {
@@ -6939,7 +6977,8 @@
      the screen is its background: on that it is one more picture too. */
   function dropPlace(event) {
     const element = event.target.closest && event.target.closest('#studioCanvas .canvas-module'), module = element && effectiveModuleById(element.dataset.moduleId);
-    const area = $('#studioCanvas').getBoundingClientRect(), at = (module && spotIn(element, event)) || { x: (event.clientX - area.left) / area.width * 100, y: (event.clientY - area.top) / area.height * 100 };
+    // (beside a message that always shows, the parts have the room above it)
+    const area = ($('#studioCanvas .cm-room') || $('#studioCanvas')).getBoundingClientRect(), at = (module && spotIn(element, event)) || { x: (event.clientX - area.left) / area.width * 100, y: (event.clientY - area.top) / area.height * 100 };
     const whole = module && module.layout.w * module.layout.h > 6000, kind = module && !whole && ['image', 'logo', 'box'].indexOf(module.type) !== -1 ? module.type : '';
     return { kind: kind, module: kind ? module : null, at: at, says: kind === 'box' ? 'Drop it here: into this box' : kind ? 'Drop it here: in place of this one' : 'Drop it here: one more picture' };
   }
@@ -6963,22 +7002,34 @@
   function onDropped(event) {
     if (!hasFiles(event)) return;
     event.preventDefault();
-    const over = mayDrop() && event.target.closest && event.target.closest('#studioCanvas'), place = over ? dropPlace(event) : null, file = event.dataTransfer.files[0], here = documentModel, scene = selectedScene;
+    const over = mayDrop() && event.target.closest && event.target.closest('#studioCanvas'), place = over ? dropPlace(event) : null, files = event.dataTransfer.files, file = files[0];
     sayDrop(null);
     if (!place || !file) return;
     if (!place.module && !roomFor(1)) return;
+    if (!place.module && noRoomFor('image')) { toast(NO_ROOM); return; }
     if (place.kind === 'box' && !roomBehind(place.module)) return;
+    const screen = documentModel.id, look = selectedScene, more = files.length > 1;
     toast('Sending the picture…');
-    uploadPicture(file, file.name.replace(/\.[a-z0-9]+$/i, '').slice(0, 80), place.kind === 'logo' ? 'airport-logo' : 'background').then(function (path) {
-      if (!path || view !== 'simple' || documentModel !== here || selectedScene !== scene) return;
-      const module = place.module && moduleById(place.module.id);
-      toast('The picture is on the screen.');
-      if (!module) { easyAdd('image', '', { path: path, at: place.at }); return; }
-      if (place.kind === 'logo') { selectedModuleId = module.id; wearLogo(module, path); return; }
-      if (place.kind === 'box') setBehind(module, path); else commitProp(module, 'src', path);
-      selectedModuleId = module.id;
-      renderCanvas(); renderEasyPanel(true); saveDraft();
+    Promise.all([uploadPicture(file, fileName(file), place.kind === 'logo' ? 'airport-logo' : 'background'), PICTURE_TYPES.test(file.type) ? fileShape(file) : 0]).then(function (sent) {
+      if (!sent[0]) return;
+      return handFree().then(function () {
+        // (another screen or look by now: it is not put on what nobody meant)
+        if (view !== 'simple' || onBoard() || documentModel.id !== screen || selectedScene !== look) { toast('The picture is with your pictures. It is not on the screen.'); return; }
+        if (putDropped(place, sent[0], sent[1])) toast(more ? 'The first one is on the screen. Drop them one by one.' : 'The picture is on the screen.');
+      });
     });
+  }
+  // while something is pulled, nothing else is changed
+  function handFree() { return pointerState.mode || rowPress ? new Promise(function (go) { setTimeout(go, 100); }).then(handFree) : Promise.resolve(); }
+  // the picture that was sent, put where it was let go; who writes, chooses or
+  // lays out a row by then goes on with that. Is it on?
+  function putDropped(place, path, shape) {
+    const module = place.module && moduleById(place.module.id), quiet = !!choosing || !!rowNow() || isField(document.activeElement);
+    if (!module) return easyAdd('image', '', { path: path, at: place.at, shape: shape, quiet: quiet });
+    if (place.kind === 'box') { if (!roomBehind(module)) return false; setBehind(module, path); } else commitProp(module, 'src', path);
+    if (!quiet) selectedModuleId = module.id;
+    renderCanvas(); renderEasyPanel(!quiet); saveDraft();
+    return true;
   }
 
   const canvasElement = $('#studioCanvas');
