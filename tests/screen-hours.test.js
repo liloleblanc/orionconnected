@@ -19,6 +19,8 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { pathToFileURL } = require('node:url');
 const { open } = require('./render/studio-browser.js');
+// (a value of the test, as the page reads it: never as text in its code)
+const asText = (value) => "new TextDecoder().decode(Uint8Array.from(atob('" + Buffer.from(String(value), 'utf8').toString('base64') + "'),function(c){return c.charCodeAt(0);}))";
 
 const ROOT = path.resolve(__dirname, '..');
 const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf8');
@@ -232,7 +234,7 @@ test('by hand, in the Studio: for all the TVs, for one, and what is typed is nev
   const go = () => p.js(`document.querySelector('#easyDialogBody .easy-foot .easy-go').textContent`);
   const time = (name, value) => p.js(`(function(n){n.value='${value}';n.dispatchEvent(new Event('input',{bubbles:true}));})(document.querySelector('[data-hours-time="${name}"]'))`);
   // (an answer of the server that does not come, or is a no: no(which address, 'none' or the number))
-  const no = (what, how) => p.js(`if(!window.__no){window.__no=[];(function(real){window.fetch=function(u,o){var no=window.__no&&window.__no[0]&&new RegExp(window.__no[0]).test(String(u))?window.__no[1]:'';if(no==='none')return Promise.reject(new TypeError('offline'));if(no)return Promise.resolve(new Response('{"error":"no"}',{status:Number(no),headers:{'Content-Type':'application/json'}}));return real.apply(window,arguments);};})(window.fetch);}window.__no=${JSON.stringify([what, how || ''])};1`);
+  const no = (what, how) => p.js(`if(!window.__no){window.__no=[];(function(real){window.fetch=function(u,o){var no=window.__no&&window.__no[0]&&new RegExp(window.__no[0]).test(String(u))?window.__no[1]:'';if(no==='none')return Promise.reject(new TypeError('offline'));if(no)return Promise.resolve(new Response('{"error":"no"}',{status:Number(no),headers:{'Content-Type':'application/json'}}));return real.apply(window,arguments);};})(window.fetch);}window.__no=JSON.parse(${asText(JSON.stringify([what, how || '']))});1`);
   await p.goto('/studio/?ap=YQM'); await p.start();
   await p.click('#easyHours'); await p.until('the TVs', `document.querySelectorAll('[data-hours-tv][aria-pressed="true"]').length===3`);
   assert.equal(await go(), 'Save for 3 TVs'); assert.equal(await p.js(`document.querySelector('#easyHoursSome').hidden`), true);
@@ -379,21 +381,21 @@ test('by hand, hard nights: a flight with no gate yet, one that is late with no 
     const tv = await s.beside('02:10:00');
     await tv.goto('/credits.html');
     for (const [name, more, dark] of cases) {
-      await tv.js(`localStorage.setItem('flights:${id}',${JSON.stringify(JSON.stringify(night(more)))})`);
+      await tv.js(`localStorage.setItem('flights:${id}',${asText(JSON.stringify(night(more)))})`);
       await tv.goto(address + '&screen=' + id);
       await tv.until(place + ': ' + name + ' (read)', `window.OrionScreenHours&&OrionScreenHours.says&&OrionScreenHours.says().hours===1&&OrionScreenHours.says().flights!==null`, 40000);
       const says = await tv.js(`JSON.stringify(OrionScreenHours.says())`);
       assert.equal(JSON.parse(says).flights.length, dark ? 0 : 1, place + ': ' + name + ' ' + says);
     }
     // (as many flights as that: black at the next look, or not at all)
-    await tv.js(`localStorage.setItem('flights:${id}',${JSON.stringify(JSON.stringify(far))})`);
+    await tv.js(`localStorage.setItem('flights:${id}',${asText(JSON.stringify(far))})`);
     await tv.goto(address + '&screen=' + id); await tv.until(place + ' is black', `!!document.querySelector('#ocScreenHours')`, 60000);
   }));
   // a finger on the black hall, over a row of the list: the list, and not the
   // board of that flight, which would be no TV of the list any more
   const hall = await s.beside('02:10:00'), black = `!!document.querySelector('#ocScreenHours')`;
   assert.equal((await s.staff('PUT', '/api/screens/HALL22', { name: 'Hall', airport: 'YQM', board: 'fids', gate: '', hours: DAY })).status, 200);
-  await hall.goto('/credits.html'); await hall.js(`localStorage.setItem('flights:HALL22',${JSON.stringify(JSON.stringify(far))})`);
+  await hall.goto('/credits.html'); await hall.js(`localStorage.setItem('flights:HALL22',${asText(JSON.stringify(far))})`);
   await hall.goto('/fids.html?ap=YQM&screen=HALL22'); await hall.until('the hall is black, its rows under it', black + `&&document.querySelectorAll('tr.fids-row-clickable').length>0`, 60000);
   const [x, y] = await hall.js(`(function(r){return [r.left+r.width/2,r.top+r.height/2];})(document.querySelector('tr.fids-row-clickable').getBoundingClientRect())`);
   await hall.send('Emulation.setTouchEmulationEnabled', { enabled: true });
