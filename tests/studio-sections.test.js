@@ -243,7 +243,7 @@ test('things are chosen on the picture and kept together: Done from two on, one 
 
 test('the presses on the picture: the whole first, then the one thing; Shift on a second thing picks both', () => {
   const doc = gate('gate-one', true), timers = [], e = editor(doc, { snapped: 0, doublePress: { id: null, time: 0, x: 0, y: 0 }, setTimeout: (f) => timers.push(f), snap: (v) => v,
-    pointerState: { mode: null, moduleId: null, handle: '', startX: 0, startY: 0, origin: null, moved: false, parts: null, inside: '' }, showGuides() {}, $: () => ({ setPointerCapture() {}, getBoundingClientRect: () => ({ width: 1000, height: 1000 }) } ), moduleDoubleClick: (m) => { e.box.selectedModuleId = m.id; } }, ['onCanvasPointerDown', 'onCanvasPointerMove', 'onCanvasPointerUp']);
+    pointerState: { mode: null, moduleId: null, handle: '', startX: 0, startY: 0, origin: null, moved: false, parts: null, inside: '' }, showGuides() {}, handsFree() {}, $: () => ({ setPointerCapture() {}, getBoundingClientRect: () => ({ width: 1000, height: 1000 }) } ), moduleDoubleClick: (m) => { e.box.selectedModuleId = m.id; } }, ['onCanvasPointerDown', 'onCanvasPointerMove', 'onCanvasPointerUp']);
   const box = e.box;
   let x = 0;
   const at = (id, more) => Object.assign({ button: 0, pointerId: 1, clientX: x += 20, clientY: 5, shiftKey: false, preventDefault() {}, target: { closest: (sel) => sel === '.cm-handle' ? null : id ? { dataset: { moduleId: id }, getBoundingClientRect: () => ({ left: 0, top: 0, width: 1000, height: 1000 }) } : null } }, more);
