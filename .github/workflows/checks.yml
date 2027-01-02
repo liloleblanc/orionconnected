@@ -9,8 +9,16 @@ permissions:
   contents: read
 
 jobs:
+  # Every file of tests/, in six parts beside each other: one after the other
+  # they took nearly an hour. Node gives each part its own files
+  # (--test-shard), and together the six are all of them.
   test:
     runs-on: ubuntu-latest
+    strategy:
+      # one part that fails does not stop the others: each says all it found
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -23,7 +31,21 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.x"
-      - run: npm test
+      - run: node --test --test-shard=${{ matrix.part }}/6 tests/*.test.js
+
+  rest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # main's own guard below runs from a worktree of origin/main
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
       - run: npm run assets:check
       # The OpenSky relay runs on Ubuntu 24.04's Python 3.12, not on the
       # latest one set up above: run its tests on that version too. After
@@ -40,7 +62,7 @@ jobs:
       - name: Board languages, as main enforces them
         if: github.event_name == 'pull_request'
         env:
-          # npm test above already read the screens; the deciding run reads them with main's check
+          # the tests already read the screens (the job above); the deciding run reads them with main's check
           I18N_AS_MAIN_RENDER: '0'
         run: |
           if git cat-file -e origin/main:tests/i18n/as-main.js 2>/dev/null; then

@@ -643,8 +643,9 @@
     });
     some.forEach(function (piece, index) {
       // (round the middle of its words, which stay where they are: in another language
-      // they are made a little smaller first)
-      const middle = (piece.at.top + piece.at.bottom) / 2, round = 2 * Math.min(middle - piece.room.top, piece.room.bottom - middle), most = high[index] * 0.8 <= round ? round : piece.room.bottom - piece.room.top;
+      // they are made smaller first, by up to a quarter: then more of them stand on a
+      // line too, so that their height goes down with the square of it)
+      const middle = (piece.at.top + piece.at.bottom) / 2, round = 2 * Math.min(middle - piece.room.top, piece.room.bottom - middle), most = high[index] * 0.56 <= round ? round : piece.room.bottom - piece.room.top;
       const need = Math.min(high[index] * 1.04, most), top = Math.max(piece.room.top, Math.min(middle - need / 2, piece.room.bottom - need));
       piece.at = Object.assign({}, piece.at, { top: top, bottom: top + need });
     });
