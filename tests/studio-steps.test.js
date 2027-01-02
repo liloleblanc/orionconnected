@@ -618,7 +618,7 @@ test('the three pieces and the later list are in the list Add of a gate, stand b
 test('the colour of the airline is one more choice beside the colours, on a gate and on a belt alone', () => {
   const panel = (family, canvas) => { const doc = design(family, [], canvas), box = studio(['screenPanel'], { documentModel: doc, foldsOpen: {}, overrideTargetScene: () => null, turnsControl: () => '', looksControl: () => '', languageLine: () => '' }); return box.screenPanel([]); };
   const box = (family) => { const doc = design(family, [part('box', { fill: '#f9c20b' }, place(5, 5, 20, 20), 'b')]); return studio(['partControls'], { documentModel: doc, foldsOpen: {}, languageLine: () => '' }).partControls(doc.modules[0]); };
-  const behind = (family) => { const doc = design(family, [part('text', { text: { en: 'A' } }, place(5, 5, 20, 20), 'b')]); return studio(['partControls'], { documentModel: doc, foldsOpen: {}, languageLine: () => '' }).partControls(doc.modules[0]); };
+  const behind = (family) => { const doc = design(family, [part('text', { text: { en: 'A' } }, place(5, 5, 20, 20), 'b')]); return studio(['partControls'], { documentModel: doc, foldsOpen: {}, languageLine: () => '', $: () => null }).partControls(doc.modules[0]); };
   const name = /The airline(’|&#8217;|&#39;|')s colour/;
   for (const family of ['gids', 'bids']) for (const markup of [panel(family), box(family), behind(family)]) { assert.match(markup, name, family); assert.doesNotMatch(markup.replace(/<[^>]*>/g, ' '), STAFF); }
   for (const family of ['fids', 'checkin']) for (const markup of [panel(family), box(family), behind(family)]) assert.doesNotMatch(markup, name, family);
