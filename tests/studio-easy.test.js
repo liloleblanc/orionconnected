@@ -427,7 +427,7 @@ test('Esc closes what is on top, one thing at a time, then goes one page back', 
     $: (q) => q === '.studio-preview-overlay' ? (state.overlay ? { closePreview() { state.overlay = false; calls.push('preview'); } } : null) : { hidden: true },
     closeMenu() { if (!state.menu) return false; state.menu = false; calls.push('menu'); return true; },
     leaveStudio: () => calls.push('leave'), goStart() { box.view = 'start'; calls.push('start'); },
-    view: 'simple', selectedModuleId: 'm', renderCanvas() {}, renderEasyPanel() { calls.push('let go'); }
+    view: 'simple', selectedModuleId: 'm', renderCanvas() {}, renderEasyPanel() { calls.push('let go'); }, pointerState: { mode: null }
   });
   for (let i = 0; i < 5; i++) box.stepBack();
   assert.deepEqual(calls, ['preview', 'menu', 'let go', 'start', 'leave']);
