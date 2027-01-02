@@ -3991,8 +3991,10 @@ function studioLaid(v, at) {
   if (typeof v !== "object" || Array.isArray(v) || !v.pieces || typeof v.pieces !== "object") studioRefuse(at + " must be the places of a header");
   const out = { at: four(v.at), side: v.side === "left" ? "left" : "right", pieces: {} };
   if (out.at[2] < 1 || out.at[3] < 1) studioRefuse(at + " must be the places of a header");
+  // (where they stand now as one, and the header under them: staff moved them)
+  for (const k of ["to", "on"]) if (v[k] !== undefined) { const its = four(v[k]); if (its[2] >= 1 && its[3] >= 1) out[k] = its; }
   if (v.turned === true) out.turned = true;
-  const less = Array.isArray(v.less) ? ["time", "date", "counters"].filter((k) => v.less.indexOf(k) !== -1) : [];
+  const less = Array.isArray(v.less) ? ["time", "date", "counters", "title"].filter((k) => v.less.indexOf(k) !== -1) : [];
   if (less.length) out.less = less;
   for (const k of STUDIO_LAID_PIECES) {
     const its = v.pieces[k];
