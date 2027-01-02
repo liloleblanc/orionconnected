@@ -547,11 +547,11 @@ test('the list Add: groups with plain names, the pieces that make sense for the 
     return Object.fromEntries(markup.split('<h4>').slice(1).map((part) => [part.slice(0, part.indexOf('<')), [...part.matchAll(/data-easy-add="([\w-]+)"(?: data-shows="(\w+)")?/g)].map((m) => (m[1] === 'logo' ? m[2] + ' logo' : m[2] || m[1]))]));
   };
   // (v24308: the logos stand together, on a check-in screen too)
-  assert.deepEqual(groups('gids'), { Flight: ['airline', 'flight', 'city', 'gate', 'status', 'time', 'boarding', 'countdown', 'todo', 'steps', 'aircraft'], Logos: ['airport logo', 'logo', 'own logo'], Lists: ['flight-table', 'later'], 'Pictures and words': ['text', 'image', 'city-photo', 'earth-map', 'advertisement', 'box'], 'Time and weather': ['clock', 'weather', 'localtime'] });
-  assert.deepEqual(groups('bids'), { Flight: ['airline', 'flight', 'city', 'belt', 'status', 'time'], Logos: ['airport logo', 'logo', 'own logo'], Lists: ['claim-table', 'flight-table'], 'Pictures and words': ['text', 'image', 'city-photo', 'earth-map', 'advertisement', 'box'], 'Time and weather': ['clock'] });
+  assert.deepEqual(groups('gids'), { Flight: ['airline', 'flight', 'city', 'gate', 'status', 'time', 'boarding', 'countdown', 'todo', 'steps', 'aircraft'], Logos: ['airport logo', 'logo', 'own logo', 'other logo'], Lists: ['flight-table', 'later'], 'Pictures and words': ['text', 'image', 'city-photo', 'earth-map', 'advertisement', 'box'], 'Time and weather': ['clock', 'weather', 'localtime'] });
+  assert.deepEqual(groups('bids'), { Flight: ['airline', 'flight', 'city', 'belt', 'status', 'time'], Logos: ['airport logo', 'logo', 'own logo', 'other logo'], Lists: ['claim-table', 'flight-table'], 'Pictures and words': ['text', 'image', 'city-photo', 'earth-map', 'advertisement', 'box'], 'Time and weather': ['clock'] });
   assert.deepEqual(groups('fids').Lists, ['flight-table', 'claim-table']);
   assert.deepEqual(groups('fids').Flight, ['airline', 'flight', 'city', 'gate', 'belt', 'status', 'time', 'boarding', 'countdown']);
-  assert.deepEqual(groups('checkin'), { Logos: ['airport logo', 'own logo'] }, 'the four it had, and the logos');
+  assert.deepEqual(groups('checkin'), { Logos: ['airport logo', 'own logo', 'other logo'] }, 'the four it had, and the logos');
 });
 
 test('the emergency screen, and an empty screen of before, take the four things they took, and never turn into an older kind', () => {
@@ -587,7 +587,8 @@ test('what is added is on the picture, in a free place, picked, and the server k
   for (const family of ['gids', 'bids', 'fids']) {
     const doc = empty(family, 'add-' + family), box = studio(['easyAdd', 'addList'], { documentModel: doc });
     const adds = [...box.addList().matchAll(/data-easy-add="([\w-]+)"(?: data-shows="(\w+)")?/g)].map((m) => [m[1], m[2]]);
-    for (const [type, shows] of adds) {
+    // (v24322: another logo is picked from the pictures first, tests/studio-behind.test.js)
+    for (const [type, shows] of adds.filter((add) => add[1] !== 'other')) {
       const fresh = empty(family, 'one-' + family), one = studio(['easyAdd'], { documentModel: fresh });
       one.easyAdd(type, shows);
       await settle();

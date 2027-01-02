@@ -633,7 +633,7 @@
         (module.props.body ? '<span>' + typed(module, 'body', context) + '</span>' : '');
       return '<div class="fx-image fx-ad-picture" style="position:relative">' +
         '<img src="' + escapeHTML(picture) + '" alt="" style="object-fit:cover' + spreadOf(module.props, context) + '">' +
-        (words ? '<div class="mod-band" style="position:absolute;left:0;right:0;bottom:0;height:auto;padding:.7em 3%;border-radius:0;background:rgba(6,16,31,.84)">' + words + '</div>' : '') + '</div>';
+        (words ? '<div class="mod-band" style="position:absolute;left:0;right:0;bottom:0;height:auto;padding:.7em 3%;border-radius:0;background:rgba(6,16,31,.84)">' + words + '</div>' : '') + photoCredit(picture, context, !!words) + '</div>';
     }
     // v24310 - the place of the adverts in a ready template (props.quiet) stays
     // clear until it has a picture or words: what is behind it is seen. The
@@ -2468,30 +2468,63 @@
   // else the background. '' for every other ground, whose colours staff see as
   // they choose them: there nothing changes.
   const DARK_GROUND = '#0c1b2d';
-  function brandUnder(module, context) {
-    const brand = context.airlineGround, props = module.props || {};
-    if (!brand) return '';
+  // v24322 - WHAT STAFF PUT BEHIND A PART (Schema.behindOf): a colour or a picture
+  // of their own. It is the ground of the part itself, under its words, so no
+  // layer more is drawn. A clock on a check-in screen is a card with its own.
+  // A picture that does not come leaves the dark ground, never words on nothing.
+  const BEHIND_AT = Object.freeze({ nw: '0 0', n: '50% 0', ne: '100% 0', w: '0 50%', c: '50% 50%', e: '100% 50%', sw: '0 100%', s: '50% 100%', se: '100% 100%' });
+  const BEHIND_DARK = '#06101f';
+  function behindNow(module, context) {
+    const its = Schema.behindOf(module.type, module.props);
+    if (!its || module.type === 'clock' && context && context.family === 'checkin') return null;
+    return its.picture && !safePicture(its.picture) ? module.type === 'box' ? null : { colour: DARK_GROUND } : its;
+  }
+  function behindCSS(its, under) {
+    if (its.colour) return its.colour;
+    const dark = 'rgba(' + ckRgb(BEHIND_DARK).join(',') + ',' + its.shade / 100 + ')';
+    return (its.shade ? 'linear-gradient(' + dark + ',' + dark + '),' : '') + 'url(&quot;' + escapeHTML(its.picture) + '&quot;) ' + BEHIND_AT[its.focus] + '/cover no-repeat ' + under;
+  }
+  function brandUnder(module, context) { return underOf(module, context).ground; }
+  // (of a picture, its brightest: what is read on white is read on the rest. One
+  // that is not dark has no colour to go by)
+  function behindGround(set) { return set.colour || (set.shade >= Schema.BEHIND_WORDS ? ckMix('#ffffff', BEHIND_DARK, set.shade / 100) : ''); }
+  // ground: that colour. staff: it is what staff put behind this part, or behind
+  // the one under it. lost: it is a picture that is not dark, so nobody can say
+  // what is read on it.
+  function underOf(module, context) {
+    const brand = context.airlineGround || '', props = module.props || {}, set = module.type === 'box' ? null : behindNow(module, context), none = { ground: '' };
+    if (set) return { ground: behindGround(set), staff: true, picture: !!set.picture };
     const own = module.type === 'flight-piece' && props.shows === 'logo' ? props.plate : props.surface;
-    if (own === Schema.AIRLINE_COLOUR) return brand;
-    if (own === 'solid' || own === 'white' || own === 'dark') return '';
+    if (own === Schema.AIRLINE_COLOUR) return { ground: brand };
+    if (own === 'solid' || own === 'white' || own === 'dark') return none;
     const screen = context.screenGround || {}, back = screen.backgroundFrom === Schema.AIRLINE_COLOUR && !safePicture(screen.backgroundImage) ? brand : '';
     const parts = context.screenParts || [], place = parts.indexOf(module), at = module.layout;
-    let ground = back;
+    let ground = back, staff = false, picture = false;
     for (let index = place - 1; at && index >= 0; index -= 1) {
       const other = parts[index], over = other.layout, its = other.props || {};
       if (!over || ['box', 'image', 'city-photo', 'earth-map'].indexOf(other.type) === -1 && !takesSurface(other.type)) continue;
       const wide = Math.min(at.x + at.w, over.x + over.w) - Math.max(at.x, over.x), high = Math.min(at.y + at.h, over.y + over.h) - Math.max(at.y, over.y);
       if (!(wide > 0 && high > 0 && wide * high >= 0.6 * at.w * at.h)) continue;
       const colour = brandBox(other, context), clear = safeNumber(its.opacity, 5, 100, 100) / 100;
+      const theirs = behindNow(other, context);
+      if (theirs) {
+        if (other.type === 'box' && clear < 0.5 || !isDrawn(other, context)) continue;
+        ground = behindGround(theirs); staff = true; picture = !!theirs.picture;
+        // (the clear ground is dark enough on any picture)
+        if (!ground) return own === 'glass' ? { ground: ckMix('#ffffff', DARK_GROUND, 0.55), staff: true, picture: true } : { ground: '', lost: true };
+        if (other.type === 'box') ground = ckMix(back || (ckRgb(screen.background) ? screen.background : '#061326'), ground, clear);
+        break;
+      }
       if (colour) { ground = ckMix(back || (ckRgb(screen.background) ? screen.background : '#061326'), colour, clear); break; }
       // (what lets most of it through is no ground, nor a word with none of its own)
       if (clear < 0.5 || takesSurface(other.type) && !its.surface) continue;
+      if (!brand) return none;
       // (the Earth is dark by itself: no dark words of a pale airline on it)
       if (other.type === 'earth-map') { ground = DARK_GROUND; break; }
       ground = its.surface === Schema.AIRLINE_COLOUR ? brand : '';
       break;
     }
-    return ground && own === 'glass' ? ckMix(ground, DARK_GROUND, 0.55) : ground;
+    return { ground: ground && own === 'glass' ? ckMix(ground, DARK_GROUND, 0.55) : ground, staff: staff, picture: picture };
   }
   // Words there are in the colour staff gave them where that is read on it (4.5
   // to 1, the rule for ordinary words), else in white or in the dark of the
@@ -2502,7 +2535,10 @@
     return ink || (ckContrast('#ffffff', ground) >= ckContrast('#000000', ground) ? '#ffffff' : '#000000');
   }
   function inkOf(module, context, wanted) {
-    const ground = brandUnder(module, context);
+    const under = underOf(module, context), ground = under.ground;
+    // on a ground staff chose, the letters of a screen are large: the colour they
+    // gave them holds from 3 to 1 on. On a picture the words are light ones.
+    if (ground && under.staff) return ckRgb(wanted) && ckContrast(wanted, ground) >= 3 && !(under.picture && ckRel(wanted) < ckRel(ground)) ? wanted : inkOn(ground, wanted);
     return ground ? inkOn(ground, wanted) : wanted;
   }
   function darkInk(ink) { return !!ckRgb(ink) && ckRel(ink) < 0.18; }
@@ -2521,7 +2557,7 @@
   // a list of flights has pale words of its own: on a colour they are lost on,
   // it takes the dark ground
   function listGround(module, context) {
-    const ground = brandUnder(module, context);
+    const under = underOf(module, context), ground = under.staff ? '' : under.ground;
     return ground && ckContrast('#9db4cf', ground) < 4.5 ? ' mod-surface-solid' : '';
   }
   // THE LOGO OF AN AIRLINE ON ITS OWN COLOUR: its white lettering, as at the
@@ -2530,7 +2566,7 @@
   // that colour itself (WHITE_ON_OWN). An airline without lettering keeps the
   // square of the lists.
   function airlineLettering(module, context, align) {
-    const ground = brandUnder(module, context), row = flightOf(context, Schema.flightSide(context.family, module.props));
+    const under = underOf(module, context), ground = under.staff ? '' : under.ground, row = flightOf(context, Schema.flightSide(context.family, module.props));
     if (!ground || !row || !page) return '';
     const airline = airlineFromFlight(row[0]), word = ownValue(page.FIDS_SHARED_WORDMARK, airline.code), dark = WHITE_ON_OWN.split(' ').indexOf(airline.code) === -1 && darkInk(inkOn(ground, '#ffffff'));
     const letters = Array.isArray(word) && typeof word[dark ? 0 : 1] === 'string' ? word[dark ? 0 : 1] : '';
@@ -2548,10 +2584,12 @@
   function boxOf(module, context) {
     const at = module.layout || {}, shape = context.screenShape || {}, ratio = (Number(shape.height) || 1080) / (Number(shape.width) || 1920);
     const wide = Number(at.w) || 40, high = (Number(at.h) || 30) * ratio * (context.roomShare || 1);
-    const ground = !!(module.props && module.props.surface), pad = ground ? Math.min(2, 0.09 * Math.min(wide, high) + 0.4) : 0;
+    const ground = !!(module.props && module.props.surface) || !!behindNow(module, context), pad = ground ? Math.min(2, 0.09 * Math.min(wide, high) + 0.4) : 0;
     // (1.2 of the sides is the ground's own, css .canvas-module.mod-surface-*)
-    const side = ground ? Math.max(1.2, pad) - 1.2 : 0;
-    return { w: Math.max(2, wide - (ground ? 2.4 : 0) - 2 * side), h: Math.max(1, high - 2 * pad), pad: pad, side: side };
+    const side = ground ? Math.max(1.2, pad) - 1.2 : 0, set = behindNow(module, context);
+    // (the name of who took the photo has a line of its own, css .has-credit)
+    const line = set && credited(set.picture) ? 3000 / (Number(shape.width) || 1920) : 0;
+    return { w: Math.max(2, wide - (ground ? 2.4 : 0) - 2 * side), h: Math.max(1, high - line - 2 * pad), pad: pad, side: side };
   }
 
   // ── WHAT ONLY A GATE SHOWS (v24310, studio-schema.js GATE_FACTS) ─────────
@@ -2568,7 +2606,7 @@
   // the inks of one of them: its words, and the colours of a status on its ground
   function gateInks(module, context) {
     const under = brandUnder(module, context), usual = pieceInk(context.screenGround, module.props), glass = under ? '' : paleGlass(module, context);
-    const ink = under ? inkOn(under, safeColor(module.props.color, '#ffffff')) : safeColor(module.props.color, usual), pale = under ? darkInk(ink) : usual !== '#ffffff';
+    const ink = under ? inkOf(module, context, safeColor(module.props.color, '#ffffff')) : safeColor(module.props.color, usual), pale = under ? darkInk(ink) : usual !== '#ffffff';
     return { ink: ink, pale: pale, brand: !!under, tint: function (name) { return under || glass ? tintOn(name, under || glass, ink) : (ownValue(TINTS, name) || [ink, ink])[pale ? 1 : 0]; } };
   }
   function gateFrame(module, context, name, inks, room, more, inner) {
@@ -2892,7 +2930,7 @@
     if (module.saidBeside && props.shows === 'status') return standsHere(context, props.shows);
     if (isGatePiece(props, context)) return gatePieceContent(module, context) || standsHere(context, props.shows);
     const fact = context.family === 'checkin' ? null : pieceFact(props.shows, side, context, props.here === true);
-    const align = props.align === 'center' || props.align === 'right' || props.align === 'left' ? props.align : context.direction === 'rtl' ? 'right' : 'left';
+    const align = props.align === 'center' || props.align === 'right' || props.align === 'left' ? props.align : context.direction === 'rtl' ? 'right' : 'left', set = behindNow(module, context);
     // (an airline may have its lettering and no square)
     const lettered = fact && props.shows === 'logo' ? airlineLettering(module, context, align) : '';
     if (lettered) return lettered;
@@ -2901,7 +2939,7 @@
     }
     // (a square with the corners it has in the rows of the lists: a tile, and
     // not a picture stuck on, where its colour is not that of the screen)
-    if (fact.art) return '<div class="fx-piece-logo' + plateClass(props) + '" dir="ltr" style="justify-content:' + ({ left: 'flex-start', center: 'center', right: 'flex-end' })[align] + '"><img src="' + escapeHTML(fact.art) + '" alt="' + escapeHTML(airlineFromFlight(flightOf(context, side)[0]).name) + '" onerror="this.style.visibility=\'hidden\'"></div>';
+    if (fact.art) return '<div class="fx-piece-logo' + plateClass(props, set) + (set && credited(set.picture) ? ' has-credit' : '') + '" dir="ltr" style="' + plateStyle(set) + 'justify-content:' + ({ left: 'flex-start', center: 'center', right: 'flex-end' })[align] + '"><img src="' + escapeHTML(fact.art) + '" alt="' + escapeHTML(airlineFromFlight(flightOf(context, side)[0]).name) + '" onerror="this.style.visibility=\'hidden\'"></div>';
     const whole = function (word) { return escapeHTML(word).replace(/\S*-\S*/g, function (part) { return '<span class="fx-whole">' + part + '</span>'; }); };
     const under = brandUnder(module, context), ink = under ? inkOf(module, context, safeColor(props.color, '#ffffff')) : safeColor(props.color, pieceInk(context.screenGround, props));
     const pale = under ? darkInk(ink) : pieceInk(context.screenGround, props) !== '#ffffff';
@@ -2984,6 +3022,16 @@
       return Math.min(at.x + at.w, over.x + over.w) - Math.max(at.x, over.x) > 0.1 && Math.min(at.y + at.h, over.y + over.h) - Math.max(at.y, over.y) > 0.1;
     });
   }
+  // whether a part is on the screen now: a piece of the flight with nothing to
+  // say has no ground either (moduleHTML)
+  function isDrawn(module, context) {
+    const props = module.props || {};
+    if (module.type !== 'flight-piece') return true;
+    if (module.saidBeside && props.shows === 'status') return false;
+    if (isGatePiece(props, context)) return props.shows === 'aircraft' ? !!aircraftOfRow(flightOf(context, 'departures'), context).name : hasToSay(props.shows, context);
+    const fact = context.family === 'checkin' ? null : pieceFact(props.shows, Schema.flightSide(context.family, props), context, props.here === true);
+    return !!fact && !!(fact.art || fact.value);
+  }
   function wearsAirline(parts, canvas) {
     return !!canvas && canvas.backgroundFrom === Schema.AIRLINE_COLOUR || parts.some(function (part) { const props = part.props || {}; return [props.fillFrom, props.surface, props.plate].indexOf(Schema.AIRLINE_COLOUR) !== -1; });
   }
@@ -3046,7 +3094,10 @@
   // one that cannot be read on the background staff may put a white or a dark
   // plate behind it (props.plate); nothing is behind it until they do.
   function plateOf(props) { return props && (props.plate === 'white' || props.plate === 'dark') ? props.plate : ''; }
-  function plateClass(props) { return plateOf(props) ? ' has-plate is-' + plateOf(props) : ''; }
+  // (v24322: or a colour or a picture staff put there, behindNow)
+  function credited(src) { return !!(City && src && City.creditOf(src)); }
+  function plateClass(props, set) { return set ? ' has-plate' : plateOf(props) ? ' has-plate is-' + plateOf(props) : ''; }
+  function plateStyle(set) { return set ? 'background:' + behindCSS(set, DARK_GROUND) + ';' : ''; }
   // The airport's logo as the boards choose it: the one of the design, else
   // the one of the airport's record, else the one its name stands for here.
   // null while the record is on its way: nothing is drawn for that moment,
@@ -3069,15 +3120,17 @@
   const MARK_BLUE = '#066fb6';
   function whiteStandsOut(module, context) {
     const under = brandUnder(module, context);
+    if ((behindNow(module, context) || {}).picture) return true;   // (they see the picture, and asked for white)
     if (under) return ckContrast('#ffffff', under) >= ckContrast(MARK_BLUE, under);
     return !darkInk(pieceInk(context.screenGround, null));
   }
   const WHITE_MARKS = Object.freeze({ 'mark-CYQM-colour.svg': '/logos/airports/mark-CYQM-white.svg', 'mark-YSSY-colour.svg': '/logos/airports/mark-YSSY-white.svg' });
   function whiteLogo(src) { return ownValue(WHITE_MARKS, String(src || '').split(/[?#]/)[0].split('/').pop()) || ''; }
   function logoContent(module, context) {
-    const props = module.props || {}, own = props.whose === 'own';
-    let src = own ? (safePicture(context.ownLogo) ? context.ownLogo : '') : airportLogo(context);
-    if (src && !own && props.white === true && !plateOf(props) && whiteStandsOut(module, context)) src = whiteLogo(src) || src;
+    // v24322 - another logo that staff chose for this one place (props.src)
+    const props = module.props || {}, chosen = safePicture(props.src) ? props.src : '', own = props.whose === 'own', set = behindNow(module, context);
+    let src = chosen || (own ? (safePicture(context.ownLogo) ? context.ownLogo : '') : airportLogo(context));
+    if (src && !own && !chosen && props.white === true && (set || !plateOf(props)) && whiteStandsOut(module, context)) src = whiteLogo(src) || src;
     if (src === null) return '';
     const align = props.align === 'left' || props.align === 'right' ? props.align : 'center';
     if (own && !src) {
@@ -3086,10 +3139,12 @@
       return place ? '<div class="fx-piece-none" data-fit data-fit-floor="0.2"><span>' + escapeHTML(place) + '</span></div>' : '';
     }
     // no logo of the airport, or one that does not come: its name, in its letters
-    const plate = plateOf(props), ink = plate ? (plate === 'white' ? '#0b2545' : '#ffffff') : inkOf(module, context, pieceInk(context.screenGround, null));
-    const name = own ? '' : '<span class="fx-company-name" data-fit data-fit-floor="0.2" lang="' + langOf(context) + '" dir="auto" style="font-family:' + escapeHTML(ckFont(context)) + ';color:' + ink + ';text-align:' + align + '">' + escapeHTML(airportSaid(context)) + '</span>';
-    const img = src ? '<img src="' + escapeHTML(src) + '" alt="' + (own ? '' : escapeHTML(airportSaid(context))) + '" style="object-position:' + align + ' center" onerror="this.parentNode.classList.add(\'is-gone\')">' : '';
-    return '<div class="fx-company' + (own ? ' is-own' : '') + plateClass(props) + (src ? '' : ' is-gone') + '">' + img + name + '</div>';
+    const plate = set ? '' : plateOf(props), ink = set && set.picture ? '#ffffff' : plate ? (plate === 'white' ? '#0b2545' : '#ffffff') : inkOf(module, context, pieceInk(context.screenGround, null));
+    const name = own || chosen ? '' : '<span class="fx-company-name" data-fit data-fit-floor="0.2" lang="' + langOf(context) + '" dir="auto" style="font-family:' + escapeHTML(ckFont(context)) + ';color:' + ink + ';text-align:' + align + '">' + escapeHTML(airportSaid(context)) + '</span>';
+    const img = src ? '<img src="' + escapeHTML(src) + '" alt="' + (own || chosen ? '' : escapeHTML(airportSaid(context))) + '" style="object-position:' + align + ' center" onerror="this.parentNode.classList.add(\'is-gone\')">' : '';
+    const whose = set && credited(set.picture);
+    return '<div class="fx-company' + (own || chosen ? ' is-own' : '') + plateClass(props, set) + (src ? '' : ' is-gone') + (whose ? ' has-credit' : '') + '"' + (set ? ' style="' + plateStyle(set) + '"' : '') + '>' + img + name +
+      (whose ? photoCredit(set.picture, context) : '') + (chosen ? photoCredit(chosen, context, whose, true) : '') + '</div>';
   }
 
   // ── THE PHOTO OF THE CITY (v24308) ──────────────────────────────────────
@@ -3110,16 +3165,22 @@
   // then, or white words were lost in a bright sky (canvasHTML photoGround).
   function isWholeEarth(module) { const at = module.layout || {}; return module.type === 'earth-map' && at.w > 97 && at.h > 97; }
   function isWholePhoto(module) { const at = module.layout || {}; return module.type === 'city-photo' && at.w > 97 && at.h > 97; }
+  // who took a photo of a city, where the licence asks for the name: in the
+  // corner, small, as on the gate boards. Wherever that photo is shown: as the
+  // piece of its own, as a picture staff chose, and behind another part.
+  // (over: at the top of it, where the foot has something else. plain: on a dark
+  // ground of its own, where the photo does not fill its place)
+  function photoCredit(src, context, over, plain) {
+    const who = City && src ? City.creditOf(src) : null;
+    return who && Strings ? '<small class="fx-photo-credit' + (over ? ' is-over' : '') + (plain ? ' is-plain' : '') + '" dir="auto">' + Strings.fmt('photoCredit', langOf(context || {}), { WHO: '<bdi>' + escapeHTML(who.who) + '</bdi>', LIC: escapeHTML(who.lic), VER: escapeHTML(who.ver) }, true) + '</small>' : '';
+  }
   function cityPhotoContent(module, context) {
     const props = module.props || {}, src = cityPhotoOf(props, context);
     if (!src) {
       const place = context.editing && context.pieceNames && ownValue(context.pieceNames, 'city-photo');
       return place ? '<div class="fx-piece-none" data-fit data-fit-floor="0.2"><span>' + escapeHTML(place) + '</span></div>' : '';
     }
-    const radius = safeNumber(props.radius, 0, 20, 0), opacity = safeNumber(props.opacity, 5, 100, 100), who = City.creditOf(src);
-    // who took it, where the licence asks for the name: in the corner, small,
-    // as on the gate boards
-    const credit = who && Strings ? '<small class="fx-photo-credit" dir="auto">' + Strings.fmt('photoCredit', langOf(context), { WHO: who.who, LIC: who.lic, VER: who.ver }) + '</small>' : '';
+    const radius = safeNumber(props.radius, 0, 20, 0), opacity = safeNumber(props.opacity, 5, 100, 100), credit = photoCredit(src, context);
     return '<div class="fx-image fx-city-photo' + (context.photoGround && isWholePhoto(module) ? ' is-ground' : '') + '" style="' + (radius ? 'border-radius:' + radius + 'cqw;' : '') + (opacity < 100 ? 'opacity:' + (opacity / 100) + ';' : '') + '">' +
       '<img src="' + escapeHTML(src) + '" alt="" style="object-fit:cover" onerror="this.parentNode.style.visibility=\'hidden\'">' + credit + '</div>';
   }
@@ -3202,12 +3263,12 @@
   }
 
   function boxBlockContent(module, context) {
-    const props = module.props;
-    const style = 'background:' + (brandBox(module, context) || safeColor(props.fill, '#f9c20b')) + ';' +
+    const props = module.props, fill = brandBox(module, context) || safeColor(props.fill, '#f9c20b'), set = behindNow(module, context);
+    const style = 'background:' + (set ? behindCSS(set, fill) : fill) + ';' +
       'opacity:' + (safeNumber(props.opacity, 5, 100, 100) / 100) + ';' +
       'border-radius:' + safeNumber(props.radius, 0, 20, 0) + 'cqw;' +
       (safeNumber(props.skew, -45, 45, 0) !== 0 ? 'transform:skewX(' + safeNumber(props.skew, -45, 45, 0) + 'deg);' : '');
-    return '<div class="fx-boxfill" style="' + style + '"></div>';
+    return '<div class="fx-boxfill" style="' + style + '"></div>' + (set ? photoCredit(set.picture, context) : '');
   }
 
   function imageBlockContent(module, context) {
@@ -3222,7 +3283,7 @@
     const opacity = safeNumber(props.opacity, 5, 100, 100);
     return '<div class="fx-image" style="' + (spread ? 'position:relative;' : '') + 'background:' + safeColor(props.bg, '#00000000').replace('#00000000', 'transparent') +
       (radius ? ';border-radius:' + radius + 'cqw' : '') + (opacity < 100 ? ';opacity:' + (opacity / 100) : '') + '">' +
-      '<img src="' + escapeHTML(props.src) + '" alt="" style="object-fit:' + fit + spread + '"></div>';
+      '<img src="' + escapeHTML(props.src) + '" alt="" style="object-fit:' + fit + spread + '">' + photoCredit(props.src, context) + '</div>';
   }
 
   function clockBlockContent(module, context) {
@@ -3444,12 +3505,13 @@
     const style = placeOf(module) + 'z-index:' + (10 + (module.order || 0)) + ';' + entrance.style;
     const content = moduleContent(module, context);
     // (a piece of the flight with nothing to say has no ground either)
-    const ground = module.type === 'text' || module.type === 'clock' || (module.type === 'flight-piece' || onlyLater(module.props, context) && module.type === 'flight-table') && content && content.indexOf('fx-piece-none') === -1 ? surfaceClass(module, context) : '';
-    const own = ground === ' mod-surface-own' ? 'background:' + context.airlineGround + ';' : '';
+    const says = content && content.indexOf('fx-piece-none') === -1, badge = module.type === 'flight-piece' && module.props.shows === 'logo', set = says && ['box', 'logo'].indexOf(module.type) === -1 && !badge ? behindNow(module, context) : null;
+    const ground = set ? ' mod-surface-own' : module.type === 'text' || module.type === 'clock' || (module.type === 'flight-piece' || onlyLater(module.props, context) && module.type === 'flight-table') && content && content.indexOf('fx-piece-none') === -1 ? surfaceClass(module, context) : '';
+    const own = set ? 'background:' + behindCSS(set, DARK_GROUND) + ';' : ground === ' mod-surface-own' ? 'background:' + context.airlineGround + ';' : '';
     // the letters of the airport, on the parts that bring none of their own
     const letters = context.ownOnly && LISTS_AND_ADS.indexOf(module.type) !== -1 ? 'font-family:' + escapeHTML(ckFont(context)) + ';' : '';
-    return '<div class="canvas-module' + (selected ? ' is-selected' : '') + ground + entrance.name + '" data-module-id="' + escapeHTML(module.id) + '" data-module-type="' + escapeHTML(module.type) + '" style="' + style + own + letters + '">' +
-      content + '</div>';
+    return '<div class="canvas-module' + (selected ? ' is-selected' : '') + ground + (set && credited(set.picture) ? ' has-credit' : '') + entrance.name + '" data-module-id="' + escapeHTML(module.id) + '" data-module-type="' + escapeHTML(module.type) + '" style="' + style + own + letters + '">' +
+      content + (set || says && badge && behindNow(module, context) ? photoCredit(behindNow(module, context).picture, context) : '') + '</div>';
   }
 
   // v24278 — THE FRAME OF WHAT IS PICKED: its line and its handles, above the
@@ -3516,7 +3578,7 @@
     center: 'background-size:auto;background-repeat:no-repeat',
     tile: 'background-size:auto;background-repeat:repeat'
   });
-  function backdropHTML(canvas) {
+  function backdropHTML(canvas, context) {
     const source = canvas && typeof canvas === 'object' ? canvas : {};
     const colour = /^#[0-9a-fA-F]{3,8}$/.test(String(source.background || '')) ? source.background : '';
     const picture = safePicture(source.backgroundImage) ? source.backgroundImage : '';
@@ -3524,7 +3586,7 @@
     const fit = Object.prototype.hasOwnProperty.call(BACKDROP_FITS, source.backgroundFit) ? source.backgroundFit : 'cover';
     return '<div class="cm-backdrop" aria-hidden="true" style="position:absolute;inset:0;z-index:0;pointer-events:none;' +
       (colour ? 'background-color:' + colour + ';' : '') +
-      (picture ? 'background-image:url(&quot;' + escapeHTML(picture) + '&quot;);background-position:center;' + BACKDROP_FITS[fit] + ';' : '') + '"></div>';
+      (picture ? 'background-image:url(&quot;' + escapeHTML(picture) + '&quot;);background-position:center;' + BACKDROP_FITS[fit] + ';' : '') + '">' + (context ? photoCredit(picture, context) : '') + '</div>';
   }
 
   // ── WHAT A GATE ALWAYS SAYS (v24308) ────────────────────────────────────
@@ -3549,11 +3611,16 @@
   // flight can be on its next page.
   function partSays(name, modules, context) {
     const row = flightOf(context, 'departures'), word = row && ownValue(MOMENT_OF_STATUS, ownValue(STATUS_KEYS, row[4]));
-    const shown = modules.filter(function (module) { return module.enabled !== false; });
+    const shown = modules.filter(function (module) { return module.enabled !== false; }), order = function (module) { return Number(module.order) || 0; };
+    const seen = Object.assign({}, context, { airlineGround: airlineColour(context), screenParts: shown.slice().sort(function (a, b) { return order(a) - order(b); }) });
     const box = function (module) { return Object.assign({ x: 30, y: 30, w: 40, h: 30 }, module.layout); };
     const hides = function (module) {
       const props = module.props || {};
-      if (module.type === 'box') return safeNumber(props.opacity, 5, 100, 100) === 100 && (!!brandBox(module, context) || !/^#[0-9a-f]{8}$/i.test(String(props.fill || ''))) && !safeNumber(props.skew, -45, 45, 0);
+      // (v24322: what has a ground of its own hides too, while it is drawn, and
+      // so does a logo that staff chose: it can be a photo)
+      const art = module.type === 'logo' || module.type === 'flight-piece' && props.shows === 'logo';
+      if (module.type !== 'box' && (behindNow(module, context) || (art ? plateOf(props) : takesSurface(module.type) && props.surface === 'solid') || module.type === 'logo' && safePicture(props.src))) return isDrawn(module, context);
+      if (module.type === 'box') return safeNumber(props.opacity, 5, 100, 100) === 100 && (!!behindNow(module, context) || !!brandBox(module, context) || !/^#[0-9a-f]{8}$/i.test(String(props.fill || ''))) && !safeNumber(props.skew, -45, 45, 0);
       return module.type === 'image' && !!props.src && props.fit === 'cover' && safeNumber(props.opacity, 5, 100, 100) === 100 || (module.type === 'city-photo' ? !!cityPhotoOf(props, context) : module.type === 'earth-map' && !!placeAt((context.airport || {}).iata)) && safeNumber(props.opacity, 5, 100, 100) === 100;
     };
     return shown.some(function (module, index) {
@@ -3562,6 +3629,8 @@
       if (module.type === 'flight-piece' && props.shows === 'todo') { if (!isGatePiece(props, context) || (todoNow(context) || {}).name !== name) return false; }
       else if (module.type === 'flight-piece') { if (name === 'moved' || props.shows !== 'status' || Schema.flightSide(context.family, props) !== 'departures' || !(pieceFact('status', 'departures', context) || {}).value) return false; }
       else if (['gate-flight', 'boarding-state'].indexOf(module.type) === -1 || word !== name) return false;
+      // (v24322: on a picture that is not dark nobody can say that it is read)
+      if (module.type === 'flight-piece' && underOf(module, seen).lost) return false;
       const at = box(module);
       return !shown.some(function (other, place) {
         if (other === module || !hides(other)) return false;
@@ -3681,7 +3750,7 @@
     const picked = context.editing && visible.find(function (module) { return module.id === context.selectedId; });
     let html = visible.map(function (module) { return moduleHTML(module, context); }).join('') + (picked ? frameHTML(picked) : '') + (context.editing ? marksHTML(visible, context.marks) : '');
     if (always) html = '<div class="cm-room" style="height:' + (100 - bandShape(documentModel.canvas).part).toFixed(2) + '%">' + html + '</div>';
-    html = backdropHTML(canvas) + ground + html;
+    html = backdropHTML(canvas, context) + ground + html;
     if (!visible.length && context.editing) {
       html += '<div class="cm-blank"><b>An empty screen</b><span>Pick something under “Add” to put it here.</span></div>';
     }
@@ -3799,6 +3868,16 @@
     pieceFact,
     pieceLabelled,
     pieceInk,
+    // the ink of a part on what staff put behind it, for the editor
+    // (documentModel and its context: with what is under the part too, where that
+    // is a colour or a picture of staff)
+    inkBehind: function (module, wanted, documentModel, given) {
+      if (!documentModel) return inkOf(module, {}, wanted);
+      const context = Object.assign({}, given, { canvas: documentModel.canvas }), colour = airlineColour(context);
+      const parts = shownParts(effectiveModules(documentModel, context.scene).sort(function (a, b) { return (a.order || 0) - (b.order || 0); }).filter(function (part) { return part.enabled !== false; }), context);
+      const its = Object.assign(context, { airlineGround: colour, screenGround: canvasGround(documentModel.canvas, colour), screenParts: parts }), part = parts.find(function (one) { return one.id === module.id; });
+      return part && underOf(part, its).staff ? inkOf(part, its, wanted) : wanted;
+    },
     airlineColour,
     COUNT_MOST,
     airportLogo,

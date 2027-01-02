@@ -305,6 +305,42 @@
     ['gap', 'round'].forEach(function (key) { if (ROW_CHOICES[key].indexOf(value[key]) !== -1) row[key] = value[key]; });
     return row;
   }
+  // v24322 - WHAT STAFF PUT BEHIND A PART (props.behind): a colour of their own,
+  // or a picture. In another look 'none' takes off what the usual look has.
+  //   { colour: '#rrggbb' }              words, a clock, a piece, a logo
+  //   { picture, shade?, focus? }        these and a Colour box
+  // shade is how much the picture is darkened (0 to 90): white words are read on
+  // any photo from 60 on, and the colours of a status from 85 on, so a part with
+  // words is never lighter than that, whatever a design says. focus is the part
+  // of the picture that stays when it is cut to the shape of its place.
+  // The server keeps the same (workers/fids-proxy.js STUDIO_BEHIND).
+  const BEHIND = Object.freeze({
+    types: Object.freeze(['box', 'text', 'clock', 'flight-piece', 'logo']),
+    focus: Object.freeze(['nw', 'n', 'ne', 'w', 'c', 'e', 'sw', 's', 'se']),
+    shade: 90, pictures: 8
+  });
+  const BEHIND_WORDS = 60, BEHIND_STATUS = 85;
+  function behindLeast(type, props) {
+    const shows = props && props.shows;
+    if (type === 'box' || type === 'logo' || type === 'flight-piece' && shows === 'logo') return 0;
+    return type === 'flight-piece' && ['status', 'todo', 'steps'].indexOf(shows) !== -1 ? BEHIND_STATUS : BEHIND_WORDS;
+  }
+  function behindOf(type, props) {
+    const value = props && props.behind;
+    if (BEHIND.types.indexOf(type) === -1 || !value || typeof value !== 'object' || Array.isArray(value)) return null;
+    if (typeof value.picture === 'string' && value.picture) {
+      const least = behindLeast(type, props), shade = typeof value.shade === 'number' && Number.isFinite(value.shade) ? value.shade : least;
+      return { picture: value.picture, shade: Math.round(Math.min(BEHIND.shade, Math.max(least, shade))), focus: BEHIND.focus.indexOf(value.focus) !== -1 ? value.focus : 'c' };
+    }
+    return type !== 'box' && typeof value.colour === 'string' && ROW_COLOUR.test(value.colour) ? { colour: value.colour.toLowerCase() } : null;
+  }
+  // the parts that have a picture behind them, in any look
+  function behindPictures(doc) {
+    const has = function (props) { return !!props && !!props.behind && typeof props.behind === 'object' && !!props.behind.picture; };
+    return (doc.modules || []).filter(function (module) {
+      return has(module.props) || (doc.scenes || []).some(function (scene) { const its = scene.overrides && scene.overrides[module.id]; return !!its && has(its.props); });
+    }).map(function (module) { return module.id; });
+  }
   // v24315 - WHEN A PICTURE OF THE ADVERTS SHOWS (props.adTimes of an advert): a
   // campaign has its first and last day, its days of the week and its hours, at
   // the airport. A list of { src, from?, until?, days?, start?, end? }, one for a
@@ -762,6 +798,11 @@
     rowAlways,
     rowOf,
     rowMeets,
+    BEHIND,
+    BEHIND_WORDS,
+    behindLeast,
+    behindOf,
+    behindPictures,
     GATE_FACTS,
     NO_MINUTES,
     AIRLINE_COLOUR,

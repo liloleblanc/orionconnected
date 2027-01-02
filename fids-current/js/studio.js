@@ -742,12 +742,26 @@
 
   // THE NAME UNDER A PICTURE, as a person reads it: the files are named for the
   // boards (a code, a size, a running number, the words of the trade).
+  const AIRPORT_LOGO_FILE = /^\/logos\/airports\/(mark-|shape-)?([A-Z]{4})-/;
+  // (v24322: a white bar with the sign cut out of it, and a smaller copy of the
+  // white one: neither is offered)
+  const PICTURES_LEFT_OUT = ['/logos/airports/CYQM-white.svg', '/logos/airports/mark-CYQM-white.png'];
+  function airportOfLogo(item) { const its = AIRPORT_LOGO_FILE.exec(item.path || ''); return !its ? '' : its[2] === 'YSSY' ? 'SYD' : its[2].replace(/^C(?=[A-Z]{3}$)/, ''); }
+  function cityName(code) {
+    const its = code === 'NYC' ? 'New York' : (window.FIDS_SHARED_CITY || {})[code];
+    return !its ? '' : its.toLowerCase().replace(/(^|[^a-zà-ÿ'])([a-zà-ÿ])/g, function (all, before, first) { return before + first.toUpperCase(); }).replace(/-(De|La)(?=-)/g, function (word) { return word.toLowerCase(); });
+  }
   const PICTURE_NAMES = { 'adverttfs': 'Air Canada map', 'airnova spread': 'Air Nova pages', 'CDNDC10': 'Canadian DC-10', 'met hero on va vous mr p': 'Mr. Porter on a cloud', 'met mr porter drink': 'Mr. Porter with a drink' };
   const FILE_WORDS = [[/[_\s-]+/g, ' '], [/\.(svg|png|jpe?g|webp|gif)$/i, ''], [/\s*\d{2,5} ?[x×] ?\d{2,5}( ?px)?\b/gi, ''], [/^\d{3} (?=[A-Z])/, ''], [/ \d{5,}$/, ''], [/ (rgb|cmyk)\b.*$|@\S+/i, '']];
   const LOGO_WORDS = [[/ wordmark\b/gi, ' name'], [/ colou?r$/i, ', in colour'], [/ mono(chrome)?$/i, ', one colour'], [/(?: monochrome)? (light|dark|black|white)$/i, function (all, word) { return ', ' + word.toLowerCase(); }]];
   function pictureName(item) {
     const raw = String(item.name || ''), tidy = function (text, word) { return text.replace(word[0], word[1]); };
     if (Object.prototype.hasOwnProperty.call(PICTURE_NAMES, raw)) return PICTURE_NAMES[raw];
+    const airport = airportOfLogo(item);
+    if (airport) return LOGO_WORDS.reduce(tidy, (cityName(airport) || airport) + ' airport ' + (/\/shape-/.test(item.path) ? 'sign alone' : 'logo') + raw.replace(/^((mark|shape) )?[A-Z]{4}/, ''));
+    // a photo of a city of the boards: by its city
+    const city = /^\/logos\/cities\/([A-Z]{3})(-night)?\./.exec(item.path || ''), its = city && cityName(city[1]);
+    if (its) return its + (city[2] ? ', by night' : '');
     const airline = /^(airline|livery)$/.test(item.category || '') && /^[A-Z0-9]{2}( |$)/.test(raw) && (window.FIDS_SHARED_AIRLINE || {})[raw.slice(0, 2)];
     const name = FILE_WORDS.reduce(tidy, airline ? airline + raw.slice(2) : raw).trim().replace(/(^| )([a-z]+)(?![a-z])/g, function (all, space, word, at) {
       return at && /^(of|the|and|on|by|with|de|la|le|in|a)$/.test(word) ? all : space + word.charAt(0).toUpperCase() + word.slice(1);
@@ -789,24 +803,55 @@
 
   // (allowed: which addresses fit, for a part of a real board. about: the title
   // and a first line of its own, where the picture is for more than one screen)
-  function openAssetPicker(onPick, requestedQuery, allowed, about) {
-    const query = String(requestedQuery || '').trim().toLowerCase();
+  // (v24322: about.logo, where a logo is asked for: those of this airport stand
+  // first, then the other logos, and what is no logo after them. most: how many
+  // are shown; "Show 60 more" under them goes on.)
+  const PICKER_STEP = 60;
+  function logoRank(item) {
+    const path = String(item.path || ''), iata = documentModel.airport.iata;
+    if (path.indexOf('/logos/airports/') === 0) return path.indexOf('C' + iata + '-') !== -1 || path.indexOf('-' + iata + '-') !== -1 ? 0 : 1;
+    return path.indexOf('/logos/past/') === 0 ? 4 : /^(airline|brand|hotel|livery)$/.test(item.category || '') ? 2 : 3;
+  }
+  // as people type it: without the accents, the dots and the apostrophes (st johns,
+  // montreal), every word of it somewhere, a short one where a word begins
+  function plainWords(text) { return String(text || '').normalize('NFD').replace(/[\u0300-\u036f.'\u2019]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(); }
+  function wordsFit(query, texts) {
+    const all = ' ' + texts.map(plainWords).join(' '), words = plainWords(query).split(' ').filter(Boolean);
+    return !!words.length && words.every(function (word) { return all.indexOf(word.length < 3 ? ' ' + word : word) !== -1; });
+  }
+  // two letters that are the code of an airline find that airline, not every
+  // name with those letters in it
+  function pictureFits(item, query) {
+    const airline = /^[a-z0-9]{2}$/.test(query) && (window.FIDS_SHARED_AIRLINE || {})[query.toUpperCase()];
+    if (airline) return new RegExp('^' + query + '( |-|_|$)', 'i').test(item.name || '') || pictureName(item).toLowerCase().indexOf(String(airline).toLowerCase()) !== -1;
+    const airport = airportOfLogo(item);
+    return wordsFit(query, [pictureName(item), item.name, item.file, item.iata, item.group, item.category, airport, airport && airport === documentModel.airport.iata ? documentModel.airport.name : '']);
+  }
+  function openAssetPicker(onPick, requestedQuery, allowed, about, most) {
+    const query = String(requestedQuery || '').trim().toLowerCase(), shown = most || PICKER_STEP;
+    let more = 0;
     function body() {
       if (!assetManifest || !Array.isArray(assetManifest.items)) return '<div class="section-empty">' + 'Loading the pictures…' + '</div>';
-      const items = assetManifest.items.filter(function (item) {
+      const found = assetManifest.items.filter(function (item) {
         if (item.category === 'weather') return false;
         // a film in the library is not a picture: it showed as an empty tile
         if (!/\.(svg|png|jpe?g|webp|gif)$/i.test(item.path)) return false;
         if (allowed && !allowed(item.path)) return false;
-        if (!query) return true;
-        return [pictureName(item), item.name, item.file, item.iata, item.group, item.category].some(function (value) { return String(value || '').toLowerCase().includes(query); });
-      }).slice(0, 60);
+        if (PICTURES_LEFT_OUT.indexOf(item.path) !== -1 || window.OrionStudioCity && !window.OrionStudioCity.isOffered(item.path)) return false;
+        return !query || pictureFits(item, query);
+      });
+      // (what begins with the word that was typed stands before what only has it)
+      const begins = function (item) { return !query || plainWords(pictureName(item)).indexOf(plainWords(query)) === 0 ? 0 : 1; };
+      if (query || about && about.logo) found.sort(function (a, b) { return begins(a) - begins(b) || (about && about.logo ? logoRank(a) - logoRank(b) : 0); });
+      const items = found.slice(0, shown);
+      // (v24322: the newest of their own first)
+      const newest = function (a, b) { return (b.uploadedAt || 0) - (a.uploadedAt || 0); };
       // (v24308: first those of the airport, which its Managers brought)
-      const library = cloud.kit.pictures.concat(mediaLibrary || []).filter(function (item) {
+      const brought = cloud.kit.pictures.slice().sort(newest).concat((mediaLibrary || []).slice().sort(newest)).filter(function (item) {
         if (allowed && !allowed(item.url)) return false;
-        if (!query) return true;
-        return [item.label, item.category].some(function (value) { return String(value || '').toLowerCase().includes(query); });
-      }).slice(0, 30);
+        return !query || wordsFit(query, [item.label, item.category]);
+      }), library = brought.slice(0, shown / 2);
+      more = found.length - items.length + brought.length - library.length;
       if (!items.length && !library.length) return '<div class="section-empty">' + 'No picture has that word. Try another one.' + '</div>';
       // the whole name, on as many lines as it needs
       const tile = function (src, name, ours, out) {
@@ -814,7 +859,8 @@
       };
       const group = function (title, tiles) { return tiles.length ? '<h3 class="picker-heading">' + title + '</h3><div class="picker-grid">' + tiles.join('') + '</div>' : ''; };
       return group('Your pictures', library.map(function (item) { return tile(item.url, pictureName({ name: item.label || item.category }), true, item.airport ? item.id : ''); })) +
-        group('Pictures and logos that come with it', items.map(function (item) { return tile(item.path, pictureName(item)); }));
+        group('Pictures and logos that come with it', items.map(function (item) { return tile(item.path, pictureName(item)); })) +
+        (more > 0 ? '<div class="easy-row" style="margin-top:14px"><button type="button" class="easy-button" id="pickerMore">Show ' + Math.min(more, PICKER_STEP) + ' more</button></div>' : '');
     }
     $('#studioDialogContent').innerHTML = '<h2 class="dialog-title">' + escapeHTML(about ? about.title : 'Pick a picture') + '</h2>' + (about ? '<p class="dialog-copy"><strong>' + escapeHTML(about.line) + '</strong></p>' : '') + '<p class="dialog-copy">Type a word to search, then click the picture you want.</p>' +
       '<label class="asset-search" style="display:block;margin-bottom:12px"><input id="pickerSearch" type="search" value="' + escapeHTML(requestedQuery || '') + '" placeholder="Search logos, backgrounds, advertising…" style="width:100%"></label>' +
@@ -830,10 +876,16 @@
       next.setSelectionRange(next.value.length, next.value.length);
     });
     if ($('#pickerUpload')) $('#pickerUpload').addEventListener('click', function () {
-      pictureFromHere('background', function (address) { $('#studioDialog').close(); onPick(address); });
+      pictureFromHere(about && about.logo ? 'airport-logo' : 'background', function (address) { $('#studioDialog').close(); onPick(address); });
+    });
+    if ($('#pickerMore')) $('#pickerMore').addEventListener('click', function () {
+      const seen = $$('[data-pick-src]').length;
+      openAssetPicker(onPick, $('#pickerSearch').value, allowed, about, shown + PICKER_STEP);
+      const next = $$('[data-pick-src]')[seen];
+      if (next) next.focus();
     });
     $$('[data-pick-out]').forEach(function (button) {
-      button.addEventListener('click', function () { takeOut(button.dataset.pickOut, function () { if ($('#studioDialog').open) openAssetPicker(onPick, $('#pickerSearch').value, allowed, about); }); });
+      button.addEventListener('click', function () { takeOut(button.dataset.pickOut, function () { if ($('#studioDialog').open) openAssetPicker(onPick, $('#pickerSearch').value, allowed, about, shown); }); });
     });
     $$('[data-pick-src]').forEach(function (button) {
       button.addEventListener('click', function () {
@@ -844,7 +896,7 @@
     readAssets(function () {
       if (!$('#studioDialog').open || !$('#pickerBody')) return;
       const typing = document.activeElement === $('#pickerSearch');
-      openAssetPicker(onPick, $('#pickerSearch').value, allowed, about);
+      openAssetPicker(onPick, $('#pickerSearch').value, allowed, about, shown);
       if (typing) $('#pickerSearch').focus();
     });
   }
@@ -853,6 +905,7 @@
 
   function duplicateModule(module) {
     const look = overrideTargetScene(), was = look ? effectiveModuleById(module.id) || module : module;
+    if (!roomForPictures([was])) return;
     const room = makesRoom() ? checkinRoom(placed(), module.type) : null;
     if (!room && makesRoom() && roomGivers(placed()).length) { toast(NO_ROOM); return; }
     if (room) moveAll(room.moves);
@@ -1126,11 +1179,18 @@
   /* copied, hidden, deleted as one */
 
   // the most things a screen holds (the server's number)
-  const PARTS_MOST = 60;
+  const PARTS_MOST = 60, PICTURES_MOST = 'Eight parts can have a picture. Take one off first.';
   function roomFor(count) {
     if (documentModel.modules.length + count > PARTS_MOST) { toast('A screen holds ' + PARTS_MOST + ' things at most. Delete some first.'); return false; }
     if (count > 1 && (documentModel.sections || []).length >= Schema.SECTIONS_MOST) { toast('This screen has ' + Schema.SECTIONS_MOST + ' sections. Take one apart first.'); return false; }
     return true;
+  }
+  // (v24322: and the most parts with a picture behind them)
+  function roomForPictures(parts) {
+    const more = parts.filter(function (part) { const its = Schema.behindOf(part.type, part.props); return !!its && !!its.picture; }).length;
+    if (!more || Schema.behindPictures(documentModel).length + more <= Schema.BEHIND.pictures) return true;
+    toast(PICTURES_MOST);
+    return false;
   }
   // things made smaller, in proportion, until they stand in a place
   function fittedIn(parts, box) {
@@ -1167,7 +1227,7 @@
   }
   function copySection(section) {
     let parts = inOrder(partsOf(section.id));
-    if (!roomFor(parts.length)) return;
+    if (!roomFor(parts.length) || !roomForPictures(parts)) return;
     if (makesRoom() && roomGivers(placed()).length) {
       const room = checkinRoom(placed(), 'image');
       if (!room) { toast(NO_ROOM); return; }
@@ -2121,7 +2181,7 @@
   /** Where a design has a picture pasted into it, or ''. */
   function pastedPicture(doc) {
     if (/^data:/i.test(doc.brand && doc.brand.logo || '')) return 'the logo';
-    const block = (doc.modules || []).find(function (module) { return module.type === 'image' && /^data:/i.test(module.props && module.props.src || ''); });
+    const block = (doc.modules || []).find(function (module) { const props = module.props || {}; return (module.type === 'image' || module.type === 'logo') && /^data:/i.test(props.src || '') || /^data:/i.test(props.behind && props.behind.picture || ''); });
     return block ? 'an image block' : '';
   }
 
@@ -2142,7 +2202,7 @@
     if (!/^image\/(png|jpeg|svg\+xml|webp|gif)$/.test(type)) { toast('A picture is a PNG, JPEG, SVG, WebP or GIF file.'); return Promise.resolve(''); }
     if (!admin && file.size > MANAGER_MB * 1048576) { toast('That picture is too big. It can be ' + MANAGER_MB + ' MB at most.'); return Promise.resolve(''); }
     // (the server takes a drawing, an SVG, as a logo only)
-    const as = !admin && type === 'image/svg+xml' ? 'airport-logo' : kind || 'airport-logo';
+    const as = type === 'image/svg+xml' ? 'airport-logo' : kind || 'airport-logo';
     return api('POST', '/api/media-library/upload?category=' + encodeURIComponent(as) + '&label=' + encodeURIComponent(label) + (admin ? '' : '&airport=' + encodeURIComponent(iata)), file, type).then(function (answer) {
       if (answer.status !== 200 || !answer.data.item || !answer.data.item.url) { toast(cloudRefusal(answer, 'Not added')); return ''; }
       if (admin) mediaLibrary = null; else if (iata === documentModel.airport.iata) cloud.kit.pictures = [answer.data.item].concat(cloud.kit.pictures);
@@ -2181,6 +2241,70 @@
       if (!cloud.kit.logo || cloud.kit.logo === path) { keep(); return; }
       easyWindow('Change your logo?', '<p>Every screen of ' + escapeHTML(iata) + ' that has it shows the new one, the TVs too.</p>', [['Cancel', easyClose], ['Change it', keep, 'go']]);
     }, '', null, { title: cloud.kit.logo ? 'Change your logo' : 'Choose your logo', line: 'The picture you pick becomes the logo of your company on every screen of ' + iata + ' that has it, the TVs too.' });
+  }
+  // v24322 - ANOTHER LOGO IN THIS ONE PLACE: the part keeps its address
+  // (props.src), in the place of the one before, whole in its box: nothing beside
+  // it is covered, and back again is where it was. In another look, in that look
+  // only ('none': the logo of the airport, where the usual look has another one).
+  function chooseLogoHere(module) {
+    openAssetPicker(function (path) { wearLogo(module, path); }, '', null, { logo: true, title: 'Choose another logo', line: 'Only this logo changes. Other screens keep theirs.' });
+  }
+  function wearLogo(module, path) {
+    commitProp(module, 'src', path);
+    renderCanvas(); renderEasyPanel(true); saveDraft();
+  }
+  // the one it has of its own in this look, or in the usual one
+  function logoHere(module) {
+    const entry = overrideTargetScene() ? moduleOverride(module.id) : selectedModuleBase(module);
+    return entry && entry.props && entry.props.src || '';
+  }
+
+  /* ── WHAT IS BEHIND A PART (v24322) ────────────────────────────────────
+     A colour of their own or a picture behind words, a clock, a piece of the
+     flight and a logo, and a picture in a Colour box (props.behind,
+     studio-schema.js behindOf). It takes the place of the ready grounds
+     (props.surface, and props.plate of a logo): only one of them is kept. */
+  function keepBehind(module, value) {
+    if (value) {
+      ['surface', 'plate'].forEach(function (key) { commitChoice(module, key, 'none', 'none'); });
+      // another look that has a ready ground of its own, or none, stays so
+      if (!overrideTargetScene()) (documentModel.scenes || []).forEach(function (scene) {
+        const its = scene.overrides && scene.overrides[module.id], props = its && its.props;
+        if (props && !props.behind && [props.surface, props.plate].some(Boolean)) props.behind = 'none';
+      });
+      commitProp(module, 'behind', value);
+    } else commitChoice(module, 'behind', 'none', 'none');
+  }
+  function pictureBehind(module) {
+    const others = Schema.behindPictures(documentModel).filter(function (id) { return id !== module.id; });
+    if (others.length >= Schema.BEHIND.pictures) { toast(PICTURES_MOST); return; }
+    openAssetPicker(function (path) {
+      const now = effectiveModuleById(module.id) || module, was = Schema.behindOf(now.type, now.props);
+      keepBehind(module, { picture: path, shade: was && was.picture ? was.shade : Schema.behindLeast(now.type, now.props) });
+      renderCanvas(); renderEasyPanel(true); saveDraft();
+    });
+  }
+  const FOCUS_NAMES = { nw: 'Top left', n: 'Top', ne: 'Top right', w: 'Left', c: 'Middle', e: 'Right', sw: 'Bottom left', s: 'Bottom', se: 'Bottom right' };
+  // how a picture stands there: how dark, and which part of it
+  function pictureLines(module, its) {
+    const least = Schema.behindLeast(module.type, module.props), box = module.type === 'box';
+    const button = function (what, label) { return '<button type="button" class="easy-button" data-easy="' + what + '">' + label + '</button>'; };
+    return '<div class="easy-row">' + button('behind-picture', 'Choose another picture') + (box ? button('no-behind', 'Take it out') : '') + '</div>' +
+      (least > 60 ? '<p class="easy-line">It is always dark, so that the status is read on it.</p>'
+        : '<h3>Make it darker</h3>' + choiceRow('shade', (least ? [] : [['0', 'No']]).concat([['60', 'A little'], ['72', 'More'], ['85', 'A lot']]), nearest((least ? [] : [0]).concat([60, 72, 85]), its.shade))) +
+      '<h3>Which part shows?</h3><div class="easy-focus" role="group">' + Schema.BEHIND.focus.map(function (place) {
+        return '<button type="button" data-choice="focus" data-value="' + place + '" aria-pressed="' + (place === its.focus) + '" aria-label="' + FOCUS_NAMES[place] + '" title="' + FOCUS_NAMES[place] + '"></button>';
+      }).join('') + '</div>';
+  }
+  function groundLines(module) {
+    const its = Schema.behindOf(module.type, module.props);
+    return !its ? '' : its.picture ? pictureLines(module, its) : '<h3>Colour behind it</h3>' + swatches('behind', its.colour);
+  }
+  // words in a colour that is lost there are drawn in another one: it is said
+  function inkLine(module) {
+    const wanted = module.props.color, set = function (part) { return !!Schema.behindOf(part.type, part.props); };
+    const ink = wanted && (set(module) || documentModel.modules.some(set) || looksOf(documentModel).some(function (look) { return Object.keys(look.overrides).some(function (id) { const its = look.overrides[id].props; return !!its && !!its.behind; }); })) ? Render.inkBehind(module, wanted, documentModel, renderContext()) : wanted;
+    return ink === wanted ? '' : '<p class="easy-line easy-under">That colour cannot be read here. The words show in ' + (ink === '#ffffff' ? 'white' : 'a dark colour') + '.</p>';
   }
   function takeOut(id, then) {
     easyWindow('Take this picture out?', '<p>It goes from the pictures of ' + escapeHTML(documentModel.airport.iata) + ' for good.</p>', [['Cancel', easyClose], ['Take it out', function () {
@@ -2644,7 +2768,7 @@
   function isLater(module) { return documentModel.family === 'gids' && module.type === 'flight-table' && module.props.later === true; }
   // the pieces that make their words as big as their box
   function isGatePiece(module) { return module.type === 'flight-piece' && Schema.GATE_FACTS.indexOf(module.props.shows) !== -1; }
-  function partName(module) { return isOwnLogo(module) ? STANDS_FOR['own-logo'] : isLater(module) ? LATER : module.type === 'flight-piece' && module.props.shows === 'weather' && module.props.here === true ? 'Weather here' : module.type === 'flight-piece' ? PIECE_NAMES[module.props.shows] || PLAIN_NAMES[module.type] : PLAIN_NAMES[module.type] || moduleDefinition(module).label; }
+  function partName(module) { return module.type === 'logo' && Render.safePicture(module.props.src) ? 'Logo' : isOwnLogo(module) ? STANDS_FOR['own-logo'] : isLater(module) ? LATER : module.type === 'flight-piece' && module.props.shows === 'weather' && module.props.here === true ? 'Weather here' : module.type === 'flight-piece' ? PIECE_NAMES[module.props.shows] || PLAIN_NAMES[module.type] : PLAIN_NAMES[module.type] || moduleDefinition(module).label; }
   const WORD_LABELS = {
     text: 'Words', headline: 'Big words', title: 'Title', brandName: 'Airport name', ticker: 'Message', counters: 'Words for the counters', body: 'Message'
   };
@@ -4374,7 +4498,7 @@
   const LOGO_SIZES = { small: 9, medium: 14, large: 24 };
   function logoBox(shape, size, layout) {
     const ratio = documentModel.canvas.width / documentModel.canvas.height, long = Math.min(8, Math.max(0.4, shape || 2.6));
-    const side = LOGO_SIZES[size] * Math.sqrt(long);
+    const side = (typeof size === 'number' ? size : LOGO_SIZES[size]) * Math.sqrt(long);
     let w = Math.min(ratio < 1 ? 80 : 60, side), h = w * ratio / long;
     if (h > 60) { w = w * 60 / h; h = 60; }
     return layout ? { x: layout.x + (layout.w - w) / 2, y: layout.y + (layout.h - h) / 2, w: w, h: h } : { x: 0, y: 0, w: w, h: h };
@@ -4660,7 +4784,7 @@
     let html = '';
     const later = isLater(module);
     if (type === 'flight-table' && documentModel.family === 'gids') html += (later ? '<p class="easy-line">The flights of today after the one on the screen. As many as its box takes.</p>' : '') + '<h3>Which flights?</h3>' + choiceRow('later', [['all', 'All of the gate'], ['later', 'Only the later ones']], later ? 'later' : 'all');
-    if (later) html += '<h3>Colour</h3>' + swatches('color', props.color || Render.pieceInk(documentModel.canvas, props)) + behindControl(props);
+    if (later) html += '<h3>Colour</h3>' + swatches('color', props.color || Render.pieceInk(documentModel.canvas, props)) + behindControl(module);
     if (type === 'flight-table' && !later) html += '<h3>Shows</h3>' + choiceRow('direction', [['departures', 'Departures'], ['arrivals', 'Arrivals']], props.direction === 'arrivals' ? 'arrivals' : 'departures');
     if (type === 'claim-table' && documentModel.family === 'bids' && Schema.madeFromEmpty(documentModel)) html += '<h3>Which flights?</h3>' + choiceRow('oneBelt', [['all', 'Every belt'], ['one', 'Of one belt']], props.oneBelt === true ? 'one' : 'all') + (props.oneBelt === true ? '<p class="easy-line easy-under">The belt of the next flight, or that of the TV.</p>' : '');
     if (type === 'flight-table' && !later || type === 'claim-table') html += '<h3>Flights at a time</h3><div class="easy-count"><button type="button" data-rows="-1" aria-label="Fewer">−</button><output>' + (Number(props.maxRows) || 5) + '</output><button type="button" data-rows="1" aria-label="More">＋</button></div>';
@@ -4698,13 +4822,15 @@
     const card = type === 'clock' && documentModel.family === 'checkin';
     if (type === 'clock') html += onOff('showDate', 'Show the date', props.showDate !== false) + onOff('clock24', '24-hour clock in every language', props.clock24 === true);
     const piece = type === 'flight-piece', logo = piece && props.shows === 'logo' || type === 'logo';
-    if (piece && !logo && props.shows !== 'status') html += '<h3>Colour</h3>' + swatches('color', props.color || Render.pieceInk(documentModel.canvas, props));
-    if (type === 'text' || type === 'clock') html += '<h3>Colour</h3>' + swatches('color', props.color || (card ? '' : '#ffffff'));
+    const behind = Schema.behindOf(type, props), usual = function (ink) { return behind && !card ? Render.inkBehind(module, '#ffffff') : ink; };
+    if (piece && !logo && props.shows !== 'status') html += '<h3>Colour</h3>' + swatches('color', props.color || usual(Render.pieceInk(documentModel.canvas, props))) + inkLine(module);
+    if (type === 'text' || type === 'clock') html += '<h3>Colour</h3>' + swatches('color', props.color || (card ? '' : usual('#ffffff'))) + (card ? '' : inkLine(module));
     const theirs = type === 'box' && props.fillFrom === Schema.AIRLINE_COLOUR && Schema.followsOneFlight(documentModel.family);
-    if (type === 'box') html += '<h3>Colour</h3>' + swatches('fill', theirs ? '' : props.fill || '#f9c20b') + airlineChoice('fill', theirs);
+    if (type === 'box') html += (behind ? '<p class="easy-line">Take the picture out to see its colour again.</p>' : '<h3>Colour</h3>' + swatches('fill', theirs ? '' : props.fill || '#f9c20b') + airlineChoice('fill', theirs)) +
+      '<h3>A picture in it</h3>' + (behind ? pictureLines(module, behind) : '<div class="easy-row"><button type="button" class="easy-button" data-easy="behind-picture">Choose a picture</button></div>');
     // (those that are as big as their box, however big it is)
     const filled = isGatePiece(module);
-    if ((piece && !logo || type === 'text' || type === 'clock') && !card) html += behindControl(props);
+    if ((piece && !logo || type === 'text' || type === 'clock') && !card) html += behindControl(module);
     if (['text', 'clock', 'box', 'image', 'flight-piece', 'logo', 'city-photo', 'earth-map'].indexOf(type) !== -1 && !card) {
       html += '<h3>Size</h3>' + choiceRow('size', type === 'city-photo' || type === 'earth-map' ? PHOTO_SIZES : piece && !logo && !filled ? SIZES.concat([['box', 'Fill its box']]) : SIZES, sizeNow(module));
     }
@@ -4712,9 +4838,9 @@
       '<h3>Line up</h3>' + choiceRow('align', [['left', 'Left'], ['center', 'Middle'], ['right', 'Right']], props.align === 'center' || props.align === 'right' || props.align === 'left' ? props.align : type === 'logo' || filled ? 'center' : 'left');
     // a logo that cannot be read on the background: a plate behind it, never by
     // itself (an older one can have a ground of words: another choice clears it)
-    if (logo) html += '<h3>Behind it</h3>' + choiceRow('plate', piece ? behindChoices([['none', 'Nothing'], ['white', 'White'], ['dark', 'Dark']]) : [['none', 'Nothing'], ['white', 'White'], ['dark', 'Dark']], props.plate === 'white' || props.plate === 'dark' || piece && props.plate && behindNow(props.plate) === props.plate ? props.plate : props.surface === 'glass' || props.surface === 'solid' ? '' : 'none');
+    if (logo) html += groundChoices('plate', piece ? behindChoices([['none', 'Nothing'], ['white', 'White'], ['dark', 'Dark']]) : [['none', 'Nothing'], ['white', 'White'], ['dark', 'Dark']], behind ? behind.picture ? 'picture' : 'colour' : props.plate === 'white' || props.plate === 'dark' || piece && props.plate && behindNow(props.plate) === props.plate ? props.plate : props.surface === 'glass' || props.surface === 'solid' ? '' : 'none', groundLines(module));
     // v24310 - in white, on a dark ground: where the airport has such a logo
-    if (type === 'logo' && !isOwnLogo(module) && Render.whiteLogo(Render.airportLogo({ airport: airportContext, brandLogo: documentModel.brand && documentModel.brand.logo }))) html += onOff('white', 'In white, on a dark colour', props.white === true);
+    if (type === 'logo' && !props.src && !isOwnLogo(module) && Render.whiteLogo(Render.airportLogo({ airport: airportContext, brandLogo: documentModel.brand && documentModel.brand.logo }))) html += onOff('white', 'In white, on a dark colour', props.white === true);
     // what is in front is the same in every look
     if (!look && documentModel.modules.length > 1 && STAYS_PUT.indexOf(type) === -1) {
       html += '<h3>Where things overlap</h3><div class="easy-row"><button type="button" class="easy-button" data-easy="front">Put in front</button><button type="button" class="easy-button" data-easy="behind">Put behind</button></div>';
@@ -4730,14 +4856,29 @@
     return html;
   }
 
-  function behindControl(props) { return '<h3>Behind it</h3>' + choiceRow('surface', behindChoices([['none', 'Nothing'], ['glass', 'Half dark'], ['solid', 'Dark']]), behindNow(props.surface)); }
+  // the ready grounds, and where the part can have them a colour or a picture
+  function groundChoices(name, items, now, under) {
+    const all = items.slice(0, 3).concat([['colour', 'A colour'], ['picture', 'A picture']], items.slice(3));
+    return '<h3>Behind it</h3>' + choiceRow(name, all, now).replace('class="easy-choices"', 'class="easy-choices is-many"') + under;
+  }
+  function behindControl(module) {
+    const props = module.props, items = behindChoices([['none', 'Nothing'], ['glass', 'Half dark'], ['solid', 'Dark']]), its = Schema.behindOf(module.type, props);
+    if (Schema.BEHIND.types.indexOf(module.type) === -1) return '<h3>Behind it</h3>' + choiceRow('surface', items, behindNow(props.surface));
+    return groundChoices('surface', items, its ? its.picture ? 'picture' : 'colour' : behindNow(props.surface), groundLines(module));
+  }
 
   // Whose logo it is, and where it is changed. That of the company is one for
   // the whole airport: whoever changes it is told so (chooseOwnLogo).
   const PHOTO_SIZES = [['small', 'Small'], ['medium', 'Medium'], ['whole', 'Whole screen']];
   function logoLines(module) {
     const iata = escapeHTML(documentModel.airport.iata);
-    if (!isOwnLogo(module)) return '<p class="easy-line">The logo ' + iata + ' has on the boards. It fills in by itself.</p>';
+    // v24322 - another one, in this place only (wearLogo)
+    const own = module.props.whose === 'own', chosen = Render.safePicture(module.props.src), button = function (what, label) { return '<button type="button" class="easy-button" data-easy="' + what + '">' + label + '</button>'; };
+    const back = (chosen && overrideTargetScene() ? button('first-logo', own ? 'Your logo' : 'The airport logo') : '') +
+      (logoHere(module) ? button('usual-logo', overrideTargetScene() ? 'As in the usual look' : own ? 'Back to your logo' : 'Back to the airport logo') : '');
+    const other = '<div class="easy-row"><button type="button" class="easy-button" data-easy="other-logo">Choose another logo</button>' + back + '</div>';
+    if (chosen) return '<p class="easy-line">A logo you chose, for this place only.</p>' + other;
+    if (!isOwnLogo(module)) return '<p class="easy-line">The logo ' + iata + ' has on the boards. It fills in by itself.</p>' + other;
     const said = '<p class="easy-line">The logo of your company. Every screen of ' + iata + ' that has it shows the same one.</p>';
     if (!cloud.signedIn) return said + '<p class="easy-line">Sign in to choose it.</p>';
     return said + (cloud.canChange ? '<div class="easy-row"><button type="button" class="easy-button" data-easy="own-logo">' + (cloud.kit.logo ? 'Change your logo' : 'Choose your logo') + '</button></div>'
@@ -4959,7 +5100,7 @@
     const look = overrideTargetScene(), now = look ? effectiveModuleById(module.id) || module : module;
     const fixed = STAYS_PUT.indexOf(module.type) !== -1, born = look && module.enabled === false;
     const button = function (what, label, bad) { return '<button type="button" class="easy-button' + (bad ? ' easy-bad' : '') + '" data-easy="' + what + '">' + label + '</button>'; };
-    return '<button type="button" class="easy-link board-up" data-easy="up">← All parts</button><h2>' + escapeHTML(partName(module)) + '</h2>' +
+    return '<button type="button" class="easy-link board-up" data-easy="up">← All parts</button><h2>' + escapeHTML(partName(now)) + '</h2>' +
       (look ? '<p class="easy-in-look">What you change here is only in “' + escapeHTML(lookName(look)) + '”.' + (!born && moduleOverride(module.id) ? ' <button type="button" class="easy-link" data-easy="as-usual">Same as the usual look</button>' : '') + '</p>' : '') + togetherLine(module) +
       partControls(now) +
       // (v24287: the header and the counters can be hidden too; their room goes to the rest)
@@ -5007,7 +5148,7 @@
     const group = function (name, items) { return '<div class="easy-add-group"><h4>' + name + '</h4>' + some(items) + '</div>'; };
     // v24308 - the logos stand together: the airport, the airline of the
     // flight where the screen has one, and the company of the screens
-    const logos = group('Logos', [['logo', 'Airport logo', 'airport']].concat(own.indexOf('flight-piece') !== -1 ? [piece('logo')] : [], [['logo', 'Your logo', 'own']]));
+    const logos = group('Logos', [['logo', 'Airport logo', 'airport']].concat(own.indexOf('flight-piece') !== -1 ? [piece('logo')] : [], [['logo', 'Your logo', 'own'], ['logo', 'Another logo', 'other']]));
     if (family === 'checkin') return some(four.concat([['checkin-steps', PLAIN_NAMES['checkin-steps']]])) + logos;
     return group('Flight', facts.filter(function (fact) { return fact !== 'logo' && there.indexOf(fact) === -1; }).map(piece)) + logos +
       group('Lists', family === 'bids' ? lists.reverse() : family === 'gids' ? lists.concat([['flight-table', LATER, 'later']]) : lists) +
@@ -5085,7 +5226,7 @@
       else if (name.indexOf('paint-') === 0) setPaint(name.slice(6), value);
       else if (name.indexOf('row-') === 0) rowChoice(name.slice(4), value);
       else {
-        commitProp(module, name, value);
+        if (name === 'behind') keepBehind(module, { colour: value.toLowerCase() }); else commitProp(module, name, value);
         if (name === 'fill') commitChoice(module, 'fillFrom', 'none', 'none');
       }
     };
@@ -5112,10 +5253,18 @@
       // My own starts from the colours on the screen now
       else if (name === 'paintWay') { if (value !== 'own') delete documentModel.canvas.paint; else if (!Schema.checkinLook(documentModel.canvas).paint) documentModel.canvas.paint = Render.checkinColours(documentModel, renderContext()); }
       else if (name === 'align') commitChoice(module, 'align', value, module.type === 'logo' || isGatePiece(module) ? 'center' : 'left');
-      else if (name === 'plate') { commitChoice(module, 'plate', value, 'none'); commitChoice(module, 'surface', 'none', 'none'); }
+      // v24322 - a colour or a picture of their own: the picture is picked first
+      else if ((name === 'plate' || name === 'surface') && value === 'picture') { if (!(Schema.behindOf(module.type, now().props) || {}).picture) pictureBehind(module); return; }
+      else if ((name === 'plate' || name === 'surface') && value === 'colour') { if (!(Schema.behindOf(module.type, now().props) || {}).colour) keepBehind(module, { colour: '#0b2545' }); }
+      else if (name === 'shade' || name === 'focus') {
+        const its = Schema.behindOf(now().type, now().props);
+        if (name === 'shade') its.shade = Number(value); else its.focus = value;
+        keepBehind(module, Object.assign({ picture: its.picture, shade: its.shade }, its.focus === 'c' ? {} : { focus: its.focus }));
+      }
+      else if (name === 'plate') { commitChoice(module, 'plate', value, 'none'); commitChoice(module, 'surface', 'none', 'none'); keepBehind(module, null); }
       else if (name === 'weight') commitChoice(module, 'weight', Number(value), 700);
       else if (name === 'fit') commitChoice(module, 'fit', value, 'contain');
-      else if (name === 'surface') commitChoice(module, 'surface', value, 'none');
+      else if (name === 'surface') { commitChoice(module, 'surface', value, 'none'); if (Schema.BEHIND.types.indexOf(module.type) !== -1) keepBehind(module, null); }
       else if (name === 'entrance' || name === 'entranceMs') {
         if (name === 'entrance') commitChoice(module, 'entrance', value, 'none'); else commitChoice(module, 'entranceMs', Number(value), 800);
         delete partsOn[module.id];   // it comes on again, to be seen
@@ -5221,6 +5370,11 @@
       if (what === 'picture') { openAssetPicker(function (path) { commitProp(module, 'src', path); shown(); }); return; }
       if (what === 'ad-picture') { openAssetPicker(function (path) { if (adPlaces(module).indexOf(path) === -1) keepAdTime(module, { src: path }); commitProp(module, 'images', Render.adPictures(now().props).concat([path]).slice(0, 8)); shown(); }); return; }
       if (what === 'own-logo') { chooseOwnLogo(); return; }
+      if (what === 'other-logo') { chooseLogoHere(module); return; }
+      if (what === 'usual-logo') { wearLogo(module, null); return; }
+      if (what === 'first-logo') { wearLogo(module, 'none'); return; }
+      if (what === 'behind-picture') { pictureBehind(module); return; }
+      if (what === 'no-behind') { keepBehind(module, null); shown(); return; }
       if (what === 'logo') { openAssetPicker(function (path) { documentModel.brand.logo = path; shown(); }); return; }
       if (what === 'no-logo') { documentModel.brand.logo = ''; shown(); return; }
       if (what === 'back-picture') { openAssetPicker(function (path) { documentModel.canvas.backgroundImage = path; documentModel.canvas.backgroundFit = documentModel.canvas.backgroundFit || 'cover'; shown(); }); return; }
@@ -5510,6 +5664,13 @@
       put(Schema.normalizeModule({ type: type, order: order, props: props, layout: clampLayout({ x: free.x, y: free.y, w: sized.w, h: sized.h }, true) }, documentModel.family, order));
     };
     if (type === 'image') { openAssetPicker(function (path) { place({ src: path }); }); return; }
+    if (type === 'logo' && shows === 'other') {
+      const here = documentModel;
+      openAssetPicker(function (path) {
+        shapeOf(path).then(function (shape) { if (view === 'simple' && documentModel === here) place({ src: path }, logoBox(shape, 'medium')); });
+      }, '', null, { logo: true, title: 'Choose a logo', line: 'It is for this screen only.' });
+      return;
+    }
     if (type === 'logo') {
       const own = shows === 'own', here = documentModel, add = function () {
         shapeOf(own ? cloud.kit.logo : Render.airportLogo({ airport: here.airport, brandLogo: here.brand && here.brand.logo })).then(function (shape) { if (view === 'simple' && documentModel === here) place(own ? { whose: 'own' } : {}, logoBox(shape, 'medium')); });
@@ -5714,7 +5875,7 @@
   // free place that is found for anything new, smaller where it must be.
   function addKept(id) {
     const one = keptOffered().find(function (item) { return item.item.id === id; });
-    if (!one || !roomFor(one.here.parts.length)) return;
+    if (!one || !roomFor(one.here.parts.length) || !roomForPictures(one.here.parts)) return;
     // (a photo or a colour all over the screen is behind it)
     const there = onPicture(placed()).filter(function (part) { return part.layout.w < 97 || part.layout.h < 97; }), was = rowOf(one.here.parts), edge = one.here.same ? 0 : SAFE_INSET;
     const inside = was.x >= edge - 0.01 && was.y >= edge - 0.01 && was.x + was.w <= 100.01 - edge && was.y + was.h <= 100.01 - edge;
@@ -6532,12 +6693,17 @@
   /* ── Wiring ────────────────────────────────────────────────────────── */
 
   function moduleDoubleClick(module) {
+    // (the browser marks the word under a double click, and the window it opens comes on top of it)
+    const marked = window.getSelection && window.getSelection();
+    if (marked && marked.removeAllRanges) marked.removeAllRanges();
     if (module.id !== selectedModuleId) selectModule(module.id);
     if (module.type === 'image') {
       openAssetPicker(function (path) { commitProp(module, 'src', path); renderCanvas(); renderEasyPanel(); saveDraft(); });
       return;
     }
-    if (isOwnLogo(module) && cloud.signedIn && cloud.canChange) { chooseOwnLogo(); return; }
+    const picked = effectiveModuleById(module.id) || module;
+    if (isOwnLogo(picked) && !picked.props.src && cloud.signedIn && cloud.canChange) { chooseOwnLogo(); return; }
+    if (module.type === 'logo') { chooseLogoHere(module); return; }
     if (mayOwnRow(effectiveModuleById(module.id) || module)) { openRow(); return; }
     const words = $('#easyPanel textarea, #easyPanel select');
     if (words) { words.focus(); if (words.select) words.select(); }
