@@ -134,8 +134,21 @@ test('a code stands whole inside its circle, in the widest typeface too; a sign 
     const html = drawn(screen([sign(Object.assign({ shows: 'code', round: 'shine' }, font ? { font } : {}))]), context('waiting')), size = Number(/<b style="font-size:([\d.]+)cqw"/.exec(html)[1]), side = Number(/class="fx-sign-round[^"]*" style="font-size:([\d.]+)cqw/.exec(html)[1]);
     assert.ok(size <= 0.3601 * side && size > 0.15 * side, font + ' ' + size + ' of ' + side);
   }
+  // (three wide letters in the widest typeface: smaller than the usual share, or they would stand over the edge)
+  const wide = (code, font) => { const c = context('waiting'), row = c.rows.departures[0], facts = Object.assign({}, row.facts, { code }), its = Array.prototype.slice.call(row); Object.defineProperty(its, 'facts', { value: facts }); c.rows = { departures: [its], arrivals: [] }; const html = drawn(screen([sign({ shows: 'code', round: 'shine', font })]), c); assert.ok(html.includes(code), html.slice(0, 300)); return Number(/<b style="font-size:([\d.]+)cqw"/.exec(html)[1]) / Number(/class="fx-sign-round[^"]*" style="font-size:([\d.]+)cqw/.exec(html)[1]); };
+  assert.ok(wide('YWM', 'ac-heritage') < 0.33, 'in the widest typeface ' + wide('YWM', 'ac-heritage')); assert.ok(wide('LIL', 'ac-heritage') > 0.3599, 'and never smaller than it must be');
   const older = (more) => { const doc = Schema.newDocument({ airport: AIR, family: 'gids', blank: true, id: 'one', name: 'One' }); doc.modules = [{ id: 'words', type: 'text', enabled: true, order: 1, layout: at(5, 5, 40, 10), props: { text: { en: 'Welcome' }, size: 2 } }].concat(more); return (/<div class="fx-text"[^>]*>/.exec(Render.canvasHTML(Schema.normalizeDocument(doc), context('waiting'))) || [''])[0]; };
   assert.ok(older([])); assert.equal(older([Object.assign({ enabled: true, order: 2 }, sign({ shows: 'plane' }))]), older([]));
+});
+
+test('a badge or a code that is copied to a check-in screen is a sign the server takes there', () => {
+  const STUDIO = fs.readFileSync(path.join(ROOT, 'fids-current/js/studio.js'), 'utf8'), lifted = /\n  function propsHere\([\s\S]*?\n  \}\n/.exec(STUDIO)[0];
+  const onto = (family, props) => { const box = { Schema, documentModel: { family }, wordsOnly: () => false, namesOtherFlight: () => false, LIST_BOX: {} }; vm.createContext(box); vm.runInContext(lifted, box); return box.propsHere({ type: 'sign', props }, 'gids'); };
+  for (const shows of ['emblem', 'code', 'arrow', 'circle']) {
+    const its = plain(onto('checkin', { shows, round: 'shine' })); assert.equal(its.shows, shows === 'emblem' || shows === 'code' ? 'plane' : shows); assert.doesNotThrow(() => SERVER.props(its, 'sign', 'Module 1', 'checkin'), shows);
+    assert.equal(onto('bids', { shows, round: 'shine' }).shows, shows, 'a screen with flights keeps it');
+  }
+  assert.throws(() => SERVER.props({ shows: 'emblem' }, 'sign', 'Module 1', 'checkin'), /not a sign this screen can have/);
 });
 
 test('taken apart: the circle and the sign are where they were, as large, in the same colours, wide and tall', { timeout: 200000 }, async (t) => {
