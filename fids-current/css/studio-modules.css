@@ -569,7 +569,8 @@
 [data-direction="rtl"] .ck-head.is-airport.is-tall{--ck-turn:260deg}
 .ck-head.is-airport.is-tall[dir="rtl"]{--ck-turn:260deg}
 /* (the wide one leans the other way there, as the words do: its colours stay) */
-[data-direction="rtl"] .ck-head.is-airport:not(.is-tall),.ck-head.is-airport:not(.is-tall)[dir="rtl"]{--ck-turn:80deg}
+[data-direction="rtl"] .ck-head.is-airport:not(.is-tall){--ck-turn:80deg}
+.ck-head.is-airport:not(.is-tall)[dir="rtl"]{--ck-turn:80deg}
 /* (taken apart, it keeps the side it had, whatever the language) */
 [data-direction="rtl"] .ck-head.is-bare:not(.is-tall)[dir="ltr"] .ck-tab{box-shadow:-1.2em 0 2.6em rgba(0,0,0,.32)}
 [data-direction="rtl"] .ck-head.is-bare.is-airport[dir="ltr"]{--ck-turn:100deg}

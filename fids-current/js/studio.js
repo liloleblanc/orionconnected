@@ -1107,7 +1107,7 @@
       nameSection(id, name);
     }
     Schema.tidySections(documentModel);
-    if (ids.ground) laidFirst(moduleById(ids.ground), whole, made);
+    if (module.type === 'airline-brand' && ids.ground) laidFirst(moduleById(ids.ground), whole, made);
     selectedModuleId = ids.value || ids.airline || ids.time || ids.words || ids.picture || all[all.length - 1];
     renderCanvas(); renderEasyPanel();
     saveDraft(room || module.section ? 'Each piece is now its own part. They still move together.' : 'Each piece is now its own part.');
