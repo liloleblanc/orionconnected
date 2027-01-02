@@ -2206,6 +2206,14 @@ async function _adbFetchRaw(iata, direction) {
     // What the worker called the last refusal ("blocked" or "error").
     let _yqmFail = '';
     for (let attempt = 1; attempt <= 3; attempt++) {
+      // v24320 — a try that hangs (cyqm.ca takes the question and never
+      // answers) is given up after 15 s, and one that failed after more than
+      // 6 s goes straight to the last try: the last good list, and not
+      // "Loading flights" for minutes. The last try brings that list, so it
+      // is given the time a slow worker needs.
+      const _askedAt = Date.now();
+      const _stop = typeof AbortController === 'function' ? new AbortController() : null;
+      const _stopAt = _stop ? setTimeout(() => _stop.abort(), attempt === 3 ? 40000 : 15000) : 0;
       try {
         // v23996 — a refusal still answers 503, so these three tries run as
         // they always have. Only the LAST try asks the worker for its last
@@ -2214,7 +2222,7 @@ async function _adbFetchRaw(iata, direction) {
         // max-age=30, and a load the brain starts within 30 s of the last one
         // came back from that cache without the touchdown or takeoff it was
         // started for.
-        const r = await fetch(attempt === 3 ? yqmUrl + '?lastgood=1' : yqmUrl, { cache: 'no-store', headers: { 'Accept': 'application/json' } });
+        const r = await fetch(attempt === 3 ? yqmUrl + '?lastgood=1' : yqmUrl, { cache: 'no-store', headers: { 'Accept': 'application/json' }, signal: _stop ? _stop.signal : undefined });
         if (!r.ok) { _lastWhy = `HTTP ${r.status}`; } // i18n-ok: debug
         if (!r.ok) {
           try { _yqmFail = String((r.headers && r.headers.get('X-Feed-State')) || '') || 'error'; } catch (eH) { _yqmFail = 'error'; }
@@ -2278,8 +2286,9 @@ async function _adbFetchRaw(iata, direction) {
         // A blocked response is served as HTML, so this is usually the JSON
         // parser rather than the network.
         _lastWhy = e.message;
-      }
-      if (attempt < 3) await new Promise(rs => setTimeout(rs, 1200));
+      } finally { if (_stopAt) clearTimeout(_stopAt); }
+      if (attempt < 3 && Date.now() - _askedAt > 6000) attempt = 2;
+      else if (attempt < 3) await new Promise(rs => setTimeout(rs, 1200));
     }
     console.warn(`[FIDS] YQM cyqm.ca feed ${direction}: ${_lastWhy} after 3 attempts`);
     const _stale = _yqmLastGood();

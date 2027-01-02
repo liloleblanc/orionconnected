@@ -7109,6 +7109,7 @@ function yqmServeReset() {
   _yqmUpMem.good = null; _yqmUpMem.failAt = 0; _yqmUpMem.p = null; _yqmUpMem.pAt = 0;
   _yqmStampMem.departures = null; _yqmStampMem.arrivals = null;
   for (const k of Object.keys(_yqmCyqmMem)) delete _yqmCyqmMem[k];
+  for (const k of Object.keys(_yqmCyqmHung)) delete _yqmCyqmHung[k];
   _yqmMark.seq = 0; _yqmMark.base = { a: false, d: false, r: false }; _yqmMark.el = {};
 }
 __name(yqmServeReset, "yqmServeReset");
@@ -8635,6 +8636,17 @@ function feedYqmRows(t) {
 __name(feedYqmRows, "feedYqmRows");
 const YQM_CYQM_MEMO_MS = 30000;
 const _yqmCyqmMem = {};
+// v24320 — A SITE THAT TAKES THE QUESTION AND NEVER ANSWERS. On the evening of
+// Jan 1 2027 cyqm.ca did not refuse, it hung: each of the board's three tries
+// waited as long as the connection lasted, and a screen just switched on said
+// "Loading flights" for minutes while the last good list lay here. So an ask
+// is given up after YQM_CYQM_WAIT_MS, and a direction that hung is not asked
+// again by this isolate for YQM_CYQM_HUNG_MS: the next try fails at once, and
+// the last one (?lastgood=1) gets the copy at once. A refusal is asked again
+// at once, as before.
+const YQM_CYQM_WAIT_MS = 10000;
+const YQM_CYQM_HUNG_MS = 20000;
+const _yqmCyqmHung = {};
 function yqmCyqmText(seg) {
   const now = Date.now();
   const m = _yqmCyqmMem[seg];
@@ -8642,18 +8654,27 @@ function yqmCyqmText(seg) {
     feedNote("ok");
     return Promise.resolve(m.text);
   }
+  const hung = _yqmCyqmHung[seg];
+  if (hung && now - hung >= 0 && now - hung < YQM_CYQM_HUNG_MS) {
+    feedNote("error", "no answer (held)");
+    return Promise.resolve(null);
+  }
+  let signal;
+  try { signal = AbortSignal.timeout(YQM_CYQM_WAIT_MS); } catch (e) { signal = undefined; }
   return fetchAuthorityText(
     "yqm/" + seg,
     "https://www.cyqm.ca/wp-json/ch-flight-data/v1/flights/" + seg,
     null,
     60,
-    { feedExpect: "json", headers: {
+    { feedExpect: "json", signal, headers: {
       "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36",
       "Accept": "application/json, text/plain, */*",
       "Accept-Language": "en-CA,en;q=0.9",
       "Referer": "https://www.cyqm.ca/"
     } }
   ).then((text) => {
+    if (text == null && signal && signal.aborted) _yqmCyqmHung[seg] = Date.now();
+    else delete _yqmCyqmHung[seg];
     // a list with rows only: an empty one is asked again, as a refusal is
     if (typeof text === "string" && feedYqmRows(text) > 0) _yqmCyqmMem[seg] = { at: Date.now(), text };
     return text;

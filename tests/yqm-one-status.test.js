@@ -561,6 +561,45 @@ test('cyqm.ca is asked at most once per 30 s per direction for a good answer; a 
   assert.match(WORKER, /_feedResetMemory[\s\S]{0,400}_yqmCyqmMem/);
 });
 
+// 9b. A SITE THAT TAKES THE QUESTION AND NEVER ANSWERS (v24320)
+test('cyqm.ca hangs: given up after ten seconds, not asked again by this isolate for twenty, and the last try has the last good list at once', async () => {
+  fresh();
+  const rows = JSON.stringify([row('AC1986', WALL(11, 0), 'OnTime')]);
+  let mood = 'ok', calls = 0;
+  const limits = [], limit = AbortSignal.timeout;
+  // (ten seconds are twenty milliseconds here; what was asked for is kept)
+  AbortSignal.timeout = (ms) => { limits.push(ms); return limit.call(AbortSignal, 20); };
+  const n = net((url, init) => {
+    if (!/cyqm\.ca/.test(url)) return new Response('', { status: 404 });
+    calls++;
+    if (mood === 'ok') return new Response(rows, { status: 200 });
+    return new Promise((yes, no) => { init.signal.addEventListener('abort', () => no(init.signal.reason)); });
+  });
+  const real = Date.now;
+  try {
+    const env = { FIDS_USERS: { async get() { return null; }, async put() {} }, FIDS_LIVE_FLIGHTS: fakeKv() };
+    assert.equal((await route(env, '/yqm/flights/arrivals')).status, 200);
+    assert.equal(calls, 1);
+    mood = 'hangs';
+    let at = real() + 31000;
+    Date.now = () => at;
+    assert.equal((await route(env, '/yqm/flights/arrivals')).status, 503, 'no answer is no list');
+    assert.equal(calls, 2);
+    assert.ok(limits.length && limits.every((ms) => ms === 10000), 'ten seconds: ' + limits);
+    assert.equal((await route(env, '/yqm/flights/arrivals')).status, 503);
+    const last = await route(env, '/yqm/flights/arrivals?lastgood=1');
+    assert.equal(calls, 2, 'neither of the next two tries waits for it again');
+    assert.equal(last.status, 200);
+    assert.equal(last.headers.get('X-Feed-State'), 'stale');
+    assert.match(await last.text(), /AC1986/);
+    assert.equal(await W.yqmCyqmText('departures'), null);
+    assert.equal(calls, 3, 'each direction on its own');
+    at += 20001; mood = 'ok';
+    assert.equal(await W.yqmCyqmText('arrivals'), rows, 'asked again twenty seconds on');
+    assert.equal(calls, 4);
+  } finally { Date.now = real; AbortSignal.timeout = limit; n.restore(); fresh(); }
+});
+
 // 10. NO CLOCK IN THE STAMP
 test('the stamped answer is the same text at two moments', () => {
   const text = JSON.stringify(ARR());

@@ -358,6 +358,32 @@ test('Moncton: refusals are tried three times as before, only the last try asks 
   assert.equal(cold.win.fidsFeedStatus('YQM', 'dep').asOf, cold.now - 20 * MIN);
 });
 
+test('Moncton hangs: a try that took long goes straight to the last one, and a try without any answer is given up after fifteen seconds, the last one after forty', async () => {
+  const MON = (now) => [{ flightId: 'PD2373', localTimestamp: Math.floor(now / 1000) + 3600 - 3 * 3600, scheduledTime: '5:00 PM', status: 'On Time', city: 'Toronto' }];
+  const copy = (now) => json(MON(now), 200, { 'X-Feed-State': 'stale', 'X-Feed-As-Of': new Date(now - 20 * MIN).toISOString() });
+  const no = () => json({ error: 'error', state: 'error', airport: 'YQM' }, 503, { 'X-Feed-State': 'error' });
+  const two = [PROXY + '/yqm/flights/departures', PROXY + '/yqm/flights/departures?lastgood=1'];
+  const asked = (B) => plain(B.calls.filter((c) => c.includes('/yqm/')));
+  // the worker gave up after ten seconds: the second try is left out
+  const B = board((u, i, now) => { if (/lastgood=1/.test(u)) return copy(now); B.tick(10000); return no(); });
+  B.ctx.AP.YQM = { tz: 'America/Moncton' };
+  assert.equal((await B.win.adbFetch('YQM', 'Departure')).departures.length, 1, 'the last good list');
+  assert.deepEqual(asked(B), two);
+  assert.equal(B.win.fidsFeedStatus('YQM', 'dep').state, 'stale');
+  // the worker does not answer either: the page gives the try up itself
+  const limits = [];
+  const C = board((u, i, now) => {
+    if (/lastgood=1/.test(u)) return copy(now);
+    return new Promise((yes, stop) => { i.signal.addEventListener('abort', () => stop(i.signal.reason)); C.tick(limits[0]); setImmediate(C.cut); });
+  });
+  C.ctx.AP.YQM = { tz: 'America/Moncton' };
+  C.ctx.AbortController = AbortController; C.ctx.clearTimeout = () => {};
+  C.ctx.setTimeout = (fn, ms) => { if (ms > 9000) { limits.push(ms); C.cut = fn; return 1; } fn(); return 0; };
+  assert.equal((await C.win.adbFetch('YQM', 'Departure')).departures.length, 1);
+  assert.deepEqual(asked(C), two);
+  assert.deepEqual(plain(limits), [15000, 40000], 'the last try, which brings the list, waits longer than the worker does');
+});
+
 test('Moncton departures: the page asks its own site for the takeoff notes only when the worker did not fold them (X-Feed-Up), and never reads a list from the browser cache', async () => {
   // v24294 — the worker folds the receiver's takeoffs into the answer and says
   // so (X-Feed-Up: rx); the page then skips its own fold. Without that word
