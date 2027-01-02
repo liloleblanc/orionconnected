@@ -2703,6 +2703,23 @@
 
   // On a check-in screen the two languages stand together, one over the other,
   // as everything on it does (given: the block with its words in every language).
+  // v24334 - words that move past: in every language of the screen, one after the
+  // other, each line of them by itself. Where they are goes by the clock, so that
+  // they run on when the screen is drawn anew, and alike on every TV.
+  const PACE = Object.freeze({ slow: 4, normal: 7, fast: 12 });   // hundredths of the width in a second
+  function movingWords(module, context, given, size, style) {
+    const props = module.props, turns = Array.isArray(context.turns) && context.turns.length ? context.turns : Array.isArray(context.languages) && context.languages.length ? context.languages : [langOf(context)];
+    const words = given && given.props && given.props.text !== undefined ? given.props.text : props.text, typed = typedLangs(words), langs = turns.filter(function (lang) { return !typed.length || typed.indexOf(lang) !== -1; });
+    const halves = ckTyped(words, Object.assign({}, context, { direction: 'ltr' }), langs.length ? langs : typed.slice(0, 1)).filter(function (half) { return half.text; });
+    if (!halves.length) return '';
+    const box = boxOf(module, context), high = Math.min(size, box.h / 1.15), lines = [];
+    halves.forEach(function (half) { half.html.split(/\r?\n|<br\s*\/?>/).forEach(function (html) { if (html.trim()) lines.push('<bdi lang="' + half.lang + '" dir="' + wayOf(half.lang) + '">' + html.trim() + '</bdi>'); }); });
+    ckFace = ckFaceWidth(context);
+    // (about as long as they are: it only says how long one round takes)
+    const long = halves.reduce(function (sum, half) { return sum + ckEms(props.uppercase === false ? half.text : half.text.toLocaleUpperCase(half.lang)) + 0.04 * half.text.length; }, 0) + 2 * lines.length;
+    const seconds = Math.max(6, (box.w + long * high) / PACE[Schema.movesOf('text', props)]), gone = (turnClock(context) / 1000) % seconds;
+    return '<div class="fx-moves" dir="' + wayOf(halves[0].lang) + '" style="' + style + 'font-size:' + high.toFixed(3) + 'cqw;--round:' + seconds.toFixed(2) + 's;--gone:-' + gone.toFixed(2) + 's"><span>' + lines.join('<i class="fx-dot" aria-hidden="true"> · </i>') + '</span></div>';
+  }
   function textBlockContent(module, context, given) {
     const props = module.props;
     const desk = context.family === 'checkin';
@@ -2719,6 +2736,7 @@
       'text-align:' + (props.align === 'center' ? 'center' : context.partFont === Schema.OLDER_LETTERS || !desk && props.reads ? right ? 'end' : 'start' : right ? 'right' : 'left') + ';' +
       (props.uppercase === false ? '' : 'text-transform:uppercase;letter-spacing:.04em;') + spaced(props);
     if (context.editing && saysPageAlone(module) && !listPageSaid(context)) return standsHere(context, 'list-page');
+    if (Schema.movesOf('text', props) && props.text) return movingWords(module, context, given, full ? Number(full) : safeNumber(props.size, 1, Schema.lettersMost(), 2), style);
     // the placeholder is for the editor only; a published screen shows nothing
     // the editor's hint for an empty block, never on a passenger screen — i18n-ok: operator
     const text = props.text || (context.editing ? 'Text block — edit me' : '');
@@ -4546,6 +4564,8 @@
   function tellsStatus(module, context) {
     const props = module.props || {}, ready = module.type === 'boarding-state', own = ready ? props.body : props.text;
     if (module.type === 'gate-flight' || ready && !own) return true;
+    // (v24334: words that move past are gone half of the time)
+    if (Schema.movesOf(module.type, props)) return false;
     if (!ready && (module.type !== 'text' || !(context.canvas && context.canvas.always === true))) return false;
     return /\{flight\.status\}/.test(String((own && typeof own === 'object' ? own[langOf(context)] : own) || ''));
   }

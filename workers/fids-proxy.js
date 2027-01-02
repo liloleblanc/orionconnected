@@ -3716,7 +3716,9 @@ const STUDIO_PROP_RULES = {
   // sides of its place)
   fill2: { colour: true }, whole: { yes: true },
   fillFrom: { one: ["", "none", "airline", "accent", "ink", "card"] },
-  // v24334 - the circle a sign stands in, and where the arrow points to
+  // v24334 - words that move past, and how fast
+  moves: { one: ["", "none", "slow", "normal", "fast"] },
+  // the same version - the circle a sign stands in, and where the arrow points to
   round: { one: ["", "shine", "plain", "none"] }, points: { one: ["", "n", "ne", "e", "se", "s", "sw", "w", "nw"] },
   fitBox: { yes: true }, later: { yes: true },
   // the same version — the weather or the photo of the city of the airport

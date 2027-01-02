@@ -190,6 +190,14 @@
 /* v24308: a logo keeps its shape and its colours in any box. A plate behind it
    is there only when staff ask for one; it takes the box, and the logo stands
    in it with room around */
+/* v24334 - words that move past: from the edge they are read from, out over the other */
+.fx-moves{display:flex;align-items:center;height:100%;overflow:hidden;white-space:nowrap;line-height:1.15}
+.fx-moves>span{flex:none;padding-inline-start:100%;animation:fx-past var(--round) linear var(--gone) infinite;will-change:transform}
+.fx-moves[dir="rtl"]>span{animation-name:fx-past-rtl}
+.fx-moves .fx-dot{font-style:normal;padding:0 .5em}
+@keyframes fx-past{to{transform:translateX(-100%)}}
+@keyframes fx-past-rtl{to{transform:translateX(100%)}}
+@media (prefers-reduced-motion:reduce){.fx-moves>span{animation:none;padding:0}}
 /* v24334 - a sign of the boards, alone or in a circle: as high as its place. The
    circle with its light, and a badge in it, are those of the gate signs (.ck-orb) */
 .fx-sign{display:flex;align-items:center;justify-content:center;height:100%;direction:ltr}

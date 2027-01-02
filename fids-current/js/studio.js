@@ -6285,9 +6285,11 @@
       if (piece && Schema.ofAPart(props)) html += '<h3>Size</h3>' + (full ? '' : '<div class="easy-row"><button type="button" class="easy-button" data-easy="smaller">Smaller</button><button type="button" class="easy-button" data-easy="bigger">Bigger</button></div>') + most;
       else html += '<h3>Size</h3>' + choiceRow('size', type === 'city-photo' || type === 'earth-map' ? PHOTO_SIZES : piece && !logo && !filled || type === 'text' || type === 'clock' ? SIZES.concat([['box', 'Fill its box']]) : SIZES, sizeNow(module));
     }
-    if (!step && (type === 'text' || piece && (!filled || props.shows === 'todo') || logo) && !(sky && Schema.pieceOnly(props) !== 'icon')) html += (logo || filled || sky ? '' : '<h3>Thickness</h3>' + choiceRow('weight', [['400', 'Thin'], ['700', 'Normal'], ['900', 'Bold']], nearest([400, 700, 900], Number(props.weight) || 700))) +
+    if (!step && (type === 'text' && !Schema.movesOf(type, props) || piece && (!filled || props.shows === 'todo') || logo) && !(sky && Schema.pieceOnly(props) !== 'icon')) html += (logo || filled || sky ? '' : '<h3>Thickness</h3>' + choiceRow('weight', [['400', 'Thin'], ['700', 'Normal'], ['900', 'Bold']], nearest([400, 700, 900], Number(props.weight) || 700))) +
       '<h3>Line up</h3>' + choiceRow('align', [['left', 'Left'], ['center', 'Middle'], ['right', 'Right']], props.align === 'center' || props.align === 'right' || props.align === 'left' ? props.align : type === 'logo' || filled || sky ? 'center' : alignUsual(module));
     if (type === 'sign') html += signControls(module, props);
+    // v24334 - words that stand, or move past as at the foot of the boards
+    if (type === 'text') html += '<h3>Do they move?</h3>' + choiceRow('moves', [['none', 'No'], ['slow', 'Slowly'], ['normal', 'Normal'], ['fast', 'Fast']], Schema.movesOf(type, props) || 'none') + (Schema.movesOf(type, props) && turnsOf(documentModel).length > 1 ? '<p class="easy-line easy-under">They say each language, one after the other.</p>' : '');
     if (type === 'clock' && !card) html += '<h3>Thickness</h3>' + choiceRow('clock-thick', isDateAlone(module) ? [['400', 'Thin'], ['700', 'Normal'], ['900', 'Bold']] : [['400', 'Thin'], ['800', 'Normal'], ['900', 'Bold']], nearest(isDateAlone(module) ? [400, 700, 900] : [400, 800, 900], Number(props.thick) || (isDateAlone(module) ? 400 : 800))) +
       '<h3>Line up</h3>' + choiceRow('lineUp', [['left', 'Left'], ['center', 'Middle'], ['right', 'Right']], props.lineUp === 'left' || props.lineUp === 'center' ? props.lineUp : 'right');
     if (hasLetters(module)) html += fold('letters', 'Letters', letterControls(module));
@@ -6854,7 +6856,7 @@
     if (family === 'checkin') return some(four.concat([['sign', PLAIN_NAMES.sign], ['checkin-steps', PLAIN_NAMES['checkin-steps']]])) + logos + group('Header', Schema.HEAD_FACTS.map(function (fact) { return ['head-piece', HEAD_NAMES[fact], fact]; }));
     return group('Flight', facts.filter(function (fact) { return fact !== 'logo' && there.indexOf(fact) === -1; }).map(piece)) + logos +
       group('Lists', family === 'bids' ? lists.reverse() : family === 'gids' ? lists.concat([['flight-table', LATER, 'later']]) : lists) +
-      group('Pictures and words', [['text', 'Words'], ['image', 'Picture'], ['city-photo', 'City photo'], ['earth-map', PLAIN_NAMES['earth-map']], ['advertisement', 'Adverts in turn'], ['box', 'Colour box'], ['box', 'Line', 'line'], ['sign', PLAIN_NAMES.sign]].concat(own.indexOf('checkin-steps') !== -1 ? [['checkin-steps', PLAIN_NAMES['checkin-steps']]] : [])) +
+      group('Pictures and words', [['text', 'Words'], ['text', 'Moving words', 'moving'], ['image', 'Picture'], ['city-photo', 'City photo'], ['earth-map', PLAIN_NAMES['earth-map']], ['advertisement', 'Adverts in turn'], ['box', 'Colour box'], ['box', 'Line', 'line'], ['sign', PLAIN_NAMES.sign]].concat(own.indexOf('checkin-steps') !== -1 ? [['checkin-steps', PLAIN_NAMES['checkin-steps']]] : [])) +
       group('Time and weather', [['clock', 'Clock']].concat(facts.filter(function (fact) { return there.indexOf(fact) !== -1; }).map(piece)));
   }
 
@@ -6972,6 +6974,7 @@
       // v24334 - a sign: which one, its circle, and where the arrow points to
       else if (name === 'sign') { commitProp(module, 'shows', value); }
       else if (name === 'round') commitChoice(module, 'round', value, 'shine');
+      else if (name === 'moves') commitChoice(module, 'moves', value, 'none');
       else if (name === 'points') commitChoice(module, 'points', value, 'n');
       else if (name === 'fillFrom') commitChoice(module, 'fillFrom', value, 'none');
       // v24322 - a colour or a picture of their own: the picture is picked first
@@ -7524,8 +7527,8 @@
         return;
       }
       const layout = Schema.moduleLayoutDefaults(documentModel.family, type), built = Schema.madeFromEmpty(documentModel);
-      let sized = type === 'text' || type === 'clock' ? sizedLayout(type, layout, 'medium', documentModel.canvas.width / documentModel.canvas.height)
-        : type === 'flight-piece' ? pieceBox(shows, 'medium') : shows === 'later' ? laterBox() : shows === 'line' ? { w: 40, h: 600 / documentModel.canvas.height } : box || LIST_BOX[type] || layout;
+      let sized = (type === 'text' && shows !== 'moving') || type === 'clock' ? sizedLayout(type, layout, 'medium', documentModel.canvas.width / documentModel.canvas.height)
+        : type === 'flight-piece' ? pieceBox(shows, 'medium') : shows === 'moving' ? { w: 100 - 2 * SAFE_INSET, h: 5 } : shows === 'later' ? laterBox() : shows === 'line' ? { w: 40, h: 600 / documentModel.canvas.height } : box || LIST_BOX[type] || layout;
       // (a small one still finds room where a medium one would break the rows,
       // or stand on another)
       const less = built && type === 'flight-piece' ? pieceBox(shows, 'small') : null;
@@ -7577,7 +7580,7 @@
       return;
     }
     if (type === 'claim-table' && documentModel.family === 'fids') { place({ direction: 'arrivals' }); return; }
-    if (type === 'text') { place(newWords()); return; }
+    if (type === 'text') { place(shows === 'moving' ? Object.assign(newWords(), { moves: 'normal', size: 2 }) : newWords()); return; }
     if (shows === 'later') { place({ later: true }); return; }
     place(type === 'clock' ? { size: WORD_SIZES.clock.medium } : {});
   }

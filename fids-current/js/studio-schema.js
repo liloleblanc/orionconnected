@@ -298,6 +298,10 @@
   // a piece of the flight: what is no word (a time, a number, a city) is said once,
   // in the first language. (A check-in screen always says two, in its own way.)
   const BOTH = Object.freeze(['turn', 'side', 'under']);
+  // v24334 - WORDS THAT MOVE PAST on one line, as at the foot of the boards
+  // (props.moves): how fast
+  const MOVES = Object.freeze(['slow', 'normal', 'fast']);
+  function movesOf(type, props) { return type === 'text' && props && MOVES.indexOf(props.moves) !== -1 ? props.moves : ''; }
   // (a part that stands in for another one says them in the way it can)
   function bothOf(type, props, family) {
     if (family === 'checkin' || !props || props.halves !== 'side' && props.halves !== 'under') return '';
@@ -306,6 +310,8 @@
   }
   // the ways a part can say them (none: it has no words, or they turn)
   function bothWays(type, props) {
+    // (words that move past say every language of the screen, one after the other)
+    if (movesOf(type, props)) return [];
     if (type === 'text' || type === 'clock') return BOTH;
     if (type === 'flight-table') return props.later === true ? ['turn', 'side'] : [];
     const only = pieceOnly(props);
@@ -1160,6 +1166,8 @@
     AIRLINE_COLOUR,
     AIRLINE_BRIGHT,
     wearsTheirs: wearsTheirs,
+    MOVES,
+    movesOf: movesOf,
     SIGNS,
     SIGN_FACTS,
     SIGN_ROUNDS,
