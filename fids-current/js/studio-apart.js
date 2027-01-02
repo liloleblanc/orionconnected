@@ -163,7 +163,7 @@
         return out;
       }
       const step = all[0], at = read.box(step), find = function (name) { const node = step.querySelector(name); return read.shown(node) ? node : null; }, name = find('.fx-step-what b'), small = find('.fx-step-what small'), when = find('.fx-step-when'), sign = find('.fx-symbol');
-      const one = function (role, its2, place, node, more) { out.push({ role: role, type: 'flight-piece', at: place, props: Object.assign({}, its, { step: module.props.step, only: role }, node ? { size: read.size(node, Schema.lettersMost()), weight: read.weight(node) } : {}, its2, more) }); };
+      const one = function (role, jet, place, node, more) { out.push({ role: role, type: 'flight-piece', at: place, props: Object.assign({}, its, { step: module.props.step, only: role }, node ? { size: read.size(node, Schema.lettersMost()), weight: read.weight(node) } : {}, jet, more) }); };
       if (!name || !sign) return null;
       const time = when && when.querySelector('b'), word = when && when.querySelector('small'), hour = when && read.box(when), called = read.box(name), below = small && read.box(small), start = far ? 'right' : 'left', end = far ? 'left' : 'right';
       // (room for a longer time beside the name)
@@ -561,14 +561,17 @@
       out.push({ role: 'plate', type: 'box', layout: far ? part(its.left + cut, its.right) : part(its.left, its.right - cut), props: Object.assign({ fill: fill }, comes) });
       out.push({ role: 'plate-edge', type: 'box', layout: far ? part(its.left + cut / 2, its.left + 2 * cut) : part(its.right - 2 * cut, its.right - cut / 2), props: Object.assign({ fill: fill, skew: far ? slant : -slant, whole: true }, comes) });
       const logo = find('.fx-brand-logo'), name = find('.fx-brand b'), said = read.box(name), clock = find('.fx-clock'), title = find('.fx-title'), plane = find('.fx-plane'), day = find('.fx-headmeta'), room = read.inner(find('.fx-headright'));
-      if (logo) out.push({ role: 'airport', type: 'logo', at: read.box(logo), props: Object.assign({}, props.panel === 'dark' ? { white: true } : {}, comes) });
-      make.words('name', name, props.brandName || live('{airport.name}'), Object.assign(wraps(read, name, said) ? { left: said.left, right: said.right } : far ? { left: its.left + cut, right: said.right } : { left: said.left, right: its.right - cut }, round(said, whole.top, whole.bottom)), { uppercase: true });
+      // (the drawn sign of a bar with no logo cannot stand by itself: there the airport
+      // has the logo the boards know)
+      const sign = logo || Render.airportLogo({ airport: read.airport }) && find('.fx-orbit');
+      if (sign) out.push({ role: 'airport', type: 'logo', at: read.box(sign), props: Object.assign({}, props.panel === 'dark' ? { white: true } : {}, comes) });
+      make.words('place', name, props.brandName || live('{airport.name}'), Object.assign(wraps(read, name, said) ? { left: said.left, right: said.right } : far ? { left: its.left + cut, right: said.right } : { left: said.left, right: its.right - cut }, round(said, whole.top, whole.bottom)), { uppercase: true });
       // (they may be as wide as the header leaves them beside the plate)
-      const wide = { top: whole.top, bottom: whole.bottom, left: far ? room.left : its.right, right: far ? its.left : room.right }, at = stacked(read, [clock, title, day], wide), sign = read.box(plane), words = read.boxOf(Array.prototype.filter.call(title.childNodes, function (node) { return node !== plane; })), end = { align: 'right' };
+      const wide = { top: whole.top, bottom: whole.bottom, left: far ? room.left : its.right, right: far ? its.left : room.right }, at = stacked(read, [clock, title, day], wide), jet = read.box(plane), words = read.boxOf(Array.prototype.filter.call(title.childNodes, function (node) { return node !== plane; })), end = { align: 'right' };
       out.push({ role: 'time', type: 'clock', at: at[0], props: Object.assign({ showDate: false, color: read.ink(clock), font: Schema.OLDER_LETTERS, size: read.size(clock, Schema.lettersMost(), 1000) }, comes) });
       const usual = read.family === 'gids' ? every(function (word) { return word('gateWord') + ' {gate}'; }) : read.family === 'bids' ? every(function (word) { return word('greetBags'); }) : Object.assign({}, Render.TRANSLATED_TITLES);
       make.words('title', title, props.title || usual, Object.assign({}, at[1], wraps(read, title, words) ? { left: words.left, right: words.right } : far ? { left: words.left } : { right: words.right }), end);
-      make.words('plane', plane, live('✈'), Object.assign({}, at[1], { left: sign.left, right: sign.right }), { align: 'center' });
+      make.words('plane', plane, live('✈'), Object.assign({}, at[1], { left: jet.left, right: jet.right }), { align: 'center' });
       make.words('date', day, live('{date} · {language}'), at[2], { align: 'right', airy: true });
       return out;
     }
@@ -669,7 +672,7 @@
         // (the line of its box is as thick as it was drawn: thinner than staff chose, where the part is low)
         const ring = drawn.querySelector('.cm-line'), thin = ring ? parseFloat(ring.style.borderTopWidth) : 0;
         if (ground && ground.frame && thin) ground.frame.line = Math.min(ground.frame.line, thin);
-        const read = Object.assign(reader(page.defaultView, host), { family: documentModel.family }), found = RECIPES[module.type](drawn, module, read, ground, inked, usual);
+        const read = Object.assign(reader(page.defaultView, host), { family: documentModel.family, airport: documentModel.airport }), found = RECIPES[module.type](drawn, module, read, ground, inked, usual);
         if (!found) continue;
         const under = ground ? [{ role: 'box', type: 'box', at: read.box(drawn), props: Object.assign({ card: true }, ground, some(module.props, COMES)) }] : [];
         // (this draws the screen anew: what is read of this drawing is read before)

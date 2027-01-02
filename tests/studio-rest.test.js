@@ -77,16 +77,15 @@ test('the page and the server know the same things, and the server keeps them', 
 });
 
 // What is one thing already, each by what it is. Everything else comes apart.
-// (old: parts of older designs that can no longer be added, which have no recipe yet)
+// (v24332: the parts of older designs, which can no longer be added, too)
 const ONE_THING = ['box', 'logo', 'image', 'city-photo', 'earth-map', 'counter-status', 'flight-assignment'];
-const OLD = ['airport-header', 'gate-flight', 'boarding-state', 'belt-hero', 'destination-weather', 'weather', 'oversize-message'];
 
 test('every kind of part comes apart, or is one thing and is named here', () => {
   const kinds = new Set(Object.values(Schema.MODULE_REGISTRY).flat().concat(Schema.BUILDING_BLOCKS).map((one) => one.type).concat(Object.values(Schema.OPEN_PARTS).flat()));
-  const recipes = [...new Set([.../\n  const RECIPES = \{\n([\s\S]*?)\n  \};/.exec(read('fids-current/js/studio-apart.js'))[1].matchAll(/^    '?([a-z-]+)'?: function \(/gm)].map((one) => one[1]))];
+  const recipes = [...new Set([.../\n  const RECIPES = \{\n([\s\S]*?)\n  \};/.exec(read('fids-current/js/studio-apart.js'))[1].matchAll(/^    '?([a-z-]+)'?: function \(/gm), .../\n  const READY = \{\n([\s\S]*?)\n  \};/.exec(read('fids-current/js/studio-apart.js'))[1].matchAll(/^    '?([a-z-]+)'?: function \(/gm)].map((one) => one[1]))];
   assert.ok(recipes.length >= 9, recipes.join(' '));
-  assert.deepEqual([...kinds].filter((type) => recipes.indexOf(type) === -1 && ONE_THING.indexOf(type) === -1 && OLD.indexOf(type) === -1), [], 'a new kind of part needs a recipe');
-  assert.deepEqual(ONE_THING.concat(OLD).filter((type) => !kinds.has(type) || recipes.indexOf(type) !== -1), [], 'and no name here is one of the past');
+  assert.deepEqual([...kinds].filter((type) => recipes.indexOf(type) === -1 && ONE_THING.indexOf(type) === -1), [], 'a new kind of part needs a recipe');
+  assert.deepEqual(ONE_THING.filter((type) => !kinds.has(type) || recipes.indexOf(type) !== -1), [], 'and no name here is one of the past');
   for (const type of ONE_THING) assert.equal(Apart.can({ type, props: {} }, 'gids', null), false, type);
   for (const shows of Schema.FLIGHT_FACTS.filter((one) => ['logo', 'airline', 'flight', 'city'].indexOf(one) === -1)) {
     const family = shows === 'belt' ? 'bids' : 'gids', can = Apart.can({ type: 'flight-piece', props: { shows, showLabel: true } }, family, null);

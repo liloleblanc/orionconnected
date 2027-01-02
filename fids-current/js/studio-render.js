@@ -4329,7 +4329,7 @@
   // words with the status of the flight in them, on an older screen (canvas.always):
   // on one made from empty the word is said by a Status, as before
   function tellsStatus(module, context) {
-    const text = module.type === 'text' && module.props && module.props.text, said = text && typeof text === 'object' ? text[langOf(context)] || text.en : text;
+    const text = module.type === 'text' && module.props && module.props.text, said = text && typeof text === 'object' ? text[langOf(context)] : text;
     return !!(context.canvas && context.canvas.always === true) && /\{flight\.status\}/.test(String(said || ''));
   }
   // whether the word of the moment is read on a ground it knows nothing of, in
