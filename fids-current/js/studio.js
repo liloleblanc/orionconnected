@@ -1138,14 +1138,13 @@
       });
     });
     const change = { by: Math.min(Math.max(1, most), Math.max(Math.min(1, least), times)), x: x, y: y, dx: 0, dy: 0 };
-    if (!handle) {
-      const now = parts.map(function (part) { return Object.assign({ inset: insetOf(part) }, carried(part, change).layout); });
-      const back = function (at, size) {
-        const low = Math.max.apply(null, now.map(function (box) { return box.inset - box[at]; })), high = Math.max.apply(null, now.map(function (box) { return box[at] + box[size] - 100 + box.inset; }));
-        return low > 0 ? low : high > 0 ? -high : 0;
-      };
-      change.dx = back('x', 'w'); change.dy = back('y', 'h');
-    }
+    // (pulled by a corner too: the place of a small line of words stays 4 high)
+    const now = parts.map(function (part) { return Object.assign({ inset: insetOf(part) }, carried(part, change).layout); });
+    const back = function (at, size) {
+      const low = Math.max.apply(null, now.map(function (box) { return box.inset - box[at]; })), high = Math.max.apply(null, now.map(function (box) { return box[at] + box[size] - 100 + box.inset; }));
+      return low > 0.005 ? low : high > 0.005 ? -high : 0;
+    };
+    change.dx = back('x', 'w'); change.dy = back('y', 'h');
     return change;
   }
   // Kept in the look on the picture. In the usual look what is hidden goes
@@ -1161,14 +1160,20 @@
   function changesNothing(change) { return Math.abs(change.by - 1) < 0.004 && Math.abs(change.dx) < 0.005 && Math.abs(change.dy) < 0.005; }
   // v24323 - A PART TAKEN FROM ANOTHER has letters of any size: a step bigger or
   // smaller each time, on the same line, from the side it is lined up on
+  function lettersSeen(id) { const words = $('#studioCanvas .canvas-module[data-module-id="' + id + '"] [data-fit]'); return words ? parseFloat(getComputedStyle(words).fontSize) || 0 : 0; }
   function growPart(part, bigger) {
     const module = moduleById(part.id), at = part.layout, room = 100 - 2 * insetOf(part), letters = lettersOf(part), align = part.props.align;
-    const by = Math.max(1 / letters, Math.min(bigger ? 1.1 : 1 / 1.1, Schema.lettersMost(part.props) / letters, Math.max(1, room / at.w), Math.max(1, room / at.h)));
-    if (Math.abs(by - 1) < 0.004) { toast(bigger ? 'It is as big as it can be.' : 'It is as small as it can be.'); return; }
-    const w = Math.max(4, at.w * by), h = Math.max(4, at.h * by);
+    const was = JSON.stringify(documentModel), seen = lettersSeen(part.id), no = function () { toast(bigger ? 'It is as big as it can be.' : 'It is as small as it can be.'); };
+    const by = Math.max(1 / letters, Math.min(bigger ? 1.1 : 1 / 1.1, Schema.lettersMost(part.props) / letters));
+    if (Math.abs(by - 1) < 0.004) { no(); return; }
+    const w = Math.max(4, Math.min(Math.max(room, at.w), at.w * by)), h = Math.max(4, Math.min(Math.max(room, at.h), at.h * by));
     commitLayout(module, clampLayout(tidyBox({ x: at.x + (at.w - w) * (align === 'center' ? 0.5 : align === 'right' ? 1 : 0), y: at.y + (at.h - h) / 2, w: w, h: h }), moduleKeepsSafe(module)));
     commitProp(module, 'size', Math.round(letters * by * 100) / 100);
-    renderCanvas(); renderEasyPanel(true);
+    renderCanvas();
+    // (its place ends at the edge of the screen, and the words fill it: seen on
+    // the picture, for how wide they are nobody else knows)
+    if (bigger && seen && (at.w * by > w + 0.01 || at.h * by > h + 0.01) && lettersSeen(part.id) < seen * 1.03) { documentModel = JSON.parse(was); renderCanvas(); no(); return; }
+    renderEasyPanel(true);
     saveDraft();
   }
   function growSection(section, bigger) {

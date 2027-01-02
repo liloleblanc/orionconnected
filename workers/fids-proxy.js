@@ -3698,7 +3698,7 @@ const STUDIO_PROP_RULES = {
   here: { yes: true }, instead: { yes: true }, quiet: { yes: true },
   // v24323 - a piece taken apart: the one thing of it that a part shows
   // (studio-schema.js PIECE_ONLY), and a clock that is the date alone
-  only: { one: ["", "title", "value", "bare", "under", "icon"] }, showTime: { yes: true },
+  only: { one: ["", "title", "value", "bare", "under", "icon"] }, showTime: { yes: true }, card: { yes: true },
   // the white logo of the airport on a dark ground, and a list in large letters
   white: { yes: true }, big: { yes: true }, oneBelt: { yes: true }, spread: { yes: true },
   // the steps of check-in that are shown, and whether the first says from when

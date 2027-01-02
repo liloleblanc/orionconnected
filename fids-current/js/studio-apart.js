@@ -212,7 +212,7 @@
         Render.fitText(host);
         const read = reader(page.defaultView, host), found = RECIPES[module.type](drawn, module, read, ground, inked, usual);
         if (!found) continue;
-        const under = ground ? [{ role: 'box', type: 'box', at: read.box(drawn), props: Object.assign({}, ground, some(module.props, COMES)) }] : [];
+        const under = ground ? [{ role: 'box', type: 'box', at: read.box(drawn), props: Object.assign({ card: true }, ground, some(module.props, COMES)) }] : [];
         return under.concat(found).map(function (piece) {
           const layout = piece.layout || placeOf(piece.at, canvas), out = { role: piece.role, type: piece.type, props: JSON.parse(JSON.stringify(piece.props)), layout: layout };
           // (the card beside it was taken apart before: two alike stay of one size,
