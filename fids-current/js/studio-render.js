@@ -1415,7 +1415,9 @@
       disc: accent, discInk: '#FFFFFF', how: '', art: '', label: accent, labelEnd: accent, labelInk: '#FFFFFF', line: '#9FC4E8' };
   }
   // the typeface: the one staff chose for the screen (v24287), else the airport's
+  // (v24328: of one part, where staff chose one for it)
   function ckFontKey(context) {
+    if (context.partFont) return context.partFont;
     const own = ckChosen(context).font;
     if (own && Object.prototype.hasOwnProperty.call(CK_FONTS, own)) return own;
     return String(airportRecord(context.airport && context.airport.iata).font || '');
@@ -2294,7 +2296,7 @@
     const time = (props.clock24 === true && context.clock.time24 ? context.clock.time24 : ckClock(context, first)).replace(/\s+/g, '').toUpperCase();
     const days = props.showDate === false ? [] : ckDays(context);
     const wide = ckEms(time), day = 0.42, lines = days.length * day * 1.2, longest = ckLongest(days) * day;
-    const most = props.size ? safeNumber(props.size, 1, 12, 3.2) / 100 * (Number((context.canvas || {}).width) || 1920) : Infinity;
+    const most = props.size && !Schema.fillsFull('clock', props) ? safeNumber(props.size, 1, Schema.lettersMost(), 3.2) / 100 * (Number((context.canvas || {}).width) || 1920) : Infinity;
     // the day beside the time, or under it: whichever can be bigger
     const beside = Math.min(box.h * 0.82 / Math.max(1.05, lines), (box.w - 60) / (wide + (days.length ? 0.5 + longest : 0)));
     const under = Math.min(box.h * 0.86 / (1.05 + (days.length ? 0.1 + lines : 0)), (box.w - 60) / Math.max(wide, longest));
@@ -2357,7 +2359,8 @@
     const right = props.align === 'right' || desk && !props.align && context.direction === 'rtl';
     // v24237 — never under 1cqw (19 px on a 1920 TV): 0.6, the smallest the
     // editor offered, was 11 px on the wall
-    const style = (desk || context.ownOnly ? 'font-family:' + escapeHTML(ckFont(context)) + ';' : '') + (desk ? 'direction:ltr;' : '') + 'font-size:' + safeNumber(props.size, 1, 12, 2) + 'cqw;' +
+    const full = Schema.fillsFull('text', props) ? fullSize(boxOf(module, context).h / 1.15) : '';
+    const style = (desk || context.ownOnly || context.partFont ? 'font-family:' + escapeHTML(ckFont(context)) + ';' : '') + (desk ? 'direction:ltr;' : '') + 'font-size:' + (full || safeNumber(props.size, 1, Schema.lettersMost(), 2)) + 'cqw;' +
       'font-weight:' + safeNumber(props.weight, 300, 900, 700) + ';' +
       'color:' + inkOf(module, context, safeColor(props.color, '#ffffff')) + ';' +
       'justify-content:' + (props.align === 'center' ? 'center' : right ? 'flex-end' : 'flex-start') + ';' +
@@ -2366,7 +2369,7 @@
     // the placeholder is for the editor only; a published screen shows nothing
     // the editor's hint for an empty block, never on a passenger screen — i18n-ok: operator
     const text = props.text || (context.editing ? 'Text block — edit me' : '');
-    return '<div class="fx-text" data-fit style="' + style + '">' + (both.length > 1 ? '<div>' + ckStack(both) + '</div>' : props.text ? typed(module, 'text', context) : resolveTokens(text, context)) + '</div>';
+    return '<div class="fx-text" data-fit' + (full ? ' data-fit-full' : '') + ' style="' + style + '">' + (both.length > 1 ? '<div>' + ckStack(both) + '</div>' : props.text ? typed(module, 'text', context) : resolveTokens(text, context)) + '</div>';
   }
 
   // ── THE FLIGHT OF A SCREEN, AND ITS PIECES (v24307) ─────────────────────
@@ -2877,7 +2880,13 @@
   }
   function todoContent(module, context) {
     // (a Status beside it has said the word of the moment: here, what to do)
-    const whole = function (its) { const now = todoNow(its); return now && module.saidBeside && now.say ? Object.assign(now, { head: '' }) : now; };
+    // (in capitals where it stands in the place of the minutes and they are)
+    const large = function (now, its) {
+      if (!now || module.props.uppercase !== true) return now;
+      const up = function (word) { return word && String(word).toLocaleUpperCase(langOf(its)); };
+      return Object.assign({}, now, { head: up(now.head), who: up(now.who), say: up(now.say) });
+    };
+    const whole = function (its) { const now = large(todoNow(its), its); return now && module.saidBeside && now.say ? Object.assign(now, { head: '' }) : now; };
     const now = whole(context);
     if (!now) return '';
     const room = boxOf(module, context), inks = gateInks(module, context);
@@ -3025,11 +3034,17 @@
     return stepsNow(flightOf(context, 'departures'), context).list.map(function (step) { return [step.id, step.is, step.ts, step.said, step.arrived ? 1 : 0].join(':'); }).join('/');
   }
 
+  // (v24328: its words in capitals, in the language they are in)
+  function inCapitals(props, context, fact) {
+    if (props.uppercase !== true || !fact || fact.art) return fact;
+    const large = function (word) { return word ? String(word).toLocaleUpperCase(langOf(context)) : word; };
+    return Object.assign({}, fact, { value: large(fact.value), sub: large(fact.sub), unit: large(fact.unit), old: large(fact.old), label: large(fact.label) });
+  }
   function flightPieceContent(module, context) {
     const props = module.props, side = Schema.flightSide(context.family, props);
     if (module.saidBeside && props.shows === 'status') return standsHere(context, props.shows);
     if (isGatePiece(props, context)) return gatePieceContent(module, context) || standsHere(context, props.shows);
-    const fact = context.family === 'checkin' ? null : pieceFact(props.shows, side, context, props.here === true);
+    const fact = inCapitals(props, context, context.family === 'checkin' ? null : pieceFact(props.shows, side, context, props.here === true)), full = Schema.fillsFull('flight-piece', props);
     const align = props.align === 'center' || props.align === 'right' || props.align === 'left' ? props.align : context.direction === 'rtl' ? 'right' : 'left', set = behindNow(module, context);
     // (an airline may have its lettering and no square)
     const lettered = fact && props.shows === 'logo' ? airlineLettering(module, context, align) : '';
@@ -3068,10 +3083,10 @@
         value + tint + '>' + print + (only === 'value' && fact.sub ? '<small class="fx-piece-sub">' + escapeHTML(fact.sub) + '</small>' : '');
       // (large letters go down as far as small ones before a word is cut; the
       // times of two cards alike are one size, as on the cards)
-      const size = safeNumber(props.size, 1, Schema.lettersMost(props), 4), at = module.layout || {};
+      const size = full ? Number(fullSize(boxOf(module, context).h / 1.06)) : safeNumber(props.size, 1, Schema.lettersMost(), 4), at = module.layout || {};
       const held = !words && (only === 'value' || only === 'bare') ? ' data-fit-group="piece:' + safeNumber(at.w, 0, 100, 0).toFixed(1) + 'x' + safeNumber(at.h, 0, 100, 0).toFixed(1) + ':' + size + '"' : '';
       if (!inner) return only === 'value' || only === 'bare' ? standsHere(context, props.shows) : '';
-      return '<div class="' + classes + ' is-only is-only-' + only + '" dir="' + (context.direction === 'rtl' ? 'rtl' : 'ltr') + '" data-fact="' + escapeHTML(props.shows) + '" data-fit data-fit-floor="' + Math.min(0.2, 1 / size).toFixed(3) + '"' + held + ' style="' + face + 'font-size:' + size + 'cqw;' + look + '">' + inner + '</div>';
+      return '<div class="' + classes + ' is-only is-only-' + only + '" dir="' + (context.direction === 'rtl' ? 'rtl' : 'ltr') + '" data-fact="' + escapeHTML(props.shows) + '" data-fit' + (full ? ' data-fit-full' : '') + ' data-fit-floor="' + Math.min(0.2, 1 / size).toFixed(3) + '"' + held + ' style="' + face + 'font-size:' + size + 'cqw;' + look + '">' + inner + '</div>';
     }
     // v24310 - A CARD ("Fill its box"): the small word and the fact take their
     // sizes from the box and not from each other, so that two boxes of one size
@@ -3103,7 +3118,7 @@
         value + drawn + print +
         (fact.sub ? '<small class="fx-piece-sub" data-fit data-fit-floor="0.4" style="' + at(under2) + '">' + escapeHTML(fact.sub) + '</small>' : '') + '</div>';
     }
-    const style = face + 'font-size:' + safeNumber(props.size, 1, 12, 4) + 'cqw;' + look;
+    const style = face + 'font-size:' + safeNumber(props.size, 1, Schema.lettersMost(), 4) + 'cqw;' + look;
     return '<div class="' + classes + '" dir="' + (context.direction === 'rtl' ? 'rtl' : 'ltr') + '" data-fact="' + escapeHTML(props.shows) + '" data-fit data-fit-floor="0.2" style="' + style + '">' +
       (title ? '<small class="fx-piece-label">' + title + '</small>' : '') +
       value + tint + '>' + print +
@@ -3439,23 +3454,38 @@
       '<img src="' + escapeHTML(props.src) + '" alt="" style="object-fit:' + fit + (fit === 'cover' ? placeIn(props, context) : '') + spread + '">' + dark + photoCredit(props.src, context) + '</div>';
   }
 
+  function fullSize(high) { return Math.min(Schema.lettersMost(), Math.max(1, high)).toFixed(3); }
   function clockBlockContent(module, context) {
     if (context.family === 'checkin') return ckClockCard(module, context);
     const props = module.props;
-    const size = safeNumber(props.size, 1, 12, 3.2);
-    const letters = context.ownOnly ? 'font-family:' + escapeHTML(ckFont(context)) + ';' : '';
+    const size = safeNumber(props.size, 1, Schema.lettersMost(), 3.2), full = Schema.fillsFull('clock', props);
+    // v24328 - at the right of its place, until staff line it up; its letters
+    // their own. (A clock made before can have an `align` or a `weight` that was
+    // never drawn: these have names of their own, and it stays as it was.)
+    const to = ({ left: 'flex-start', center: 'center' })[props.lineUp], thick = props.thick ? 'font-weight:' + safeNumber(props.thick, 300, 900, 800) + ';' : '';
+    const letters = (context.ownOnly || context.partFont ? 'font-family:' + escapeHTML(ckFont(context)) + ';' : '') + (to ? 'align-items:' + to + ';text-align:' + props.lineUp + ';' : full ? 'text-align:end;' : '');
+    const box = boxOf(module, context), room = box.h;
     // v24323 - the date alone, a part of its own: in its own size and colour
-    if (props.showTime === false) return '<div class="fx-clockblock" style="' + letters + 'color:' + inkOf(module, context, safeColor(props.color, '#9db4cf')) + '"><small data-fit style="margin:0;color:inherit;font-size:' + size + 'cqw">' + escapeHTML(context.clock.date) + '</small></div>';
+    if (props.showTime === false) return '<div class="fx-clockblock" style="' + letters + 'color:' + inkOf(module, context, safeColor(props.color, '#9db4cf')) + '"><small data-fit' + (full ? ' data-fit-full' : '') + ' style="margin:0;color:inherit;' + thick + 'font-size:' + (full ? fullSize(room / 1.05) + (box.w > 2.5 * room ? 'cqw;white-space:nowrap' : 'cqw') : size + 'cqw') + '">' + escapeHTML(context.clock.date) + '</small></div>';
     const date = props.showDate === false ? '' : '<small>' + escapeHTML(context.clock.date) + '</small>';
     // v24238 — a 24-hour clock on any language when staff choose it (the
     // retired Template Designer's 12/24 choice); otherwise the language on
     // screen decides, as on the boards (5:35pm in English, 17:35 in the rest)
     const time = props.clock24 === true && context.clock.time24 ? context.clock.time24 : context.clock.time;
-    // (inside a line round it both are as large as there is room for: css, the
-    // date is 22 px of the screen, with a third of that over it)
-    const day = 2200 / (Number((context.screenShape || {}).width) || 1920), high = size + (date ? 1.35 * day : 0), room = boxOf(module, context).h, less = lineOf(module, context).line && high > room ? room / high : 1;
-    const its = (brandUnder(module, context) ? 'color:inherit;' : '') + (less < 1 ? 'font-size:' + (day * less).toFixed(3) + 'cqw' : '');
-    return '<div class="fx-clockblock" style="' + letters + 'color:' + inkOf(module, context, safeColor(props.color, '#ffffff')) + '"><b data-fit style="font-size:' + (less < 1 ? (size * less).toFixed(3) : size) + 'cqw">' + escapeHTML(time) + '</b>' + (its ? date.replace('<small>', '<small style="' + its.replace(/;$/, '') + '">') : date) + '</div>';
+    // (inside a line round it, or in letters of its own, both are as large as
+    // there is room for: css, the date is 22 px of the screen, with a third of
+    // that over it)
+    // (props.dateShare: the date as high as that part of the time, once its
+    // letters were given a height or pulled, never under 19 px of the screen
+    // while there is room)
+    const share = date && props.dateShare ? safeNumber(props.dateShare, 0.1, 1, 0.36) : 0, own = !!(context.partFont || props.thick || props.lineUp || props.dateColor || share);
+    const day = share ? Math.max(1, size * share) : 2200 / (Number((context.screenShape || {}).width) || 1920), high = size + (date ? 1.35 * day : 0), less = (lineOf(module, context).line || own) && high > room ? room / high : 1;
+    // (the date in a colour of its own, where staff gave it one)
+    const its = (ckRgb(props.dateColor) ? 'color:' + inkOf(module, context, props.dateColor) + ';' : brandUnder(module, context) ? 'color:inherit;' : '') + (less < 1 || share ? 'font-size:' + (day * less).toFixed(3) + 'cqw' : '') + (share ? ';white-space:nowrap' : '');
+    // (a low and wide place: the date beside the time, or it is too small to read)
+    const beside = full && !!date && room < 4.5 && box.w > 5 * room;
+    if (full) return '<div class="fx-clockblock" data-fit data-fit-full style="' + letters + 'color:' + inkOf(module, context, safeColor(props.color, '#ffffff')) + ';overflow:hidden;' + (beside ? 'flex-direction:row;align-items:center;justify-content:' + (to || 'flex-end') + ';gap:.45em;' : '') + 'font-size:' + fullSize(room / (date && !beside ? 1.2 : 1.02)) + 'cqw"><b style="white-space:nowrap;font-size:1em;' + thick + '">' + escapeHTML(time) + '</b>' + date.replace('<small>', '<small style="' + its.replace(/font-size:[^;]*;?/, '') + 'white-space:nowrap;' + (beside ? 'margin:0;font-size:max(.5em,1cqw)">' : 'font-size:max(.3em,1cqw)">')) + '</div>';
+    return '<div class="fx-clockblock" style="' + letters + 'color:' + inkOf(module, context, safeColor(props.color, '#ffffff')) + '"><b data-fit style="' + thick + 'font-size:' + (less < 1 ? (size * less).toFixed(3) : size) + 'cqw">' + escapeHTML(time) + '</b>' + (its ? date.replace('<small>', '<small' + (share ? ' data-fit data-fit-floor="' + Math.min(0.5, 0.6 / (day * less)).toFixed(3) + '"' : '') + ' style="' + its.replace(/^;|;$/g, '') + '">') : date) + '</div>';
   }
 
   // ── WORDS STAFF TYPE (v24237) ───────────────────────────────────────────
@@ -3660,6 +3690,8 @@
   }
 
   function moduleHTML(module, context) {
+    const face = Schema.fontOf(module.type, module.props);
+    if (face) context = Object.assign({}, context, { partFont: face });
     const selected = context.editing && context.selectedId === module.id;
     const entrance = entranceOf(module, context);
     const style = placeOf(module) + 'z-index:' + (10 + (module.order || 0)) + ';' + entrance.style;
@@ -3671,7 +3703,7 @@
     const ground = list ? ' has-behind' : set ? ' mod-surface-own' : module.type === 'text' || module.type === 'clock' || (module.type === 'flight-piece' || onlyLater(module.props, context) && module.type === 'flight-table') && content && content.indexOf('fx-piece-none') === -1 ? surfaceClass(module, context) : '';
     const own = set ? 'background:' + behindCSS(set, DARK_GROUND) + ';' + (through ? '--row:' + through[0].css + ';--row-next:' + through[1].css + ';' : '') : ground === ' mod-surface-own' ? 'background:' + context.airlineGround + ';' : '';
     // the letters of the airport, on the parts that bring none of their own
-    const letters = context.ownOnly && LISTS_AND_ADS.indexOf(module.type) !== -1 ? 'font-family:' + escapeHTML(ckFont(context)) + ';' : '';
+    const letters = (context.ownOnly || context.partFont) && LISTS_AND_ADS.indexOf(module.type) !== -1 ? 'font-family:' + escapeHTML(ckFont(context)) + ';' : '';
     const line = says ? lineOn(module, context, !!ground) : null;
     return '<div class="canvas-module' + (selected ? ' is-selected' : '') + (thinBox(module) ? ' is-thin' : '') + ground + (set && credited(set.picture) ? ' has-credit' : '') + entrance.name + '" data-module-id="' + escapeHTML(module.id) + '" data-module-type="' + escapeHTML(module.type) + '" style="' + style + own + letters + (line ? line.corner : '') + '">' +
       content + (set || says && badge && behindNow(module, context) ? photoCredit(behindNow(module, context).picture, context) : '') + (line ? line.html : '') + '</div>';
@@ -4028,9 +4060,25 @@
       if (!(size > 0)) return;
       // v24307 - a piece that is one big word goes down further before it is
       // cut (data-fit-floor), in as many steps as that takes
-      const least = Number(el.getAttribute('data-fit-floor')) || FIT_FLOOR;
+      // v24328 - and words of staff and a clock, whose letters can be of any
+      // height: to one hundredth of the width of the screen, 19 px of a wide one
+      const least = Number(el.getAttribute('data-fit-floor')) || (el.closest('.fx-text,.fx-clockblock') ? Math.min(FIT_FLOOR, width / 100 / size) : FIT_FLOOR);
       const floor = size * least, steps = least < FIT_FLOOR ? Math.max(24, Math.ceil(Math.log(least) / Math.log(FIT_STEP))) : 12;
-      for (let step = 0; step < steps && size > floor && fitOverflows(el, size); step += 1) {
+      // v24328 - and one that is as large as its place holds (data-fit-full) is
+      // measured closer: half the way each time, never under one hundredth
+      if (el.hasAttribute('data-fit-full')) {
+        if (fitOverflows(el, size)) {
+          let low = Math.min(size, width / 100), high = size;
+          for (let turn = 0; turn < 11 && high - low > 0.25; turn += 1) {
+            size = (low + high) / 2;
+            el.style.fontSize = (size / width * 100).toFixed(4) + 'cqw';
+            if (fitOverflows(el, size)) high = size; else low = size;
+          }
+          size = low;
+          el.style.fontSize = (size / width * 100).toFixed(4) + 'cqw';
+          shrunk += 1;
+        }
+      } else for (let step = 0; step < steps && size > floor && fitOverflows(el, size); step += 1) {
         size = Math.max(floor, size * FIT_STEP);
         el.style.fontSize = (size / width * 100).toFixed(4) + 'cqw';
         shrunk += 1;

@@ -468,7 +468,7 @@ test('Esc: a window nobody typed in closes at the first; typed in, it says so fi
 const panelBox = (doc) => studio(
   ['renderEasyPanel', 'partControls', 'wordControl', 'languageLine', 'wordsLine', 'languageNames', 'languagesLeft', 'wordIn', 'logoControl', 'swatches', 'choiceRow', 'sizeNow', 'nearestSize', 'countersOf', 'counterRange', 'counterControls', 'airlineOptions', 'airlinesOf', 'airlineKey', 'noFlightsLine', 'airlineChoices', 'airlineNow', 'mainLanguage', 'languageOf', 'hiddenParts'],
   ['PLAIN_NAMES', 'WORD_LABELS', 'PART_LABELS', 'COLOURS', 'SIZES', 'WORD_SIZES', 'BOX_SIZES', 'COUNTERS_MOST', 'MAIN_CODES', 'STAYS_PUT'],
-  { documentModel: doc, escapeHTML: Render.escapeHTML, previewLanguage: 'en', window: SHARED }
+  { documentModel: doc, escapeHTML: Render.escapeHTML, previewLanguage: 'en', window: SHARED, cloud: {}, $: () => null }
 );
 
 test('the simple panel speaks plainly: no pixels, percentages, tokens or Studio words', () => {
@@ -1804,7 +1804,7 @@ const panelOf = (type, props, family, more) => {
   const doc = design(family || 'fids', 'A', 'a');
   const module = Schema.normalizeModule({ type, order: 50, props: props || {}, layout: { x: 10, y: 20, w: 30, h: 40 } }, family || 'fids', 50);
   doc.modules.push(module);
-  return studio(['partControls'], [], Object.assign({ documentModel: doc, escapeHTML: Render.escapeHTML, window: SHARED, languageLine: () => '', foldsOpen: {} }, more)).partControls(module);
+  return studio(['partControls'], [], Object.assign({ documentModel: doc, escapeHTML: Render.escapeHTML, window: SHARED, languageLine: () => '', foldsOpen: {}, cloud: {}, $: () => null }, more)).partControls(module);
 };
 const pressed = (html, choice) => [...html.matchAll(new RegExp('data-choice="' + choice + '" data-value="([^"]+)" aria-pressed="(true|false)"[^>]*>([^<]*)<', 'g'))].map((m) => [m[1], m[3], m[2] === 'true']);
 

@@ -249,7 +249,7 @@
   // in that shape as they stood in its place before, with letters to match.
   function cameFrom(id) { const end = String(id).indexOf('__'); return end > 0 ? partOf(String(id).slice(0, end)) : null; }
   function isPiece(module) { const props = module.props || {}; return !!props.only || module.type === 'clock' && (props.showDate === false || props.showTime === false); }
-  function lettersIn(size, by, module) { return Math.round(Math.min(module.props.only ? 60 : 12, Math.max(1, size * by)) * 100) / 100; }
+  function lettersIn(size, by) { return Math.round(Math.min(60, Math.max(1, size * by)) * 100) / 100; }
   function carryOver(module, from, to, was, shape) {
     const at = module.layout, before = SIZES[was], after = SIZES[shape], size = Number(module.props.size);
     // (to a tall screen no letter larger than its place allows; back again the

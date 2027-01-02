@@ -1119,6 +1119,13 @@
     const usual = { text: 2, clock: documentModel.family === 'checkin' ? 0 : 3.2, 'flight-piece': 4 }[part.type];
     return usual === undefined || isLogoPiece(part) || isGatePiece(part) || Schema.pieceOnly(part.props) === 'icon' ? 0 : Number(part.props.size) || usual;
   }
+  // v24328 - another height of its letters. The date of a clock, 22 px of every
+  // screen until then, goes along with the time from there on.
+  function commitSize(module, size) {
+    const its = effectiveModuleById(module.id) || module, was = lettersOf(its);
+    if (module.type === 'clock' && was && documentModel.family !== 'checkin' && its.props.showDate !== false && its.props.showTime !== false && !its.props.dateShare) commitProp(module, 'dateShare', Math.round(Math.min(1, Math.max(0.1, 2200 / documentModel.canvas.width / was)) * 1000) / 1000);
+    commitProp(module, 'size', size);
+  }
   // (v24325: the line round it and its corners too)
   function frameTimes(part, by) {
     const its = Schema.frameOf(part.type, part.props), two = function (number) { return Math.round(number * 100) / 100; };
@@ -1182,7 +1189,7 @@
     parts.forEach(function (part) {
       const module = moduleById(part.id), to = carried(part, change);
       commitLayout(module, part.enabled === false ? clampLayout(to.layout, moduleKeepsSafe(module), module) : to.layout);
-      if (to.size) commitProp(module, 'size', to.size);
+      if (to.size) commitSize(module, to.size);
       if (to.radius) commitProp(module, 'radius', to.radius);
       if (to.frame) commitProp(module, 'frame', to.frame);
     });
@@ -1198,7 +1205,8 @@
       if (!look) { module.layout = was.layout; module.props = was.props; } else if (was) look.overrides[module.id] = was; else delete look.overrides[module.id];
     };
   }
-  function lettersSeen(id) { const words = $('#studioCanvas .canvas-module[data-module-id="' + id + '"] [data-fit]'); return words ? parseFloat(getComputedStyle(words).fontSize) || 0 : 0; }
+  // (0 where only its name stands, for a flight that has nothing to show in it)
+  function lettersSeen(id) { const its = '#studioCanvas .canvas-module[data-module-id="' + id + '"] ', words = $(its + '.fx-piece-none') ? null : $(its + '[data-fit]'); return words ? parseFloat(getComputedStyle(words).fontSize) || 0 : 0; }
   function growPart(part, bigger) {
     const module = moduleById(part.id), at = part.layout, room = 100 - 2 * insetOf(part), letters = lettersOf(part), align = part.props.align;
     const putBack = asItStands(module), seen = lettersSeen(part.id), no = function () { toast(bigger ? 'It is as big as it can be.' : 'It is as small as it can be.'); };
@@ -1397,7 +1405,7 @@
     if (room) moveAll(room.moves);
     (room ? fittedIn(parts, room.layout) : parts).forEach(function (part) {
       const module = moduleById(part.id);
-      if (room) { commitLayout(module, part.layout); ['size', 'radius', 'frame'].forEach(function (key) { if (part.props[key]) commitProp(module, key, part.props[key]); }); }
+      if (room) { commitLayout(module, part.layout); if (part.props.size) commitSize(module, part.props.size); ['radius', 'frame'].forEach(function (key) { if (part.props[key]) commitProp(module, key, part.props[key]); }); }
       commitEnabled(module, true);
     });
     selectedModuleId = SECTION_KEY + moduleById(ids[0]).section;
@@ -1576,10 +1584,15 @@
     });
   }
 
+  // (v24328: one typeface for all of them that have letters)
+  function letterAll(font) {
+    severalNow().filter(hasLetters).forEach(function (part) { commitChoice(moduleById(part.id), 'font', font || 'airport', 'airport'); });
+  }
+
   /* their panel, the keys and what the buttons do */
 
   function severalPanel(parts) {
-    const look = overrideTargetScene(), units = unitsOf(parts), inks = parts.filter(takesInk), fills = parts.filter(takesFill), single = units.every(function (unit) { return !unit.section; });
+    const look = overrideTargetScene(), units = unitsOf(parts), inks = parts.filter(takesInk), fills = parts.filter(takesFill), worded = parts.filter(hasLetters), face = worded.length ? Schema.fontOf(worded[0].type, worded[0].props) : '', single = units.every(function (unit) { return !unit.section; });
     const button = function (what, label, bad) { return '<button type="button" class="easy-button' + (bad ? ' easy-bad' : '') + '" data-many="' + what + '">' + label + '</button>'; };
     const row = function (items) { return '<div class="easy-row easy-steps' + (items.length > 2 ? ' is-three' : '') + '">' + items.map(function (item) { return button(item[0], item[1]); }).join('') + '</div>'; };
     return '<button type="button" class="easy-link board-up" data-many="up">← All parts</button><h2>' + parts.length + ' things picked</h2>' +
@@ -1590,6 +1603,7 @@
       '<h3>Size</h3>' + row([['smaller', 'Smaller'], ['bigger', 'Bigger']]) + (single ? row([['same-w', 'All as wide'], ['same-h', 'All as high']]) : '') +
       (inks.length ? '<h3>Colour of the words</h3>' + swatches('many-ink', oneColour(inks, 'color', '')) : '') +
       (fills.length ? '<h3>Colour of the boxes</h3>' + swatches('many-fill', oneColour(fills, 'fill', '#f9c20b')) : '') +
+      (worded.length ? fold('many-letters', 'Letters', '<h3>Typeface</h3>' + typefaces('many-font', worded.every(function (part) { return Schema.fontOf(part.type, part.props) === face; }) ? face : 'several')) : '') +
       // what is in front is the same in every look
       (!look && documentModel.modules.length > parts.length ? '<h3>Where things overlap</h3><div class="easy-row easy-steps">' + ORDERS.map(function (item) { return button(item[0], item[1]); }).join('') + '</div>' : '') +
       '<div class="easy-row">' + (look ? '' : button('together', 'Keep together')) + button('take', 'Copy to another screen') + '</div>' +
@@ -2058,6 +2072,11 @@
     const module = moduleById(id);
     if (!module && !together && !many) return;
     pointerState.parts = many || (together ? partsOf(together.id) : null);
+    // v24328 - words pulled by a corner: they and their box grow together (by a
+    // side it is the box alone)
+    const words = handle && handle.dataset.handle.length === 2 && !pointerState.parts && effectiveModuleById(id);
+    pointerState.single = !!words && lettersOf(words) > 0 && !fillsItsBox(words);
+    if (pointerState.single) pointerState.parts = [words];
     pointerState.inside = pointerState.parts && again && module && !handle && id === top ? id : '';
     pointerState.over = id === top ? '' : top;
     const effective = pointerState.parts ? { layout: rowOf(pointerState.parts) } : effectiveModuleById(id) || module;
@@ -2091,7 +2110,7 @@
     if (rowPress) { rowUp(event); return; }
     if (!pointerState.mode) return;
     // (one that the system took back tells no place: nothing is moved)
-    const back = event.type === 'pointercancel', module = back ? null : moduleById(pointerState.moduleId), parts = !back && pointerState.parts && (severalNow() || sectionNow() && pickedParts());
+    const back = event.type === 'pointercancel', module = back ? null : moduleById(pointerState.moduleId), single = pointerState.single, parts = !back && pointerState.parts && (single ? pointerState.parts : severalNow() || sectionNow() && pickedParts());
     if (back) pointerState.over = '';
     if (pointerState.mode === 'pick' || !pointerState.moduleId) {
       const ids = !back && pointerState.mode === 'pick' ? inFrame(pickFrame(event)) : [];
@@ -2100,7 +2119,7 @@
       return;
     }
     if (parts && pointerState.moved) {
-      commitAll(withHidden(parts), sectionPointer(event));
+      commitAll(single ? parts : withHidden(parts), sectionPointer(event));
       saveDraft();
     } else if (parts && pointerState.inside) {
       // (of several: that one alone, or the section it came with)
@@ -2108,7 +2127,7 @@
       selectedModuleId = its ? SECTION_KEY + its.id : pointerState.inside;
     }
     else if (pointerState.over && !pointerState.moved) { const its = module && module.section === (moduleById(pointerState.over) || {}).section ? null : sectionAt(pointerState.over); selectedModuleId = its ? SECTION_KEY + its.id : pointerState.over; }
-    if (module && pointerState.moved) {
+    if (module && pointerState.moved && !single) {
       commitLayout(module, pointerLayout(event));
       // (of the part itself, in every look, as its switch in "Exact place and size")
       if (pointerState.toEdge) module.props.keepSafe = false;
@@ -2117,6 +2136,7 @@
     pointerState.mode = null;
     pointerState.moduleId = null;
     pointerState.parts = null;
+    pointerState.single = false;
     renderCanvas();
     renderEasyPanel();
   }
@@ -2694,7 +2714,7 @@
   // as it was, asked away in between, was refused and stayed at the airport)
   // (boardDesigns, v24283: the design of each kind of board that is the board
   // of the airport on the website, by id, as the list of designs says)
-  const cloud = { signedIn: false, who: '', role: '', canChange: false, loaded: false, failed: '', ended: false, docs: {}, boardDesigns: {}, saving: 0, error: '', refused: {}, screens: null, kit: { logo: '', pictures: [] }, sections: [], templates: [] };
+  const cloud = { signedIn: false, who: '', role: '', canChange: false, loaded: false, failed: '', ended: false, docs: {}, boardDesigns: {}, saving: 0, error: '', refused: {}, screens: null, kit: { logo: '', pictures: [], colours: [] }, sections: [], templates: [] };
   const SAVE_AGAIN_MS = 20000;
   const createdHere = {};
   let cloudTimer = null;
@@ -2906,8 +2926,23 @@
     const iata = documentModel.airport.iata;
     return api('GET', '/api/studio/kit/' + encodeURIComponent(iata)).then(function (answer) {
       if (answer.status !== 200 || iata !== documentModel.airport.iata) return;
-      cloud.kit = { logo: Render.safePicture(answer.data.logo) ? answer.data.logo : '', pictures: Array.isArray(answer.data.pictures) ? answer.data.pictures.filter(function (item) { return item && PICTURE_FILE.test(item.url || ''); }) : [] };
+      cloud.kit = { logo: Render.safePicture(answer.data.logo) ? answer.data.logo : '', pictures: Array.isArray(answer.data.pictures) ? answer.data.pictures.filter(function (item) { return item && PICTURE_FILE.test(item.url || ''); }) : [], colours: hexes(answer.data.colours) };
       if (view !== 'start' && !pointerState.mode) { renderCanvas(); renderEasyPanel(); }
+    });
+  }
+  // v24328 - the colours of the airport, beside the usual ones wherever a colour
+  // is picked (eight at most): kept by whoever may change the airport
+  function hexes(list) { return Array.isArray(list) ? list.filter(function (one) { return /^#[0-9a-f]{6}$/.test(one); }) : []; }
+  function keepColour(colour, kept) {
+    const iata = documentModel.airport.iata;
+    // (the one colour alone is sent: others may have changed the list since, or it
+    // could not be read here)
+    api('PUT', '/api/studio/kit/' + encodeURIComponent(iata), { colour: colour, keep: kept }).then(function (answer) {
+      if (answer.status !== 200) { toast(cloudRefusal(answer, 'The colour was not kept')); return; }
+      if (iata !== documentModel.airport.iata) return;
+      cloud.kit.colours = hexes(answer.data.colours);
+      panelAgain();
+      toast(kept ? 'It is one of your colours now.' : 'It is out of your colours. Nothing on your screens changes.');
     });
   }
   // Another logo for the company. One that is there already is on screens that
@@ -3163,7 +3198,7 @@
   function refreshCloud() {
     cloud.signedIn = !!(Sign && Sign.token);
     if (!cloud.signedIn) {
-      cloud.kit = { logo: '', pictures: [] }; cloud.sections = []; cloud.templates = [];
+      cloud.kit = { logo: '', pictures: [], colours: [] }; cloud.sections = []; cloud.templates = [];
       cloud.loaded = true; cloud.canChange = false; cloud.docs = {}; cloud.boardDesigns = {}; cloud.refused = {}; cloud.who = ''; cloud.role = ''; cloud.screens = null;
       updateSaveState(); renderAccount(); renderAlarm();
       return Promise.resolve();
@@ -5057,9 +5092,12 @@
 
   function swatches(name, now) {
     const colour = /^#[0-9a-f]{6}$/i.test(now || '') ? now.toLowerCase() : '';
-    return '<div class="easy-swatches" role="group">' + COLOURS.map(function (item) {
+    const own = hexes((cloud.kit || {}).colours).filter(function (one) { return !COLOURS.some(function (item) { return item[0] === one; }); }), kept = own.indexOf(colour) !== -1;
+    const mine = cloud.canChange && colour && (kept || !COLOURS.some(function (item) { return item[0] === colour; }));
+    return '<div class="easy-swatches" role="group">' + COLOURS.concat(own.map(function (one) { return [one, 'Your colour ' + one]; })).map(function (item) {
       return '<button type="button" class="easy-swatch" data-swatch="' + name + '" data-colour="' + item[0] + '" style="background:' + item[0] + '" title="' + item[1] + '" aria-label="' + item[1] + '" aria-pressed="' + (item[0] === colour) + '"></button>';
-    }).join('') + '<label class="easy-swatch easy-any" title="Any colour"><input type="color" data-any-colour="' + name + '" aria-label="Any colour" value="' + escapeHTML(colour || '#ffffff') + '"></label></div>';
+    }).join('') + '<label class="easy-swatch easy-any" title="Any colour"><input type="color" data-any-colour="' + name + '" aria-label="Any colour" value="' + escapeHTML(colour || '#ffffff') + '"></label></div>' +
+      (mine ? '<p class="easy-line easy-under"><button type="button" class="easy-link" data-kit-colour="' + escapeHTML(colour) + '" data-kept="' + !kept + '">' + (kept ? 'Take it out of your colours' : 'Add it to your colours') + '</button></p>' : '');
   }
 
   // v24310 - one more choice under the colours of a ground, on a screen that
@@ -5226,7 +5264,7 @@
   function sizeNow(module) {
     if (isLogoPiece(module)) return nearestSize({ small: 9, medium: 14, large: 24 }, module.layout.w);
     if (isGatePiece(module)) { const wide = function (size) { return pieceBox(module.props.shows, size).w; }; return nearestSize({ small: wide('small'), medium: wide('medium'), large: wide('large') }, module.layout.w); }
-    if (module.type === 'flight-piece' && module.props.fitBox === true) return 'box';
+    if (module.type === 'flight-piece' && module.props.fitBox === true || Schema.fillsFull(module.type, module.props) && module.type !== 'flight-piece') return 'box';
     if (module.type === 'logo') return nearestSize(LOGO_SIZES, sizeOfLogo(module.layout));
     if (module.type === 'city-photo' || module.type === 'earth-map') return module.layout.w > 97 && module.layout.h > 97 ? 'whole' : nearestSize({ small: 30, medium: 48 }, module.layout.w);
     const sizes = wordSizes(module);
@@ -5526,6 +5564,33 @@
   function onOff(name, label, on) { return '<button type="button" class="easy-onoff" role="switch" data-onoff="' + name + '" aria-checked="' + !!on + '"><i></i><span>' + label + '</span></button>'; }
   function nearest(values, now) { return String(values.reduce(function (best, value) { return Math.abs(value - now) < Math.abs(best - now) ? value : best; })); }
 
+  // v24328 - THE LETTERS OF A PART: its typeface, capitals, and how large they
+  // are to the pixel. (Of a picture of the sky, a logo or a box: none.)
+  function hasLetters(module) { return Schema.LETTERS.font.indexOf(module.type) !== -1 && !isLogoPiece(module) && Schema.pieceOnly(module.props) !== 'icon' && (module.type !== 'advertisement' || !!(module.props.headline || module.props.body)); }
+  function fillsItsBox(module) { return module.type === 'flight-piece' && module.props.fitBox === true || Schema.fillsFull(module.type, module.props); }
+  function letterPixels(module) { return Math.round(lettersOf(module) * documentModel.canvas.width / 100); }
+  function letterControls(module) {
+    const type = module.type, props = module.props, full = fillsItsBox(module), exact = !full && lettersOf(module) > 0;
+    return '<h3>Typeface</h3>' + typefaces('font', Schema.fontOf(type, props)) + '<p class="easy-line easy-under">Japanese, Chinese and Arabic keep their own letters.</p>' +
+      (Schema.LETTERS.uppercase.indexOf(type) !== -1 && !isGatePiece(module) ? onOff('uppercase', 'Capital letters', type === 'text' ? props.uppercase !== false : props.uppercase === true) : '') +
+      (exact ? '<h3>How high</h3><div class="easy-count"><button type="button" data-letters="-1" aria-label="Smaller">−</button><input type="number" inputmode="numeric" data-letters-size aria-label="How high the letters are" value="' + letterPixels(module) + '"><button type="button" data-letters="1" aria-label="Larger">+</button></div><p class="easy-line easy-under">' + (lettersCut(module.id) ? 'Smaller on the picture now: its box is full.' : 'In pixels of the screen.') + '</p>' : '');
+  }
+  // the letters as high as that, and a line of them has room in the box
+  function keepLetters(module, pixels) {
+    const canvas = documentModel.canvas, its = effectiveModuleById(module.id) || module, at = its.layout;
+    const size = Math.round(Math.min(Schema.lettersMost(its.props), Math.max(Schema.LETTERS.least, pixels / canvas.width * 100)) * 100) / 100;
+    if (!Number.isFinite(size) || size === lettersOf(its)) return false;
+    const more = size > lettersOf(its), high = Math.min(100, size * canvas.width / canvas.height * 1.2);
+    commitSize(module, size);
+    if (more && high > at.h) commitLayout(module, clampLayout({ x: at.x, y: at.y + (at.h - high) / 2, w: at.w, h: high }, moduleKeepsSafe(module), module));
+    return true;
+  }
+  // (drawn smaller than that: its box is too small for them)
+  function lettersCut(id) {
+    const its = effectiveModuleById(id), seen = lettersSeen(id), wide = ($('#studioCanvas') || {}).clientWidth || 0;
+    return !!its && !!wide && seen > 0 && seen < lettersOf(its) / 100 * wide * 0.97;
+  }
+
   // the part as it is in the look that is being changed
   function partControls(module) {
     const type = module.type;
@@ -5578,6 +5643,7 @@
     const behind = Schema.behindOf(type, props), usual = function (ink) { return behind && !card ? Render.inkBehind(module, '#ffffff') : ink; };
     if (piece && !logo && !sky && (props.shows !== 'status' || !Schema.saysFact(props))) html += '<h3>Colour</h3>' + swatches('color', props.color || usual(Render.pieceInk(documentModel.canvas, props))) + inkLine(module);
     if (type === 'text' || type === 'clock') html += '<h3>Colour</h3>' + swatches('color', props.color || (card ? '' : usual(isDateAlone(module) ? '#9db4cf' : '#ffffff'))) + (card ? '' : inkLine(module));
+    if (type === 'clock' && !card && props.showDate !== false && props.showTime !== false) html += '<h3>Colour of the date</h3>' + swatches('dateColor', props.dateColor || usual('#9db4cf'));
     const theirs = type === 'box' && props.fillFrom === Schema.AIRLINE_COLOUR && Schema.followsOneFlight(documentModel.family);
     if (type === 'box') html += (behind ? '<p class="easy-line">Take the picture out to see its colour again.</p>' : '<h3>Colour</h3>' + swatches('fill', theirs ? '' : props.fill || '#f9c20b') + airlineChoice('fill', theirs)) +
       (isThin(module) ? (behind ? '<div class="easy-row"><button type="button" class="easy-button" data-easy="no-behind">Take the picture out</button></div>' : '') + thickness(module) : '<h3>A picture in it</h3>' + (behind ? pictureLines(module, behind) : '<div class="easy-row"><button type="button" class="easy-button" data-easy="behind-picture">Choose a picture</button></div>'));
@@ -5585,11 +5651,15 @@
     const filled = isGatePiece(module);
     if ((piece && !logo || type === 'text' || type === 'clock') && !card) html += behindControl(module);
     if (['text', 'clock', 'box', 'image', 'flight-piece', 'logo', 'city-photo', 'earth-map'].indexOf(type) !== -1 && !card && !sky && !isThin(module)) {
-      if (piece && Schema.pieceOnly(props)) html += '<h3>Size</h3><div class="easy-row"><button type="button" class="easy-button" data-easy="smaller">Smaller</button><button type="button" class="easy-button" data-easy="bigger">Bigger</button></div>';
-      else html += '<h3>Size</h3>' + choiceRow('size', type === 'city-photo' || type === 'earth-map' ? PHOTO_SIZES : piece && !logo && !filled ? SIZES.concat([['box', 'Fill its box']]) : SIZES, sizeNow(module));
+      const full = Schema.fillsFull(type, props), most = onOff('fitFull', 'Fill its box', full);
+      if (piece && Schema.pieceOnly(props)) html += '<h3>Size</h3>' + (full ? '' : '<div class="easy-row"><button type="button" class="easy-button" data-easy="smaller">Smaller</button><button type="button" class="easy-button" data-easy="bigger">Bigger</button></div>') + most;
+      else html += '<h3>Size</h3>' + choiceRow('size', type === 'city-photo' || type === 'earth-map' ? PHOTO_SIZES : piece && !logo && !filled || type === 'text' || type === 'clock' ? SIZES.concat([['box', 'Fill its box']]) : SIZES, sizeNow(module));
     }
     if (type === 'text' || piece && (!filled || props.shows === 'todo') || logo) html += (logo || filled || sky ? '' : '<h3>Thickness</h3>' + choiceRow('weight', [['400', 'Thin'], ['700', 'Normal'], ['900', 'Bold']], nearest([400, 700, 900], Number(props.weight) || 700))) +
       '<h3>Line up</h3>' + choiceRow('align', [['left', 'Left'], ['center', 'Middle'], ['right', 'Right']], props.align === 'center' || props.align === 'right' || props.align === 'left' ? props.align : type === 'logo' || filled ? 'center' : 'left');
+    if (type === 'clock' && !card) html += '<h3>Thickness</h3>' + choiceRow('clock-thick', isDateAlone(module) ? [['400', 'Thin'], ['700', 'Normal'], ['900', 'Bold']] : [['400', 'Thin'], ['800', 'Normal'], ['900', 'Bold']], nearest(isDateAlone(module) ? [400, 700, 900] : [400, 800, 900], Number(props.thick) || (isDateAlone(module) ? 400 : 800))) +
+      '<h3>Line up</h3>' + choiceRow('lineUp', [['left', 'Left'], ['center', 'Middle'], ['right', 'Right']], props.lineUp === 'left' || props.lineUp === 'center' ? props.lineUp : 'right');
+    if (hasLetters(module)) html += fold('letters', 'Letters', letterControls(module));
     // a logo that cannot be read on the background: a plate behind it, never by
     // itself (an older one can have a ground of words: another choice clears it)
     if (logo) html += groundChoices('plate', piece ? behindChoices([['none', 'Nothing'], ['white', 'White'], ['dark', 'Dark']]) : [['none', 'Nothing'], ['white', 'White'], ['dark', 'Dark']], behind ? behind.picture ? 'picture' : 'colour' : props.plate === 'white' || props.plate === 'dark' || piece && props.plate && behindNow(props.plate) === props.plate ? props.plate : props.surface === 'glass' || props.surface === 'solid' ? '' : 'none', groundLines(module));
@@ -5730,15 +5800,19 @@
   // ── THE WHOLE CHECK-IN SCREEN (v24287) ──────────────────────────────────
   // Its layout, its corners, its letters and its colours: the same in every
   // look, kept on its canvas (studio-schema.js CHECKIN_LOOK).
+  // the typefaces of the boards, each in its own letters, and the cuts of the
+  // one that is chosen (''/none: that of the airport)
+  function typefaces(name, chosen) {
+    const letters = Boards.LETTERS, group = letters.find(function (item) { return item.cuts.some(function (cut) { return cut[0] === chosen; }); });
+    return '<div class="board-letters"><button type="button" data-' + name + '="" aria-pressed="' + (!group && !chosen) + '">The airport’s</button>' + letters.map(function (item) {
+      return '<button type="button" data-' + name + '="' + item.cuts[0][0] + '" aria-pressed="' + (item === group) + '" style="font-family:\'' + item.face + '\',sans-serif">' + item.label + '</button>';
+    }).join('') + '</div>' + (group && group.cuts.length > 1 ? '<h3>' + (group.wide ? 'How wide' : 'How heavy') + '</h3><div class="board-cuts">' + group.cuts.map(function (cut) {
+      return '<button type="button" data-' + name + '="' + cut[0] + '" aria-pressed="' + (cut[0] === chosen) + '" style="font-family:\'' + cut[2] + '\',sans-serif">' + cut[1] + '</button>';
+    }).join('') + '</div>' : '');
+  }
   const LAYOUTS = [['flights-top', 'Flights on top'], ['counters-top', 'Counters on top'], ['side', 'Side by side']];
   function checkinLookControls() {
-    const look = Schema.checkinLook(documentModel.canvas), letters = Boards.LETTERS;
-    const group = letters.find(function (item) { return item.cuts.some(function (cut) { return cut[0] === look.font; }); });
-    const lettersHTML = '<div class="board-letters"><button type="button" data-ck-font="" aria-pressed="' + !group + '">The airport’s</button>' + letters.map(function (item) {
-      return '<button type="button" data-ck-font="' + item.cuts[0][0] + '" aria-pressed="' + (item === group) + '" style="font-family:\'' + item.face + '\',sans-serif">' + item.label + '</button>';
-    }).join('') + '</div>' + (group && group.cuts.length > 1 ? '<h3>' + (group.wide ? 'How wide' : 'How heavy') + '</h3><div class="board-cuts">' + group.cuts.map(function (cut) {
-      return '<button type="button" data-ck-font="' + cut[0] + '" aria-pressed="' + (cut[0] === look.font) + '" style="font-family:\'' + cut[2] + '\',sans-serif">' + cut[1] + '</button>';
-    }).join('') + '</div>' : '');
+    const look = Schema.checkinLook(documentModel.canvas), lettersHTML = typefaces('ck-font', look.font);
     const theirs = airlineNow() ? 'The airline’s' : 'The airport’s';
     const paint = look.paint;
     const colours = choiceRow('paintWay', [['theirs', theirs], ['own', 'My own']], paint ? 'own' : 'theirs') + (paint ? '<h3>Header band</h3>' + swatches('paint-band', paint.band) + '<h3>Rows</h3>' + swatches('paint-rows', paint.rows) +
@@ -6084,6 +6158,7 @@
     };
     on('[data-swatch]', 'click', function (button) { colour(button.dataset.swatch, button.dataset.colour); shown(); again('[data-swatch="' + button.dataset.swatch + '"][data-colour="' + button.dataset.colour + '"]'); });
     on('[data-any-colour]', 'input', function (input) { colour(input.dataset.anyColour, input.value); renderCanvas(); });
+    on('[data-kit-colour]', 'click', function (button) { keepColour(button.dataset.kitColour, button.dataset.kept === 'true'); });
     on('[data-any-colour]', 'change', function (input) { colour(input.dataset.anyColour, input.value); shown(); });
     on('[data-choice]', 'click', function (button) {
       const name = button.dataset.choice, value = button.dataset.value;
@@ -6123,6 +6198,8 @@
       }
       else if (name === 'plate') { commitChoice(module, 'plate', value, 'none'); commitChoice(module, 'surface', 'none', 'none'); keepBehind(module, null); }
       else if (name === 'weight') commitChoice(module, 'weight', Number(value), 700);
+      else if (name === 'clock-thick') commitChoice(module, 'thick', Number(value), isDateAlone(module) ? 400 : 800);
+      else if (name === 'lineUp') commitChoice(module, 'lineUp', value, 'right');
       else if (name === 'fit') commitChoice(module, 'fit', value, 'contain');
       else if (name === 'surface') { commitChoice(module, 'surface', value, 'none'); if (Schema.BEHIND.types.indexOf(module.type) !== -1) keepBehind(module, null); }
       else if (name === 'entrance' || name === 'entranceMs') {
@@ -6132,6 +6209,7 @@
         const sizes = isLogoPiece(module) || isGatePiece(module) ? null : wordSizes(module), at = now().layout, fills = value === 'box';
         // (a card keeps its place, and the size it would have without it)
         if (module.type === 'flight-piece') commitChoice(module, 'fitBox', fills, false);
+        else if (module.type === 'text' || module.type === 'clock') commitChoice(module, 'fitFull', fills, false);
         if (sizes && !fills) commitProp(module, 'size', sizes[value]);
         if (fills) { shown(); again('[data-choice="size"][data-value="box"]'); return; }
         if (module.type === 'logo' || module.type === 'city-photo' || module.type === 'earth-map') {
@@ -6159,7 +6237,8 @@
       else if (['stepOnline', 'stepBags', 'stepSecurity'].indexOf(name) !== -1) commitChoice(module, name, turned, true);
       else if (name === 'showLabel') commitChoice(module, 'showLabel', turned, Render.pieceLabelled({ shows: module.props.shows }));
       else if (name.indexOf('col-') === 0) setColumn(module, name.slice(4), turned);
-      else if (name === 'clock24' || name === 'big' || name === 'white' || name === 'spread') commitChoice(module, name, turned, false);
+      else if (name === 'clock24' || name === 'big' || name === 'white' || name === 'spread' || name === 'fitFull') commitChoice(module, name, turned, false);
+      else if (name === 'uppercase') commitChoice(module, name, turned, module.type === 'text');
       else if (name === 'instead') commitChoice(module, 'instead', turned, false);
       else if (name === 'airline-background') { if (turned) documentModel.canvas.backgroundFrom = Schema.AIRLINE_COLOUR; else delete documentModel.canvas.backgroundFrom; }
       else if (name === 'airline-fill') commitChoice(module, 'fillFrom', turned ? Schema.AIRLINE_COLOUR : 'none', 'none');
@@ -6187,6 +6266,28 @@
       const font = button.dataset.ckFont;
       if (font) documentModel.canvas.font = font; else delete documentModel.canvas.font;
       shown(); again('[data-ck-font="' + font + '"]');
+    });
+    on('[data-font]', 'click', function (button) {
+      commitChoice(module, 'font', button.dataset.font || 'airport', 'airport');
+      shown(); again('[data-font="' + button.dataset.font + '"]');
+    });
+    // (where its box is full they are smaller than asked for: one less is less
+    // than what is seen, and one more needs a larger box first)
+    on('[data-many-font]', 'click', function (button) { letterAll(button.dataset.manyFont); shown(); again('[data-many-font="' + button.dataset.manyFont + '"]'); });
+    on('[data-letters]', 'click', function (button) {
+      const more = Number(button.dataset.letters), full = lettersCut(module.id), high = letterPixels(now());
+      if (full && more > 0) { toast('Its box is full. Make the box larger first.'); return; }
+      const seen = full ? Math.round(lettersSeen(module.id) / $('#studioCanvas').clientWidth * documentModel.canvas.width) : high;
+      if (!keepLetters(module, seen + more * 2)) { toast(more > 0 ? 'It is as big as it can be.' : 'It is as small as it can be.'); return; }
+      shown(); again('[data-letters="' + button.dataset.letters + '"]');
+    });
+    // (the field stays as it is, with the cursor in it)
+    on('[data-letters-size]', 'change', function (input) {
+      const kept = input.value.trim() !== '' && keepLetters(module, Number(input.value));
+      input.value = letterPixels(now());
+      if (!kept) return;
+      showPlace(now().layout); renderCanvas();
+      saveDraft(lettersCut(module.id) ? 'Its box is too small for letters this high. Make the box larger.' : '');
     });
     on('[data-seconds]', 'change', function (input) {
       documentModel.languages.rotationSeconds = Math.min(60, Math.max(4, Math.round(Number(input.value)) || 12));

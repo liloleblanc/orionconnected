@@ -229,7 +229,25 @@
   function pieceOnly(props) { return props && PIECE_ONLY.indexOf(props.only) !== -1 ? props.only : ''; }
   // the largest letters of a part, in hundredths of the width of the screen: the
   // number of a card fills its box, and is as large when it is a part of its own
-  function lettersMost(props) { return pieceOnly(props) ? 60 : 12; }
+  // v24328 - LETTERS: a part with words can have a typeface of its own
+  // (props.font, one of the boards: CHECKIN_LOOK.font; 'airport' in a look: that
+  // of the airport again), and letters as large as its place holds
+  // (props.fitFull). The server keeps the same (STUDIO_LETTERS).
+  const LETTERS = Object.freeze({
+    font: Object.freeze(['text', 'clock', 'flight-piece', 'flight-table', 'claim-table', 'advertisement', 'checkin-steps']),
+    fitFull: Object.freeze(['text', 'clock', 'flight-piece']),
+    uppercase: Object.freeze(['text', 'flight-piece']),
+    clock: Object.freeze(['lineUp', 'thick', 'dateColor', 'dateShare']),
+    least: 1, most: 60
+  });
+  function fontOf(type, props) {
+    const own = props && props.font;
+    return LETTERS.font.indexOf(type) !== -1 && typeof own === 'string' && CHECKIN_LOOK.font.indexOf(own) !== -1 ? own : '';
+  }
+  // (of a piece of the flight: one thing of it alone. A whole one that fills its
+  // box is a card, fitBox)
+  function fillsFull(type, props) { return !!props && props.fitFull === true && LETTERS.fitFull.indexOf(type) !== -1 && (type !== 'flight-piece' || !!pieceOnly(props)); }
+  function lettersMost() { return LETTERS.most; }
   // whether a piece says its fact (and not what stands over or under it)
   function saysFact(props) { return ['title', 'under', 'icon'].indexOf(pieceOnly(props)) === -1; }
   // (v24310: which of them stands in the place of the minutes to boarding while
@@ -902,6 +920,9 @@
     PIECE_ONLY,
     pieceOnly,
     lettersMost,
+    LETTERS,
+    fontOf,
+    fillsFull,
     saysFact,
     NO_MINUTES,
     AIRLINE_COLOUR,

@@ -615,7 +615,7 @@ test('what is added is on the picture, in a free place, picked, and the server k
 test('the panel of each piece speaks plainly: which flight, its title, its look; a status has its own colour', () => {
   for (const family of ['gids', 'bids', 'fids']) for (const shows of Schema.flightFacts(Schema.flightSide(family), family).concat(family === 'fids' ? ['belt'] : [])) {
     const doc = put(empty(family), { type: 'flight-piece', props: { shows } }), module = doc.modules[0];
-    const box = studio(['partControls', 'partName', 'exactControls'], { documentModel: doc, foldsOpen: {}, languageLine: () => '' });
+    const box = studio(['partControls', 'partName', 'exactControls'], { documentModel: doc, foldsOpen: {}, languageLine: () => '', $: () => null });
     const markup = box.partControls(module), seen = markup.replace(/<[^>]*>/g, ' ');
     assert.doesNotMatch(seen, STAFF, family + ' ' + shows);
     assert.ok(box.partName(module) && !/^Flight$/.test(box.partName(module)), shows + ' has a name of its own');
