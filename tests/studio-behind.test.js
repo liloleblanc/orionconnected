@@ -83,7 +83,7 @@ test('the page and the server know the same: which parts, which nine places, how
   }
   for (const value of refused) assert.equal(typeof kept('text', value), 'string', JSON.stringify(value));
   // a box has its own colour; no other part has either of them
-  assert.match(kept('box', { colour: '#0b2545' }), /a box has its own colour/); assert.match(kept('weather', { picture: PHOTO }), /cannot have/); assert.equal(Schema.behindOf('flight-table', { behind: { picture: PHOTO } }), null);
+  assert.match(kept('box', { colour: '#0b2545' }), /a box has its own colour/); assert.match(kept('weather', { picture: PHOTO }), /cannot have/); assert.equal(Schema.behindOf('weather', { behind: { picture: PHOTO } }), null);
   assert.deepEqual(kept('text', { picture: PHOTO, shade: 64.6, more: 1 }), { picture: PHOTO, shade: 65 }); assert.deepEqual(kept('text', { colour: '#0B2545' }), { colour: '#0b2545' });
 });
 
