@@ -6269,10 +6269,10 @@
   function wallTvs() { return (screensHere() || []).filter(function (screen) { return screen.board === documentModel.family; }); }
   function wallTv(code) { return wallTvs().find(function (screen) { return screen.code === code; }); }
   // the row of this design a TV stands in
-  function rowOf(screen) { return screen && screen.design === documentModel.id ? wallOf(screen).map(function (one) { return one.code; }) : []; }
+  function tvRowOf(screen) { return screen && screen.design === documentModel.id ? wallOf(screen).map(function (one) { return one.code; }) : []; }
   function openWall() {
-    const rows = wallTvs().map(rowOf).filter(function (row, index, all) { return row.length && all.findIndex(function (one) { return one[0] === row[0]; }) === index; });
-    wallRow = rowOf(wallTv(tv.code));
+    const rows = wallTvs().map(tvRowOf).filter(function (row, index, all) { return row.length && all.findIndex(function (one) { return one[0] === row[0]; }) === index; });
+    wallRow = tvRowOf(wallTv(tv.code));
     if (!wallRow.length && rows.length === 1) wallRow = rows[0];
     wallPick = wallRow.slice();
     wallWindow('');
@@ -6283,7 +6283,7 @@
     }).join('') + '</div><p class="easy-line easy-under">' + [wallHas(wallList) ? 'The first TV shows the first flights, the next one goes on.' : '', wallHas(spreads) ? 'Each TV shows its piece of the picture.' : ''].filter(Boolean).join(' ') + ' Use TVs of the same shape.</p><div id="easyWallMore" aria-live="polite"></div>' + errorLine(error),
     [['Back', function () { tvWhich(''); }], ['Put it on the TVs', wallSend, 'go']]);
     $$('#easyDialogBody [data-wall-tv]').forEach(function (button) { button.addEventListener('click', function () {
-      const code = button.dataset.wallTv, at = wallPick.indexOf(code), row = rowOf(wallTv(code));
+      const code = button.dataset.wallTv, at = wallPick.indexOf(code), row = tvRowOf(wallTv(code));
       // the first one that is pressed brings the other row it stands in
       if (at === -1 && !wallPick.length && row.length && row.indexOf(wallRow[0]) === -1) { wallRow = row; wallPick = row.slice(); }
       else if (at !== -1) wallPick.splice(at, 1);
@@ -6328,7 +6328,7 @@
       if (!cloud.screens) { hoursNoAnswer(again); return; }
       wallPick = wallPick.filter(wallTv);
       // (what is left of the row: somebody else can have put a TV of it in another)
-      const first = wallRow.find(function (code) { return rowOf(wallTv(code)).length; }), row = first ? rowOf(wallTv(first)) : [];
+      const first = wallRow.find(function (code) { return tvRowOf(wallTv(code)).length; }), row = first ? tvRowOf(wallTv(first)) : [];
       wallRow = wallRow.filter(function (code) { return row.indexOf(code) !== -1; });
       wallWindow(error);
     });

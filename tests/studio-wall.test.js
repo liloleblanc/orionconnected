@@ -132,7 +132,7 @@ async function wallTv(world, id, skew) {
     localStorage: { getItem: (k) => kept.has(k) ? kept.get(k) : null, setItem: (k, v) => kept.set(k, String(v)), removeItem: (k) => kept.delete(k) },
     document: { querySelector: (name) => node(name.replace(/^#/, '')), createElement: () => ({ addEventListener() {} }), head: { appendChild() {} }, title: '' },
     fetch: async (url) => {
-      const body = url.includes('/api/screens/') ? { claimed: true, id, name: id, airport: 'YQM', board: 'fids', gate: '', belt: '', choices: { langs: ['en'] }, design: 'long-list', part: world.parts[id] } : url.includes('/api/studio/live/') ? { version: world.version || 1, document: world.doc } : url.includes('dry-dock') ? { docked: [], auto: [] } : null;
+      const body = url.includes('/api/screens/') ? { claimed: true, id, name: id, airport: 'YQM', board: 'fids', gate: '', belt: '', choices: { langs: ['en'] }, design: 'long-list', part: world.parts[id] } : url.includes('/api/studio/live/') ? url.includes('have=' + (world.version || 1)) ? { same: true, version: world.version || 1 } : { version: world.version || 1, document: world.doc } : url.includes('dry-dock') ? { docked: [], auto: [] } : null;
       if (!body) throw new Error('offline');
       return { ok: true, status: 200, json: async () => JSON.parse(JSON.stringify(body)) };
     },
