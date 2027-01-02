@@ -3074,18 +3074,39 @@
     });
     const has = Object.keys(groups).length ? stepsNow(flightOf(context, 'departures'), context).list.map(function (step) { return step.id; }) : [];
     Object.keys(groups).forEach(function (group) {
-      const all = Schema.FLIGHT_STEPS.filter(function (id) { return groups[group][id]; }), there = all.filter(function (id) { return has.indexOf(id) !== -1; }), first = all.length && groups[group][all[0]].layout;
+      const all = Schema.FLIGHT_STEPS.filter(function (id) { return groups[group][id]; }), there = all.filter(function (id) { return has.indexOf(id) !== -1; });
       if (all.length < 2 || !there.length || there.length === all.length) return;
-      const near = function (a, b) { return Math.abs(a - b) < 0.06; }, places = all.map(function (id) { return groups[group][id].layout; }), next = places[1];
+      const near = function (a, b) { return Math.abs(a - b) < 0.06; }, alike = function (a, b) { return near(a.w, b.w) && near(a.h, b.h); };
+      const holds = function (place, at) { const x = at.x + at.w / 2, y = at.y + at.h / 2; return x > place.x && x < place.x + place.w && y > place.y && y < place.y + place.h; };
+      // (a step that staff gave a ground and took apart once more stands on that)
+      const stand = all.map(function (id) { return groups[group][id].layout; }), most = stand.slice().sort(function (a, b) { const count = function (one) { return stand.filter(function (other) { return alike(one, other); }).length; }; return count(b) - count(a); })[0];
+      const grounds = {}, spots = {};
+      all.forEach(function (id, index) {
+        const box = alike(stand[index], most) ? null : parts.find(function (part) { const its = Schema.readsOf(part); return part.type === 'box' && !part.props.joins && !!its && its.group === group && alike(part.layout, most) && holds(part.layout, stand[index]); });
+        if (box) grounds[id] = box;
+        spots[id] = box ? box.layout : stand[index];
+      });
+      const places = all.map(function (id) { return spots[id]; }), first = places[0], next = places[1];
       const across = near(next.y, first.y), from = across ? 'x' : 'y', size = across ? 'w' : 'h', back = next[from] < first[from] ? -1 : 1;
       if (!places.every(function (at, index) { return near(at.w, first.w) && near(at.h, first.h) && near(at[across ? 'y' : 'x'], first[across ? 'y' : 'x']) && near(at[from], first[from] + back * index * first[size]); })) return;
       // (one under the other they are never higher than 0.3 of their width, as in stepsContent)
       const long = first[size] * all.length, start = Math.min(first[from], places[all.length - 1][from]), high = across ? 0 : 0.3 * first.w * context.canvas.width / context.canvas.height;
       const each = across ? long / there.length : Math.max(first.h, Math.min(long / there.length, high)), head = start + (long - each * there.length) / 2, grows = each - first[size];
-      const middle = function (id) { return groups[group][id].layout[from] + first[size] / 2; }, now = function (id) { const index = there.indexOf(id); return head + (back === 1 ? index + 0.5 : there.length - index - 0.5) * each; };
+      // (what staff put on one of the steps, or behind it, goes along with it. On
+      // one that this flight has not: then nothing moves)
+      const onStep = function (part) { const its = Schema.readsOf(part), at = part.layout; return !at || its && its.group === group && Schema.stepOf(part.props) || part.type === 'box' && part.props.joins || at.w > 1.3 * first.w || at.h > 1.3 * first.h ? '' : all.find(function (id) { return holds(spots[id], at); }) || ''; };
+      const isGround = function (part) { return all.some(function (id) { return grounds[id] === part; }); };
+      if (parts.some(function (part) { const id = onStep(part); return id && there.indexOf(id) === -1 && !isGround(part); })) return;
+      const middle = function (id) { return spots[id][from] + first[size] / 2; }, now = function (id) { const index = there.indexOf(id); return head + (back === 1 ? index + 0.5 : there.length - index - 0.5) * each; };
       const put = function (part, place, props) { out.set(part, Object.assign({}, part, { layout: Object.assign({}, part.layout, place) }, props ? { props: Object.assign({}, part.props, props) } : null)); };
       parts.forEach(function (part) {
-        const its = Schema.readsOf(part), id = Schema.stepOf(part.props), only = Schema.pieceOnly(part.props), at = part.layout;
+        const its = Schema.readsOf(part), id = Schema.stepOf(part.props), only = Schema.pieceOnly(part.props), at = part.layout, on = onStep(part);
+        if (on) {
+          const place = {}, wider = at[size] >= 0.8 * first[size] ? grows : 0;
+          if (there.indexOf(on) === -1) { out.set(part, null); return; }
+          place[from] = at[from] + now(on) - middle(on) - wider / 2; place[size] = at[size] + wider;
+          put(part, place); return;
+        }
         if (!its || its.group !== group || !at) return;
         if (id && there.indexOf(id) !== -1) {
           // (its sign and, one under the other, its words only move along)
@@ -3101,7 +3122,7 @@
         }
       });
     });
-    return out.size ? parts.map(function (part) { return out.get(part) || part; }) : parts;
+    return out.size ? parts.map(function (part) { return out.has(part) ? out.get(part) : part; }).filter(Boolean) : parts;
   }
 
   // ── STEPS OF THE FLIGHT ─────────────────────────────────────────────────
