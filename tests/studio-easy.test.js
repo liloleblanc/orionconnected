@@ -485,7 +485,7 @@ test('the simple panel speaks plainly: no pixels, percentages, tokens or Studio 
   assert.match(CSS, /\.studio-workspace\{[^}]*grid-template-columns:minmax\(0,1fr\) 320px/);
   assert.match(lift(STUDIO, 'screenPanel'), /Click anything on the picture to change it\./);
   for (const word of ['Words', 'Picture', 'Clock', 'Colour box']) assert.ok(lift(STUDIO, 'addList').includes("'" + word + "'"), word);
-  assert.match(lift(STUDIO, 'screenPanel'), /<h3>Add<\/h3>' \+ addList\(\)/);
+  assert.match(lift(STUDIO, 'screenPanel'), /<h3>Add<\/h3>' \+ pasteLine\(\) \+ addList\(\)/);
   assert.match(lift(STUDIO, 'screenPanel'), /<h3>Background<\/h3>/);
 });
 

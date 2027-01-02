@@ -256,7 +256,8 @@
     // same the other way, or they would be smaller after every turn)
     const by = Math[shape === 'tall' ? 'min' : 'max'](to.w * after.width / (from.w * before.width), to.h * after.height / (from.h * before.height));
     const line = function (start, size, old, now) {
-      const long = Math.min(100, Math.max(4, size / old[1] * now[1])), middle = now[0] + (start + size / 2 - old[0]) / old[1] * now[1];
+      // (a box can be a thin line: studio-schema.js leastSide)
+      const long = Math.min(100, Math.max(module.type === 'box' ? 0.15 : 4, size / old[1] * now[1])), middle = now[0] + (start + size / 2 - old[0]) / old[1] * now[1];
       return [Math.round(Math.min(100 - long, Math.max(0, middle - long / 2)) * 100) / 100, Math.round(long * 100) / 100];
     };
     const x = line(at.x, at.w, [from.x, from.w], [to.x, to.w]), y = line(at.y, at.h, [from.y, from.h], [to.y, to.h]);
