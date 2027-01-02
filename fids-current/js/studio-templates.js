@@ -445,18 +445,22 @@
     next.parts = without(all, [fact], Math.min.apply(null, all.map(function (part) { return part.x; })), Math.max.apply(null, all.map(function (part) { return part.x + part.w; })));
     return next;
   }
-  /** And with one thing more, at the end of a row that is full: the others come
-   *  closer together. size: its width and height; rules: the smallest place there
-   *  is for each and when two meet (studio-schema.js). null: not even so. */
+  /** And with one thing more in a row that is full: the others come closer
+   *  together. In a row of one line it stands where it does in the lists
+   *  (rules.ROW_FACTS), so that what was taken off comes back to its place; else
+   *  at the end. size: its width and height; rules: the smallest place there is
+   *  for each and when two meet (studio-schema.js). null: not even so. */
   function rowWith(row, fact, size, rules) {
     const from = Math.min.apply(null, row.parts.map(function (part) { return part.x; })), to = Math.max.apply(null, row.parts.map(function (part) { return part.x + part.w; }));
-    const two = function (number) { return Math.round(number * 100) / 100; }, least = rules.rowLeast, meets = rules.rowMeets;
+    const two = function (number) { return Math.round(number * 100) / 100; }, least = rules.rowLeast, meets = rules.rowMeets, order = rules.ROW_FACTS, gap = 0.9;
+    const along = row.parts.slice().sort(function (a, b) { return a.x - b.x; }), line = along.every(function (part, index) { return !index || along[index - 1].x + along[index - 1].w <= part.x + 0.01; });
+    const next = line && along.find(function (part) { return order.indexOf(part.shows) > order.indexOf(fact); }), start = next ? next.x : Infinity, like = line && along.find(function (part) { return part.shows !== 'logo'; });
     for (const share of [1, 0.75, 0.55]) {
-      const w = Math.max(least(fact).w, size[0] * share), h = Math.max(least(fact).h, size[1]), less = Math.min(1, (98.6 - w - 0.9 - from) / Math.max(1, to - from));
-      const next = JSON.parse(JSON.stringify(row));
-      next.parts.forEach(function (part) { part.x = two(from + (part.x - from) * less); part.w = two(Math.max(least(part.shows).w, part.w * less)); });
-      next.parts.push({ shows: fact, x: two(98.6 - w), y: two((100 - h) / 2), w: two(w), h: two(h) });
-      if (less > 0.3 && !next.parts.some(function (part, index) { return next.parts.some(function (other, at) { return at > index && meets(part, other); }); })) return next;
+      const w = Math.max(least(fact).w, size[0] * share), h = Math.max(least(fact).h, like && fact !== 'logo' ? like.h : size[1]), less = Math.min(1, (98.6 - w - gap - from) / Math.max(1, to - from));
+      const out = JSON.parse(JSON.stringify(row)), x = next ? two(from + (start - from) * less) : two(98.6 - w);
+      out.parts.forEach(function (part) { const after = part.x >= start; part.x = two(from + (part.x - from) * less + (after ? w + gap : 0)); part.w = two(Math.max(least(part.shows).w, part.w * less)); });
+      out.parts.push({ shows: fact, x: x, y: two(like && fact !== 'logo' ? Math.min(100 - h, like.y) : (100 - h) / 2), w: two(w), h: two(h) });
+      if (less > 0.3 && !out.parts.some(function (part, index) { return out.parts.some(function (other, at) { return at > index && meets(part, other); }); })) return out;
     }
     return null;
   }

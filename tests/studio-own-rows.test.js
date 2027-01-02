@@ -409,17 +409,17 @@ test('by numbers: a typed place is kept for the thing it was typed for, the curs
   await p.click('.cm-row-part[data-row-part="city"]');
   await p.click('#easyPanel details[data-fold="row-exact"] > summary');
   // typed, and then another thing is pressed on the picture
-  await p.type(field('w'), '28');
+  await p.type(field('w'), '19');
   await p.click('.cm-row-part[data-row-part="flight"]');
-  const typed = await rowIn((one) => part(one, 'city').w === 28);
+  const typed = await rowIn((one) => part(one, 'city').w === 19);
   assert.deepEqual(part(typed, 'flight'), part(first, 'flight'), 'the flight number is where it was');
   await p.until('the flight number is picked', `!!document.querySelector('.cm-row-part.is-on[data-row-part="flight"]')`);
   // typed, then Tab: the next field has the cursor, and the one after that too
   await p.click('.cm-row-part[data-row-part="city"]');
   await p.until('its numbers', `!!document.querySelector('${field('x')}[data-row-of="city"]')`);
   if (!await p.js(`document.querySelector('#easyPanel details[data-fold="row-exact"]').open`)) await p.click('#easyPanel details[data-fold="row-exact"] > summary');
-  await p.type(field('x'), '10'); await p.key('Tab');
-  await rowIn((one) => part(one, 'city').x === 10);
+  await p.type(field('x'), '26'); await p.key('Tab');
+  await rowIn((one) => part(one, 'city').x === 26);
   assert.equal(await p.js('document.activeElement.dataset.rowPlace||""'), 'y');
   // less than can be read is not kept, and the field says what was
   await p.type(field('h'), '5'); await p.key('Tab');

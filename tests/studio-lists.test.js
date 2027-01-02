@@ -103,6 +103,11 @@ test('with one thing less the others take its room, with one more they come clos
   assert.ok(at(less, 'time').x < at(line, 'time').x && at(less, 'city').w > at(line, 'city').w); assert.ok(Math.abs(at(less, 'status').x + at(less, 'status').w - 98.6) < 0.05); assert.equal(at(less, 'logo').x, 1.4);
   // a full row takes the airline too, and one with seven things in it has them all
   const all = Templates.rowWith(line, 'airline', [20, 32], Schema); assert.equal(all.parts.length, 7); assert.ok(at(all, 'city').w < at(line, 'city').w);
+  // (and it stands where it does in the lists: what was taken off comes back to its place, as high as the words beside it)
+  const row = (one) => one.parts.slice().sort((a, b) => a.x - b.x).map((part) => part.shows).join(' ');
+  assert.equal(row(all), 'logo airline city flight gate time status'); for (const fact of ['gate', 'logo', 'airline']) { const back = Templates.rowWith(Templates.rowWithout(all, fact), fact, [13, 48], Schema); assert.equal(row(back), row(all), fact); if (fact !== 'logo') assert.equal(at(back, fact).h, at(back, 'city').h); }
+  // (things that stand over each other have no such order: it comes at the end)
+  const pair = Templates.rowWithout(Templates.readyRow('two', 'wide'), 'gate'), added = Templates.rowWith(pair, 'gate', [8, 48], Schema); assert.ok(added && added.parts.every((part) => part.shows === 'gate' || part.x < at(added, 'gate').x));
   // where nothing can be smaller, there is no room
   const tight = { parts: Schema.rowAlways('flight-table').map((shows, index) => ({ shows, x: 25 * index, y: 10, w: 25, h: 80 })) }; tight.parts.push({ shows: 'logo', x: 0, y: 0, w: 1, h: 1 });
   assert.equal(Templates.rowWith(tight, 'airline', [95, 60], Schema), null);
