@@ -3706,6 +3706,9 @@ const STUDIO_PROP_RULES = {
   // v24310 — a Colour box in the colour of the airline of the flight ("none": a
   // look that takes it off), a piece whose words fill its box, and the list of
   // a gate with only the flights after the one on the screen
+  // (v24332: the colour a Colour box runs into, and a slant that is not cut at the
+  // sides of its place)
+  fill2: { colour: true }, whole: { yes: true },
   fillFrom: { one: ["", "none", "airline", "ink", "card"] }, fitBox: { yes: true }, later: { yes: true },
   // the same version — the weather or the photo of the city of the airport
   // itself and not of the flight, what the place of the minutes to boarding says
@@ -3742,7 +3745,8 @@ function studioLetter(key, value, at) {
   if (key === "dateShare") return studioNum(value, 0.1, 1, 0.36);
   if (key === "fitFull") { if (typeof value !== "boolean") studioRefuse(at + " must be true or false"); return value; }
   if (key === "lineUp") { if (["left", "center", "right"].indexOf(value) === -1) studioRefuse(at + " can only be left, center or right"); return value; }
-  if (value !== "airport" && (typeof value !== "string" || !BULK_FONT_KEYS.has(value))) studioRefuse(at + ": the boards do not have that typeface");
+  // ("older": the letters of a screen made before v24307, studio-schema.js OLDER_LETTERS)
+  if (value !== "airport" && value !== "older" && (typeof value !== "string" || !BULK_FONT_KEYS.has(value))) studioRefuse(at + ": the boards do not have that typeface");
   return value;
 }
 __name(studioLetter, "studioLetter");
@@ -4056,7 +4060,8 @@ function studioProps(raw, type, where, family, look) {
     if (type === "head-piece" && k === "shows") { if (STUDIO_HEAD_FACTS.indexOf(v) === -1) studioRefuse(at + " is not a piece of the header the Studio has"); out.shows = v; continue; }
     if (k === "bare") { if (type === "airline-brand" && v === true) out.bare = true; continue; }
     // v24331 - the slanted edge of the number of a page
-    if (k === "lean") { if (type === "text" && typeof v === "boolean") out.lean = v; continue; }
+    // (v24332: and letters farther from each other)
+    if (k === "lean" || k === "airy") { if (type === "text" && typeof v === "boolean") out[k] = v; continue; }
     if (k === "laid") { if (type === "airline-brand" && v) out.laid = studioLaid(v, at); continue; }
     // (every airline, in a look of a screen that has one)
     if (k === "airline" && v === "" && look) { out.airline = ""; continue; }
@@ -4458,6 +4463,9 @@ function studioCleanDocument(raw, ap, id) {
     if (STUDIO_BEHIND.focus.indexOf(c.backgroundFocus) !== -1 && c.backgroundFocus !== "c") canvas.backgroundFocus = c.backgroundFocus;
     if (typeof c.backgroundShade === "number" && c.backgroundShade > 0) canvas.backgroundShade = Math.round(Math.min(STUDIO_BEHIND.shade, c.backgroundShade));
   }
+  // v24332 — the ready part of an older gate screen that says a final call was taken
+  // apart: the screen says it by itself where nothing on it does
+  if (family === "gids" && c.always === true) canvas.always = true;
   // v24287 — what staff chose for the whole of a check-in screen
   if (family === "checkin") Object.assign(canvas, studioCheckinLook(c));
   const b = raw.brand && typeof raw.brand === "object" ? raw.brand : {};

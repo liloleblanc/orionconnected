@@ -273,6 +273,7 @@
 .fx-piece-says>.fx-craft-from{max-width:100%}
 /* v24331 - the number of a page by itself, with the slanted edge it has in a list */
 .canvas-module.is-leaned{isolation:isolate;background:none;border-radius:0}
+.canvas-module.mod-surface-own.is-leaned{padding:0 .5%}
 /* (its words stand in the middle of what the slant leaves) */
 .canvas-module.is-leaned>.fx-text{letter-spacing:.06em;padding-inline-start:.5em}
 .canvas-module.is-leaned::before{content:"";position:absolute;inset:0;z-index:-1;background:var(--ground);clip-path:polygon(calc(18 * var(--dp)) 0,100% 0,100% 100%,0 100%)}
