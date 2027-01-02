@@ -125,6 +125,8 @@ test('as large as its box holds: it starts from the height of the box, and is me
     assert.doesNotMatch(drawn(type, Object.assign({ size: 2 }, props)), /data-fit-full/); assert.equal(drawn(type, Object.assign({ size: 2, fitFull: false }, props)), drawn(type, Object.assign({ size: 2 }, props)));
   }
   assert.equal(drawn('flight-piece', { shows: 'city', fitBox: true, fitFull: true }), drawn('flight-piece', { shows: 'city', fitBox: true }));
+  // (and without it up to the largest there is, for every part)
+  for (const [type, props] of [['text', HELLO], ['clock', {}], ['clock', { showTime: false }], ['flight-piece', { shows: 'gate', only: 'bare' }], ['flight-piece', { shows: 'city' }]]) assert.equal(size(drawn(type, Object.assign({ size: 40 }, props), {}, { w: 90, h: 90 })), 40, type);
   // (the line round it has its room)
   assert.ok(size(drawn('text', Object.assign({ fitFull: true, frame: { line: 1 } }, HELLO))) < size(drawn('text', Object.assign({ fitFull: true }, HELLO))) - 0.5);
 });
@@ -169,6 +171,27 @@ test('the colours of an airport: kept by who may change it, eight at most, each 
   w.m.set('studio:kit:YQM', 'x'); assert.equal((await w.call('PUT', kit, { colours: ['#010203'] }, 'yqm')).status, 200); assert.deepEqual(now().colours, ['#010203']);
 });
 
+test('a colour is added or taken out: eight at most, what the airport has comes from its answer, and a late answer is not for another airport', async () => {
+  const source = read('fids-current/js/studio.js'), lift = (name) => new RegExp('\\n  function ' + name + '\\([\\s\\S]*?(?:\\}\\n(?=  \\S|\\n)|\\n  \\}\\n)').exec(source)[0];
+  const run = async (kit, colour, kept, answer, after) => {
+    const said = [], sent = [], box = { cloud: { kit: { colours: kit } }, documentModel: { airport: { iata: 'YQM' } }, toast: (words) => said.push(words), cloudRefusal: () => 'No', panelAgain: () => said.push('drawn'),
+      api: (method, to, body) => { sent.push(plain([method, to, body])); return { then(go) { if (after) after(box); go(answer || { status: 200, data: { colours: body.colours } }); } }; } };
+    vm.runInNewContext(lift('hexes') + lift('keepColour') + ';keepColour(' + JSON.stringify(colour) + ',' + kept + ');', box);
+    return { said, sent, now: plain(box.cloud.kit.colours) };
+  };
+  const eight = Array.from({ length: 8 }, (x, i) => '#00000' + i), added = await run(['#111111'], '#222222', true), out = await run(eight, '#000003', false);
+  assert.deepEqual([added.sent, added.now, added.said[0]], [[['PUT', '/api/studio/kit/YQM', { colours: ['#111111', '#222222'] }]], ['#111111', '#222222'], 'drawn']);
+  assert.deepEqual([out.now.length, out.now.includes('#000003')], [7, false]);
+  const much = await run(eight, '#222222', true); assert.deepEqual([much.sent, much.said], [[], ['There is room for eight. Take one out first.']]);
+  const no = await run(['#111111'], '#222222', true, { status: 403 }); assert.deepEqual([no.now, no.said], [['#111111'], ['No']]);
+  // who may not change the airport is not offered it, nor is one of the usual colours
+  const shows = (canChange, colour, colours) => { const box = { cloud: { canChange, kit: { colours: colours || [] } }, COLOURS: [['#ffffff', 'White']], escapeHTML: String }; return vm.runInNewContext(lift('hexes') + lift('swatches') + ';swatches("color",' + JSON.stringify(colour) + ');', box); };
+  assert.match(shows(true, '#222222'), /data-kit-colour="#222222" data-kept="true">Add it/); assert.match(shows(true, '#222222', ['#222222']), /data-kept="false">Take it out/);
+  for (const html of [shows(false, '#222222'), shows(false, '#222222', ['#222222']), shows(true, '#ffffff'), shows(true, '')]) assert.doesNotMatch(html, /data-kit-colour/);
+  assert.match(shows(false, '#ffffff', ['#222222']), /data-colour="#222222"/, 'they can use it all the same');
+  const late = await run(['#111111'], '#222222', true, null, (box) => { box.documentModel = { airport: { iata: 'YHZ' } }; box.cloud.kit.colours = ['#333333']; }); assert.deepEqual([late.now, late.said], [['#333333'], []]);
+});
+
 // ═══ BY HAND ══════════════════════════════════════════════════════════════
 
 const on = (id) => `#studioCanvas .canvas-module[data-module-id="${id}"]`;
@@ -205,6 +228,9 @@ test('by hand: a typeface, capitals and the height of the letters; a corner take
   // higher than its box: the box makes room, round the same middle; wider than its box: it says so
   await p.type('[data-letters-size]', '400'); await p.key('Enter'); now = await at(id, (m) => m.props.size > 20); assert.ok(now.layout.h > was.layout.h && Math.abs(now.layout.y + now.layout.h / 2 - was.layout.y - was.layout.h / 2) < 0.3, JSON.stringify(now.layout)); assert.match(await toast(), /too small for letters this high/); assert.ok((await seen(id)).size < 20);
   const wide = now.props.size; await p.click('#easyPanel [data-letters="1"]'); assert.match(await toast(), /Its box is full/); assert.equal((await at(id)).props.size, wide);
+  // (one less is less than what is seen, and the panel says that its box is full)
+  await up(); await rest(); await p.click(on(id)); await fold('letters'); assert.match(await p.js(`document.querySelector('#easyPanel').innerText`), /Smaller on the picture now: its box is full/); const full = (await seen(id)).size; await p.click('#easyPanel [data-letters="-1"]'); now = await at(id, (m) => m.props.size < 20); assert.ok(now.props.size < full && now.props.size > full - 0.3, full + ' ' + now.props.size);
+  await up(); await rest(); await p.click(on(id)); await fold('letters'); assert.doesNotMatch(await p.js(`document.querySelector('#easyPanel').innerText`), /its box is full/); await p.click('#easyUndo'); await at(id, (m) => m.props.size > 20);
   await p.click('#easyUndo'); now = await at(id, (m) => m.props.size < 4); assert.deepEqual(now.layout, was.layout, 'one step back');
   // a corner: box and letters alike; a side: the box alone
   await up(); await p.click(on(id)); await rest(); const from = await at(id); await p.drag('.cm-frame [data-handle="se"]', -60, -20); now = await at(id, (m) => m.layout.w < from.layout.w - 1); const by = now.layout.w / from.layout.w;
@@ -212,6 +238,9 @@ test('by hand: a typeface, capitals and the height of the letters; a corner take
   await rest(); await p.drag('.cm-frame [data-handle="e"]', 50, 0); const side = await at(id, (m) => m.layout.w > now.layout.w + 1); assert.deepEqual([side.props.size, side.layout.h], [now.props.size, now.layout.h]);
   // capitals, here and not in another look
   await up(); await p.click(on('gate0-city')); await fold('letters'); await p.click('#easyPanel [data-onoff="uppercase"]'); await at('gate0-city', (m) => m.props.uppercase === true); const large = (await seen('gate0-city')).says; assert.equal(large, large.toUpperCase());
+  // (all of its words: the minutes behind a number too)
+  const words = (id) => p.js(`document.querySelector('${on(id)}').textContent`), minutes = await words('gate0-countdown'); assert.match(minutes, /\d.*[a-z]/);
+  await up(); await p.click(on('gate0-countdown')); await fold('letters'); await p.click('#easyPanel [data-onoff="uppercase"]'); await at('gate0-countdown', (m) => m.props.uppercase === true); assert.equal(await words('gate0-countdown'), minutes.toUpperCase());
   await up(); await look('gate-cancelled'); await p.click(on('gate0-city')); await fold('letters'); await p.click('#easyPanel [data-onoff="uppercase"]'); await p.click('#easyPanel [data-font="bricolage"]');
   let doc = await p.doc((d) => ((d.scenes.find((x) => x.id === 'gate-cancelled').overrides['gate0-city'] || {}).props || {}).font === 'bricolage'); assert.equal(doc.scenes.find((x) => x.id === 'gate-cancelled').overrides['gate0-city'].props.uppercase, false); assert.match((await seen('gate0-city')).face, /^Bricolage/);
   // a typeface off again in a look where the usual one has it: that is written down
@@ -221,7 +250,11 @@ test('by hand: a typeface, capitals and the height of the letters; a corner take
   await p.click(on('gate0-clock')); await p.click('#easyPanel [data-onoff="showDate"]'); await p.click('#easyPanel [data-swatch="dateColor"][data-colour="#f9c20b"]'); await p.click('#easyPanel [data-choice="lineUp"][data-value="left"]'); await p.click('#easyPanel [data-choice="clock-thick"][data-value="400"]');
   const clock = await at('gate0-clock', (m) => m.props.thick === 400); assert.deepEqual([clock.props.dateColor, clock.props.lineUp], ['#f9c20b', 'left']);
   const date = await p.js(`(function(){var m=document.querySelector('${on('gate0-clock')}'),d=m.querySelector('small').getBoundingClientRect(),b=m.getBoundingClientRect();return [getComputedStyle(m.querySelector('small')).color,d.bottom<=b.bottom+1.5,Math.abs(d.left-m.querySelector('b').getBoundingClientRect().left)<2]})()`); assert.deepEqual(date, ['rgb(249, 194, 11)', true, true], 'whole, and under the time');
-  await p.saved(); doc = (await s.design((await p.doc()).id)).document; assert.deepEqual([doc.modules.find((m) => m.id === id).props.font, doc.modules.find((m) => m.id === 'gate0-clock').props.lineUp], ['possibility', 'left'], 'the airport keeps it');
+  // taken apart its time and its date keep all of that; and one step back
+  await fold('letters'); await p.click('#easyPanel [data-font="cabinet"]'); await at('gate0-clock', (m) => m.props.font === 'cabinet'); await p.click('#easyPanel [data-easy="pieces"]'); doc = await p.doc((d) => d.modules.some((m) => m.id === 'gate0-clock__date'));
+  const its = (role) => doc.modules.find((m) => m.id === 'gate0-clock__' + role).props; assert.deepEqual([its('time').font, its('time').lineUp, its('time').thick, its('date').font, its('date').lineUp], ['cabinet', 'left', 400, 'cabinet', 'left']);
+  await p.click('#easyUndo'); await at('gate0-clock', (m) => !!m); await p.click(on('gate0-clock')); await fold('letters'); await p.type('[data-letters-size]', '300'); await p.key('Enter'); await at('gate0-clock', (m) => m.props.size > 15);
+  await p.saved(); doc = (await s.design((await p.doc()).id)).document; assert.deepEqual([doc.modules.find((m) => m.id === id).props.font, doc.modules.find((m) => m.id === 'gate0-clock').props.lineUp, doc.modules.find((m) => m.id === 'gate0-clock').props.size], ['possibility', 'left', 15.63], 'the airport keeps it');
   await p.click('#easyPutOn'); await p.click('[data-tv-code="GATE44"]'); await p.click('#easyDialog .easy-go'); await p.title('Done'); await p.click('#easyDialog button');
   const tv = await s.tv('GATE44', '10:00:00'); await tv.until('the typeface', `[].some.call(document.querySelectorAll('[data-module-id="gate0-flight"] [data-fit]'),function(n){return /^.?Possibility/.test(getComputedStyle(n).fontFamily)})`);
   assert.deepEqual(s.errors, []);
@@ -271,6 +304,10 @@ test('by hand: filled and back; taken apart each thing keeps its letters; one ty
   const apart = (await p.doc((d) => d.modules.some((m) => m.id === 'gate0-time__value'))).modules.filter((m) => /^gate0-time__/.test(m.id) && m.type !== 'box'); assert.ok(apart.length >= 2 && apart.every((m) => m.props.font === 'bricolage'), JSON.stringify(apart.map((m) => m.props)));
   const number = (await seen('gate0-time__value')).size; await p.click(on('gate0-time__value')); await p.js(`(function(){var u=document.querySelector('#easyPanel [data-onoff="fitFull"]');if(!u)document.querySelector('${on('gate0-time__value')}').dispatchEvent(new MouseEvent('click'));})()`);
   await p.click(on('gate0-time__value')); await p.click('#easyPanel [data-onoff="fitFull"]'); await at('gate0-time__value', (m) => m.props.fitFull === true); assert.ok((await seen('gate0-time__value')).size >= number * 0.97);
+  // words of our own, in capitals and not
+  await up(); await up(); await p.click('#easyPanel [data-easy-add="text"]'); const words = (await p.doc((d) => d.modules.some((m) => m.type === 'text'))).modules.find((m) => m.type === 'text').id;
+  for (const value of [undefined, false]) { await fold('letters'); await p.click('#easyPanel [data-onoff="uppercase"]'); await at(words, (m) => m.props.uppercase === value); assert.equal((await seen(words)).caps, value === false ? 'none' : 'uppercase'); }
+  await p.click('#easyPanel [data-easy="delete"]'); await p.doc((d) => !d.modules.some((m) => m.type === 'text'));
   // several
   await up(); await up(); await p.key('a', 4); await fold('many-letters'); assert.equal(await p.js(`document.querySelectorAll('#easyPanel [data-many-font][aria-pressed="true"]').length`), 0, 'they have not one and the same');
   await p.click('#easyPanel [data-many-font="cabinet"]'); let doc = await p.doc((d) => d.modules.some((m) => m.props.font === 'cabinet')); const has = doc.modules.filter((m) => m.props.font === 'cabinet').map((m) => m.type); assert.ok(has.includes('clock') && has.includes('flight-piece')); assert.ok(doc.modules.every((m) => !m.props.font || Schema.LETTERS.font.includes(m.type))); assert.ok(!doc.modules.some((m) => m.props.shows === 'logo' && m.props.font));
