@@ -6400,7 +6400,7 @@
     const langs = Render.languagesOf(documentModel), ways = Schema.bothWays(module.type, props), now = Schema.bothOf(module.type, props, documentModel.family);
     if (documentModel.family === 'checkin' || langs.length < 2 || !saysTwo(module.type, props)) return '';
     return '<h3>Its languages</h3>' + choiceRow('halves', [['turn', 'One after the other'], ['side', ways.length > 2 ? 'Side by side' : 'Two at once'], ['under', ways.length > 2 ? 'One under the other' : 'Two at once']].filter(function (item) { return ways.indexOf(item[0]) !== -1; }), now || 'turn') +
-      (now === 'side' && standsUnder(module.id) ? '<p class="easy-line easy-under">There is no room side by side, so they stand under each other.</p>' : '') +
+      (now === 'side' && standsUnder(module.id) ? '<p class="easy-line easy-under">No room side by side: they stand under each other.</p>' : '') +
       (langs.length > 2 && now ? '<p class="easy-line easy-under">The first language stays. The others take turns beside it.</p>' : '');
   }
   function standsUnder(id) { const drawn = $('#studioCanvas .canvas-module[data-module-id="' + id + '"]'); return !!drawn && !!drawn.querySelector('.fx-text .ck-line-half,.fx-clockblock .ck-line-half,.fx-piece.is-only .ck-line-half'); }
