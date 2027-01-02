@@ -477,6 +477,15 @@
     const down = its.filter(function (row) { return row[4] === 'Landed' || row[4] === 'Arrived'; });
     return down.length > most ? down : its.slice(0, most);
   }
+  // v24321 - ONE LIST OVER SEVERAL TVS SIDE BY SIDE (context.part { at, of }):
+  // each TV has the next rows, and with more pages than TVs they all turn at
+  // the same moment. Where the rows of this screen begin in the list, and which
+  // of how many turns it is (one turn for all the TVs: nothing turns).
+  function pagesOf(count, perPage, props, context) {
+    const part = context && context.part || { at: 1, of: 1 }, pages = Math.max(1, Math.ceil(count / perPage / part.of));
+    const page = turnAt(pages, tablePageSeconds(props), context);
+    return { from: (page * part.of + part.at - 1) * perPage, page: page, pages: pages };
+  }
   function listSide(module, context) { return module.props.direction || (context.family === 'bids' ? 'arrivals' : 'departures'); }
   function listPage(props) { return Math.min(12, Math.max(3, Number(props.maxRows) || 5)); }
   // a name with a hyphen in it is one word (Mont-Joli, never MONT- over JOLI):
@@ -502,12 +511,14 @@
         return left - right || a.index - b.index;
       });
     }
-    const pages = Math.max(1, Math.ceil(indexed.length / perPage));
     // (the editor holds the first page while the row is laid out on it)
-    const page = context.heldList === module.id ? 0 : turnAt(pages, tablePageSeconds(module.props), context);
-    const source = indexed.slice(page * perPage, page * perPage + perPage);
-    // no rows because the feed could not be read is said so, not "no flights"
-    const empty = '<div class="fx-empty" data-fit>' + escapeHTML(T(context.feedDown ? 'feedUnavailable' : 'noScheduled', context)) + '</div>';
+    const turn = pagesOf(indexed.length, perPage, module.props, context), pages = turn.pages, held = context.heldList === module.id;
+    const page = held ? 0 : turn.page, from = held ? 0 : turn.from;
+    const source = indexed.slice(from, from + perPage);
+    // no rows because the feed could not be read is said so, not "no flights";
+    // and the last TV of a row, past the last flight, has empty rows
+    const empty = indexed.length ? '<div class="fx-row fx-row-blank"></div>'.repeat(perPage)
+      : '<div class="fx-empty" data-fit>' + escapeHTML(T(context.feedDown ? 'feedUnavailable' : 'noScheduled', context)) + '</div>';
     if (own) return ownTable(module, context, own, source, pages, page, empty);
     // the airline's head stands over its logo and its name (the logo's own
     // head is empty): Fluggesellschaft whole at the size of the others
@@ -570,7 +581,9 @@
   // the clock of the context (one formula for the tables and the ads).
   function turnAt(count, seconds, context) {
     if (!(count > 1)) return 0;
-    const nowMs = context && Number.isFinite(context.nowMs) ? context.nowMs : Date.now();
+    // (TVs side by side turn by the clock they share, not each by its own)
+    const shared = context && context.part && Number.isFinite(context.flightNowMs) ? context.flightNowMs : NaN;
+    const nowMs = Number.isFinite(shared) ? shared : context && Number.isFinite(context.nowMs) ? context.nowMs : Date.now();
     return Math.floor(nowMs / 1000 / seconds) % count;
   }
   function tablePageSeconds(props) { return Math.min(60, Math.max(3, Number(props && props.pageSeconds) || 8)); }
@@ -594,8 +607,8 @@
     if (module.type !== 'flight-table' && module.type !== 'claim-table' || onlyLater(props, context)) return '';
     const direction = props.direction || (context.family === 'bids' ? 'arrivals' : 'departures');
     const perPage = Math.min(12, Math.max(3, Number(props.maxRows) || 5));
-    const count = listRows(props, direction, context).length;
-    return count > perPage ? String(turnAt(Math.ceil(count / perPage), tablePageSeconds(props), context)) : '';
+    const turn = pagesOf(listRows(props, direction, context).length, perPage, props, context);
+    return (context.part ? context.part.at + '/' + context.part.of + ' ' : '') + (turn.pages > 1 ? turn.page : '');
   }
 
   function advertisementContent(module, context) {

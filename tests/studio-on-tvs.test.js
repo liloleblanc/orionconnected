@@ -627,6 +627,23 @@ function server(w, lines) {
 const inMinutes = (m) => new Date(Date.now() + m * 60000).toISOString().replace('T', ' ').slice(0, 16) + 'Z';
 const answerFrom = (fn) => { const cache = new Map(); return Object.assign((u) => cache.get(u), { prime: async (us) => { for (const u of us) cache.set(u, await fn(u)); } }); };
 
+test('TVs side by side with one list are in the same language at the same moment, whenever each was turned on; a TV of its own counts for itself', async () => {
+  const w = await publishedWorld(), line = (id, part) => Object.assign({ claimed: true, id, name: id, airport: 'YQM', board: 'fids', gate: '', belt: '', choices: {}, design: 'hall-look' }, part && { part });
+  const lines = { HALL22: line('HALL22', { at: 1, of: 2 }), HALL33: line('HALL33', { at: 2, of: 2 }), HALL44: line('HALL44') }, answer = answerFrom(server(w, lines)), ids = Object.keys(lines);
+  await answer.prime([...ids.map((id) => API + '/api/screens/' + id), API + '/api/studio/live/YQM/hall-look', API + '/api/dry-dock']);
+  let now = 1.8e12;
+  const tvs = await Promise.all(ids.map((id) => playerTv('?ap=YQM&screen=' + id + '&design=hall-look', answer, { beforePlayer: (win) => { win.FidsStatus = { now: () => now }; } })));
+  // (the second one counts seven seconds more, as if it was turned on before)
+  for (let i = 0; i < 7; i++) await tvs[1].run(1000);
+  const seen = [[], [], []];
+  for (let i = 0; i < 40; i++) { now += 1000; for (const tv of tvs) await tv.run(1000); tvs.forEach((tv, n) => seen[n].push(tv.nodes.playerFrame.attrs.lang)); }
+  assert.deepEqual(seen[0], seen[1]);
+  const turns = (list) => list.filter((lang, i) => i && lang !== list[i - 1]).length;
+  assert.deepEqual([turns(seen[0]), turns(seen[2])], [3, 3], 'every twelve seconds');
+  // the other one is gone: it goes on by itself
+  delete lines.HALL22.part; await answer.prime([API + '/api/screens/HALL22']); await tvs[0].run(30000); assert.equal(tvs[0].win.localStorage.getItem('oc_screen_part'), null);
+});
+
 test('a paired TV plays its published design, in its own languages, with the live rows of its gate; cleared, it goes back to its board', async () => {
   const w = await publishedWorld();
   const lines = { GATE44: { claimed: true, id: 'GATE44', name: 'Gate 4', airport: 'YQM', board: 'gids', gate: '4', belt: '', choices: { langs: ['fr', 'en'] }, design: 'gate-look' } };

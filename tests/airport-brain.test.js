@@ -625,8 +625,8 @@ test('every writer of the config, the screens and the dock pokes after its write
   // read from the source, so a new writer without a poke is seen
   const count = (re) => (WORKER.match(re) || []).length;
   const writes = count(/FIDS_USERS\.put\(`airport:\$\{|FIDS_USERS\.put\("airport:" \+|studioPut\(env, "screens"|FIDS_USERS\.put\("screens"|FIDS_USERS\.put\("dry-dock"/g);
-  assert.equal(writes, 12, 'the writers of the three records (update this count with a poke when one is added)');
-  assert.equal(count(/await brainPoke\(env, /g), 12, 'one poke for each');
+  assert.equal(writes, 13, 'the writers of the three records (update this count with a poke when one is added)');
+  assert.equal(count(/await brainPoke\(env, /g), 13, 'one poke for each');
 });
 
 test('the board loads no brain in the Studio preview and keeps the polls when there is none', () => {
