@@ -247,6 +247,11 @@
   // v24323 - THE PIECES OF A PART THAT WAS TAKEN APART (studio-apart.js) carry its
   // name, and what they are of it. Turned, they stand in the place the part has
   // in that shape as they stood in its place before, with letters to match.
+  // (v24331: the later flights without their title keep the name of the part they
+  // came from, and are a piece of it as the title is)
+  function isLoose(module) { return !!module.props && module.props.later === true && module.props.showTitle === false; }
+  function wholeOf(module) { return isLoose(module) ? null : partOf(module.id); }
+  function pieceFrom(module) { return isLoose(module) ? partOf(module.id) : partOf(module.id) ? null : cameFrom(module.id); }
   function cameFrom(id) { const end = String(id).indexOf('__'); return end > 0 ? partOf(String(id).slice(0, end)) : null; }
   function isPiece(module) { const props = module.props || {}; return !!props.only || !!props.step || module.type === 'clock' && (props.showDate === false || props.showTime === false); }
   function lettersIn(size, by) { return Math.round(Math.min(60, Math.max(1, size * by)) * 100) / 100; }
@@ -257,7 +262,7 @@
     const by = Math[shape === 'tall' ? 'min' : 'max'](to.w * after.width / (from.w * before.width), to.h * after.height / (from.h * before.height));
     const line = function (start, size, old, now) {
       // (a box can be a thin line: studio-schema.js leastSide)
-      const long = Math.min(100, Math.max(module.type === 'box' ? 0.15 : 4, size / old[1] * now[1])), middle = now[0] + (start + size / 2 - old[0]) / old[1] * now[1];
+      const long = Math.min(100, Math.max(Schema.leastSide(module.type), size / old[1] * now[1])), middle = now[0] + (start + size / 2 - old[0]) / old[1] * now[1];
       return [Math.round(Math.min(100 - long, Math.max(0, middle - long / 2)) * 100) / 100, Math.round(long * 100) / 100];
     };
     const x = line(at.x, at.w, [from.x, from.w], [to.x, to.w]), y = line(at.y, at.h, [from.y, from.h], [to.y, to.h]);
@@ -295,7 +300,7 @@
   function turned(doc, was, shape) {
     const usual = {}, looks = {}, times = {};
     doc.modules.forEach(function (module) {
-      const its = partOf(module.id) ? null : cameFrom(module.id);
+      const its = pieceFrom(module);
       if (its) usual[module.id] = carryOver(module, box(its.part[was]), box(its.part[shape]), was, shape);
     });
     Object.assign(usual, asClose(doc.modules, was, shape, times));
@@ -305,8 +310,8 @@
       there.forEach(function (module) {
         const entry = overrides[module.id], own = entry && entry.layout, size = Number(module.props.size), now = usual[module.id];
         if (!entry || !own && !(entry.props && entry.props.size)) return;
-        const its = partOf(module.id) ? null : cameFrom(module.id), look = its && its.looks.find(function (one) { return one.id === scene.id; }), place = look && look.parts[its.part.id];
-        if (own && place && place[shape]) mine[module.id] = carryOver(module, box(place[was] || its.part[was]), box(place[shape]), was, shape);
+        const its = pieceFrom(module), look = its && its.looks.find(function (one) { return one.id === scene.id; }), place = look && look.parts[its.part.id];
+        if (own && its) mine[module.id] = carryOver(module, box(place && place[was] || its.part[was]), box(place && place[shape] || its.part[shape]), was, shape);
         else if (!own && now && now.size) mine[module.id] = { size: lettersIn(size, now.size / Number(doc.modules.find(function (one) { return one.id === module.id; }).props.size), module) };
       });
       // (as in the usual look, whether staff moved all of them there or one)
@@ -334,7 +339,7 @@
     const pieces = was === shape ? { usual: {}, looks: {} } : turned(doc, was, shape);
     Object.assign(doc.canvas, SIZES[shape]);
     doc.modules.forEach(function (module) {
-      const its = partOf(module.id), now = pieces.usual[module.id];
+      const its = wholeOf(module), now = pieces.usual[module.id];
       if (now) { module.layout = now.layout; if (now.size) module.props.size = now.size; }
       if (!its || its.part.type !== module.type) return;
       module.layout = box(its.part[shape]);
@@ -343,7 +348,7 @@
     });
     (doc.scenes || []).forEach(function (scene) {
       Object.keys(scene.overrides || {}).forEach(function (id) {
-        const entry = scene.overrides[id], its = entry.layout && partOf(id), look = its && its.looks.find(function (one) { return one.id === scene.id; });
+        const entry = scene.overrides[id], own = doc.modules.find(function (one) { return one.id === id; }), its = entry.layout && own && wholeOf(own), look = its && its.looks.find(function (one) { return one.id === scene.id; });
         if (look && look.parts[id] && look.parts[id][shape]) entry.layout = box(look.parts[id][shape]);
       });
       const mine = pieces.looks[scene.id] || {};

@@ -2653,7 +2653,7 @@
     // (v24331: the titles of a list that was taken apart are of one size, as they
     // were on it, while staff leave them so)
     const titles = !full && /^(.+)__(?:col[a-z]+|gateword)\d*$/.exec(module.id || '');
-    return '<div class="fx-text" data-fit' + (full ? ' data-fit-full' : '') + (titles ? ' data-fit-group="' + escapeHTML(titles[1] + ':titles:' + safeNumber(props.size, 1, Schema.lettersMost(), 2)) + '"' : '') + ' style="' + style + '">' + (halves ? halves : props.text ? typed(module, 'text', context) : resolveTokens(text, context)) + '</div>';
+    return '<div class="fx-text" data-fit' + (full ? ' data-fit-full' : '') + (titles ? ' data-fit-group="' + escapeHTML(titles[1] + ':titles:' + safeNumber(props.size, 1, Schema.lettersMost(), 2)) + '"' : '') + ' style="' + style + (saysPageAlone(module) ? 'white-space:nowrap;' : '') + '">' + (halves ? halves : props.text ? typed(module, 'text', context) : resolveTokens(text, context)) + '</div>';
   }
 
   // ── THE FLIGHT OF A SCREEN, AND ITS PIECES (v24307) ─────────────────────
@@ -3047,13 +3047,61 @@
   // written as the one of the flight is (PD 2293 beside PD 2370)
   function inboundSaid(inbound, step, context) {
     const row = flightOf(context, 'departures'), spaced = !!row && /\s/.test(row[0]);
+    if (!inbound) return { flight: row ? row[0] : '', time: displayTime('10:10', context), word: '', tint: 'status-good' };
     const word = step.arrived ? (/^landed$/.test(inbound.status) ? 'stLanded' : 'stArrived') : inbound.status === 'delayed' ? 'stDelayed' : inbound.status === 'ontime' ? 'stOnTime' : '';
     return { flight: spaced ? String(inbound.flight || '').replace(/^([A-Z]{2}|[A-Z]\d|\d[A-Z])(?=\d)/, '$1 ') : inbound.flight, time: pieceTime(step.ts, pieceZone(context), context), word: word ? T(word, context) : '', tint: word === 'stDelayed' ? 'status-warn' : 'status-good' };
   }
   function stepsNow(row, context) {
     const facts = row && row.facts, inbound = inboundOf(row);
     if (!Flight || !facts || !facts.board) return { list: [], inbound: null };
-    return { inbound: inbound, list: Flight.stepsOf(facts.board, momentOfRow(row, context), { now: flightClock(context), iata: context.airport && context.airport.iata || '', inbound: inbound }) };
+    const list = Flight.stepsOf(facts.board, momentOfRow(row, context), { now: flightClock(context), iata: context.airport && context.airport.iata || '', inbound: inbound });
+    return { inbound: inbound, list: context.forPieces ? everyStep(list) : list };
+  }
+  // v24331 - taken apart, the steps are parts of their own: one for each that a
+  // flight can have, also where the example has it not (few airports say when it
+  // lands). The time is there to be measured, and is read by nobody.
+  function everyStep(list) {
+    return Schema.FLIGHT_STEPS.map(function (id) { return list.find(function (one) { return one.id === id; }) || { id: id, is: 'next', ts: 0, old: 0, hhmm: id === 'arrival' ? '10:10' : '', arrived: false, said: '' }; });
+  }
+  // v24331 - THE STEPS THAT THE FLIGHT HAS SHARE THE ROOM of all of them, as they do
+  // in the part they came from, while staff leave them in one even row or column.
+  // The line that leaves a step goes to the next one that is there.
+  function stepsShare(parts, context) {
+    const groups = {}, out = new Map();
+    parts.forEach(function (part) {
+      const its = part.type === 'flight-piece' && Schema.stepOf(part.props) && Schema.readsOf(part), only = Schema.pieceOnly(part.props);
+      if (its && part.enabled !== false && part.layout && (!only || only === 'light')) (groups[its.group] = groups[its.group] || {})[part.props.step] = part;
+    });
+    const has = Object.keys(groups).length ? stepsNow(flightOf(context, 'departures'), context).list.map(function (step) { return step.id; }) : [];
+    Object.keys(groups).forEach(function (group) {
+      const all = Schema.FLIGHT_STEPS.filter(function (id) { return groups[group][id]; }), there = all.filter(function (id) { return has.indexOf(id) !== -1; }), first = all.length && groups[group][all[0]].layout;
+      if (all.length < 2 || !there.length || there.length === all.length) return;
+      const near = function (a, b) { return Math.abs(a - b) < 0.06; }, places = all.map(function (id) { return groups[group][id].layout; }), next = places[1];
+      const across = near(next.y, first.y), from = across ? 'x' : 'y', size = across ? 'w' : 'h', back = next[from] < first[from] ? -1 : 1;
+      if (!places.every(function (at, index) { return near(at.w, first.w) && near(at.h, first.h) && near(at[across ? 'y' : 'x'], first[across ? 'y' : 'x']) && near(at[from], first[from] + back * index * first[size]); })) return;
+      // (one under the other they are never higher than 0.3 of their width, as in stepsContent)
+      const long = first[size] * all.length, start = Math.min(first[from], places[all.length - 1][from]), high = across ? 0 : 0.3 * first.w * context.canvas.width / context.canvas.height;
+      const each = across ? long / there.length : Math.max(first.h, Math.min(long / there.length, high)), head = start + (long - each * there.length) / 2, grows = each - first[size];
+      const middle = function (id) { return groups[group][id].layout[from] + first[size] / 2; }, now = function (id) { const index = there.indexOf(id); return head + (back === 1 ? index + 0.5 : there.length - index - 0.5) * each; };
+      const put = function (part, place, props) { out.set(part, Object.assign({}, part, { layout: Object.assign({}, part.layout, place) }, props ? { props: Object.assign({}, part.props, props) } : null)); };
+      parts.forEach(function (part) {
+        const its = Schema.readsOf(part), id = Schema.stepOf(part.props), only = Schema.pieceOnly(part.props), at = part.layout;
+        if (!its || its.group !== group || !at) return;
+        if (id && there.indexOf(id) !== -1) {
+          // (its sign and, one under the other, its words only move along)
+          const wider = !only || only === 'light' || across && only !== 'icon' ? grows : 0, place = {};
+          place[from] = at[from] + now(id) - middle(id) - wider / 2; place[size] = at[size] + wider;
+          put(part, place);
+        } else if (part.type === 'box' && part.props.joins) {
+          const pair = part.props.joins.split(' '), to = there[there.indexOf(pair[0]) + 1];
+          if (there.indexOf(pair[0]) === -1 || !to || !groups[group][pair[1]]) return;
+          const turn = middle(pair[0]) < middle(pair[1]), low = turn ? pair[0] : pair[1], far = turn ? pair[1] : pair[0], line = {};
+          line[from] = now(turn ? pair[0] : to) + at[from] - middle(low); line[size] = now(turn ? to : pair[0]) - (middle(far) - at[from] - at[size]) - line[from];
+          if (line[size] > 0.1) put(part, line, { joins: pair[0] + ' ' + to });
+        }
+      });
+    });
+    return out.size ? parts.map(function (part) { return out.get(part) || part; }) : parts;
   }
 
   // ── STEPS OF THE FLIGHT ─────────────────────────────────────────────────
@@ -3068,7 +3116,7 @@
     switch (step.id) {
       case 'aircraft': {
         const its = inboundSaid(inbound, step, context);
-        return { name: said('pieceAircraft'), sub: [its.flight, inbound.city].filter(Boolean).join(' · '), time: its.time, word: its.word, tint: its.tint };
+        return { name: said('pieceAircraft'), sub: [its.flight, inbound && inbound.city].filter(Boolean).join(' · '), time: its.time, word: its.word, tint: its.tint };
       }
       // (what has begun is said, and has no time: its hour is past. Beside What
       // to do now, which says it in large letters, the step keeps its own name)
@@ -3591,9 +3639,12 @@
     const ratio = (Number(canvas && canvas.height) || 1080) / (Number(canvas && canvas.width) || 1920), box = card.layout, pad = Math.min(2, 0.09 * Math.min(box.w, box.h * ratio) + 0.4), side = Math.max(1.2, pad);
     return { x: box.x + side, y: box.y + pad / ratio, w: box.w - 2 * side, h: box.h - 2 * pad / ratio };
   }
+  // (the yellow is for the minutes: what stands in their place is said in white, or
+  // in dark where the minutes have the dark yellow of a pale ground)
+  function plainInk(colour) { const at = TINTS['status-warn'].indexOf(String(colour || '').toLowerCase()); return at === -1 ? colour : ['#ffffff', '#0b2545'][at]; }
   function shownNow(module, context, parts, said) {
     const props = module.props || {}, all = parts || [module], index = all.indexOf(module);
-    const as = function (shows, more) { const its = Object.assign({}, props, { shows: shows }, more); const part = Schema.ofAPart(props); if (!part) delete its.color; delete its.only; return Object.assign({}, module, { type: 'flight-piece', props: its }, part ? { wasPart: true } : null); };
+    const as = function (shows, more) { const its = Object.assign({}, props, { shows: shows }, more); const part = Schema.ofAPart(props); if (!part) delete its.color; else if (props.shows === 'countdown') its.color = plainInk(its.color); delete its.only; return Object.assign({}, module, { type: 'flight-piece', props: its }, part ? { wasPart: true } : null); };
     if (module.type === 'flight-piece' && props.shows === 'logo' && wearsAirline(all, context.canvas)) {
       const row = flightOf(context, Schema.flightSide(context.family, props)), airline = row ? airlineFromFlight(row[0]) : null;
       const drawn = !airline || airlineArt(airline.code) || !!wordmarkOf(airline.code);
@@ -3857,9 +3908,9 @@
   function joinsHalf(module, context) {
     if (!module.props.joins || context.family !== 'gids' || !brandUnder(module, context)) return '';
     const ends = module.props.joins.split(' '), now = stepsNow(flightOf(context, 'departures'), context).list.find(function (step) { return step.is === 'now'; });
-    const after = !!now && now.id === ends[0], before = !!now && now.id === ends[1], box = boxOf(module, context), far = context.direction === 'rtl';
+    const after = !!now && now.id === ends[0], before = !!now && now.id === ends[1], at = module.layout, shape = context.screenShape || {}, upright = at.h * (Number(shape.height) || 1080) > at.w * (Number(shape.width) || 1920), far = context.direction === 'rtl';
     if (!after && !before) return '';
-    return 'clip-path:inset(' + (box.h > box.w ? after ? '50% 0 0 0' : '0 0 50% 0' : after !== far ? '0 0 0 50%' : '0 50% 0 0') + ');';
+    return 'clip-path:inset(' + (upright ? after ? '50% 0 0 0' : '0 0 50% 0' : after !== far ? '0 0 0 50%' : '0 50% 0 0') + ');';
   }
   function boxBlockContent(module, context) {
     const props = module.props, inked = props.fillFrom === Schema.INK_COLOUR, fill = inked ? 'currentColor' : brandBox(module, context) || safeColor(props.fill, '#f9c20b'), set = behindNow(module, context);
@@ -4412,6 +4463,7 @@
     // a list on it too, Schema.madeFromEmpty); beside the drawn parts of an
     // older design, words keep the letters of those
     else if (visible.length && (Schema.madeFromEmpty(documentModel) || visible.every(function (module) { return OWN_PARTS.indexOf(module.type) !== -1; }))) context = Object.assign({}, context, { ownOnly: true });
+    if (documentModel.family === 'gids' && !context.editing) visible = stepsShare(visible, Object.assign({}, context, { canvas: documentModel.canvas }));
     visible = shownParts(visible, Object.assign({}, context, { canvas: documentModel.canvas }));
     // (pieceInk; v24308: with the photo of a city all over it, the screen is
     // that photo and no longer the colour under it)

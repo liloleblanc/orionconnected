@@ -1102,7 +1102,9 @@
     // (a list first gets a row of its own, as it stands on the picture)
     const row = module.props.row, list = mayOwnRow(module) && !Schema.rowOf(module.type, row);
     if (list) module.props.row = rowAsShown(effectiveModuleById(module.id) || module) || readyRow('line', module);
-    const made = Apart.plan(documentModel, module.id, function (scene) { return Object.assign([at('', scene), renderContext({ scene: scene, forPieces: true })], { also: moments.map(function (moment) { return at(moment, scene); }) }); }, document);
+    // (v24331: the look for a gate with no flight is read with no flight)
+    const empty = function (scene) { return isGateFact(module) && momentOfRule((documentModel.scenes.find(function (look) { return look.id === scene; }) || {}).rule) === 'none'; };
+    const made = Apart.plan(documentModel, module.id, function (scene) { return empty(scene) ? Object.assign([at('none', scene), at('', scene)], { also: [at('moved', scene)] }) : Object.assign([at('', scene), renderContext({ scene: scene, forPieces: true })], { also: moments.map(function (moment) { return at(moment, scene); }) }); }, document);
     if (!made && list) { if (row === undefined) delete module.props.row; else module.props.row = row; }
     if (!made) { toast('This is one piece already.'); return; }
     if (documentModel.modules.length + made.pieces.length - 1 > PARTS_MOST) { if (list) { if (row === undefined) delete module.props.row; else module.props.row = row; } toast('A screen holds ' + PARTS_MOST + ' things at most. Delete some first.'); return; }
@@ -2529,6 +2531,25 @@
     return Render.rowHigh(Render.rowSizes(module, context, row, !!list && !!$('.fx-page', list.closest('.canvas-module'))), context);
   }
   function keepRow(row) { commitProp(moduleById(rowOpen.id), 'row', row); }
+  // v24331 - THE TITLES OF A LIST THAT WERE PARTS OF THEIR OWN, where the list says
+  // them itself again: those that still stand over it go, with their ground and the
+  // number of its page. What staff put there themselves stays, and so does a title
+  // that was moved away.
+  function madeWith(list, part) {
+    const mine = Schema.readsOf(list), its = Schema.readsOf(part);
+    return part.id !== list.id && (mine && its ? mine.group === its.group : part.id.indexOf(list.id + '__') === 0);
+  }
+  function titlesHome(id) {
+    const look = overrideTargetScene(), list = effectiveModuleById(id);
+    if (!list || !list.props.row || list.props.row.heads !== 'apart') return false;
+    const its = placed().filter(function (part) { return part.enabled !== false && madeWith(list, part) && Schema.onTitleLine(list, part); });
+    its.forEach(function (part) { if (look) commitEnabled(moduleById(part.id), false); else dropPart(part.id); });
+    if (look) return its.length > 0;
+    // (in every look: the titles are gone there too)
+    documentModel.scenes.forEach(function (scene) { const own = ((scene.overrides || {})[id] || {}).props; if (own && own.row && own.row.heads === 'apart') { own.row = Object.assign({}, own.row); delete own.row.heads; } });
+    Schema.tidySections(documentModel);
+    return its.length > 0;
+  }
   function readyRow(name, module) {
     const columns = module.props.columns || {}, always = Schema.rowAlways(module.type);
     // what the list leaves out stays out of its row
@@ -2593,6 +2614,7 @@
     }
     const usual = { align: 'left', weight: 700, sign: false, word: false, heads: true, caps: true, gap: 'usual', round: 'usual' };
     if (value === usual[name]) delete on[name]; else on[name] = value;
+    if (name === 'heads') titlesHome(rowOpen.id);
     keepRow(row);
   }
   const ROW_TINTS = { ground2: '#2f8df4', column: '#2f8df4' };
@@ -2617,10 +2639,10 @@
     if (what === 'up') { rowOpen.part = ''; renderCanvas(); renderEasyPanel(true); return; }
     if (what === 'pick') { rowOpen.part = fact; renderCanvas(); renderEasyPanel(true); return; }
     // (in another look it is said, where the usual look has a row of its own)
-    if (what === 'usual') { rowOpen = null; commitChoice(moduleById(at.module.id), 'row', 'none', 'none'); done('The usual list again.'); return; }
+    if (what === 'usual') { titlesHome(at.module.id); rowOpen = null; commitChoice(moduleById(at.module.id), 'row', 'none', 'none'); done('The usual list again.'); return; }
     // (the colours and the letters of the row are kept)
     if (what === 'plain') { const next = Object.assign({}, row); Schema.ROW_COLOURS.forEach(function (key) { delete next[key]; }); next.parts = row.parts.map(function (part) { const one = Object.assign({}, part); delete one.color; delete one.column; return one; }); keepRow(Object.assign(next, Schema.ROW_TITLES)); done('The usual colours again.'); return; }
-    if (what === 'ready') { const ready = readyRow(fact, at.module); Schema.ROW_COLOURS.concat(['caps']).forEach(function (key) { if (key in row) ready[key] = row[key]; }); rowOpen.part = ''; keepRow(ready); done(); return; }
+    if (what === 'ready') { const ready = readyRow(fact, at.module); Schema.ROW_COLOURS.concat(['caps']).forEach(function (key) { if (key in row) ready[key] = row[key]; }); rowOpen.part = ''; const home = titlesHome(at.module.id); keepRow(ready); done(!home ? undefined : ready.heads === false ? 'The titles went. This row has none.' : 'The list has its own titles again.'); return; }
     if (what === 'add') {
       // (in a row of one line beside the others, in its usual place; else into the
       // first place with room, or the others come closer together)
@@ -5390,7 +5412,7 @@
     [['colTo', 'colFrom'], ['gateWord', 'colBelt']].forEach(function (pair) {
       const now = Render.wordsIn(pair[value === 'arrivals' ? 1 : 0]), old = Render.wordsIn(pair[value === 'arrivals' ? 0 : 1]);
       documentModel.modules.forEach(function (other) {
-        const text = other.type === 'text' && other.id.indexOf(module.id + '__') === 0 && (effectiveModuleById(other.id) || other).props.text;
+        const text = other.type === 'text' && madeWith(module, other) && (effectiveModuleById(other.id) || other).props.text;
         if (text && typeof text === 'object' && NINE.every(function (code) { return text[code] === old[code]; })) commitProp(other, 'text', now);
       });
     });
@@ -6427,12 +6449,15 @@
     const canvas = documentModel.canvas;
     if (value === 'flights-top') delete canvas.arrange; else canvas.arrange = value;
     const put = {}, made = {}, extra = {}, has = function (types) { return documentModel.modules.some(function (module) { return types.indexOf(module.type) !== -1; }); };
+    // (v24331: the message at the foot of the screen, taken apart, stays there)
+    const foot = documentModel.modules.filter(function (module) { const at = module.layout; return module.type === 'box' && module.props.fillFrom === Schema.CARD_COLOUR && ['queue-guidance', 'passenger-message'].some(function (type) { const spot = Schema.checkinSpot(value, type); return at.x > spot.x - 1.5 && at.y > spot.y - 1.5 && at.x + at.w < spot.x + spot.w + 1.5 && at.y + at.h < spot.y + spot.h + 1.5; }); });
+    const stays = foot.length ? documentModel.modules.filter(function (module) { return foot.some(function (card) { return card === module || madeWith(card, module) && boxesMeet(card.layout, module.layout); }); }) : [];
     // v24310 - on a screen with no counters the steps of check-in have their
     // place, down to the foot where no message stands there
     const spotOf = function (type) {
       if (type !== 'checkin-steps' || has(['counter-status'])) return Schema.checkinSpot(value, type);
       const spot = Schema.checkinSpot(value, 'counter-status');
-      if (spot.w >= 85 && spot.y > 50 && !has(['queue-guidance', 'passenger-message'])) spot.h = 97 - spot.y;
+      if (spot.w >= 85 && spot.y > 50 && !foot.length && !has(['queue-guidance', 'passenger-message'])) spot.h = 97 - spot.y;
       return spot;
     };
     // (v24330: two signs of counters share the place of the one, each with room for its counters)
@@ -6449,7 +6474,12 @@
     const shown = onPicture(documentModel.modules), all = shown.concat(documentModel.modules.filter(function (module) { return shown.indexOf(module) === -1; }));
     const head = all.find(function (module) { return module.type === 'airline-brand'; }), along = head && isBareHeader(head) ? thingsOn(head) : [], stood = {};
     if (along.length) looksAll().forEach(function (look) { stood[look] = partIn(look, head.id).layout; });
+    // (v24331: and so do the steps of check-in, one group of them)
+    const step = all.find(function (module) { return isDeskPiece(module) && Schema.readsOf(module) && module.enabled !== false; }), steps = step && !documentModel.modules.some(function (module) { return module.type === 'checkin-steps' && !isDeskPiece(module) && module.enabled !== false; }) && spotOf('checkin-steps') ? all.filter(function (module) { return module === step || madeWith(step, module); }) : [];
+    if (steps.length && stepsAgain(steps, spotOf('checkin-steps'))) { put['checkin-steps'] = true; steps.forEach(function (module) { made[module.id] = true; }); }
     all.forEach(function (module) {
+      if (made[module.id]) return;
+      if (stays.indexOf(module) !== -1) { made[module.id] = true; return; }
       if (along.indexOf(module) !== -1) { goesAlong(module, stood, spotOf(head.type)); return; }
       const among = signs.length > 1 ? signs.indexOf(module) : -1, whole = spotOf(module.type), spot = among === -1 ? whole : shareOf(whole, among);
       if (!spot || put[module.type] && among === -1) { extra[module.id] = true; return; }
@@ -6468,6 +6498,35 @@
     const looks = ['default'].concat((documentModel.scenes || []).map(function (scene) { return scene.id; }).filter(function (id) { return id !== 'default'; }));
     looks.forEach(function (id) { inLook(id, function () { roomAgain(made, extra, lost); }); });
     return Object.keys(lost).length;
+  }
+  // v24331 - THE STEPS OF CHECK-IN IN PIECES, in another place of the screen: each
+  // goes where the whole part would have it there, in letters as large. The arrows
+  // are there while the steps stand side by side.
+  const DESK_ROLES = { stepOnline: 'online', stepBags: 'bags', stepSecurity: 'security' };
+  const DESK_ENDS = { icon: '', value: '-words', under: '-when', line: '-next' };
+  function stepsAgain(its, to) {
+    const keys = Object.keys(DESK_ROLES), desk = its.filter(isDeskPiece), own = function (part) { return keys.find(function (key) { return part.props[key] !== false; }); };
+    const props = Object.assign({}, desk[0].props);
+    ['only', 'size', 'weight', 'stand', 'color', 'reads'].forEach(function (key) { delete props[key]; });
+    keys.forEach(function (key) { props[key] = desk.some(function (part) { return own(part) === key; }); });
+    const whole = { id: 'steps-again', type: 'checkin-steps', enabled: true, order: 0, props: props, layout: to };
+    const plan = Apart.plan(Object.assign({}, documentModel, { scenes: [], modules: documentModel.modules.filter(function (part) { return its.indexOf(part) === -1; }).concat(whole) }), whole.id, function () { return [Object.assign(renderContext({ scene: 'default' }), { forPieces: true })]; }, document);
+    if (!plan) return false;
+    its.forEach(function (part) {
+      const only = Schema.pieceOnly(part.props), now = laidPiece(plan, part.type === 'box' ? 'box' : DESK_ROLES[own(part)] + DESK_ENDS[only], 'default'), ways = now ? ['size', 'stand'].filter(function (key) { return now.props[key] !== undefined; }) : [];
+      if (only === 'line') part.enabled = !!now;
+      if (!now) return;
+      part.layout = now.layout;
+      ways.forEach(function (key) { part.props[key] = now.props[key]; });
+      (documentModel.scenes || []).forEach(function (scene) {
+        const entry = scene.overrides && scene.overrides[part.id];
+        if (!entry) return;
+        delete entry.layout;
+        if (entry.props) { ways.forEach(function (key) { delete entry.props[key]; }); if (!Object.keys(entry.props).length) delete entry.props; }
+        if (!Object.keys(entry).length) delete scene.overrides[part.id];
+      });
+    });
+    return true;
   }
   function goesAlong(part, stood, to) {
     const looks = looksAll(), own = looks.map(function (look) {
