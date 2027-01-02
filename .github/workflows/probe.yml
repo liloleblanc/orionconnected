@@ -1,0 +1,19 @@
+name: probe
+on:
+  push:
+    branches: [probe-press]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm ci
+      - run: for i in 1 2; do node --test --test-name-pattern "a line and round corners on a card" tests/studio-frames.test.js; done || true
+      - run: for i in 1 2; do node --test --test-name-pattern "copied and pasted on another screen with the keys" tests/studio-many.test.js; done || true
+      - run: for i in 1 2; do node --test --test-name-pattern "three TVs pressed in order" tests/studio-wall.test.js; done || true
