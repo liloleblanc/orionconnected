@@ -238,8 +238,14 @@
     updateHistoryButtons();
   }
 
+  // (words typed a moment ago are a step of their own. A picture that was dropped
+  // after the last step, and is still on its way, is what is taken back first)
   function undo() {
+    if (keepTimer) saveDraft();
+    const own = lastComing();
+    if (own) { own.off = true; updateHistoryButtons(); toast('The picture is not put on the screen.'); return; }
     if (!historyUndo.length) return;
+    coming.forEach(function (one) { one.undone = true; });
     historyRedo.push(documentSnapshot());
     restoreSnapshot(historyUndo.pop());
   }
@@ -250,8 +256,13 @@
     restoreSnapshot(historyRedo.pop());
   }
 
+  // v24324 - the pictures that were dropped and are still on their way: { step:
+  // what the design was then, off: taken back, undone: staff stepped back since }
+  const coming = [];
+  function lastComing() { return coming.filter(function (one) { return !one.off && one.step === historySnapshot; }).pop() || null; }
+
   function updateHistoryButtons() {
-    $('#easyUndo').disabled = !historyUndo.length;
+    $('#easyUndo').disabled = !historyUndo.length && !lastComing();
     $('#easyRedo').disabled = !historyRedo.length;
   }
 
@@ -1617,7 +1628,9 @@
   function onCanvasPointerUp(event) {
     if (rowPress) { rowUp(event); return; }
     if (!pointerState.mode) return;
-    const module = moduleById(pointerState.moduleId), section = pointerState.parts && sectionNow();
+    // (one that the system took back tells no place: nothing is moved)
+    const back = event.type === 'pointercancel', module = back ? null : moduleById(pointerState.moduleId), section = !back && pointerState.parts && sectionNow();
+    if (back) pointerState.over = '';
     if (section && pointerState.moved) {
       commitSection(section, sectionPointer(event));
       saveDraft();
@@ -5306,6 +5319,29 @@
     sayRow();
   }
 
+  // v24324 - DRAWN AGAIN UNDER THE HAND OF WHO TYPES IN IT: the cursor stays in
+  // its field, where it was. Not while a letter is being made of several keys,
+  // nor over a number that is not kept yet: then as soon as it is.
+  let panelWaits = false, typedNumber = null, makingLetter = false;
+  function panelAgain() {
+    const box = $('#easyPanel'), field = document.activeElement;
+    panelWaits = false;
+    if (!box.contains(field) || !isField(field)) { renderEasyPanel(true); return; }
+    if (makingLetter || typedNumber === field) { panelWaits = true; return; }
+    const same = field.tagName + Array.from(field.attributes).filter(function (one) { return one.name.indexOf('data-') === 0 && one.name !== 'data-been'; }).map(function (one) { return '[' + one.name + '="' + CSS.escape(one.value) + '"]'; }).join('');
+    const number = field.type === 'number', which = $$(same, box).indexOf(field);
+    // (a field of numbers does not tell where its cursor is: at the end)
+    const from = number ? field.value.length : field.selectionStart, to = number ? from : field.selectionEnd;
+    renderEasyPanel(true);
+    const again = $$(same, box)[which];
+    if (!again) return;
+    again.focus({ preventScroll: true });
+    if (number) again.type = 'text';
+    if (typeof again.setSelectionRange === 'function' && from !== null) again.setSelectionRange(from, to);
+    if (number) again.type = 'number';
+  }
+  function panelIfWaiting() { if (panelWaits) handFree().then(function () { if (panelWaits) panelAgain(); }); }
+
   // one part that is picked
   function drawnPart(id) { return $$('#studioCanvas [data-module-id]').find(function (node) { return node.dataset.moduleId === id; }) || null; }
   function apartLine(now) { return Apart.can(now, documentModel.family, drawnPart(now.id)) ? '<div class="easy-row easy-apart"><button type="button" class="easy-button" data-easy="pieces">Take it apart</button><span class="easy-line">Each piece becomes its own part, where it is now.</span></div>' : ''; }
@@ -5342,7 +5378,7 @@
   // what tells it from another one of that name: its words, or its colour
   function lineSays(part) {
     const props = part.props || {}, behind = Schema.behindOf(part.type, props), words = ['text', 'headline', 'title', 'ticker'].map(function (key) { return props[key] ? String(Render.wordsFor(props[key], { language: previewLanguage, languages: [previewLanguage] }) || '').trim() : ''; }).find(Boolean);
-    if (part.type === 'box') return behind && behind.picture ? '<span>Picture</span>' : props.fillFrom === Schema.AIRLINE_COLOUR ? '<span>The airline’s colour</span>' : '<i style="background:' + (/^#[0-9a-f]{6}([0-9a-f]{2})?$/i.test(props.fill || '') ? props.fill : '#0c1b2d') + '"></i>';
+    if (part.type === 'box') return behind && behind.picture ? '<span>Picture</span>' : props.fillFrom === Schema.AIRLINE_COLOUR ? '<span>The airline’s colour</span>' : '<i style="background:' + (/^#[0-9a-f]{6}([0-9a-f]{2})?$/i.test(props.fill || '') ? props.fill : '#f9c20b') + '"></i>';
     return words && part.type !== 'flight-piece' ? '<span>' + escapeHTML(words.slice(0, 40)) + '</span>' : '';
   }
   function everything() {
@@ -5692,8 +5728,15 @@
   // v24323 - BEHIND: first behind what it is kept together with, and from there
   // behind everything. The ground of a card goes back under its own number, and
   // not under the photo of the screen.
+  // (what is hidden counts for nothing: one that is left alone of its section is
+  // a part as any other, as in the list. In another look they can stand elsewhere)
+  function shownNow() {
+    const seen = {};
+    onPicture(placed()).forEach(function (part) { seen[part.id] = part; });
+    return seen;
+  }
   function putBehind(module) {
-    const all = inOrder(documentModel.modules), low = all.find(function (other) { return other !== module && !!module.section && other.section === module.section; });
+    const all = inOrder(documentModel.modules), seen = shownNow(), low = all.find(function (other) { return other !== module && !!module.section && other.section === module.section && !!seen[other.id]; });
     if (!low || all.indexOf(low) > all.indexOf(module)) { putInOrder(module, false); return; }
     all.splice(all.indexOf(module), 1); all.splice(all.indexOf(low), 0, module);
     all.forEach(function (other, index) { other.order = index; });
@@ -5719,13 +5762,13 @@
   // is one of them, or something else that they touch lies in between.
   // The name of what was passed, or ''.
   function oneStep(moved, ahead) {
-    const all = inOrder(documentModel.modules), line = ahead ? all : all.slice().reverse(), at = function (part) { return line.indexOf(part); };
-    const touches = function (other, before) { return other.enabled !== false && moved.indexOf(other) === -1 && moved.some(function (part) { return part.enabled !== false && at(part) < at(before) && boxesMeet(part.layout, other.layout); }); };
+    const all = inOrder(documentModel.modules), seen = shownNow(), line = ahead ? all : all.slice().reverse(), at = function (part) { return line.indexOf(part); };
+    const touches = function (other, before) { return !!seen[other.id] && moved.indexOf(other) === -1 && moved.some(function (part) { return !!seen[part.id] && at(part) < at(before) && boxesMeet(seen[part.id].layout, seen[other.id].layout); }); };
     const next = line.find(function (other) { return touches(other, other); });
     if (!next) return '';
     const own = !next.section || moved.some(function (part) { return part.section === next.section; });
     const mates = own ? [next] : line.filter(function (other) { return other.section === next.section; }), last = mates[mates.length - 1];
-    const whole = mates.length > 1 && !line.slice(at(next), at(last)).some(function (other) { return mates.indexOf(other) === -1 && touches(other, other); }), to = whole ? last : next;
+    const whole = mates.filter(function (other) { return !!seen[other.id]; }).length > 1 && !line.slice(at(next), at(last)).some(function (other) { return mates.indexOf(other) === -1 && touches(other, other); }), to = whole ? last : next;
     const going = line.filter(function (part) { return moved.indexOf(part) !== -1 && at(part) < at(to); }), rest = line.filter(function (part) { return going.indexOf(part) === -1; });
     rest.splice.apply(rest, [rest.indexOf(to) + 1, 0].concat(going));
     (ahead ? rest : rest.reverse()).forEach(function (other, index) { other.order = index; });
@@ -5970,7 +6013,7 @@
       // made in another look, it stands in that look only
       if (look) { module.enabled = false; (look.overrides = look.overrides || {})[module.id] = { enabled: true }; }
       documentModel.modules.push(module);
-      if (given && given.quiet) { renderCanvas(); renderEasyPanel(); saveDraft(); return; }
+      if (given && given.quiet) { renderCanvas(); panelAgain(); saveDraft(); return; }
       selectedModuleId = module.id;
       renderCanvas(); renderEasyPanel(true); saveDraft();
     };
@@ -7090,28 +7133,57 @@
     if (!place.module && noRoomFor('image')) { toast(NO_ROOM); return; }
     if (place.kind === 'box' && !roomBehind(place.module)) return;
     const screen = documentModel.id, look = selectedScene, more = files.length > 1;
+    if (keepTimer) saveDraft();
+    const own = { step: historySnapshot, off: false, undone: false };
+    place.presses = presses;
+    coming.push(own); updateHistoryButtons();
     toast('Sending the picture…');
     Promise.all([uploadPicture(file, fileName(file), place.kind === 'logo' ? 'airport-logo' : 'background'), PICTURE_TYPES.test(file.type) ? fileShape(file) : 0]).then(function (sent) {
       if (!sent[0]) return;
       return handFree().then(function () {
-        // (another screen or look by now: it is not put on what nobody meant)
-        if (view !== 'simple' || onBoard() || documentModel.id !== screen || selectedScene !== look) { toast('The picture is with your pictures. It is not on the screen.'); return; }
+        if (own.off) return;
+        // (another screen or look by now: it is not put on what nobody meant.
+        // And what staff took back stays in the hand of Redo)
+        if (own.undone && historyRedo.length || view !== 'simple' || onBoard() || documentModel.id !== screen || selectedScene !== look) { toast('The picture is with your pictures. It is not on the screen.'); return; }
         if (putDropped(place, sent[0], sent[1])) toast(more ? 'The first one is on the screen. Drop them one by one.' : 'The picture is on the screen.');
       });
-    });
+    }).finally(function () { coming.splice(coming.indexOf(own), 1); updateHistoryButtons(); });
   }
   // while something is pulled, nothing else is changed
-  function handFree() { return pointerState.mode || rowPress ? new Promise(function (go) { setTimeout(go, 100); }).then(handFree) : Promise.resolve(); }
-  // the picture that was sent, put where it was let go; who writes, chooses or
-  // lays out a row by then goes on with that. Is it on?
+  // (on the picture or anywhere else, as a slider of the panel)
+  let held = false, presses = 0;
+  function handFree() { return held || pointerState.mode || rowPress ? new Promise(function (go) { setTimeout(go, 100); }).then(handFree) : Promise.resolve(); }
+  // the picture that was sent, put where it was let go; who went on with
+  // something else by then keeps that in hand. Is it on?
   function putDropped(place, path, shape) {
-    const module = place.module && moduleById(place.module.id), quiet = !!choosing || !!rowNow() || isField(document.activeElement);
+    const its = place.module && effectiveModuleById(place.module.id), module = its && its.enabled !== false ? moduleById(its.id) : null;
+    const quiet = presses !== place.presses || !!choosing || !!rowNow() || isField(document.activeElement);
+    // (words typed until now are a step of their own; the other ones that are on their way come after this)
+    if (keepTimer) saveDraft();
+    const before = historySnapshot, on = putOne(place, module, path, shape, quiet);
+    coming.forEach(function (one) { if (one.step === before) one.step = historySnapshot; });
+    return on;
+  }
+  function putOne(place, module, path, shape, quiet) {
     if (!module) return easyAdd('image', '', { path: path, at: place.at, shape: shape, quiet: quiet });
     if (place.kind === 'box') { if (!roomBehind(module)) return false; setBehind(module, path); } else commitProp(module, 'src', path);
     if (!quiet) selectedModuleId = module.id;
-    renderCanvas(); renderEasyPanel(!quiet); saveDraft();
+    renderCanvas(); panelAgain(); saveDraft();
     return true;
   }
+
+  // a button of the mouse or a finger that is down, anywhere on the page
+  // (a menu of the system can swallow the letting go: a move without it tells)
+  const letGo = function () { setTimeout(function () { held = false; }, 0); };
+  document.addEventListener('pointerdown', function (event) { presses += 1; held = event.button === 0; }, true);
+  document.addEventListener('pointermove', function (event) { if (held && !event.buttons) held = false; }, true);
+  document.addEventListener('pointerup', letGo, true);
+  document.addEventListener('pointercancel', letGo, true);
+  document.addEventListener('keydown', function () { presses += 1; }, true);
+  document.addEventListener('input', function (event) { typedNumber = event.target.type === 'number' ? event.target : null; }, true);
+  document.addEventListener('change', function () { typedNumber = null; panelIfWaiting(); });
+  document.addEventListener('compositionstart', function () { makingLetter = true; });
+  document.addEventListener('compositionend', function () { makingLetter = false; panelIfWaiting(); });
 
   const canvasElement = $('#studioCanvas');
   document.addEventListener('dragover', onDragOver);

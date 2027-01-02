@@ -334,7 +334,7 @@ test('a copy has a name that reads like one: the next number, never a number aft
 
 test('Undo and Redo take a section back and forth in one step, with what is picked', () => {
   const doc = gate('gate-one', true), before = JSON.stringify(Schema.normalizeDocument(plain(doc)));
-  const box = studio(EDITOR.concat(['captureHistory', 'documentSnapshot', 'restoreSnapshot', 'undo', 'redo']), { documentModel: Schema.normalizeDocument(plain(doc)), SAFE_INSET: 2, historyUndo: [], historyRedo: [], historySnapshot: null, HISTORY_LIMIT: 50, updateHistoryButtons() {}, persistDraft() {}, lookOnly: () => true, foldsOpen: {}, cloud: manager(), $: () => null, saveDraft() { box.captureHistory(); } });
+  const box = studio(EDITOR.concat(['captureHistory', 'documentSnapshot', 'restoreSnapshot', 'undo', 'redo']), { documentModel: Schema.normalizeDocument(plain(doc)), SAFE_INSET: 2, historyUndo: [], historyRedo: [], historySnapshot: null, coming: [], keepTimer: null, HISTORY_LIMIT: 50, updateHistoryButtons() {}, persistDraft() {}, lookOnly: () => true, foldsOpen: {}, cloud: manager(), $: () => null, saveDraft() { box.captureHistory(); } });
   box.captureHistory();
   const shape = (d) => JSON.stringify(Object.assign(plain(d), { updatedAt: '' })), start = shape(box.documentModel), after = [];
   for (const what of ['bigger', 'copy', 'hide', 'delete', 'apart']) {

@@ -235,7 +235,16 @@ test('by hand: while a dropped picture is on its way staff go on: a step back, w
   const time = async () => (await kept()).modules.find((m) => m.id === 'gate0-time').layout;
   // a step back
   await p.click(part('gate0-weather')); await p.click('#easyPanel [data-easy="hide"]'); await p.doc((doc) => doc.modules.find((m) => m.id === 'gate0-weather').enabled === false);
-  await d.slow(1200); await d.drop(await d.free()); await p.click('#easyUndo'); let doc = await p.doc((one) => images(one).length === 1); assert.notEqual(doc.modules.find((m) => m.id === 'gate0-weather').enabled, false); await d.heard('The picture is on the screen.');
+  // (the picture was the last thing they did: that is what the first press takes back, and what was done before it stays)
+  const weather = async () => (await kept()).modules.find((m) => m.id === 'gate0-weather').enabled !== false, off = () => p.js(`[document.querySelector('#easyUndo').disabled,document.querySelector('#easyRedo').disabled]`), rest = (ms) => p.js('new Promise(function(go){setTimeout(go,' + Number(ms) + ')})');
+  await d.slow(900); await d.drop(await d.free()); await p.click('#easyUndo'); await d.heard('The picture is not put on the screen.'); assert.equal(await weather(), false); await rest(1500); assert.equal(images(await kept()).length, 0); assert.equal((await d.said()).includes('The picture is on the screen.'), false);
+  await p.click('#easyUndo'); await p.doc((one) => one.modules.find((m) => m.id === 'gate0-weather').enabled !== false); assert.deepEqual(await off(), [true, false]);
+  // with nothing else to take back the button works too
+  await d.drop(await d.free()); assert.equal((await off())[0], false); await p.click('#easyUndo'); assert.equal((await off())[0], true); await rest(1300); assert.deepEqual(await off(), [true, false], 'Redo still has what was taken back'); await p.click('#easyRedo'); await p.doc((one) => one.modules.find((m) => m.id === 'gate0-weather').enabled === false);
+  // something done after the drop, and taken back: Redo keeps it, and the picture is not put over it without a word
+  await up(); await d.drop(await d.free()); await p.click(part('gate0-status')); await p.click('#easyPanel [data-easy="hide"]'); await p.click('#easyUndo'); await d.heard('The picture is with your pictures. It is not on the screen.'); assert.equal(images(await kept()).length, 0); assert.deepEqual(await off(), [false, false]); await p.click('#easyRedo'); await p.doc((one) => one.modules.find((m) => m.id === 'gate0-status').enabled === false);
+  // and one that came on is one step
+  await up(); await d.slow(0); await d.drop(await d.free()); let doc = await p.doc((one) => images(one).length === 1); await d.heard('The picture is on the screen.'); await d.slow(1200);
   // words being typed: they stay in hand, and Backspace takes a letter
   await up(); await p.click('#easyPanel [data-easy-add="text"]'); await p.until('the words', `!!document.querySelector('#easyPanel textarea')`); const words = (await p.doc((one) => one.modules.some((m) => m.type === 'text'))).modules.find((m) => m.type === 'text').id;
   await d.drop(await d.free()); await p.js(`(function(){var n=document.querySelector('#easyPanel textarea');n.focus();n.value='Please wa';n.dispatchEvent(new Event('input',{bubbles:true}));})()`); await p.doc((one) => images(one).length === 2);
@@ -293,12 +302,71 @@ test('by hand: no more than a screen holds, also with two on their way: eight pi
   assert.deepEqual(s.errors, []);
 });
 
+test('by hand: a picture that arrives is a step of its own, and leaves staff what they have in hand: words, a slider, the part just pulled, the field with the cursor', { timeout: 240000 }, async (t) => {
+  const s = await open(t);
+  if (!s) return;
+  const { p, up, title } = await gateOne(s), d = await dropper(s, p), kept = () => p.doc(() => true), one = async (id) => (await kept()).modules.find((m) => m.id === id);
+  const rest = (ms) => p.js('new Promise(function(go){setTimeout(go,' + Number(ms) + ')})'), mouse = (type, x, y, down) => p.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: down ? 1 : 0, clickCount: type === 'mouseMoved' ? 0 : 1 });
+  const made = async (type) => (await p.doc((doc) => doc.modules.some((m) => m.type === type && /^module/.test(m.id)))).modules.find((m) => m.type === type && /^module/.test(m.id)).id, open_ = (fold) => p.js(`document.querySelector('#easyPanel details[data-fold="${fold}"]').open=true`);
+  // words typed without a rest: what was typed before it, the picture, and what was typed after it are three steps
+  await p.click('#easyPanel [data-easy-add="text"]'); await p.until('the words', `!!document.querySelector('#easyPanel textarea')`); const words = await made('text'); await rest(600);
+  await d.slow(500); await d.drop(await d.free()); await p.click('#easyPanel textarea'); await p.js('document.activeElement.select()'); for (const letter of 'Please wait here') { await p.key(letter); await rest(90); } await rest(700);
+  const says = async () => JSON.stringify((await one(words)).props.text), count = async () => images(await kept()).length; assert.match(await says(), /Please wait here"/); assert.equal(await count(), 1);
+  assert.deepEqual(await p.js(`[document.activeElement.tagName,document.activeElement.value]`), ['TEXTAREA', 'Please wait here']);
+  await p.click('#easyUndo'); const before = await says(); const typed = JSON.parse(before).en; assert.ok(typed && typed !== 'Please wait here' && 'Please wait here'.startsWith(typed), before); assert.equal(await count(), 1); await p.click('#easyUndo'); assert.equal(await count(), 0); assert.equal(await says(), before, 'the picture alone'); await p.click('#easyUndo'); assert.doesNotMatch(await says(), /"P/);
+  // a slider that is pulled: the picture waits for the hand, and the slider stays
+  await up(); await p.click('#easyPanel [data-easy-add="box"]'); const box = await made('box'); await open_('exact'); await rest(200);
+  const [x, y, w] = await p.js(`(function(){var n=document.querySelector('#easyPanel [data-slide="opacity"]');n.scrollIntoView({block:'center'});var r=n.getBoundingClientRect();return [r.left,r.top+r.height/2,r.width]})()`);
+  await d.slow(300); await d.drop(await d.free()); await mouse('mouseMoved', x + 8, y); await mouse('mousePressed', x + 8, y, true); for (let i = 1; i <= 12; i++) { await mouse('mouseMoved', x + 8 + (w - 16) * i / 20, y, true); await rest(70); }
+  assert.equal(await count(), 0, 'it waits'); assert.equal(await title(), 'Colour box'); await mouse('mouseReleased', x + 8 + (w - 16) * 12 / 20, y); await p.doc((doc) => images(doc).length === 1); assert.equal(await title(), 'Colour box'); const seen = (await one(box)).props.opacity; assert.ok(seen > 36 && seen < 50, 'all the way with the hand: ' + seen);
+  await p.click('#easyUndo'); assert.equal(await count(), 0); assert.equal((await one(box)).props.opacity, seen, 'the slider is a step of its own');
+  // the part that was just pulled stays picked, and the arrows move it
+  await up(); await rest(500); const c = await d.spot('gate0-time', 0.5, 0.5); await d.drop(await d.free()); await mouse('mousePressed', c[0], c[1], true); await mouse('mouseMoved', c[0], c[1] - 20, true); await mouse('mouseMoved', c[0], c[1] - 40, true); await rest(900); await mouse('mouseReleased', c[0], c[1] - 40); await p.doc((doc) => images(doc).length === 1);
+  assert.equal(await title(), 'Time'); const at = (await one('gate0-time')).layout.y; await p.key('ArrowUp'); await p.doc((doc) => doc.modules.find((m) => m.id === 'gate0-time').layout.y < at - 0.3);
+  // a part that is hidden by then: one more picture, in its place
+  await up(); await rest(500); const first = images(await kept())[0]; await d.slow(600); await d.drop(await d.onto(first.id)); await p.click(part(first.id)); await p.click('#easyPanel [data-easy="hide"]'); let doc = await p.doc((its) => images(its).length === 2); await d.heard('The picture is on the screen.');
+  assert.equal(doc.modules.find((m) => m.id === first.id).props.src, first.props.src); assert.ok(images(doc).some((m) => m.enabled !== false));
+  // the cursor in a field of the panel, and the picture comes into that very box: the panel tells, and the cursor is where it was
+  const field = () => p.js(`[document.activeElement.dataset.place||document.activeElement.tagName,document.activeElement.type,document.activeElement.value]`), tells = `!!document.querySelector('#easyPanel [data-easy="no-behind"]')&&!document.querySelector('#easyPanel [data-swatch="fill"]')`;
+  const wide = (w) => p.doc((its) => Math.abs(its.modules.find((m) => m.id === box).layout.w - w / 19.2) < 0.05), cursor = () => p.js(`document.querySelector('#easyPanel [data-place="w"]').focus()`);
+  await up(); await p.js(`document.querySelector('#easyPanel details[data-fold="all"]').open=true`); await p.click('#easyPanel [data-line="' + box + '"]'); await open_('exact'); await p.type('#easyPanel [data-place="w"]', '700'); await p.key('Enter'); await wide(700); await p.click('#easyPanel [data-easy="front"]'); await cursor();
+  await d.slow(0); await d.drop(await d.onto(box)); await p.until('the panel tells', tells); assert.deepEqual(await field(), ['w', 'number', '700']); await p.key('Backspace'); assert.deepEqual(await field(), ['w', 'number', '70'], 'at its end'); await p.key('0'); await p.key('Enter'); await wide(700);
+  // (a number that is not kept yet is not lost: the panel is drawn as soon as it is)
+  await p.click('#easyPanel [data-easy="no-behind"]'); await p.until('out of it', `!(${tells})`); await open_('exact'); await p.type('#easyPanel [data-place="w"]', '705'); await d.drop(await d.onto(box), [{ name: 'b.png', type: 'image/png' }]); await d.heard('The picture is on the screen.'); await rest(300); assert.deepEqual(await field(), ['w', 'number', '705']); assert.equal(await p.js(tells), false);
+  await p.key('Enter'); await wide(705); await p.until('now it tells', tells); assert.deepEqual(await field(), ['w', 'number', '705']);
+  // and the list has the new one
+  await p.js('document.activeElement.blur()'); await up(); await p.type('#easyPanel [data-seconds]', '15'); await p.key('Enter'); await d.drop(await d.free()); await d.heard('The picture is on the screen.');
+  await p.until('a line of each', `document.querySelectorAll('#easyPanel details[data-fold="all"] [data-line]').length===document.querySelectorAll('#studioCanvas .canvas-module').length`); assert.equal(await p.js('document.activeElement.hasAttribute("data-seconds")'), true);
+  assert.deepEqual(s.errors, []);
+});
+
+test('by hand: one that is left alone of its section is named and moved as a part; and a part is pulled with a finger', { timeout: 240000 }, async (t) => {
+  const s = await open(t);
+  if (!s) return;
+  const { p, up, drawn, toast } = await gateOne(s), kept = () => p.doc(() => true), rest = (ms) => p.js('new Promise(function(go){setTimeout(go,' + Number(ms) + ')})');
+  // a finger: the part goes with it, and one that the system takes back stays where it was
+  const touch = (type, x, y) => p.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' || type === 'touchCancel' ? [] : [{ x, y }] }), place = async () => (await kept()).modules.find((m) => m.id === 'gate0-time').layout;
+  await p.click(part('gate0-weather')); await p.click('#easyPanel [data-easy="hide"]'); await p.doc((d) => d.modules.find((m) => m.id === 'gate0-weather').enabled === false); await up();
+  const was = await place(), c = await p.js(`(function(){var r=document.querySelector('${part('gate0-time')}').getBoundingClientRect();return [r.left+r.width/2,r.top+r.height/2]})()`);
+  const pull = async (end) => { await touch('touchStart', c[0], c[1]); for (let i = 1; i < 9; i++) await touch('touchMove', c[0], c[1] - i * 6); await touch(end); await rest(300); };
+  await pull('touchCancel'); assert.deepEqual(await place(), was); await up(); await rest(500); await pull('touchEnd'); const now = await place(); assert.ok(now.y < was.y - 4 && now.y > was.y - 14 && Math.abs(now.x - was.x) < 1, JSON.stringify([was, now])); await p.click('#easyUndo'); await p.doc((d) => d.modules.find((m) => m.id === 'gate0-time').layout.y === was.y);
+  // of the card in pieces only its title is still shown
+  await up(); await rest(500); await p.click(part('gate0-time')); await p.click('#easyPanel [data-easy="pieces"]'); await p.doc((d) => d.sections && d.sections.length === 1); await up(); await p.js(`document.querySelector('#easyPanel details[data-fold="all"]').open=true`);
+  for (const id of ['gate0-time__box', 'gate0-time__value']) { await p.click('#easyPanel [data-line="' + id + '"]'); await p.click('#easyPanel [data-easy="hide"]'); await up(); }
+  await p.click('#easyPanel [data-easy-add="box"]'); const d = await p.doc((its) => its.modules.some((m) => m.type === 'box' && /^module/.test(m.id))), box = d.modules.find((m) => m.type === 'box' && /^module/.test(m.id)).id, at = d.modules.find((m) => m.id === 'gate0-time__title').layout;
+  await p.js(`document.querySelector('#easyPanel details[data-fold="exact"]').open=true`); for (const [k, v] of [['w', 19.2 * (at.w + 4)], ['h', 10.8 * (at.h + 4)], ['x', 19.2 * (at.x - 2)], ['y', 10.8 * (at.y - 2)]]) { await p.type('#easyPanel [data-place="' + k + '"]', String(Math.round(v))); await p.key('Tab'); }
+  await p.click('#easyPanel [data-easy="back"]'); assert.equal(await toast(), 'Now behind “Title of Time”.'); await p.click('#easyPanel [data-easy="forward"]'); assert.equal(await toast(), 'Now in front of “Title of Time”.'); await p.click('#easyPanel [data-easy="back"]');
+  await up(); await p.click('#easyPanel [data-line="gate0-time__title"]'); await p.click('#easyPanel [data-easy="behind"]'); await p.doc((its) => its.modules.find((m) => m.id === 'gate0-time__title').order === 0); assert.equal((await drawn())[0], 'gate0-time__title', 'one press');
+  assert.deepEqual(s.errors, []);
+});
+
 // ═══ THE RULE ═════════════════════════════════════════════════════════════
 
 test('one step passes the next thing that it touches, and says its name: on any screen, with sections whose things lie apart from each other', () => {
   const lift = (name) => new RegExp('\\n  function ' + name + '\\([\\s\\S]*?\\n  \\}\\n|\\n  function ' + name + '\\(.*\\}\\n').exec(STUDIO)[0];
   const box = { documentModel: null, partName: (part) => part.id, sectionById: (id) => ({ id, name: 'section ' + id }) };
-  vm.createContext(box); vm.runInContext(['inOrder', 'boxesMeet', 'oneStep'].map(lift).join(''), box);
+  box.placed = () => box.documentModel.modules;
+  vm.createContext(box); vm.runInContext(['inOrder', 'boxesMeet', 'onPicture', 'shownNow', 'oneStep'].map(lift).join(''), box);
   let seed = 7; const any = (n) => { seed = (seed * 16807) % 2147483647; return seed % n; };
   let steps = 0, sections = 0, none = 0;
   for (let round = 0; round < 1500; round++) {
@@ -315,7 +383,7 @@ test('one step passes the next thing that it touches, and says its name: on any 
     if (!said) { none += 1; assert.equal(pairs.some(([, , under]) => under === ahead), false, 'nothing lies there'); assert.equal(passed.length, 0); continue; }
     assert.ok(passed.length, 'every press is seen'); assert.ok(passed.every(([, , under]) => under === ahead), 'the way it was asked');
     const names = [...new Set(passed.map(([, other]) => other))];
-    if (/^section/.test(said)) { sections += 1; assert.ok(names.every((other) => 'section ' + other.section === said), said + ' ' + names.map((other) => other.id)); } else assert.deepEqual(names.map((other) => other.id), [said], 'one thing, and that is the one it names');
+    if (/^section/.test(said)) { sections += 1; assert.ok(names.every((other) => 'section ' + other.section === said), said + ' ' + names.map((other) => other.id)); assert.ok(parts.filter((other) => other.enabled && 'section ' + other.section === said).length > 1, 'one that is left alone is a part as any other'); } else assert.deepEqual(names.map((other) => other.id), [said], 'one thing, and that is the one it names');
   }
   assert.ok(steps > 1000 && sections > 30 && none > 100, [steps, sections, none].join());
 });
