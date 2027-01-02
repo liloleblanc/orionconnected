@@ -18,7 +18,7 @@
 //   5. the flight line in all nine languages, from the store words only;
 //   6. the Welcome card carries it only where it is drawn;
 //   7. the archive card line and the rules of the stylesheets;
-//   8. v24300, ORION NORD HORIZON 1.8: every file is 1.8 inside, under names of
+//   8. v24316, ORION NORD HORIZON 1.9.1: every file is 1.9.1 inside, under names of
 //      its own; numbers that are read have their natural widths, numbers that
 //      change while watched one width and a little air, the gate clock among
 //      them, so that nothing beside it moves; nothing pulls its letters
@@ -147,7 +147,7 @@ test('font.css: each family covers the weights 1 to 1000 once, from files that a
   }
   for (const b of faces.filter((x) => /Orion Nord/.test(x))) {
     const url = /url\('\.\.\/([^']+)'\)/.exec(b)[1];
-    assert.match(url, /^fonts\/orion-nord\/OrionNordHorizon18(Text|Display)-[A-Za-z]+\.woff2$/);
+    assert.match(url, /^fonts\/orion-nord\/OrionNordHorizon191(Text|Display)-[A-Za-z]+\.woff2$/);
     assert.ok(fs.existsSync(path.join(PUB, url)), url);
   }
   // the private face: one file, never in the repository
@@ -346,7 +346,7 @@ test('a face changed on a running board, and the pieces that keep their own lett
   // still has in Cabinet Grotesk (its times, days and lines have it back: 8)
   assert.match(OVR, /\n:root\[data-fids-face="ac-heritage"\] :is\(\.axr, \.gl-strip, \.gl-solo-apname\) \{\n  font-feature-settings: normal;\n\}/);
   // the narrow step of the gate caption closes up the letters of AC Heritage
-  // alone: Orion Nord 1.8 has its spacing in the letters (v24300)
+  // alone: Orion Nord has its spacing in the letters (v24300)
   assert.match(OVR, /\nhtml\[data-fids-face="ac-heritage"\] body(:not\(#_\))+(:not\(\._\))+ \.g8-wrap \.gad-map-col-v2 \.v2-rc-shelf-illus \.v2-rc-acb-cap\.acb-narrow :is\(div, span, b\):not\(:lang\(ja\)\):not\(:lang\(zh\)\):not\(:lang\(ar\)\) \{\n  letter-spacing: -0\.06em !important;/);
   // under Orion Nord the step is the Medium weight, a little narrower, with the
   // letters as they are drawn
@@ -355,7 +355,7 @@ test('a face changed on a running board, and the pieces that keep their own lett
   assert.match(OVR, /\.v2-rc-acb-cap\.acb-narrow img\.v2-rc-opby-logo\[data-op\]\[src="\/logos\/airlines\/canadian-regional\/aircanada-express-wordmark-light\.svg"\][^{]*\{\n  padding-left: 0 !important;\n  padding-right: 0 !important;\n\}/);
 });
 
-// ── 8. ORION NORD HORIZON 1.8 ──────────────────────────────────────────────
+// ── 8. ORION NORD HORIZON 1.9.1 ────────────────────────────────────────────
 
 // The tables of a woff2 file that are kept as they are in it.
 const WOFF2_TAGS = ['cmap', 'head', 'hhea', 'hmtx', 'maxp', 'name', 'OS/2', 'post', 'cvt ', 'fpgm', 'glyf', 'loca', 'prep', 'CFF ', 'VORG', 'EBDT', 'EBLC', 'gasp', 'hdmx', 'kern', 'LTSH', 'PCLT', 'VDMX', 'vhea', 'vmtx', 'BASE', 'GDEF', 'GPOS', 'GSUB'];
@@ -388,7 +388,7 @@ const versionIn = (file) => {
   return '';
 };
 
-test('every file of Orion Nord is version 1.8, under names of its own, on the boards, in the app and on the settings page', () => {
+test('every file of Orion Nord is version 1.9.1, under names of its own, on the boards, in the app and on the settings page', () => {
   const at = (dir, css, re) => [dir, [...new Set([...css.matchAll(re)].map((m) => m[1]))].sort()];
   const APP = read('fids-current', 'app.html');
   const places = [
@@ -402,17 +402,17 @@ test('every file of Orion Nord is version 1.8, under names of its own, on the bo
     for (const f of files) {
       // a browser keeps the files of the settings page for a day, and a screen
       // may hold one of 1.5: a new version is a new name, so the two never mix
-      assert.match(f, /^OrionNordHorizon18(Text|Display)-[A-Z][a-z]+\.woff2$/, dir);
-      assert.equal(versionIn(path.join(ROOT, dir, f)), 'Version 1.800', dir + '/' + f);
+      assert.match(f, /^OrionNordHorizon191(Text|Display)-[A-Z][a-z]+\.woff2$/, dir);
+      assert.equal(versionIn(path.join(ROOT, dir, f)), 'Version 1.901', dir + '/' + f);
     }
   }
-  // and nothing of 1.5 is left behind, or lies there unused
+  // and nothing of an older version is left behind, or lies there unused
   assert.deepEqual(fs.readdirSync(path.join(PUB, 'fonts', 'orion-nord')).filter((f) => f.endsWith('.woff2')).sort(), places[0][1]);
   assert.deepEqual(fs.readdirSync(path.join(ROOT, 'settings-site', 'public', 'fonts')).filter((f) => /^OrionNord.*\.woff2$/.test(f)).sort(), places[2][1]);
   // the settings page draws with the same letters as the boards
   for (const f of places[2][1]) assert.ok(fs.readFileSync(path.join(ROOT, places[2][0], f)).equals(fs.readFileSync(path.join(ROOT, places[0][0], f))), f);
   // digits of their own widths, and the equal ones behind tnum
-  const t = woff2(path.join(PUB, 'fonts', 'orion-nord', 'OrionNordHorizon18Text-Bold.woff2'));
+  const t = woff2(path.join(PUB, 'fonts', 'orion-nord', 'OrionNordHorizon191Text-Bold.woff2'));
   assert.ok(t.GSUB.includes('tnum') && t.hmtx, 'the feature the rules below ask for');
 });
 
@@ -431,9 +431,8 @@ function layerOf(src, where, name = 'orion-nord') {
   return rulesOf(braceFrom(src.slice(at).replace(/\/\*[\s\S]*?\*\//g, ''), 0, where).replace(/^[^{]*\{/, '').replace(/\}$/, ''));
 }
 const LAYER = layerOf(FONT_CSS, 'font.css');
-const EM = '0.0225em';
 
-test('only the face that is on is touched: every rule for 1.8 asks for Orion Nord on <html>', () => {
+test('only the face that is on is touched: every rule for it asks for Orion Nord on <html>', () => {
   for (const [where, rules] of [['font.css', LAYER], ['app.html', layerOf(read('fids-current', 'app.html'), 'app.html')]]) {
     assert.ok(rules.length >= 3, where);
     for (const [sel, body] of rules) {
@@ -457,7 +456,8 @@ test('only the face that is on is touched: every rule for 1.8 asks for Orion Nor
 test('numbers that are read have their natural widths; numbers that change have one width and a little air', () => {
   const natural = LAYER.findIndex(([sel, body]) => /^font-variant-numeric: normal !important;?$/.test(body) && /body :where\(:not\(/.test(sel));
   const live = LAYER.findIndex(([, body]) => /font-variant-numeric: tabular-nums !important/.test(body));
-  const air = LAYER.findIndex(([, body]) => body.replace(/;$/, '') === 'letter-spacing: ' + EM + ' !important');
+  // the cells of 1.9.1 have their air inside: nothing is added, and nothing of the boards pulls them together
+  const air = LAYER.findIndex(([sel, body]) => /\.num-live/.test(sel) && body.replace(/;$/, '') === 'letter-spacing: 0 !important');
   assert.ok(natural >= 0 && live > natural && air > live, 'the rule for the few after the rule for all');
   assert.equal(LAYER.filter(([, b]) => /tabular-nums/.test(b)).length, 1, 'one place asks for equal widths');
   // speed, height, distance and the minutes left (data-gtelem and its like),
@@ -465,7 +465,7 @@ test('numbers that are read have their natural widths; numbers that change have 
   // (measured in the next test), and the class for the rest
   const CHANGING = ['[data-gtelem]', '.ny-num', '.trf-alt', '.ocb-pct span', '#gateArrEta', '.v2-inbound-time', '.v2-fi-clock-val', '.num-live'];
   for (const k of CHANGING) assert.ok(LAYER[live][0].includes(k), k + ' keeps one width');
-  for (const k of CHANGING.filter((x) => x !== '.ny-num')) assert.ok(LAYER[air][0].includes(k), k + ' has the air the equal-width 0 needs');
+  for (const k of CHANGING.filter((x) => x !== '.ny-num')) assert.ok(LAYER[air][0].includes(k), k + ' is not pulled together');
   assert.match(LAYER[air][0], /:not\(:lang\(ar\)\)$/, 'Arabic letters stay joined');
   // .ny-num has more than that of its own already
   assert.match(OVR + read('fids-current', 'css', 'gate-display.css') + CORE + BAGS_AND_MORE, /\.ny-num\s*\{[^}]*letter-spacing:\s*\.0[3-9]/);
@@ -711,7 +711,7 @@ test('an upright gate: a destination too long for one line at the smallest size 
   const sheets = [...read('fids-current', 'gids.html').matchAll(/<link rel="stylesheet" href="(css\/[^"?]+)/g)].map((m) => m[1]);
   // the 1965 face is not in the repository: a repository face with its width
   // and with letter boxes as tall as its own (1.4 of the size)
-  const face = '@font-face{font-family:"Tall Test";src:url("/fonts/orion-nord/OrionNordHorizon18Text-Bold.woff2") format("woff2");font-weight:1 1000;size-adjust:104%;ascent-override:100%;descent-override:35%;line-gap-override:0%}';
+  const face = '@font-face{font-family:"Tall Test";src:url("/fonts/orion-nord/OrionNordHorizon191Text-Bold.woff2") format("woff2");font-weight:1 1000;size-adjust:104%;ascent-override:100%;descent-override:35%;line-gap-override:0%}';
   const page = '<!DOCTYPE html><html lang="en" data-fids-face="ac-heritage"><head><base href="/css/">' + sheets.map((h) => `<style>${read('fids-current', h)}</style>`).join('') + `<style>${face}</style></head><body style="--font-primary:'Tall Test'">`
     + '<div class="g8-wrap"><div class="gad-aircraft-col" style="width:240px"><div class="v2-flightinfo-block"><div class="v2-fi-row" style="height:291px"><div class="v2-fi-textcol" style="display:block!important;width:154px!important;min-width:0!important;max-width:none!important;flex:none!important;padding:0!important"><div class="v2-fi-value v2-fi-dest" style="font-family:\'Tall Test\' !important"></div></div></div></div></div></div></body></html>';
   const LONG = ['Îles-de-la-Madeleine', 'Manley Hot Springs', 'Santiago del Estero', 'Santiago de Compostela', 'King Khaled Military City', 'Klagenfurt am Wörthersee'];
