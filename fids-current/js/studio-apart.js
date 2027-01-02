@@ -175,7 +175,7 @@
         const its = seen(node);
         if (!its) return;
         // (its letters, where they are wider than the box they were given)
-        // (and a hair more: the size that is kept is rounded)
+        // (and a hair more: another screen may draw them a little wider)
         const said = read.boxOf(Array.prototype.slice.call(node.childNodes)), hair = (said.right - said.left) * 0.015, at = { left: Math.min(its.left, said.left), right: Math.max(its.right, said.right), top: its.top, bottom: its.bottom };
         // (as much room over it as under it, so that it stays in the middle)
         const high = Math.max(0, Math.min((at.bottom - at.top) * 0.14, at.top, read.high - at.bottom)), mid = (at.left + at.right) / 2, half = Math.max((at.right - at.left) / 2, Math.min(mid - room.left, room.right - mid));
@@ -184,7 +184,9 @@
       };
       const band = head.classList.contains('is-airline') ? read.inside(find('.ck-band')) : read.box(head), art = find('.ck-art');
       if (art) {
-        const its = Array.prototype.map.call(art.children, seen).filter(Boolean);
+        const its = Array.prototype.map.call(art.children, seen).filter(Boolean), said = seen(art.querySelector('.ck-name'));
+        // (a name in letters needs a little room over and under it: js/studio-render.js CK_NAME_LINE)
+        if (said) its.push(Object.assign({}, said, { top: said.top - (said.bottom - said.top) * 0.07, bottom: said.bottom + (said.bottom - said.top) * 0.07 }));
         if (its.length) {
           const edge = function (side, most) { return most.apply(null, its.map(function (box) { return box[side]; })); };
           out.push({ role: 'airline', type: 'head-piece', at: { left: edge('left', Math.min), right: edge('right', Math.max), top: edge('top', Math.min), bottom: edge('bottom', Math.max) }, props: Object.assign({ shows: 'airline', align: far ? 'right' : 'left' }, some(props, ['airline']), comes) });

@@ -81,6 +81,8 @@ test('each piece says its one thing of the header, in both languages, and the cl
 test('the counters of a screen are those of all its signs: one line of numbers where they follow each other, closed ones too', () => {
   const beside = (from, to, x) => sign(from, to, { layout: { x, y: 60, w: 47, h: 28 } });
   assert.equal(says('counters', {}, [beside(5, 8, 51)]), 'Counters 1–8 | Comptoirs 1–8');
+  assert.equal(says('counters', {}, [beside(12, 14, 2), beside(9, 11, 2), beside(5, 8, 51)]), 'Counters 1–14 | Comptoirs 1–14', 'in whatever order the signs were made');
+  assert.equal(says('counters', { counters: { en: 'Hall B', fr: 'Salle B' } }), 'Hall B | Salle B', 'what staff typed in an older design stays');
   assert.equal(says('counters', {}, [beside(7, 8, 51)]), 'Counters 1–4, 7–8 | Comptoirs 1–4, 7–8');
   assert.equal(says('counters', {}, [beside(5, 8, 51)].map((one) => Object.assign(one, { enabled: false }))), 'Counters 1–4 | Comptoirs 1–4', 'a sign that is hidden is not counted');
   // the header as one says the same, and one that stands in one piece alone too
@@ -124,6 +126,11 @@ test('the row of the flights laid out by staff: the flights of its airline, ever
   const list = (props) => ({ id: 'list', type: 'flight-assignment', enabled: true, order: 1, props, layout: { x: 2, y: 20, w: 96, h: 38 } });
   const usual = partOf(page([head({ airline: 'AC' }), list({ airline: 'AC' })]), 'list'), own = partOf(page([head({ airline: 'AC' }), list({ airline: 'AC', row })]), 'list');
   assert.match(usual, /ck-row/); assert.ok(!/ck-own/.test(usual)); assert.match(own, /ck-own/); assert.ok(!/ck-row/.test(own));
+  // its rows lie on the two grounds of the usual list, in the colours of the airline and in those of staff
+  for (const [airline, canvas] of [['AC', {}], ['', {}], ['AC', { paint: { band: '#7a1f3d', rows: '#123456', words: '#ffe08a' } }]]) {
+    const two = (props) => partOf(page([head({ airline }), list(Object.assign({ airline }, props))], {}, canvas), 'list'), paint = /--ck-odd:(#\w{6}).*?--ck-even:(#\w{6}).*?--ck-odd-ink:(#\w{6})/i.exec(two({})), mine = two({ row });
+    for (const colour of paint.slice(1)) assert.ok(mine.toLowerCase().includes((colour === paint[3] ? 'color:' : 'background:') + colour.toLowerCase()), airline + ' ' + colour);
+  }
   const said = words(own);
   for (const word of ['Toronto', 'Ottawa', 'Montréal', 'Cancelled', 'Annulé', 'Delayed', 'Retardé|En retard']) assert.match(said, new RegExp(word, 'i'));
   assert.ok(!/Calgary/.test(said), 'of its airline only'); assert.match(words(partOf(page([head({}), list({ row })]), 'list')), /Calgary/);
@@ -168,26 +175,37 @@ const IN_THE_PAGE = `(function () {
       var walk = document.createTreeWalker(part, 4), node;
       while ((node = walk.nextNode())) { if (!node.textContent.trim()) continue; var range = document.createRange(), css = getComputedStyle(node.parentElement); range.selectNodeContents(node); add(node.textContent.trim(), range.getBoundingClientRect(), css, parseFloat(css.fontSize)); }
       part.querySelectorAll(part.dataset.moduleType === 'logo' ? 'img' : '.ck-art img,.ck-apmark img,.ck-bar,.ck-ico').forEach(function (one) { add(one.tagName === 'IMG' ? 'picture' : one.classList.contains('ck-bar') ? 'line' : 'sign', one.getBoundingClientRect(), getComputedStyle(one)); });
+      // (and what they stand on: the band, the bar under it, the tab at its end)
+      part.querySelectorAll('.ck-band,.ck-datebar,.ck-tab').forEach(function (one) { var css = getComputedStyle(one); add(one.classList[0] + ' ' + css.backgroundColor + ' ' + css.borderRadius, one.getBoundingClientRect(), css); });
       if (/__line$/.test(part.dataset.moduleId)) add('line', part.getBoundingClientRect(), getComputedStyle(part));
     });
     host.remove(); return out;
   };
+  // pieces whose words have no hair of room: another screen may draw them a little wider
+  // (one that fills its box finds its size by itself)
+  window.tightIn = function (doc, context) {
+    var host = hostOf(doc, context), out = [];
+    host.querySelectorAll('[data-module-type="head-piece"] .ck-piece[data-fit]').forEach(function (piece) { if (piece.hasAttribute('data-fit-full')) return; var range = document.createRange(); range.selectNodeContents(piece.firstElementChild); var wide = range.getBoundingClientRect().width, room = piece.getBoundingClientRect().width; if (wide > 1 && room < wide * 1.01) out.push([piece.className, Math.round(wide), Math.round(room)]); });
+    host.remove(); return out;
+  };
+  // one end stands where it stood, the other within a hundredth of its length
+  window.near = function (a, b, wide) { a = Math.abs(a); b = Math.abs(b); return Math.min(a, b) <= 2 && Math.max(a, b) <= Math.max(3.5, wide * 0.0125); };
   window.changed = function (before, after) {
     var left = after.slice(), out = [];
     before.forEach(function (one) {
-      var at = left.findIndex(function (other) { return other.says === one.says && Math.abs(other.x - one.x) <= 2 && Math.abs(other.right - one.right) <= 3.5 && Math.abs(other.y - one.y) <= 2 && Math.abs(other.high - one.high) <= 2 && (!one.letters || Math.abs(other.letters / one.letters - 1) <= 0.02) && other.ink === one.ink && other.weight === one.weight; });
+      var at = left.findIndex(function (other) { return other.says === one.says && near(other.x - one.x, other.right - one.right, one.right - one.x) && Math.abs(other.y - one.y) <= 2 && Math.abs(other.high - one.high) <= 2 && (!one.letters || Math.abs(other.letters / one.letters - 1) <= 0.02) && other.ink === one.ink && other.weight === one.weight; });
       if (at < 0) out.push(['was', one, left.filter(function (other) { return other.says === one.says; })[0] || 'gone']); else left.splice(at, 1);
     });
     return out.concat(left.map(function (one) { return ['new', one]; }));
   };
   window.apartIn = function (doc, id, context) { var made = A.plan(doc, id, function (scene) { return [Object.assign({}, context, { canvas: doc.canvas, scene: scene })]; }, document); return made && A.put(doc, id, made); };
-  window.LINES = ['', 'AC', 'WS', 'PD', 'PB', 'TS', 'AF', 'EK', 'F8', 'QR'];
+  window.LINES = ['', 'AC', 'WS', 'PD', 'PB', 'TS', 'AF', 'EK', 'F8', 'QR', 'JX', 'TW'];
   window.OWN = { paint: { band: '#7a1f3d', rows: '#123456', words: '#ffffff' } };
   // (their logos are read first, and kept in the page: what is drawn goes by how wide they are)
   return Promise.all(LINES.concat(LINES).map(function (code, n) { var host = hostOf(desk(code, 'wide', [[1, 8]], n < LINES.length ? {} : OWN), deskContext(['en', 'fr'], 'plain')); return Promise.all([].map.call(host.querySelectorAll('img'), function (one) { return one.complete ? 1 : new Promise(function (go) { one.onload = one.onerror = go; }); })); })).then(function () { return document.fonts.ready; }).then(function () { return new Promise(function (go) { setTimeout(function () { go(true); }, 600); }); });
 })()`;
 
-test('a header taken apart is the same header: nothing moves, no letter and no colour changes, with ten airlines, wide and tall, in six pairs of languages and every dress', { timeout: 300000 }, async (t) => {
+test('a header taken apart is the same header: nothing moves, no letter and no colour changes, with eleven airlines and none, wide and tall, in six pairs of languages and every dress', { timeout: 300000 }, async (t) => {
   const s = await open(t); if (!s) return;
   const p = s.studio; await p.goto('/studio/?ap=YQM'); await p.start(); await p.js(IN_THE_PAGE);
   const found = await p.js(`(function () {
@@ -198,12 +216,12 @@ test('a header taken apart is the same header: nothing moves, no letter and no c
       var doc = desk(code, shape, signs, way[1], way[0]), context = deskContext(pair, way[2]), before = seenIn(doc, context), ids = apartIn(doc, 'head', context), name = [code || 'none', shape, pair.join('+'), signs.length, k].join(' ');
       if (!ids) { out.wrong.push([name, 'one thing']); return; }
       out.taken += 1; out.things += before.length; out.pictures += before.filter(function (one) { return one.says === 'picture'; }).length; if (!k && !n) out.roles[(code ? 'airline' : 'none') + ' ' + shape + ' ' + signs.length] = Object.keys(ids).join(' ');
-      var bad = changed(before, seenIn(doc, context)); if (bad.length) out.wrong.push([name, bad[0]]);
+      var bad = changed(before, seenIn(doc, context)).concat(k ? [] : tightIn(doc, context).map(function (one) { return ['no room', { says: one.join(' ') }]; })); if (bad.length) out.wrong.push([name, bad[0]]);
     }); }); }); }); });
     return out;
   })()`);
   assert.deepEqual(found.wrong.slice(0, 6), [], found.wrong.length + ' of ' + found.taken);
-  assert.ok(found.taken > 700 && found.things > 7000 && found.pictures > 700, JSON.stringify([found.taken, found.things, found.pictures]));
+  assert.ok(found.taken > 900 && found.things > 9000 && found.pictures > 900, JSON.stringify([found.taken, found.things, found.pictures]));
   assert.equal(found.roles['airline wide 1'], 'ground airline airport line time date counters title');
   assert.equal(found.roles['none wide 1'], 'ground airport time date counters sign title');
   assert.deepEqual(s.errors, []);

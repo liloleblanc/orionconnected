@@ -1862,11 +1862,21 @@
   const CK_NO_ART = ' onerror="this.parentNode.className+=\' no-art\'"';
   // (white: on a band staff painted dark, the white cut of the lettering, as
   // on every dark ground; where there is none, the name in letters)
+  function ckNameSize(ems) { return ems * 5.4 > 42 ? Math.max(2.4, Math.min(4.4, 68 / ems)) : 5.4; }
+  const CK_NAME_LINE = 1.08 * 1.14;   // a line of it, with the room its letters take over and under it
+  // v24330 - how high the airline is in its own ems, in a place of its own: a
+  // name in letters is one line, or two where it is long and one has no room
+  // (its width is worked out, not measured; on two lines it would be half as much again)
+  function ckArtHigh(art, airline, box) {
+    if (!/ no-(art|letters)"/.test(art)) return / is-lockup"/.test(art) ? 8.9 : 8.2;
+    const ems = ckEms(airline.name), line = ckNameSize(ems) * CK_NAME_LINE, sign = / class="ck-mark"/.test(art), one = Math.max(sign ? 7.6 : 0, line);
+    return ems * 5.4 > 42 && ((sign ? 9.2 : 0) + ems * ckNameSize(ems)) * box.h / one > box.w * 1.25 ? Math.max(sign ? 7.6 : 0, line * 2) : one;
+  }
   function ckAirlineArt(airline, white) {
     const code = airline.mark || '';
     // the name in letters: on one line, or on two when it is long
     const ems = ckEms(airline.name);
-    const name = '<b class="ck-name' + (ems * 5.4 > 42 ? ' is-long' : '') + '" style="font-size:' + (ems * 5.4 > 42 ? Math.max(2.4, Math.min(4.4, 68 / ems)) : 5.4).toFixed(2) + 'em">' + escapeHTML(airline.name) + '</b>';
+    const name = '<b class="ck-name' + (ems * 5.4 > 42 ? ' is-long' : '') + '" style="font-size:' + ckNameSize(ems).toFixed(2) + 'em">' + escapeHTML(airline.name) + '</b>';
     if (!code) return '<div class="ck-art no-art">' + name + '</div>';
     const img = function (cls, src) { return '<img class="' + cls + '" src="' + escapeHTML(src) + '" alt=""' + CK_NO_ART + '>'; };
     const ours = !Object.keys(wornBy(code)).length;
@@ -2360,8 +2370,8 @@
       if (!airline || !airline.name) return standsHere(context, 'head-airline');
       // as on the header: its white lettering on a dark band of staff, else its own
       const paint = ckPaint(context), art = ckAirlineArt(airline, head ? !!paint.own && paint.bandInk === '#FFFFFF' : !darkInk(ink));
-      const name = / no-(art|letters)"/.test(art), tall = / is-lockup"/.test(art) ? 8.9 : / no-art"/.test(art) ? / is-long"/.test(art) ? 9.6 : 5.9 : / no-letters"/.test(art) ? 7.6 : 8.2;
-      return open(shows, name ? ' data-fit' : '', at(box.h / tall)) + art + '</div>';
+      const name = / no-(art|letters)"/.test(art), tall = ckArtHigh(art, airline, box);
+      return open(shows, name ? ' data-fit data-fit-full' : '', at(box.h / tall)) + art + '</div>';
     }
     const halves = shows === 'title' ? ckWord('checkinWord', context) : shows === 'counters' ? ckCountersSaid(props, context) : shows === 'date' ? ckDays(context) : [{ lang: ckLead(context), html: '<bdi dir="ltr">' + escapeHTML(ckHourNow(context, props)) + '</bdi>', text: ckHourNow(context, props) }];
     if (!halves.length) return standsHere(context, 'head-counters');
