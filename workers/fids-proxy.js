@@ -3665,7 +3665,7 @@ const STUDIO_PROP_RULES = {
   // when nothing is counted, and a place for adverts that is clear until it has one
   here: { yes: true }, instead: { yes: true }, quiet: { yes: true },
   // the white logo of the airport on a dark ground, and a list in large letters
-  white: { yes: true }, big: { yes: true }, oneBelt: { yes: true },
+  white: { yes: true }, big: { yes: true }, oneBelt: { yes: true }, spread: { yes: true },
   // the steps of check-in that are shown, and whether the first says from when
   stepOnline: { yes: true }, stepBags: { yes: true }, stepSecurity: { yes: true }, sayHours: { one: ["auto", "yes", "no"] },
   // v24278 — how a part comes on, and in how long (the Motion tab)

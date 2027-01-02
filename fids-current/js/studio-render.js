@@ -602,8 +602,9 @@
     if (module.type === 'advertisement') {
       // (a picture whose time has come or is over changes what is drawn too)
       const now = adPicturesNow(module, context), count = now.length, turn = count > 1 ? String(turnAt(count, adSeconds(props), context)) : '';
-      return props.adTimes ? turn + now.join(' ') : turn;
+      return (props.adTimes ? turn + now.join(' ') : turn) + spreadOf(props, context);
     }
+    if (module.type === 'image') return spreadOf(props, context);
     if (module.type !== 'flight-table' && module.type !== 'claim-table' || onlyLater(props, context)) return '';
     const direction = props.direction || (context.family === 'bids' ? 'arrivals' : 'departures');
     const perPage = Math.min(12, Math.max(3, Number(props.maxRows) || 5));
@@ -611,6 +612,13 @@
     return (context.part ? context.part.at + '/' + context.part.of + ' ' : '') + (turn.pages > 1 ? turn.page : '');
   }
 
+  // v24322 - ONE PICTURE OVER THE TVS OF A ROW (props.spread): it is as wide as
+  // all of them, and each TV shows its piece of it. On a TV of its own, and in
+  // the editor, it is a picture as any other.
+  function spreadOf(props, context) {
+    const part = props.spread === true && context && context.part;
+    return part ? ';position:absolute;top:0;left:' + (1 - part.at) * 100 + '%;width:' + part.of * 100 + '%;max-width:none' : '';
+  }
   function advertisementContent(module, context) {
     const picture = adPictureNow(module, context);
     if (picture) {
@@ -619,7 +627,7 @@
       const words = (module.props.headline ? '<b>' + typed(module, 'headline', context) + '</b>' : '') +
         (module.props.body ? '<span>' + typed(module, 'body', context) + '</span>' : '');
       return '<div class="fx-image fx-ad-picture" style="position:relative">' +
-        '<img src="' + escapeHTML(picture) + '" alt="" style="object-fit:cover">' +
+        '<img src="' + escapeHTML(picture) + '" alt="" style="object-fit:cover' + spreadOf(module.props, context) + '">' +
         (words ? '<div class="mod-band" style="position:absolute;left:0;right:0;bottom:0;height:auto;padding:.7em 3%;border-radius:0;background:rgba(6,16,31,.84)">' + words + '</div>' : '') + '</div>';
     }
     // v24310 - the place of the adverts in a ready template (props.quiet) stays
@@ -3206,9 +3214,10 @@
     // Template Designer's picture had both)
     const radius = safeNumber(props.radius, 0, 20, 0);
     const opacity = safeNumber(props.opacity, 5, 100, 100);
-    return '<div class="fx-image" style="background:' + safeColor(props.bg, '#00000000').replace('#00000000', 'transparent') +
+    const spread = spreadOf(props, context);
+    return '<div class="fx-image" style="' + (spread ? 'position:relative;' : '') + 'background:' + safeColor(props.bg, '#00000000').replace('#00000000', 'transparent') +
       (radius ? ';border-radius:' + radius + 'cqw' : '') + (opacity < 100 ? ';opacity:' + (opacity / 100) : '') + '">' +
-      '<img src="' + escapeHTML(props.src) + '" alt="" style="object-fit:' + fit + '"></div>';
+      '<img src="' + escapeHTML(props.src) + '" alt="" style="object-fit:' + fit + spread + '"></div>';
   }
 
   function clockBlockContent(module, context) {

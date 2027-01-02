@@ -78,6 +78,22 @@ test('the TVs turn at the same moment by the clock they share, and a change of t
   assert.notEqual(Render.turnOf(table, few), Render.turnOf(table, Object.assign({}, few, { part: null })));
 });
 
+test('one picture over the TVs of a row: its pieces stand edge to edge; on a TV of its own it is a whole picture', () => {
+  const piece = (html) => { const found = /left:(-?\d+)%;width:(\d+)%/.exec(html); return found && [Number(found[1]), Number(found[2])]; };
+  for (const type of ['image', 'advertisement']) {
+    const doc = design(), props = type === 'image' ? { src: '/logos/cities/YHZ.jpg', fit: 'cover' } : { images: ['/logos/cities/YHZ.jpg', '/logos/cities/YUL.jpg'] };
+    doc.modules = [Object.assign({}, doc.modules[0], { id: 'wide', type, layout: { x: 0, y: 0, w: 100, h: 100 }, props: Object.assign({ spread: true }, props) })];
+    const ready = Schema.normalizeDocument(doc), show = (part) => shown(ready, [], part, 1e12, { flightNowMs: 1e12 }).html, plain = Schema.normalizeDocument(doc); delete plain.modules[0].props.spread;
+    assert.equal(ready.modules[0].props.spread, true);
+    for (const of of [2, 3, 8]) for (let at = 1; at <= of; at++) assert.deepEqual(piece(show({ at, of })), [(1 - at) * 100, of * 100], 'the picture begins on the first TV');
+    assert.equal(piece(show(null)), null); assert.equal(piece(shown(plain, [], { at: 2, of: 3 }, 1e12).html), null, 'only where it is asked for');
+    assert.equal(show(null), shown(plain, [], null, 1e12, { flightNowMs: 1e12 }).html);
+    // it is drawn again when the row changes, and the pictures of an advert change together
+    const turn = (part, own) => Render.turnOf(ready.modules[0], { family: 'fids', airport: AIRPORT, rows: { departures: [], arrivals: [] }, nowMs: 1e12 + own, flightNowMs: 1e12, part });
+    assert.notEqual(turn({ at: 1, of: 2 }, 0), turn({ at: 1, of: 3 }, 0)); assert.equal(turn({ at: 1, of: 2 }, 0), turn({ at: 1, of: 2 }, 7300));
+  }
+});
+
 // ── the server ────────────────────────────────────────────────────────────
 let made = 0;
 async function worker() {
@@ -161,20 +177,20 @@ test('by hand: three TVs pressed in order share the list; one is taken away and 
   for (const [id, name] of [['HALL33', 'Hall, left'], ['HALL55', 'Hall, right']]) assert.equal((await s.staff('PUT', '/api/screens/' + id, { name, airport: 'YQM', board: 'fids', gate: '' })).status, 200);
   await p.goto('/studio/?ap=YQM'); await p.start(); await p.click('[data-template="flight-list"]'); await p.editor();
   await p.click('#easyPutOn'); await p.until('the button for a row', `!!document.querySelector('#easyDialogBody [data-tv="wall"]')`);
-  await p.click('[data-tv="wall"]'); await p.title('One list over several TVs'); assert.equal(await go(), 'Pick 2 TVs or more');
+  await p.click('[data-tv="wall"]'); await p.title('TVs side by side'); assert.equal(await go(), 'Pick 2 TVs or more');
   assert.equal(await p.js(`document.querySelector('#easyDialogBody .easy-foot .easy-go').disabled`), true);
   for (const id of ['HALL55', 'HALL33', 'HALL22']) await p.click(`[data-wall-tv="${id}"]`);
   assert.equal(await places(), 'HALL223 HALL332 HALL551');
   await p.click('[data-wall-tv="HALL55"]'); assert.equal(await places(), 'HALL222 HALL331 HALL55'); await p.click('[data-wall-tv="HALL55"]');
   assert.equal(await go(), 'Put it on these 3 TVs');
   if (process.env.SHOTS) await p.shot(process.env.SHOTS + '/wall-window.png');
-  await p.click('#easyDialogBody .easy-foot .easy-go'); await p.title('Done'); assert.match(await p.says('#easyDialogBody'), /^Done Hall, left, Departures hall and Hall, right show one list/);
+  await p.click('#easyDialogBody .easy-foot .easy-go'); await p.title('Done'); assert.match(await p.says('#easyDialogBody'), /^Done Hall, left, Departures hall and Hall, right show it together/);
   const line = async (id) => (await s.call('GET', '/api/screens/' + id)).json, row = ['HALL33', 'HALL22', 'HALL55'];
   const lines = await Promise.all(row.map(line)); assert.deepEqual(lines.map((one) => one.part), [1, 2, 3].map((at) => ({ at, of: 3 })));
   // the window says it, and has them in their order again
   await p.click('#easyDialogBody .easy-foot .easy-go'); await p.closed(); await p.click('#easyPutOn'); await p.until('the TVs', `!!document.querySelector('[data-tv-code="HALL22"]')`);
   assert.match(await p.says('[data-tv-code="HALL22"]'), /Shows this design now, TV 2 of 3/);
-  await p.click('[data-tv="wall"]'); await p.title('One list over several TVs'); assert.equal(await places(), 'HALL222 HALL331 HALL553');
+  await p.click('[data-tv="wall"]'); await p.title('TVs side by side'); assert.equal(await places(), 'HALL222 HALL331 HALL553');
   // on the wall: 16 flights, 6 on each
   const cities = [['Toronto', 'YYZ', 'AC'], ['Montreal', 'YUL', 'AC'], ['Ottawa', 'YOW', 'PD'], ['Calgary', 'YYC', 'WS'], ['Halifax', 'YHZ', 'AC'], ['Toronto City', 'YTZ', 'PD']];
   const dep = Array.from({ length: 16 }, (_, i) => [cities[i % 6][2] + (401 + i), cities[i % 6][0], cities[i % 6][1], String(1 + i % 4), 25 + i * 37, 'OnTime']);
@@ -194,10 +210,35 @@ test('by hand: three TVs pressed in order share the list; one is taken away and 
   // (the hours of the two are picked together)
   await p.click('#easyDialogBody .easy-foot .easy-go'); await p.closed(); await p.home(); await p.click('#easyHours'); await p.until('the hours', `document.querySelectorAll('[data-hours-tv][aria-pressed="true"]').length===5`);
   await p.click('[data-hours-tv="HALL33"]'); assert.equal(await go(), 'Save for 3 TVs', 'the two of the row go together'); await p.click('[data-hours-tv="HALL55"]'); assert.equal(await go(), 'Save for 5 TVs');
-  await p.click('#easyDialogBody .easy-foot button'); await p.closed(); await p.click('[data-open="'+lines[0].design+'"]'); await p.editor(); await p.click('#easyPutOn'); await p.until('the button for a row', `!!document.querySelector('[data-tv="wall"]')`); await p.click('[data-tv="wall"]'); await p.title('One list over several TVs');
+  await p.click('#easyDialogBody .easy-foot button'); await p.closed(); await p.click('[data-open="'+lines[0].design+'"]'); await p.editor(); await p.click('#easyPutOn'); await p.until('the button for a row', `!!document.querySelector('[data-tv="wall"]')`); await p.click('[data-tv="wall"]'); await p.title('TVs side by side');
   for (const id of ['HALL33', 'HALL55']) await p.click(`[data-wall-tv="${id}"]`);
   assert.equal(await go(), 'Each TV on its own');
   const two = [await on(tvs[0]), await on(tvs[2])]; assert.equal(new Set(two.flat()).size, two.flat().length); assert.ok(two.flat().length >= 10, JSON.stringify(two));
-  await p.click('#easyDialogBody .easy-foot .easy-go'); await p.title('Done'); assert.match(await p.says('#easyDialogBody'), /^Done Hall, left and Hall, right each show the whole list/);
+  await p.click('#easyDialogBody .easy-foot .easy-go'); await p.title('Done'); assert.match(await p.says('#easyDialogBody'), /^Done Hall, left and Hall, right each show all of it/);
   assert.deepEqual((await Promise.all(['HALL33', 'HALL55'].map(line))).map((one) => [one.part, one.design]), [0, 1].map(() => [undefined, lines[0].design]));
+});
+
+test('by hand: one picture over two TVs, switched on in the Studio, its two halves edge to edge behind the list', { timeout: 300000 }, async (t) => {
+  const s = await open(t, { brain: true });
+  if (!s) return;
+  const p = s.studio, doc = design({ maxRows: 3 }, 'wide-look'), list = doc.modules[0], src = process.env.WIDE || '/logos/cities/YHZ.jpg';
+  doc.modules = [Object.assign({}, list, { id: 'wide', type: 'image', label: 'Picture', layout: { x: 0, y: 0, w: 100, h: 100 }, props: { src, fit: 'cover', keepSafe: false } }), Object.assign({}, list, { layout: { x: 3, y: 62, w: 94, h: 34 } })];
+  assert.equal((await s.staff('PUT', '/api/studio/designs/YQM/wide-look', { document: Schema.normalizeDocument(doc) })).status, 200);
+  assert.equal((await s.staff('PUT', '/api/screens/HALL33', { name: 'Hall, left', airport: 'YQM', board: 'fids', gate: '' })).status, 200);
+  await p.goto('/studio/?ap=YQM&design=wide-look'); await p.editor();
+  await p.click('#studioCanvas .canvas-module[data-module-id="wide"]'); await p.until('the switch', `!!document.querySelector('[data-onoff="spread"]')`);
+  await p.click('[data-onoff="spread"]'); await p.until('what it does', `/Each TV shows its piece/.test(document.querySelector('#easyPanel').innerText)`);
+  await p.doc((one) => one.modules[0].props.spread === true);
+  await p.click('#easyPutOn'); await p.until('the button for a row', `!!document.querySelector('#easyDialogBody [data-tv="wall"]')`); await p.click('[data-tv="wall"]'); await p.title('TVs side by side');
+  for (const id of ['HALL33', 'HALL22']) await p.click(`[data-wall-tv="${id}"]`);
+  await p.click('#easyDialogBody .easy-foot .easy-go'); await p.title('Done');
+  const dep = Array.from({ length: 6 }, (_, i) => ['AC' + (401 + i), ['Toronto', 'Ottawa', 'Halifax'][i % 3], ['YYZ', 'YOW', 'YHZ'][i % 3], String(1 + i % 4), 25 + i * 37, 'OnTime']);
+  await p.js(`localStorage.setItem('flights',${JSON.stringify(JSON.stringify({ dep, arr: [] }))})`);
+  const tvs = await Promise.all(['HALL33', 'HALL22'].map(async (id) => { const tv = await s.beside('08:10:00'); await tv.goto('/studio/player.html?ap=YQM&screen=' + id + '&design=wide-look&board=fids'); return tv; }));
+  for (let i = 0; i < 2; i++) {
+    await tvs[i].until('flights on TV ' + (i + 1), `/${401 + i * 3}/.test(document.body.innerText)&&!!document.querySelector('.fx-image img')&&document.querySelector('.fx-image img').complete`, 60000);
+    assert.deepEqual(await tvs[i].js(`(function(r){return [Math.round(r.left),Math.round(r.width),Math.round(r.height)];})(document.querySelector('.fx-image img').getBoundingClientRect())`), [i ? -1920 : 0, 3840, 1080]);
+    assert.equal(await tvs[i].js(`document.documentElement.scrollWidth<=innerWidth`), true);
+    if (process.env.SHOTS) await tvs[i].shot(process.env.SHOTS + '/wide-' + (i + 1) + '.png');
+  }
 });
