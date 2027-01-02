@@ -157,7 +157,7 @@ test('the word of the moment in the place of the minutes is in capitals with the
   const Data = require('../fids-current/js/studio-data.js');
   assert.ok(Data);
   const row = Object.assign(['AC 8821', 'Toronto (YYZ)', '4', '2:00 PM', 'Cancelled']), doc = Schema.newDocument({ airport: AIR, family: 'gids', fromEmpty: true, name: 'New', id: 'minutes-now' });
-  const say = (uppercase) => { doc.modules = [Schema.normalizeModule(part('flight-piece', Object.assign({ shows: 'countdown', instead: true }, uppercase ? { uppercase } : {}), { layout: { x: 5, y: 5, w: 60, h: 40 } }), 'gids', 0)]; return Render.canvasHTML(doc, context({ rows: { departures: [row], arrivals: [] } })).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(); };
+  const say = (uppercase) => { doc.modules = [Schema.normalizeModule(part('flight-piece', Object.assign({ shows: 'countdown', instead: true }, uppercase ? { uppercase } : {}), { layout: { x: 5, y: 5, w: 60, h: 40 } }), 'gids', 0)]; return Render.canvasHTML(doc, context({ rows: { departures: [row], arrivals: [] } })).split('<').map((piece) => piece.slice(piece.indexOf('>') + 1)).join(' ').replace(/\s+/g, ' ').trim(); };
   assert.match(say(false), /[a-z]/); assert.equal(say(true), say(false).toUpperCase());
 });
 
@@ -166,8 +166,8 @@ test('the word of the moment in the place of the minutes is in capitals with the
 const crypto = require('node:crypto');
 const PEOPLE = { admin: ['admin'], yqm: ['operator', ['YQM']], yhz: ['operator', ['YHZ']], wall: ['viewer'] };
 async function world() {
-  const mod = await import(path.join(ROOT, 'workers', 'fids-proxy.js') + '?letters=1'), m = new Map(), tokens = {}, pass = crypto.randomBytes(12).toString('hex'), broken = new Set();
-  const kv = { async get(k, o) { if (broken.has(k)) throw new Error('the store did not answer'); if (!m.has(k)) return null; const v = m.get(k); return (o === 'json' || (o && o.type === 'json')) ? JSON.parse(v) : v; }, async put(k, v) { m.set(k, String(v)); }, async delete(k) { m.delete(k); }, async list() { return { keys: [], list_complete: true }; } };
+  const mod = await import(path.join(ROOT, 'workers', 'fids-proxy.js') + '?letters=1'), m = new Map(), tokens = {}, pass = crypto.randomBytes(12).toString('hex'), broken = new Set(), slow = new Set();
+  const kv = { async get(k, o) { if (broken.has(k)) throw new Error('the store did not answer'); if (slow.has(k)) await new Promise((ready) => setTimeout(ready, 40)); if (!m.has(k)) return null; const v = m.get(k); return (o === 'json' || (o && o.type === 'json')) ? JSON.parse(v) : v; }, async put(k, v) { if (slow.has(k)) await new Promise((ready) => setTimeout(ready, 40)); m.set(k, String(v)); }, async delete(k) { m.delete(k); }, async list() { return { keys: [], list_complete: true }; } };
   const env = { FIDS_USERS: kv, JWT_SECRET: crypto.randomBytes(24).toString('hex') };
   for (const [name, who] of Object.entries(PEOPLE)) {
     const salt = crypto.randomBytes(16);
@@ -179,7 +179,7 @@ async function world() {
     const res = await mod.default.fetch(new Request('https://fids-proxy.test' + p, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) }), env, { waitUntil() {}, passThroughOnException() {} });
     return { status: res.status, json: await res.json().catch(() => null) };
   };
-  return { m, broken, call, async signIn() { for (const name of Object.keys(PEOPLE)) tokens[name] = (await call('POST', '/auth/login', { username: name, password: pass })).json.token; } };
+  return { m, broken, slow, call, async signIn() { for (const name of Object.keys(PEOPLE)) tokens[name] = (await call('POST', '/auth/login', { username: name, password: pass })).json.token; } };
 }
 
 test('the colours of an airport: kept by who may change it, eight at most, each once; the logo and what this build does not know stay', async () => {
@@ -212,6 +212,8 @@ test('the colours of an airport: kept by who may change it, eight at most, each 
 test('two people change what the airport keeps at the same moment: both changes are there', async () => {
   const w = await world(), kit = '/api/studio/kit/YQM'; await w.signIn();
   w.m.set('studio:kit:YQM', JSON.stringify({ v: 1, logo: '', colours: ['#101112'] }));
+  // (each has read what was there before one of them is written)
+  w.slow.add('studio:kit:YQM');
   const both = await Promise.all([w.call('PUT', kit, { colour: '#12ab9f', keep: true }, 'yqm'), w.call('PUT', kit, { logo: '/logos/brand/new.png' }, 'yqm'), w.call('PUT', kit, { colour: '#abcdef', keep: true }, 'yqm')]);
   assert.deepEqual(both.map((a) => a.status), [200, 200, 200]);
   const now = JSON.parse(w.m.get('studio:kit:YQM')); assert.deepEqual([now.logo, now.colours.slice().sort()], ['/logos/brand/new.png', ['#101112', '#12ab9f', '#abcdef']]);
