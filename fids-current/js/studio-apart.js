@@ -87,6 +87,8 @@
       // without all of its padding
       inner: function (node) { const its = box(node.getBoundingClientRect()), css = view.getComputedStyle(node); return { left: its.left + parseFloat(css.paddingLeft), right: its.right - parseFloat(css.paddingRight), top: its.top + parseFloat(css.paddingTop), bottom: its.bottom - parseFloat(css.paddingBottom) }; },
       px: function (node) { return parseFloat(view.getComputedStyle(node).fontSize); },
+      // (how far its letters stand from each other, as a share of their size)
+      airy: function (node) { const css = view.getComputedStyle(node); return Math.round((parseFloat(css.letterSpacing) || 0) / parseFloat(css.fontSize) * 1000) / 1000; },
       weight: function (node) { return Number(view.getComputedStyle(node).fontWeight) || 700; },
       ink: function (node) { return hex(view.getComputedStyle(node).color); },
       edge: function (node) { return parseFloat(view.getComputedStyle(node).borderTopWidth) || 0; },
@@ -446,7 +448,7 @@
   // are there in its languages)
   function live(text) { return Schema.LANGUAGES.reduce(function (all, item) { all[item.code] = text; return all; }, {}); }
   function pieceMaker(module, read, out) {
-    const comes = some(module.props, COMES), letters = function (node, align) { return { font: Schema.OLDER_LETTERS, size: read.size(node, Schema.lettersMost(), 1000), weight: read.weight(node), align: align || read.flow(node) }; };
+    const comes = some(module.props, COMES), letters = function (node, align) { const airy = read.airy(node); return Object.assign({ font: Schema.OLDER_LETTERS, size: read.size(node, Schema.lettersMost(), 1000), weight: read.weight(node), align: align || read.flow(node) }, airy > 0 ? { airy: Math.min(0.3, airy) } : {}); };
     return {
       ground: function (role, node, at, more) {
         const line = read.edge(node), runs = read.runs(node);
@@ -494,12 +496,12 @@
       const panel = drawn.querySelector('.bh-panel'), out = [], make = pieceMaker(module, read, out);
       if (!panel) return null;
       const label = panel.querySelector('.bh-label'), flight = panel.querySelector('.bh-flight'), belt = panel.querySelector('.mod-belt'), room = read.inner(panel), plate = read.inner(belt), word = belt.querySelector('small'), number = belt.querySelector('div');
-      const at = stacked(read, [label, flight], Object.assign({}, room, { bottom: read.box(belt).top })), on = stacked(read, [word, number], plate);
+      const at = stacked(read, [label, flight], Object.assign({}, room, { bottom: read.box(belt).top })), on = stacked(read, [word, number], Object.assign({}, plate, { left: read.box(belt).left, right: read.box(belt).right }));
       if (!ground) make.ground('box', panel);
       make.words('title', label, every(function (said) { return said('greetBags', true) + ' · {arrival.status}'; }), at[0]);
       make.words('flight', flight, live('{arrival.flight} · {arrival.city}'), at[1]);
       make.ground('plate', belt);
-      make.words('word', word, every(function (said) { return said('colBelt'); }), on[0], { uppercase: true, airy: true, align: 'center' });
+      make.words('word', word, every(function (said) { return said('colBelt'); }), on[0], { uppercase: true, align: 'center' });
       make.words('belt', number, live('{arrival.belt}'), on[1], { align: 'center' });
       return out;
     },
@@ -522,7 +524,7 @@
       if (!card) return null;
       const find = function (name) { return card.querySelector(name); }, icon = find('.wx-icon'), room = read.inner(card), at = stacked(read, [find('.wx-label'), find('.wx-now'), find('.wx-city'), find('.wx-word')], room), temp = read.box(find('.wx-temp')), far = read.side(card) === 'right';
       if (!ground) make.ground('box', card);
-      make.words('title', find('.wx-label'), every(function (said) { return said('weather'); }), at[0], { uppercase: true, airy: true });
+      make.words('title', find('.wx-label'), every(function (said) { return said('weather'); }), at[0], { uppercase: true });
       if (icon) make.thing('icon', icon, 'weather', 'icon', read.box(icon));
       make.thing('value', find('.wx-temp'), 'weather', 'bare', Object.assign(round(temp, at[1].top, at[1].bottom), { left: far ? Math.min(room.left, temp.left) : temp.left, right: far ? temp.right : Math.max(room.right, temp.right) }), { color: read.ink(find('.wx-temp')) });
       make.words('city', find('.wx-city'), live('{flight.place}'), at[2]);
@@ -572,7 +574,7 @@
       const usual = read.family === 'gids' ? every(function (word) { return word('gateWord') + ' {gate}'; }) : read.family === 'bids' ? every(function (word) { return word('greetBags'); }) : Object.assign({}, Render.TRANSLATED_TITLES);
       make.words('title', title, props.title || usual, Object.assign({}, at[1], wraps(read, title, words) ? { left: words.left, right: words.right } : far ? { left: words.left } : { right: words.right }), end);
       make.words('plane', plane, live('✈'), Object.assign({}, at[1], { left: jet.left, right: jet.right }), { align: 'center' });
-      make.words('date', day, live('{date} · {language}'), at[2], { align: 'right', airy: true });
+      make.words('date', day, live('{date} · {language}'), at[2], { align: 'right' });
       return out;
     }
   };

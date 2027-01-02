@@ -4060,8 +4060,9 @@ function studioProps(raw, type, where, family, look) {
     if (type === "head-piece" && k === "shows") { if (STUDIO_HEAD_FACTS.indexOf(v) === -1) studioRefuse(at + " is not a piece of the header the Studio has"); out.shows = v; continue; }
     if (k === "bare") { if (type === "airline-brand" && v === true) out.bare = true; continue; }
     // v24331 - the slanted edge of the number of a page
-    // (v24332: and letters farther from each other)
-    if (k === "lean" || k === "airy") { if (type === "text" && typeof v === "boolean") out[k] = v; continue; }
+    if (k === "lean") { if (type === "text" && typeof v === "boolean") out.lean = v; continue; }
+    // v24332 - letters farther from each other, as a share of their size
+    if (k === "airy") { if ((type === "text" || type === "flight-piece") && typeof v === "number" && v >= 0 && v <= 0.3) out.airy = Math.round(v * 1000) / 1000; continue; }
     if (k === "laid") { if (type === "airline-brand" && v) out.laid = studioLaid(v, at); continue; }
     // (every airline, in a look of a screen that has one)
     if (k === "airline" && v === "" && look) { out.airline = ""; continue; }

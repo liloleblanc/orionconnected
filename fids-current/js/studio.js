@@ -6080,7 +6080,7 @@
     const type = module.type, props = module.props, full = fillsItsBox(module), exact = !full && lettersOf(module) > 0;
     return '<h3>Typeface</h3>' + typefaces('font', Schema.fontOf(type, props)) + '<p class="easy-line easy-under">Japanese, Chinese and Arabic keep their own letters.</p>' +
       (Schema.LETTERS.uppercase.indexOf(type) !== -1 && !isGatePiece(module) && !isStepPiece(module) ? onOff('uppercase', 'Capital letters', type === 'text' ? props.uppercase !== false : props.uppercase === true) : '') +
-      (type === 'text' ? onOff('airy', 'Farther from each other', props.airy === true) : '') +
+      (type === 'text' || type === 'flight-piece' && props.only ? onOff('airy', 'Farther from each other', props.airy >= 0.1) : '') +
       (exact ? '<h3>How high</h3><div class="easy-count"><button type="button" data-letters="-1" aria-label="Smaller">−</button><input type="number" inputmode="numeric" data-letters-size aria-label="How high the letters are" value="' + letterPixels(module) + '"><button type="button" data-letters="1" aria-label="Larger">+</button></div><p class="easy-line easy-under">' + (lettersCut(module.id) ? 'Smaller on the picture now: its box is full.' : 'In pixels of the screen.') + '</p>' : '');
   }
   // the letters as high as that, and a line of them has room in the box
@@ -6835,7 +6835,8 @@
       else if (['stepOnline', 'stepBags', 'stepSecurity'].indexOf(name) !== -1) commitChoice(module, name, turned, true);
       else if (name === 'showLabel') commitChoice(module, 'showLabel', turned, Render.pieceLabelled({ shows: module.props.shows }));
       else if (name.indexOf('col-') === 0) setColumn(module, name.slice(4), turned);
-      else if (name === 'clock24' || name === 'big' || name === 'white' || name === 'spread' || name === 'fitFull' || name === 'lean' || name === 'airy') commitChoice(module, name, turned, false);
+      else if (name === 'clock24' || name === 'big' || name === 'white' || name === 'spread' || name === 'fitFull' || name === 'lean') commitChoice(module, name, turned, false);
+      else if (name === 'airy') commitChoice(module, name, turned ? 0.12 : 0, 0);
       else if (name === 'uppercase') commitChoice(module, name, turned, module.type === 'text');
       else if (name === 'logoAs') commitChoice(module, name, turned ? 'name' : 'sign', 'sign');
       else if (name === 'instead') commitChoice(module, 'instead', turned, false);

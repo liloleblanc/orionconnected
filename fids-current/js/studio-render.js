@@ -2630,6 +2630,9 @@
     return Math.min(maximum, Math.max(minimum, number));
   }
 
+  // letters farther from each other (v24332): a share of their size
+  function spaced(props) { const airy = safeNumber(props.airy, 0, 0.3, 0); return airy > 0 ? 'letter-spacing:' + airy + 'em;' : ''; }
+
   // On a check-in screen the two languages stand together, one over the other,
   // as everything on it does (given: the block with its words in every language).
   function textBlockContent(module, context, given) {
@@ -2646,7 +2649,7 @@
       'color:' + inkOf(module, context, safeColor(props.color, '#ffffff')) + ';' +
       'justify-content:' + (props.align === 'center' ? 'center' : right ? 'flex-end' : 'flex-start') + ';' +
       'text-align:' + (props.align === 'center' ? 'center' : context.partFont === Schema.OLDER_LETTERS ? right ? 'end' : 'start' : right ? 'right' : 'left') + ';' +
-      (props.uppercase === false ? '' : 'text-transform:uppercase;letter-spacing:.04em;') + (props.airy === true ? 'letter-spacing:.12em;' : '');
+      (props.uppercase === false ? '' : 'text-transform:uppercase;letter-spacing:.04em;') + spaced(props);
     if (context.editing && saysPageAlone(module) && !listPageSaid(context)) return standsHere(context, 'list-page');
     // the placeholder is for the editor only; a published screen shows nothing
     // the editor's hint for an empty block, never on a passenger screen — i18n-ok: operator
@@ -3431,7 +3434,7 @@
     const name = 'is-only-' + only + ' is-gate is-of-' + props.shows + (inks.pale ? ' is-on-pale' : '') + (inks.brand ? ' is-on-brand' : '') + (its.past ? ' is-past' : ''), dir = context.direction === 'rtl' ? 'rtl' : 'ltr';
     if (its.art) return '<div class="fx-piece is-only ' + name + '" lang="' + langOf(context) + '" dir="' + dir + '" data-fact="' + escapeHTML(props.shows) + '" style="--to:' + align + ';color:' + inks.ink + '">' + its.art + '</div>';
     const full = Schema.fillsFull('flight-piece', props), size = full ? Number(fullSize(boxOf(module, context).h / 1.1)) : safeNumber(props.size, 1, Schema.lettersMost(), 2);
-    return '<div class="fx-piece is-only ' + name + '" lang="' + langOf(context) + '" dir="' + dir + '" data-fact="' + escapeHTML(props.shows) + '" data-fit' + (full ? ' data-fit-full' : '') + ' data-fit-floor="' + Math.min(0.2, 1 / size).toFixed(3) + '" style="font-family:' + escapeHTML(ckFont(context)) + ';font-size:' + size + 'cqw;font-weight:' + safeNumber(props.weight, 300, 900, its.weight || 700) + ';color:' + (its.tint ? inks.tint(its.tint) : inks.ink) + ';--to:' + align + ';text-align:' + align + '">' +
+    return '<div class="fx-piece is-only ' + name + '" lang="' + langOf(context) + '" dir="' + dir + '" data-fact="' + escapeHTML(props.shows) + '" data-fit' + (full ? ' data-fit-full' : '') + ' data-fit-floor="' + Math.min(0.2, 1 / size).toFixed(3) + '" style="font-family:' + escapeHTML(ckFont(context)) + ';font-size:' + size + 'cqw;' + spaced(props) + 'font-weight:' + safeNumber(props.weight, 300, 900, its.weight || 700) + ';color:' + (its.tint ? inks.tint(its.tint) : inks.ink) + ';--to:' + align + ';text-align:' + align + '">' +
       '<div class="fx-piece-says">' + its.html + '</div></div>';
   }
   function gatePieceContent(module, context) {
@@ -3496,7 +3499,7 @@
       const size = full ? Number(fullSize(boxOf(module, context).h / 1.06)) : safeNumber(props.size, 1, Schema.lettersMost(), 4), at = module.layout || {};
       const held = !words && (only === 'value' || only === 'bare') ? ' data-fit-group="piece:' + safeNumber(at.w, 0, 100, 0).toFixed(1) + 'x' + safeNumber(at.h, 0, 100, 0).toFixed(1) + ':' + size + '"' : '';
       if (!inner) return only === 'value' || only === 'bare' ? standsHere(context, props.shows) : '';
-      return '<div class="' + classes + ' is-only is-only-' + only + '" dir="' + (context.direction === 'rtl' ? 'rtl' : 'ltr') + '" data-fact="' + escapeHTML(props.shows) + '" data-fit' + (full ? ' data-fit-full' : '') + ' data-fit-floor="' + Math.min(0.2, 1 / size).toFixed(3) + '"' + held + ' style="' + face + 'font-size:' + size + 'cqw;' + look + '">' + inner + '</div>';
+      return '<div class="' + classes + ' is-only is-only-' + only + '" dir="' + (context.direction === 'rtl' ? 'rtl' : 'ltr') + '" data-fact="' + escapeHTML(props.shows) + '" data-fit' + (full ? ' data-fit-full' : '') + ' data-fit-floor="' + Math.min(0.2, 1 / size).toFixed(3) + '"' + held + ' style="' + face + 'font-size:' + size + 'cqw;' + spaced(props) + look + '">' + inner + '</div>';
     }
     // v24310 - A CARD ("Fill its box"): the small word and the fact take their
     // sizes from the box and not from each other, so that two boxes of one size

@@ -39,7 +39,9 @@ test('each ready part of an older screen, whole and apart: the same words at the
         if (!ids) { out.wrong.push(name.concat(['one thing'])); return; } out.taken += 1; out.parts[part.type] = Object.keys(ids).join(' ');
         // (by the side the words begin at, on as many lines; the stripes and the plate have a test of their own)
         var drawn = function (one) { return draw(one, context).filter(function (it) { return !/__(stripe|plate-edge|plate$)/.test(it.id) || part.type !== 'airport-header'; }).map(function (it) { if (lang === 'ar') it.x += it.w; if (it.weight) it.high = Math.round(it.high / it.letters / 1.15) * it.letters; return it; }); };
-        var bad = moved(drawn(whole), drawn(doc), 2, 3); if (bad.length) out.wrong.push(name.concat([bad.length, bad[0]]));
+        var before = drawn(whole), after = drawn(doc), bad = moved(before, after, 2, 3);
+        // and as wide, which tells letters that stand closer or farther
+        if (!bad.length) before.forEach(function (one) { var its = after.filter(function (other) { return other.says === one.says && Math.abs(other.x - one.x) <= 3 && Math.abs(other.y - one.y) <= 2; })[0]; if (one.weight && Math.abs(its.w - one.w) > Math.max(2, one.w * 0.015)) bad.push([one, its]); }); if (bad.length) out.wrong.push(name.concat([bad.length, bad[0]]));
       });
     }); }); });
     return out;
@@ -94,7 +96,7 @@ test('by hand: an older gate screen taken apart is kept, looks the same on a TV,
   await p.saved();
   const kept = (await s.design('older')).document, its = (role) => kept.modules.find((one) => one.id === role);
   assert.equal(kept.canvas.always, true); assert.equal(kept.modules.length, 27);
-  assert.deepEqual([its('destination-weather__box').props.fill, its('destination-weather__box').props.fill2, its('airport-header__stripe2').props.whole, its('airport-header__stripe2').props.skew, its('airport-header__date').props.airy, its('gate-flight__flight').props.font], ['#13315c', '#0b1d31', true, -22, true, 'older']);
+  assert.deepEqual([its('destination-weather__box').props.fill, its('destination-weather__box').props.fill2, its('airport-header__stripe2').props.whole, its('airport-header__stripe2').props.skew, its('airport-header__date').props.airy, its('gate-flight__flight').props.font], ['#13315c', '#0b1d31', true, -22, 0.12, 'older']);
   // on the TV of a gate the pieces say what they did
   await p.click('#easyPutOn'); await p.click('[data-tv-code="GATE44"]'); await p.click('#easyDialog .easy-go'); await p.title('Done'); await p.click('#easyDialog button');
   const tv = await s.tv('GATE44', '10:05:00'), says = (role) => `((document.querySelector('[data-module-id="${role}"]')||{}).innerText||'').trim()`;
