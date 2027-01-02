@@ -74,6 +74,8 @@ const PASSENGER_SCRIPTS = [
   // v24291 - the status rules of the boards, shared by every screen: codes
   // and times, no words (the screens say each code in their languages)
   'fids-current/js/flight-status.js',
+  // v24319 - the hours of a TV: a black picture with the time, no words
+  'fids-current/js/screen-hours.js',
   'fids-current/js/gids-layout.js',
   'fids-current/js/board-design.js',
   'fids-current/js/gids-mobile-nav.js',

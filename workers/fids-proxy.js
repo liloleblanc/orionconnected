@@ -2939,6 +2939,34 @@ function screenLineBefore(was, airport, board, design) {
 }
 __name(screenLineBefore, "screenLineBefore");
 
+// v24319 — THE HOURS OF A TV: when its picture is on, at the time of its
+// airport. Outside them the TV shows a black picture with a small clock, and
+// never while it has a flight to show (js/screen-hours.js, which every TV page
+// loads; its rule is that of the hours of an advert). None: always on.
+const SCREEN_HM_RE = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
+const SCREEN_HOURS_MAX = 7;
+/** { hours } ([]: always on) or { error } for what a request sends. */
+function screenHoursOf(raw) {
+  if (raw === null) return { hours: [] };
+  if (!Array.isArray(raw) || raw.length > SCREEN_HOURS_MAX) return { error: `hours must be a list of at most ${SCREEN_HOURS_MAX}` };
+  const hours = [];
+  for (const one of raw) {
+    if (!one || typeof one !== "object" || Array.isArray(one)) return { error: "each of the hours has a start and an end" };
+    for (const k of Object.keys(one)) if (k !== "start" && k !== "end" && k !== "days") return { error: "hours have only a start, an end and days" };
+    if (typeof one.start !== "string" || typeof one.end !== "string" || !SCREEN_HM_RE.test(one.start) || !SCREEN_HM_RE.test(one.end)) return { error: "a time should look like 05:00 or 23:30" };
+    if (one.start === one.end) return { error: "the two times are the same" };
+    const out = { start: one.start, end: one.end };
+    if (one.days !== undefined && one.days !== null) {
+      if (!Array.isArray(one.days) || one.days.some((d, i, all) => !Number.isInteger(d) || d < 1 || d > 7 || all.indexOf(d) !== i)) return { error: "days go from 1, Monday, to 7, Sunday" };
+      if (!one.days.length) return { error: "pick at least one day" };
+      if (one.days.length < 7) out.days = one.days.slice().sort();
+    }
+    hours.push(out);
+  }
+  return { hours };
+}
+__name(screenHoursOf, "screenHoursOf");
+
 /** The TV's line without its design: the one from before, else its own board. */
 function screenWithoutDesign(scr) {
   const { design, designBase, before, ...line } = scr;
@@ -3021,7 +3049,7 @@ async function handleGetScreen(env, origin, id, ctx, seen) {
     delete out.boardDesign;
     out.design = em.design || EMERGENCY_DESIGN;
     out.emergency = true;
-  }
+  } else if (Array.isArray(scr.hours) && scr.hours.length) out.hours = scr.hours;   // v24319: never with the emergency screen
   return jsonResponse(out, 200, origin);
 }
 __name(handleGetScreen, "handleGetScreen");
@@ -3204,6 +3232,13 @@ async function handlePutScreen(request, env, payload, origin, id) {
     if (c.error) return jsonResponse({ error: c.error }, 400, origin);
     choices = c.choices;
   }
+  // v24319 — its hours; left out, they stay, also at another airport or board
+  let hours;
+  if (body.hours !== undefined) {
+    const h = screenHoursOf(body.hours);
+    if (h.error) return jsonResponse({ error: h.error }, 400, origin);
+    hours = h.hours;
+  }
   // v24237 — the Studio design the TV plays ("" or null: its normal board).
   // Left out, it stays, as long as the airport and the board stay too.
   let design;
@@ -3262,6 +3297,8 @@ async function handlePutScreen(request, env, payload, origin, id) {
     updatedAt: Date.now(),
     updatedBy: payload.sub || "admin"
   };
+  if (hours === undefined) hours = was && was.hours;
+  if (Array.isArray(hours) && hours.length) doc.screens[id].hours = hours;   // v24319
   if (belt) doc.screens[id].belt = belt;
   if (choices) doc.screens[id].choices = choices;
   if (design) doc.screens[id].design = design;
@@ -3278,6 +3315,33 @@ async function handlePutScreen(request, env, payload, origin, id) {
   return jsonResponse({ success: true, id, screen: doc.screens[id] }, 200, origin);
 }
 __name(handlePutScreen, "handlePutScreen");
+
+// v24319 — THE HOURS OF THE TVS OF AN AIRPORT, all in one write (the Studio):
+// PUT /api/screen-hours/{AP} { screens: { ID: [{ start, end, days? }] | null } }
+// The TVs not named keep theirs. All of them or none.
+async function handlePutScreenHours(request, env, payload, origin, airport) {
+  const code = airport.toUpperCase();
+  if (!canChangeAirport(payload, code)) return airportRefused(origin);
+  const body = await readJsonBody(request);
+  const sent = body && body.screens;
+  if (!sent || typeof sent !== "object" || Array.isArray(sent) || !Object.keys(sent).length) return jsonResponse({ error: "screens must name the TVs and their hours" }, 400, origin);
+  const doc = await _screensDoc(env);
+  if (!doc) return jsonResponse({ error: "Registry unreadable — refusing to overwrite it" }, 500, origin);
+  for (const id of Object.keys(sent)) {
+    const line = SCREEN_ID_RE.test(id) && Object.prototype.hasOwnProperty.call(doc.screens, id) ? doc.screens[id] : null;
+    if (!line || line.airport !== code) return jsonResponse({ error: "A TV is not on the list of " + code + " any more" }, 400, origin);
+    const h = screenHoursOf(sent[id]);
+    if (h.error) return jsonResponse({ error: h.error }, 400, origin);
+    const { hours, ...rest } = line;
+    doc.screens[id] = { ...rest, ...(h.hours.length ? { hours: h.hours } : {}), updatedAt: Date.now(), updatedBy: payload.sub || "admin" };
+  }
+  doc.updatedAt = Date.now();
+  await studioPut(env, "screens", JSON.stringify(screensEach(doc, screenKept)));
+  await brainPoke(env, [code], "screens");
+  const now = Object.keys(doc.screens).filter((id) => doc.screens[id].airport === code);
+  return jsonResponse({ airport: code, hours: Object.fromEntries(now.map((id) => [id, doc.screens[id].hours || []])) }, 200, origin);
+}
+__name(handlePutScreenHours, "handlePutScreenHours");
 
 async function handleDeleteScreen(env, payload, origin, id) {
   if (!isAdmin(payload) && !(payload && payload.role === "operator" && payload.airports && payload.airports.length)) return airportRefused(origin);
@@ -20664,6 +20728,8 @@ var fids_proxy_default = {
         const me = path.match(/^\/api\/emergency\/([A-Za-z0-9]{3,4})$/);
         if (me && request.method === "GET") return handleGetEmergency(env, ctx, payload, origin, me[1]);
         if (me && request.method === "PUT") return handlePutEmergency(request, env, ctx, payload, origin, me[1]);
+        const mh = path.match(/^\/api\/screen-hours\/([A-Za-z0-9]{3,4})$/);
+        if (mh && request.method === "PUT") return handlePutScreenHours(request, env, payload, origin, mh[1]);
       }
       if (path === "/api/screens" && request.method === "GET") {
         return handleListScreens(env, payload, origin);

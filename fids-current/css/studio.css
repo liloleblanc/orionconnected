@@ -288,6 +288,8 @@ button,input,select,textarea{font:inherit}
 .easy-foot .easy-button{min-height:44px;padding:9px 20px;font-size:15px;white-space:normal;overflow-wrap:anywhere}
 .easy-foot .easy-button:first-child:not(.easy-go){margin-right:auto}
 .easy-list{display:grid;gap:8px;margin-bottom:12px}
+.easy-tvs{grid-template-columns:repeat(auto-fill,minmax(200px,1fr));max-height:38vh;overflow:auto}
+.easy-hours{margin-top:14px}
 .easy-choice{display:block;width:100%;padding:12px 14px;border:2px solid var(--line);border-radius:10px;background:var(--panel);color:var(--text);text-align:left;cursor:pointer}
 .easy-choice:hover{border-color:var(--line-strong);background:var(--panel-2)}
 .easy-choice[aria-pressed="true"]{border-color:#157a43;background:#edf9f2}
@@ -327,9 +329,9 @@ button,input,select,textarea{font:inherit}
   .studio-toast{bottom:20px;max-width:calc(100vw - 24px)}
 }
 @media(max-width:560px){
-  .easy-top{gap:8px;padding:8px 12px}
-  .easy-where{display:none}
-  .easy-top #easyAlarm{margin-left:auto}
+  .easy-top{flex-wrap:wrap;gap:8px;padding:8px 12px}
+  .easy-where,.easy-long{display:none}
+  .easy-top #easyHours{margin-left:auto}
   .easy-page{padding:20px 12px 40px}
   .easy-page h1{font-size:25px}
   .easy-ready{gap:10px}

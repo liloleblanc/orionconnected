@@ -884,7 +884,7 @@ test('a check-in TV: the server takes the line and its design, with languages an
 // v24278 — a design of another kind made the line another board's: the gate,
 // the belt and the choices were gone once it was taken off again
 test('a TV that plays a design of another kind is its own board again after it: gate, belt, choices, whichever way the design goes', async () => {
-  const asked = new Function(/\n  const BOARD_WORDS = .*?;\n/.exec(STUDIO)[0] + lift(STUDIO, 'tvLine') + lift(STUDIO, 'normalLine') + '\nreturn function (code, raw) { return normalLine(tvLine(code, raw)); };')();
+  const asked = new Function('Hours', /\n  const BOARD_WORDS = .*?;\n/.exec(STUDIO)[0] + lift(STUDIO, 'tvLine') + lift(STUDIO, 'normalLine') + '\nreturn function (code, raw) { return normalLine(tvLine(code, raw)); };')(require('../fids-current/js/screen-hours.js'));
   const choices = { langs: ['fr', 'en'], blocks: { aircraft: true, media: true, map: false } };
   const lines = {
     GATE44: { name: 'Gate 4', airport: 'YQM', board: 'gids', gate: '4', choices },
