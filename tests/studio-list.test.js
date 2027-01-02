@@ -51,6 +51,9 @@ test('by hand: the list has every part, the one in front first, and picks what l
   // its ground lies under its number: picked in the list and pulled by its middle, it is the ground that moves
   await p.click('#easyPanel [data-line="gate0-time__box"]'); assert.equal(await title(), 'Colour box');
   const was = doc.modules.find((m) => m.id === 'gate0-time__box').layout, value = doc.modules.find((m) => m.id === 'gate0-time__value').layout;
+  // (a press alone picks what is on top, as ever: then it is picked in the list again)
+  await p.js('new Promise(function(go){setTimeout(go,500)})'); await p.click(part('gate0-time__value')); assert.equal(await title(), 'Time');
+  await up(); await p.click('#easyPanel [data-line="gate0-time__box"]'); assert.equal(await title(), 'Colour box');
   await p.js('new Promise(function(go){setTimeout(go,500)})'); await p.drag(part('gate0-time__value'), 0, -60);
   doc = await p.doc((d) => d.modules.find((m) => m.id === 'gate0-time__box').layout.y < was.y - 3); assert.deepEqual(doc.modules.find((m) => m.id === 'gate0-time__value').layout, value); assert.equal(await title(), 'Colour box');
   // a press alone picks what is on top, as ever
@@ -128,6 +131,12 @@ test('by hand: a picture dropped on the screen: one more in its own shape, in pl
   assert.equal(JSON.stringify((await p.doc(() => true)).modules), before); assert.equal(await p.js('location.pathname'), '/studio/');
   // one undo takes the last one off
   await p.click('#easyUndo'); await p.doc((d) => !one(d, 'gate0-airport').props.src); await up();
+  // on a picture as large as the screen: one more on it, and the large one stays
+  await up(); await p.click('#easyPanel details[data-fold="all"] summary'); await p.click('#easyPanel [data-line="' + mine.id + '"]'); await p.js(`document.querySelector('#easyPanel details[data-fold="exact"]').open=true`);
+  for (const [key, value] of [['x', 0], ['y', 0], ['w', 1920], ['h', 1080]]) { await p.type('#easyPanel [data-place="' + key + '"]', String(value)); await p.key('Tab'); }
+  await p.doc((d) => one(d, mine.id).layout.w > 95 && one(d, mine.id).layout.h > 95); const large = one(await p.doc(() => true), mine.id).props.src;
+  assert.equal((await drop(spot, 200, 200, 'image/png'))[1], 'Drop it here: one more picture'); doc = await p.doc((d) => images(d).length === 2); assert.equal(one(doc, mine.id).props.src, large);
+  await p.click('#easyUndo'); await p.doc((d) => images(d).length === 1);
   assert.deepEqual(s.errors, []);
 });
 
