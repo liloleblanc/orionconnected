@@ -295,7 +295,7 @@ test('the logo of the airport, white ones and those of airlines: one change at a
   assert.deepEqual((await now()).kit, NO_KIT);
   for (const who of ['yhz', 'bare', 'wall']) for (const body of [{ airport: SIGN }, { white: { src: SIGN, white: WHITE } }, { airline: { code: 'PD', square: SIGN } }]) assert.equal((await put1(body, who)).status, 403, who);
   assert.equal(w.m.has('studio:kit:YQM'), false);
-  await put1({ logo: COMPANY }); await put1({ colours: ['#112233'] });
+  await put1({ logo: COMPANY }); await put1({ colour: '#112233', keep: true });
   assert.deepEqual((await put1({ airport: SIGN })).json.kit, { airport: SIGN, whites: {}, airlines: {} });
   await put1({ white: { src: SIGN, white: WHITE } });
   await put1({ airline: { code: 'PD', square: SIGN } });

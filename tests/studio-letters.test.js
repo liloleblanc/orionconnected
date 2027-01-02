@@ -131,6 +131,36 @@ test('as large as its box holds: it starts from the height of the box, and is me
   assert.ok(size(drawn('text', Object.assign({ fitFull: true, frame: { line: 1 } }, HELLO))) < size(drawn('text', Object.assign({ fitFull: true }, HELLO))) - 0.5);
 });
 
+test('the date of a clock goes along with its time once the letters were given a height, and is never too small to read beside it', () => {
+  assert.deepEqual(kept('clock', { dateShare: 0.36 }), { dateShare: 0.36 }); assert.deepEqual(kept('text', { dateShare: 0.36 }), {}); assert.equal(kept('clock', { dateShare: 9 }).dateShare, 1);
+  const date = (props, layout) => { const its = /<small[^>]*style="([^"]*)"/.exec(drawn('clock', props, {}, Object.assign({ h: 60 }, layout))); return its ? its[1] : ''; };
+  assert.equal(date({ size: 8 }), '', 'a clock nobody changed is as it was');
+  assert.match(date({ size: 8, dateShare: 0.4 }), /font-size:3\.200cqw/); assert.match(date({ size: 20, dateShare: 0.4 }), /font-size:8\.000cqw/); assert.match(date({ size: 1.3, dateShare: 0.36 }), /font-size:1\.000cqw/, '19 px of a TV at least');
+  assert.match(date({ size: 8, dateShare: 0.4 }), /white-space:nowrap/);
+  // both smaller where the place is too low for both
+  const low = drawn('clock', { size: 8, dateShare: 0.4 }, {}, { h: 10 }); assert.ok(size(low) < 8);
+  // a clock that fills its box: under the time, or beside it where the box is low and wide
+  const fills = (layout) => drawn('clock', { fitFull: true }, {}, layout);
+  assert.match(fills({ w: 30, h: 5 }), /flex-direction:row/); assert.match(fills({ w: 30, h: 5 }), /max\(\.5em,1cqw\)/); assert.doesNotMatch(fills({ w: 30, h: 30 }), /flex-direction/); assert.match(fills({ w: 30, h: 30 }), /max\(\.3em,1cqw\)/);
+  assert.match(fills({ w: 30, h: 30 }), /text-align:end/); assert.match(drawn('clock', { fitFull: true, lineUp: 'left' }), /text-align:left/);
+  for (const layout of [{ w: 30, h: 5 }, { w: 30, h: 30 }]) assert.equal(fills(layout).split('white-space:nowrap').length, 3, 'the time and the date each on one line');
+  assert.match(drawn('clock', { fitFull: true, showTime: false }, {}, { w: 40, h: 10 }), /white-space:nowrap/); assert.doesNotMatch(drawn('clock', { fitFull: true, showTime: false }, {}, { w: 12, h: 40 }), /white-space:nowrap/);
+});
+
+test('a clock on a check-in screen is as high as was asked, up to the largest there is, and can fill its box', () => {
+  const high = (props) => Number(/font-size:([\d.]+)/.exec(drawn('clock', Object.assign({ showDate: false }, props), { family: 'checkin', canvas: { width: 1920, height: 1080 } }, { w: 94, h: 90 }))[1]);
+  assert.ok(high({ size: 14 }) > high({ size: 12 }) * 1.1, 'not held at 12 any more');
+  assert.equal(high({ size: 3.2, fitFull: true }), high({}), 'as large as one without a size of its own'); assert.ok(high({ size: 3.2 }) < high({}));
+});
+
+test('the word of the moment in the place of the minutes is in capitals with them', () => {
+  const Data = require('../fids-current/js/studio-data.js');
+  assert.ok(Data);
+  const row = Object.assign(['AC 8821', 'Toronto (YYZ)', '4', '2:00 PM', 'Cancelled']), doc = Schema.newDocument({ airport: AIR, family: 'gids', fromEmpty: true, name: 'New', id: 'minutes-now' });
+  const say = (uppercase) => { doc.modules = [Schema.normalizeModule(part('flight-piece', Object.assign({ shows: 'countdown', instead: true }, uppercase ? { uppercase } : {}), { layout: { x: 5, y: 5, w: 60, h: 40 } }), 'gids', 0)]; return Render.canvasHTML(doc, context({ rows: { departures: [row], arrivals: [] } })).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(); };
+  assert.match(say(false), /[a-z]/); assert.equal(say(true), say(false).toUpperCase());
+});
+
 // ═══ THE COLOURS OF THE AIRPORT ═══════════════════════════════════════════
 
 const crypto = require('node:crypto');
@@ -154,35 +184,50 @@ async function world() {
 
 test('the colours of an airport: kept by who may change it, eight at most, each once; the logo and what this build does not know stay', async () => {
   const w = await world(), kit = '/api/studio/kit/YQM'; await w.signIn();
+  const add = (colour, who) => w.call('PUT', kit, { colour, keep: true }, who || 'yqm'), out = (colour) => w.call('PUT', kit, { colour, keep: false }, 'yqm');
   assert.deepEqual((await w.call('GET', kit, undefined, 'yqm')).json.colours, []);
-  for (const who of ['yhz', 'wall']) assert.equal((await w.call('PUT', kit, { colours: ['#12ab9f'] }, who)).status, 403, who);
-  assert.equal((await w.call('PUT', kit, { colours: ['#12ab9f'] })).status, 401);
+  for (const who of ['yhz', 'wall']) assert.equal((await add('#12ab9f', who)).status, 403, who);
+  assert.equal((await w.call('PUT', kit, { colour: '#12ab9f', keep: true })).status, 401);
   w.m.set('studio:kit:YQM', JSON.stringify({ v: 1, logo: '/logos/brand/ours.png', airlines: { AC: { square: '/a.png' } } }));
-  const first = await w.call('PUT', kit, { colours: ['#12AB9F', '#12ab9f', '#0b2545'] }, 'yqm'); assert.equal(first.status, 200, JSON.stringify(first.json)); assert.deepEqual([first.json.colours, first.json.logo], [['#12ab9f', '#0b2545'], '/logos/brand/ours.png']);
+  const first = await add('#12AB9F'); assert.equal(first.status, 200, JSON.stringify(first.json)); assert.deepEqual([first.json.colours, first.json.logo], [['#12ab9f'], '/logos/brand/ours.png']);
+  // one more, and the same one again: nothing twice, and none of the others goes
+  assert.deepEqual((await add('#0b2545')).json.colours, ['#12ab9f', '#0b2545']); assert.deepEqual((await add('#12ab9f')).json.colours, ['#12ab9f', '#0b2545']);
   const now = () => JSON.parse(w.m.get('studio:kit:YQM'));
   assert.deepEqual([now().logo, now().colours, now().airlines], ['/logos/brand/ours.png', ['#12ab9f', '#0b2545'], { AC: { square: '/a.png' } }]);
   assert.equal((await w.call('PUT', kit, { logo: '/logos/brand/new.png' }, 'yqm')).status, 200); assert.deepEqual([now().logo, now().colours, now().airlines], ['/logos/brand/new.png', ['#12ab9f', '#0b2545'], { AC: { square: '/a.png' } }]);
   for (const who of ['yqm', 'yhz', 'wall']) assert.deepEqual((await w.call('GET', kit, undefined, who)).json.colours, ['#12ab9f', '#0b2545'], who);
   const was = w.m.get('studio:kit:YQM');
-  for (const bad of ['#12ab9f', ['red'], ['#fff'], ['#12ab9f80'], [7], [null], {}, Array.from({ length: 9 }, (x, i) => '#00000' + i), null]) assert.equal((await w.call('PUT', kit, { colours: bad }, 'yqm')).status, 400, JSON.stringify(bad));
+  for (const bad of ['red', '#fff', '#12ab9f80', 7, null, {}, ['#12ab9f'], '']) assert.equal((await add(bad)).status, 400, JSON.stringify(bad));
+  for (const keep of [undefined, 'yes', 1]) assert.equal((await w.call('PUT', kit, { colour: '#abcdef', keep }, 'yqm')).status, 400, String(keep));
+  // (the whole list is never taken: it would put back what another took out)
+  assert.equal((await w.call('PUT', kit, { colours: ['#abcdef'] }, 'yqm')).status, 400);
   assert.equal(w.m.get('studio:kit:YQM'), was);
   // it could not be read: nothing is written over it
-  w.broken.add('studio:kit:YQM'); assert.ok((await w.call('PUT', kit, { colours: [] }, 'yqm')).status >= 500); w.broken.clear(); assert.equal(w.m.get('studio:kit:YQM'), was);
-  w.m.set('studio:kit:YQM', 'x'); assert.equal((await w.call('PUT', kit, { colours: ['#010203'] }, 'yqm')).status, 200); assert.deepEqual(now().colours, ['#010203']);
+  w.broken.add('studio:kit:YQM'); assert.ok((await out('#12ab9f')).status >= 500); w.broken.clear(); assert.equal(w.m.get('studio:kit:YQM'), was);
+  assert.deepEqual((await out('#12ab9f')).json.colours, ['#0b2545']); assert.deepEqual((await out('#12ab9f')).json.colours, ['#0b2545']);
+  w.m.set('studio:kit:YQM', JSON.stringify({ v: 1, colours: Array.from({ length: 8 }, (x, i) => '#00000' + i) })); const full = await add('#abcdef'); assert.equal(full.status, 400); assert.match(full.json.error, /room for eight/); assert.equal(now().colours.length, 8);
+  w.m.set('studio:kit:YQM', 'x'); assert.equal((await add('#010203')).status, 200); assert.deepEqual(now().colours, ['#010203']);
 });
 
-test('a colour is added or taken out: eight at most, what the airport has comes from its answer, and a late answer is not for another airport', async () => {
+test('two people change what the airport keeps at the same moment: both changes are there', async () => {
+  const w = await world(), kit = '/api/studio/kit/YQM'; await w.signIn();
+  w.m.set('studio:kit:YQM', JSON.stringify({ v: 1, logo: '', colours: ['#101112'] }));
+  const both = await Promise.all([w.call('PUT', kit, { colour: '#12ab9f', keep: true }, 'yqm'), w.call('PUT', kit, { logo: '/logos/brand/new.png' }, 'yqm'), w.call('PUT', kit, { colour: '#abcdef', keep: true }, 'yqm')]);
+  assert.deepEqual(both.map((a) => a.status), [200, 200, 200]);
+  const now = JSON.parse(w.m.get('studio:kit:YQM')); assert.deepEqual([now.logo, now.colours.slice().sort()], ['/logos/brand/new.png', ['#101112', '#12ab9f', '#abcdef']]);
+});
+
+test('a colour is added or taken out: it alone is sent, what the airport has comes from its answer, and a late answer is not for another airport', async () => {
   const source = read('fids-current/js/studio.js'), lift = (name) => new RegExp('\\n  function ' + name + '\\([\\s\\S]*?(?:\\}\\n(?=  \\S|\\n)|\\n  \\}\\n)').exec(source)[0];
   const run = async (kit, colour, kept, answer, after) => {
     const said = [], sent = [], box = { cloud: { kit: { colours: kit } }, documentModel: { airport: { iata: 'YQM' } }, toast: (words) => said.push(words), cloudRefusal: () => 'No', panelAgain: () => said.push('drawn'),
-      api: (method, to, body) => { sent.push(plain([method, to, body])); return { then(go) { if (after) after(box); go(answer || { status: 200, data: { colours: body.colours } }); } }; } };
+      api: (method, to, body) => { sent.push(plain([method, to, body])); return { then(go) { if (after) after(box); go(answer || { status: 200, data: { colours: ['#333333', '#222222'] } }); } }; } };
     vm.runInNewContext(lift('hexes') + lift('keepColour') + ';keepColour(' + JSON.stringify(colour) + ',' + kept + ');', box);
     return { said, sent, now: plain(box.cloud.kit.colours) };
   };
-  const eight = Array.from({ length: 8 }, (x, i) => '#00000' + i), added = await run(['#111111'], '#222222', true), out = await run(eight, '#000003', false);
-  assert.deepEqual([added.sent, added.now, added.said[0]], [[['PUT', '/api/studio/kit/YQM', { colours: ['#111111', '#222222'] }]], ['#111111', '#222222'], 'drawn']);
-  assert.deepEqual([out.now.length, out.now.includes('#000003')], [7, false]);
-  const much = await run(eight, '#222222', true); assert.deepEqual([much.sent, much.said], [[], ['There is room for eight. Take one out first.']]);
+  // the list here is not sent, whether it was read (and is an old one by now) or not
+  for (const here of [['#111111'], undefined]) { const added = await run(here, '#222222', true); assert.deepEqual([added.sent, added.now, added.said[0]], [[['PUT', '/api/studio/kit/YQM', { colour: '#222222', keep: true }]], ['#333333', '#222222'], 'drawn']); }
+  assert.deepEqual((await run(['#111111'], '#111111', false)).sent, [['PUT', '/api/studio/kit/YQM', { colour: '#111111', keep: false }]]);
   const no = await run(['#111111'], '#222222', true, { status: 403 }); assert.deepEqual([no.now, no.said], [['#111111'], ['No']]);
   // who may not change the airport is not offered it, nor is one of the usual colours
   const shows = (canChange, colour, colours) => { const box = { cloud: { canChange, kit: { colours: colours || [] } }, COLOURS: [['#ffffff', 'White']], escapeHTML: String }; return vm.runInNewContext(lift('hexes') + lift('swatches') + ';swatches("color",' + JSON.stringify(colour) + ');', box); };
@@ -318,5 +363,33 @@ test('by hand: filled and back; taken apart each thing keeps its letters; one ty
   await p.click('#easyPanel [data-kit-colour="#12ab9f"]'); await p.until('it is kept', `document.querySelectorAll('#easyPanel [data-swatch="color"][data-colour="#12ab9f"][aria-pressed="true"]').length===1`); assert.match(await toast(), /one of your colours/);
   await up(); await p.click(on('gate0-flight')); await p.click('#easyPanel [data-swatch="color"][data-colour="#12ab9f"]'); await at('gate0-flight', (m) => m.props.color === '#12ab9f');
   await p.click('#easyPanel [data-kit-colour="#12ab9f"]'); await p.until('it is out', `document.querySelectorAll('#easyPanel [data-swatch="color"][data-colour="#12ab9f"]').length===0`); assert.equal((await at('gate0-flight')).props.color, '#12ab9f', 'nothing on the screen changes');
+  assert.deepEqual(s.errors, []);
+});
+
+test('by hand: letters far too high stay whole words; the date goes along with its clock; one less is one less also where there is no flight; the colours of others stay', { timeout: 240000 }, async (t) => {
+  const s = await open(t, { brain: true });
+  if (!s) return;
+  const { p, up, fold, look, at, rest, toast, field } = await gate(s);
+  // how far the words of a part pass it, in pixels of the screen it is on
+  const past = (id) => `(function(){var w=document.querySelector('${on(id)}'),r=document.createRange(),b=w.getBoundingClientRect();r.selectNodeContents(w);var a=r.getBoundingClientRect();return Math.round(Math.max(b.left-a.left,a.right-b.right))})()`;
+  const words = async (id, high) => { await up(); await rest(); await p.click(on(id)); await fold('letters'); await p.type('[data-letters-size]', String(high)); await p.key('Enter'); return at(id, (m) => m.props.size > 15); };
+  await p.click('#easyPanel [data-easy-add="text"]'); const text = (await p.doc((d) => d.modules.some((m) => m.type === 'text'))).modules.find((m) => m.type === 'text').id;
+  await words(text, 400); assert.match(await toast(), /too small for letters this high/); assert.ok(await p.js(past(text)) <= 2, 'the words are whole');
+  await p.click('#easyUndo'); await at(text, (m) => m.props.size < 15);
+  await up(); await rest(); await p.click(on('gate0-clock')); await p.click('#easyPanel [data-onoff="showDate"]'); await at('gate0-clock', (m) => m.props.showDate !== false);
+  const clock = await words('gate0-clock', 400); assert.ok(clock.props.dateShare > 0.1 && clock.props.dateShare < 1, JSON.stringify(clock.props)); assert.ok(await p.js(past('gate0-clock')) <= 2, 'the time and the date are whole');
+  const parts = (where) => where.js(`(function(){var m=document.querySelector('${on('gate0-clock')}');return [parseFloat(getComputedStyle(m.querySelector('b')).fontSize),parseFloat(getComputedStyle(m.querySelector('small')).fontSize)]})()`);
+  // smaller again, by a corner: the date too, and both inside
+  await p.click('#easyUndo'); await at('gate0-clock', (m) => m.props.size < 10 && !m.props.dateShare); await up(); await rest(); await p.click(on('gate0-clock')); await rest();
+  const was = await parts(p); await p.drag('.cm-frame [data-handle="se"]', 60, 30); await at('gate0-clock', (m) => !!m.props.dateShare); const now = await parts(p); assert.ok(now[1] > was[1] * 1.02 && now[0] > was[0] * 1.02, JSON.stringify([was, now])); assert.ok(await p.js(past('gate0-clock')) <= 2);
+  // no flight: only the name of the piece stands there, and its letters are not cut
+  await up(); await p.click('.easy-under-picture button', 'No flight'); await p.until('no flight', `!!document.querySelector('${on('gate0-city')} .fx-piece-none')`); await p.click(on('gate0-city')); await fold('letters');
+  const high = await field(); assert.doesNotMatch(await p.js(`document.querySelector('#easyPanel').innerText`), /its box is full/); await p.click('#easyPanel [data-letters="-1"]'); await p.until('two less', `Number(document.querySelector('[data-letters-size]').value)===${high - 2}`);
+  await p.click('#easyPanel [data-letters="1"]'); await p.until('and two more', `Number(document.querySelector('[data-letters-size]').value)===${high}`);
+  // a colour added here, and one that somebody else added since this page was opened
+  const add = await s.staff('PUT', '/api/studio/kit/YQM', { colour: '#abcdef', keep: true }); assert.equal(add.status, 200);
+  await up(); await rest(); await p.click(on('gate0-city')); await p.js(`(function(n){n.value='#12ab9f';n.dispatchEvent(new Event('input',{bubbles:true}));n.dispatchEvent(new Event('change',{bubbles:true}));})(document.querySelector('#easyPanel [data-any-colour="color"]'))`);
+  await p.click('#easyPanel [data-kit-colour="#12ab9f"]'); await p.until('both are there', `['#abcdef','#12ab9f'].every(function(c){return document.querySelector('#easyPanel [data-swatch="color"][data-colour="'+c+'"]')})`);
+  assert.deepEqual((await s.staff('GET', '/api/studio/kit/YQM')).json.colours, ['#abcdef', '#12ab9f']);
   assert.deepEqual(s.errors, []);
 });

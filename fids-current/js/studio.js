@@ -1121,6 +1121,13 @@
     const usual = { text: 2, clock: documentModel.family === 'checkin' ? 0 : 3.2, 'flight-piece': 4 }[part.type];
     return usual === undefined || isLogoPiece(part) || isGatePiece(part) || Schema.pieceOnly(part.props) === 'icon' ? 0 : Number(part.props.size) || usual;
   }
+  // v24328 - another height of its letters. The date of a clock, 22 px of every
+  // screen until then, goes along with the time from there on.
+  function commitSize(module, size) {
+    const its = effectiveModuleById(module.id) || module, was = lettersOf(its);
+    if (module.type === 'clock' && was && documentModel.family !== 'checkin' && its.props.showDate !== false && its.props.showTime !== false && !its.props.dateShare) commitProp(module, 'dateShare', Math.round(Math.min(1, Math.max(0.1, 2200 / documentModel.canvas.width / was)) * 1000) / 1000);
+    commitProp(module, 'size', size);
+  }
   // (v24325: the line round it and its corners too)
   function frameTimes(part, by) {
     const its = Schema.frameOf(part.type, part.props), two = function (number) { return Math.round(number * 100) / 100; };
@@ -1184,7 +1191,7 @@
     parts.forEach(function (part) {
       const module = moduleById(part.id), to = carried(part, change);
       commitLayout(module, part.enabled === false ? clampLayout(to.layout, moduleKeepsSafe(module), module) : to.layout);
-      if (to.size) commitProp(module, 'size', to.size);
+      if (to.size) commitSize(module, to.size);
       if (to.radius) commitProp(module, 'radius', to.radius);
       if (to.frame) commitProp(module, 'frame', to.frame);
     });
@@ -1200,7 +1207,8 @@
       if (!look) { module.layout = was.layout; module.props = was.props; } else if (was) look.overrides[module.id] = was; else delete look.overrides[module.id];
     };
   }
-  function lettersSeen(id) { const words = $('#studioCanvas .canvas-module[data-module-id="' + id + '"] [data-fit]'); return words ? parseFloat(getComputedStyle(words).fontSize) || 0 : 0; }
+  // (0 where only its name stands, for a flight that has nothing to show in it)
+  function lettersSeen(id) { const its = '#studioCanvas .canvas-module[data-module-id="' + id + '"] ', words = $(its + '.fx-piece-none') ? null : $(its + '[data-fit]'); return words ? parseFloat(getComputedStyle(words).fontSize) || 0 : 0; }
   function growPart(part, bigger) {
     const module = moduleById(part.id), at = part.layout, room = 100 - 2 * insetOf(part), letters = lettersOf(part), align = part.props.align;
     const putBack = asItStands(module), seen = lettersSeen(part.id), no = function () { toast(bigger ? 'It is as big as it can be.' : 'It is as small as it can be.'); };
@@ -1399,7 +1407,7 @@
     if (room) moveAll(room.moves);
     (room ? fittedIn(parts, room.layout) : parts).forEach(function (part) {
       const module = moduleById(part.id);
-      if (room) { commitLayout(module, part.layout); ['size', 'radius', 'frame'].forEach(function (key) { if (part.props[key]) commitProp(module, key, part.props[key]); }); }
+      if (room) { commitLayout(module, part.layout); if (part.props.size) commitSize(module, part.props.size); ['radius', 'frame'].forEach(function (key) { if (part.props[key]) commitProp(module, key, part.props[key]); }); }
       commitEnabled(module, true);
     });
     selectedModuleId = SECTION_KEY + moduleById(ids[0]).section;
@@ -2929,9 +2937,10 @@
   // is picked (eight at most): kept by whoever may change the airport
   function hexes(list) { return Array.isArray(list) ? list.filter(function (one) { return /^#[0-9a-f]{6}$/.test(one); }) : []; }
   function keepColour(colour, kept) {
-    const iata = documentModel.airport.iata, now = hexes(cloud.kit.colours);
-    if (kept && now.length >= 8) { toast('There is room for eight. Take one out first.'); return; }
-    api('PUT', '/api/studio/kit/' + encodeURIComponent(iata), { colours: kept ? now.concat(colour) : now.filter(function (one) { return one !== colour; }) }).then(function (answer) {
+    const iata = documentModel.airport.iata;
+    // (the one colour alone is sent: others may have changed the list since, or it
+    // could not be read here)
+    api('PUT', '/api/studio/kit/' + encodeURIComponent(iata), { colour: colour, keep: kept }).then(function (answer) {
       if (answer.status !== 200) { toast(cloudRefusal(answer, 'The colour was not kept')); return; }
       if (iata !== documentModel.airport.iata) return;
       cloud.kit.colours = hexes(answer.data.colours);
@@ -5696,7 +5705,7 @@
     const size = Math.round(Math.min(Schema.lettersMost(its.props), Math.max(Schema.LETTERS.least, pixels / canvas.width * 100)) * 100) / 100;
     if (!Number.isFinite(size) || size === lettersOf(its)) return false;
     const more = size > lettersOf(its), high = Math.min(100, size * canvas.width / canvas.height * 1.2);
-    commitProp(module, 'size', size);
+    commitSize(module, size);
     if (more && high > at.h) commitLayout(module, clampLayout({ x: at.x, y: at.y + (at.h - high) / 2, w: at.w, h: high }, moduleKeepsSafe(module), module));
     return true;
   }

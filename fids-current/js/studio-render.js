@@ -2368,7 +2368,7 @@
     const time = (props.clock24 === true && context.clock.time24 ? context.clock.time24 : ckClock(context, first)).replace(/\s+/g, '').toUpperCase();
     const days = props.showDate === false ? [] : ckDays(context);
     const wide = ckEms(time), day = 0.42, lines = days.length * day * 1.2, longest = ckLongest(days) * day;
-    const most = props.size ? safeNumber(props.size, 1, 12, 3.2) / 100 * (Number((context.canvas || {}).width) || 1920) : Infinity;
+    const most = props.size && !Schema.fillsFull('clock', props) ? safeNumber(props.size, 1, Schema.lettersMost(), 3.2) / 100 * (Number((context.canvas || {}).width) || 1920) : Infinity;
     // the day beside the time, or under it: whichever can be bigger
     const beside = Math.min(box.h * 0.82 / Math.max(1.05, lines), (box.w - 60) / (wide + (days.length ? 0.5 + longest : 0)));
     const under = Math.min(box.h * 0.86 / (1.05 + (days.length ? 0.1 + lines : 0)), (box.w - 60) / Math.max(wide, longest));
@@ -2959,7 +2959,13 @@
   }
   function todoContent(module, context) {
     // (a Status beside it has said the word of the moment: here, what to do)
-    const whole = function (its) { const now = todoNow(its); return now && module.saidBeside && now.say ? Object.assign(now, { head: '' }) : now; };
+    // (in capitals where it stands in the place of the minutes and they are)
+    const large = function (now, its) {
+      if (!now || module.props.uppercase !== true) return now;
+      const up = function (word) { return word && String(word).toLocaleUpperCase(langOf(its)); };
+      return Object.assign({}, now, { head: up(now.head), who: up(now.who), say: up(now.say) });
+    };
+    const whole = function (its) { const now = large(todoNow(its), its); return now && module.saidBeside && now.say ? Object.assign(now, { head: '' }) : now; };
     const now = whole(context);
     if (!now) return '';
     const room = boxOf(module, context), inks = gateInks(module, context);
@@ -3539,9 +3545,10 @@
     // their own. (A clock made before can have an `align` or a `weight` that was
     // never drawn: these have names of their own, and it stays as it was.)
     const to = ({ left: 'flex-start', center: 'center' })[props.lineUp], thick = props.thick ? 'font-weight:' + safeNumber(props.thick, 300, 900, 800) + ';' : '';
-    const letters = (context.ownOnly || context.partFont ? 'font-family:' + escapeHTML(ckFont(context)) + ';' : '') + (to ? 'align-items:' + to + ';text-align:' + props.lineUp + ';' : '');
+    const letters = (context.ownOnly || context.partFont ? 'font-family:' + escapeHTML(ckFont(context)) + ';' : '') + (to ? 'align-items:' + to + ';text-align:' + props.lineUp + ';' : full ? 'text-align:end;' : '');
+    const box = boxOf(module, context), room = box.h;
     // v24323 - the date alone, a part of its own: in its own size and colour
-    if (props.showTime === false) return '<div class="fx-clockblock" style="' + letters + 'color:' + inkOf(module, context, safeColor(props.color, '#9db4cf')) + '"><small data-fit' + (full ? ' data-fit-full' : '') + ' style="margin:0;color:inherit;' + thick + 'font-size:' + (full ? fullSize(boxOf(module, context).h / 1.05) : size) + 'cqw">' + escapeHTML(context.clock.date) + '</small></div>';
+    if (props.showTime === false) return '<div class="fx-clockblock" style="' + letters + 'color:' + inkOf(module, context, safeColor(props.color, '#9db4cf')) + '"><small data-fit' + (full ? ' data-fit-full' : '') + ' style="margin:0;color:inherit;' + thick + 'font-size:' + (full ? fullSize(room / 1.05) + (box.w > 2.5 * room ? 'cqw;white-space:nowrap' : 'cqw') : size + 'cqw') + '">' + escapeHTML(context.clock.date) + '</small></div>';
     const date = props.showDate === false ? '' : '<small>' + escapeHTML(context.clock.date) + '</small>';
     // v24238 — a 24-hour clock on any language when staff choose it (the
     // retired Template Designer's 12/24 choice); otherwise the language on
@@ -3550,12 +3557,17 @@
     // (inside a line round it, or in letters of its own, both are as large as
     // there is room for: css, the date is 22 px of the screen, with a third of
     // that over it)
-    const own = !!(context.partFont || props.thick || props.lineUp || props.dateColor);
-    const day = 2200 / (Number((context.screenShape || {}).width) || 1920), high = size + (date ? 1.35 * day : 0), room = boxOf(module, context).h, less = (lineOf(module, context).line || own) && high > room ? room / high : 1;
+    // (props.dateShare: the date as high as that part of the time, once its
+    // letters were given a height or pulled, never under 19 px of the screen
+    // while there is room)
+    const share = date && props.dateShare ? safeNumber(props.dateShare, 0.1, 1, 0.36) : 0, own = !!(context.partFont || props.thick || props.lineUp || props.dateColor || share);
+    const day = share ? Math.max(1, size * share) : 2200 / (Number((context.screenShape || {}).width) || 1920), high = size + (date ? 1.35 * day : 0), less = (lineOf(module, context).line || own) && high > room ? room / high : 1;
     // (the date in a colour of its own, where staff gave it one)
-    const its = (ckRgb(props.dateColor) ? 'color:' + inkOf(module, context, props.dateColor) + ';' : brandUnder(module, context) ? 'color:inherit;' : '') + (less < 1 ? 'font-size:' + (day * less).toFixed(3) + 'cqw' : '');
-    if (full) return '<div class="fx-clockblock" data-fit data-fit-full style="' + letters + 'color:' + inkOf(module, context, safeColor(props.color, '#ffffff')) + ';overflow:hidden;font-size:' + fullSize(room / (date ? 1.2 : 1.02)) + 'cqw"><b style="font-size:1em;' + thick + '">' + escapeHTML(time) + '</b>' + date.replace('<small>', '<small style="' + its.replace(/font-size:[^;]*;?/, '') + 'font-size:.3em">') + '</div>';
-    return '<div class="fx-clockblock" style="' + letters + 'color:' + inkOf(module, context, safeColor(props.color, '#ffffff')) + '"><b data-fit style="' + thick + 'font-size:' + (less < 1 ? (size * less).toFixed(3) : size) + 'cqw">' + escapeHTML(time) + '</b>' + (its ? date.replace('<small>', '<small style="' + its.replace(/;$/, '') + '">') : date) + '</div>';
+    const its = (ckRgb(props.dateColor) ? 'color:' + inkOf(module, context, props.dateColor) + ';' : brandUnder(module, context) ? 'color:inherit;' : '') + (less < 1 || share ? 'font-size:' + (day * less).toFixed(3) + 'cqw' : '') + (share ? ';white-space:nowrap' : '');
+    // (a low and wide place: the date beside the time, or it is too small to read)
+    const beside = full && !!date && room < 4.5 && box.w > 5 * room;
+    if (full) return '<div class="fx-clockblock" data-fit data-fit-full style="' + letters + 'color:' + inkOf(module, context, safeColor(props.color, '#ffffff')) + ';overflow:hidden;' + (beside ? 'flex-direction:row;align-items:center;justify-content:' + (to || 'flex-end') + ';gap:.45em;' : '') + 'font-size:' + fullSize(room / (date && !beside ? 1.2 : 1.02)) + 'cqw"><b style="white-space:nowrap;font-size:1em;' + thick + '">' + escapeHTML(time) + '</b>' + date.replace('<small>', '<small style="' + its.replace(/font-size:[^;]*;?/, '') + 'white-space:nowrap;' + (beside ? 'margin:0;font-size:max(.5em,1cqw)">' : 'font-size:max(.3em,1cqw)">')) + '</div>';
+    return '<div class="fx-clockblock" style="' + letters + 'color:' + inkOf(module, context, safeColor(props.color, '#ffffff')) + '"><b data-fit style="' + thick + 'font-size:' + (less < 1 ? (size * less).toFixed(3) : size) + 'cqw">' + escapeHTML(time) + '</b>' + (its ? date.replace('<small>', '<small' + (share ? ' data-fit data-fit-floor="' + Math.min(0.5, 0.6 / (day * less)).toFixed(3) + '"' : '') + ' style="' + its.replace(/^;|;$/g, '') + '">') : date) + '</div>';
   }
 
   // ── WORDS STAFF TYPE (v24237) ───────────────────────────────────────────
@@ -4132,7 +4144,9 @@
       if (!(size > 0)) return;
       // v24307 - a piece that is one big word goes down further before it is
       // cut (data-fit-floor), in as many steps as that takes
-      const least = Number(el.getAttribute('data-fit-floor')) || FIT_FLOOR;
+      // v24328 - and words of staff and a clock, whose letters can be of any
+      // height: to one hundredth of the width of the screen, 19 px of a wide one
+      const least = Number(el.getAttribute('data-fit-floor')) || (el.closest('.fx-text,.fx-clockblock') ? Math.min(FIT_FLOOR, width / 100 / size) : FIT_FLOOR);
       const floor = size * least, steps = least < FIT_FLOOR ? Math.max(24, Math.ceil(Math.log(least) / Math.log(FIT_STEP))) : 12;
       // v24328 - and one that is as large as its place holds (data-fit-full) is
       // measured closer: half the way each time, never under one hundredth
