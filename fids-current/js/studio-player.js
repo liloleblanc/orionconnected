@@ -813,7 +813,8 @@
     const due = placesAsked ? [] : rowPlaces().filter(function (code) { return !weatherAt[code] || Date.now() >= weatherAt[code].next; });
     if (!due.length) return;
     const next = function () { const code = due.shift(); return code ? weatherFor(code).then(next) : null; };
-    placesAsked = Promise.all([1, 2, 3, 4].map(next)).then(function () { placesAsked = null; drawFrame(); });
+    // (and once more for a flight that came while they were asked: what is known is not asked again)
+    placesAsked = Promise.all([1, 2, 3, 4].map(next)).then(function () { placesAsked = null; placesKnown = ''; drawFrame(); });
   }
 
   async function refreshWeather() {

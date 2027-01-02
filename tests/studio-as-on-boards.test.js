@@ -104,6 +104,18 @@ test('the small things on those boards can be as low as they are there; a pictur
   assert.deepEqual([low('flight-piece', { shows: 'gate', only: 'title' }), low('clock', {}), low('text', { text: 'x' })], [1.7, 1.7, 1.7]); assert.equal(Schema.leastSide('image'), 4);
 });
 
+test('a TV reads the weather of each place once, four at a time, and that of a flight that comes meanwhile too', async () => {
+  const PLAYER = fs.readFileSync(path.join(__dirname, '../fids-current/js/studio-player.js'), 'utf8'), lift = (name) => new RegExp('\\n  function ' + name + '\\([^]*?\\n  \\}\\n').exec(PLAYER)[0];
+  let flights = ['YUL', 'YOW', 'YYC', 'YYZ', 'YHZ'], busy = 0, most = 0; const asked = [], wait = [];
+  const box = { Schema, Promise, Date, documentModel: { family: 'fids', modules: [{ id: 'list', type: 'flight-table', props: { row: FULL } }], scenes: [] }, weatherAt: {}, baseRows: () => flights, placeCode: (row) => row,
+    weatherFor: (code) => { asked.push(code); busy += 1; most = Math.max(most, busy); return new Promise((done) => wait.push(() => { busy -= 1; box.weatherAt[code] = { reading: null, next: Date.now() + 60000 }; done(null); })); }, drawFrame: () => box.followPlaces() };
+  vm.createContext(box); vm.runInContext("let placesKnown = '', placesAsked = null;" + lift('followPlaces') + lift('rowPlaces') + lift('readPlaces'), box);
+  const settle = async () => { for (let turn = 0; turn < 40; turn += 1) { while (wait.length) wait.shift()(); await new Promise((done) => setImmediate(done)); } };
+  box.followPlaces(); assert.deepEqual([asked.length, most], [4, 4]); flights = flights.concat('YDF'); box.followPlaces(); await settle();
+  assert.deepEqual(asked.slice().sort(), ['YDF', 'YHZ', 'YOW', 'YUL', 'YYC', 'YYZ']); assert.equal(most, 4); box.followPlaces(); await settle(); assert.equal(asked.length, 6, 'and not again');
+  delete box.documentModel.modules[0].props.row; box.weatherAt = {}; box.followPlaces(); await settle(); assert.equal(asked.length, 6, 'a list without weather asks for none');
+});
+
 test('an empty list has the colour of its rows, and adverts with nothing to say leave the screen quiet', () => {
   const none = drawn(FULL, { rows: { departures: [], arrivals: [] } }); assert.match(none, /class="fx-empty" data-fit style="background:#003d6b;color:#ffffff"/);
   const pale = drawn(Object.assign(plain(FULL), { ground: '#ffffff', ground2: '#eeeeee' }), { rows: { departures: [], arrivals: [] } }); assert.match(pale, /class="fx-empty" data-fit style="background:#ffffff;color:#(?!ffffff)/);
