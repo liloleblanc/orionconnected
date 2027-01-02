@@ -921,7 +921,7 @@
 
   function duplicateModule(module) {
     const look = overrideTargetScene(), was = look ? effectiveModuleById(module.id) || module : module;
-    if (!roomForPictures([was])) return;
+    if (!roomFor(1) || !roomForPictures([was])) return;
     const room = makesRoom() ? checkinRoom(placed(), module.type) : null;
     if (!room && makesRoom() && roomGivers(placed()).length) { toast(NO_ROOM); return; }
     if (room) moveAll(room.moves);
@@ -1463,7 +1463,7 @@
   // as one change goes: with what is hidden of a whole section among them, in the usual look
   function withHidden(parts) {
     if (overrideTargetScene()) return parts;
-    const ids = idsOf(parts), whole = function (id) { return !!id && partsOf(id).every(function (part) { return ids.indexOf(part.id) !== -1; }); };
+    const ids = idsOf(parts), whole = function (id) { return !!id && partsOf(id).length > 1 && partsOf(id).every(function (part) { return ids.indexOf(part.id) !== -1; }); };
     const sections = parts.map(function (part) { return part.section; }).filter(whole);
     return parts.concat(Render.effectiveModules(documentModel, selectedScene).filter(function (part) { return part.enabled === false && sections.indexOf(part.section) !== -1; }));
   }
@@ -1590,7 +1590,7 @@
       (fills.length ? '<h3>Colour of the boxes</h3>' + swatches('many-fill', oneColour(fills, 'fill', '#f9c20b')) : '') +
       // what is in front is the same in every look
       (!look && documentModel.modules.length > parts.length ? '<h3>Where things overlap</h3><div class="easy-row easy-steps">' + ORDERS.map(function (item) { return button(item[0], item[1]); }).join('') + '</div>' : '') +
-      '<div class="easy-row">' + button('together', 'Keep together') + button('take', 'Copy to another screen') + '</div>' +
+      '<div class="easy-row">' + (look ? '' : button('together', 'Keep together')) + button('take', 'Copy to another screen') + '</div>' +
       '<div class="easy-row easy-part-foot">' + button('copy', 'Copy') + button('hide', 'Hide') + button('delete', 'Delete', true) + '</div>';
   }
   function copySeveral(parts) {
@@ -1660,6 +1660,15 @@
     copiedHere.marked = markCopied();
     try { localStorage.setItem(COPIED_KEY, JSON.stringify(copiedHere)); } catch (error) {}
     toast('Copied. Open the other screen and paste it there.');
+    return true;
+  }
+  // and taken off here: one step back
+  function cutPicked() {
+    const one = selectedModule(), look = overrideTargetScene();
+    if (one && STAYS_PUT.indexOf(one.type) !== -1) { toast(OWN_PLACE); return; }
+    if (!takeAlong(pickedParts())) return;
+    doHere('delete');
+    if (!look) toast('Cut. Paste it here or on another screen.');
   }
   // What the computer itself has copied is a word of ours from now on, so that
   // the keys for Paste know what was copied last: these things, or a picture or
@@ -1677,6 +1686,7 @@
     marking = false;
   }
   function onPasted(event) {
+    if (isField(event.target) && event.clipboardData && event.clipboardData.getData('text/plain') === COPIED_WORDS) { event.preventDefault(); toast('Those are things of a screen. Click the picture first, then paste.'); return; }
     if (!mayDrop() || rowNow() || pointerState.mode || isField(event.target) || !event.clipboardData) return;
     event.preventDefault();
     const words = event.clipboardData.getData('text/plain'), pictures = Array.from(event.clipboardData.files || []).filter(function (file) { return /^image\//.test(file.type); }), kept = copiedNow();
@@ -1702,7 +1712,7 @@
     const parts = makesRoom() && roomGivers(placed()).length ? roomMade(here.parts) : whereItStood(here, spot);
     if (!parts) return;
     putSeveral(parts, names);
-    saveDraft(here.left.length ? 'Not for this kind of screen, so left out: ' + here.left.join(', ') + '.' : 'Pasted.');
+    saveDraft(here.left.length ? 'Not for this kind of screen, so left out: ' + here.left.join(', ') + '.' : here.over ? 'Pasted, right over the same things. Pull it to where you want it.' : 'Pasted.');
   }
   // In the place it had, made smaller when this screen has no room for it
   // there; a little lower each time, where the very same stands already.
@@ -1714,11 +1724,17 @@
       return fittedIn(here.parts, box).every(function (part) { return there.some(function (other) { return other.type === part.type && Math.abs(other.layout.x - part.layout.x) + Math.abs(other.layout.y - part.layout.y) < 0.1; }); });
     };
     let box = { x: fit(spot ? spot.x - w / 2 : was.x, w), y: fit(spot ? spot.y - h / 2 : was.y, h), w: w, h: h };
-    for (let times = 0; times < 20 && taken(box); times += 1) box = { x: Math.min(100 - inside - w, box.x + 2), y: Math.min(100 - inside - h, box.y + 2), w: w, h: h };
+    // (what is as wide as the screen only goes down, and never a step back)
+    const on = function (at, size) { return Math.max(at, Math.min(100 - inside - size, at + 2)); };
+    for (let times = 0; times < 20 && taken(box); times += 1) box = { x: on(box.x, w), y: on(box.y, h), w: w, h: h };
+    here.over = taken(box);
     return fittedIn(here.parts, box);
   }
 
   /* the right button of the mouse: the same choices, where it is pressed */
+
+  // (gone with the screen it was asked on, and when a key does something else)
+  function closeHere() { const menu = $('#easyHere .easy-menu'); if (menu) menu.remove(); }
 
   function choicesHere() {
     const parts = pickedParts(), one = selectedModule(), fixed = one && STAYS_PUT.indexOf(one.type) !== -1, out = [];
@@ -1726,7 +1742,7 @@
     if (copiedNow()) out.push(['paste', 'Paste here']);
     if (!parts.length) { out.push(['all', 'Pick everything']); return out; }
     if (!overrideTargetScene() && !fixed && documentModel.modules.length > parts.length) ORDERS.forEach(function (item) { out.push(item); });
-    if (severalNow()) out.push(['together', 'Keep together']);
+    if (severalNow() && !overrideTargetScene()) out.push(['together', 'Keep together']);
     out.push(['hide', 'Hide']);
     if (!one || !overrideTargetScene() || one.enabled === false) out.push(['delete', 'Delete']);
     return out;
@@ -1976,6 +1992,16 @@
     return { x: (over.x ? free : safe).x, y: (over.y ? free : safe).y, w: (over.x ? free : safe).w, h: (over.y ? free : safe).h };
   }
 
+  // a press on the picture takes the cursor out of a field above it (the name of
+  // the screen), and words of the page that are marked are so no longer: the
+  // keys are for the picture from then on
+  // (a field of the panel is left by itself, when the part that is pressed gets
+  // a panel of its own)
+  function handsFree(pressed) {
+    const field = document.activeElement, marked = window.getSelection();
+    if (isField(field) && !(pressed && field.closest('#easyPanel'))) field.blur();
+    if (marked && marked.removeAllRanges && !isField(document.activeElement)) marked.removeAllRanges();
+  }
   function onCanvasPointerDown(event) {
     // (on a Mac the key Control and a press is the right button)
     if (event.button !== 0 || onMac() && event.ctrlKey) return;
@@ -1987,6 +2013,7 @@
       return;
     }
     if (rowDown(event)) return;
+    handsFree(moduleElement);
     // (with Shift, what fills the screen is no more than the ground of the frame)
     if (more && !handle && moduleElement && moduleElement.dataset.moduleId && fillsAll(effectiveModuleById(moduleElement.dataset.moduleId))) moduleElement = null;
     if (!moduleElement) {
@@ -2093,9 +2120,10 @@
   }
 
   function onKeyDown(event) {
-    if (view === 'start' || anyWindowOpen()) return;
-    const tag = (event.target.tagName || '').toLowerCase();
-    if (tag === 'input' || tag === 'textarea' || tag === 'select' || event.target.isContentEditable) return;
+    if (view === 'start' || anyWindowOpen() || isField(event.target)) return;
+    // (a slider and a switch keep their own keys, and those with Cmd or Ctrl work as anywhere)
+    if ((event.target.tagName || '').toLowerCase() === 'input' && !event.metaKey && !event.ctrlKey) return;
+    if (['Shift', 'Control', 'Alt', 'Meta', 'Tab', 'Enter', ' ', 'Escape'].indexOf(event.key) === -1) closeHere();
     if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'z') {
       event.preventDefault();
       if (event.shiftKey) redo(); else undo();
@@ -2109,6 +2137,7 @@
       if (letter === 'a') { event.preventDefault(); pickAll(); return; }
       // (words of the page that are marked are copied as anywhere)
       if (letter === 'c') { if (!String(window.getSelection())) takeAlong(pickedParts()); return; }
+      if (letter === 'x') { if (!String(window.getSelection())) cutPicked(); return; }
     }
     if (severalNow()) { severalKeys(event); return; }
     if (sectionNow()) { sectionKeys(event, sectionNow()); return; }
@@ -3521,6 +3550,7 @@
   function showView(next) {
     const was = view;
     choosing = null;
+    closeHere();
     if (next === 'start' && was !== 'start' && onBoard()) boardEditor.leave();
     view = next;
     if (next !== 'start') { boardEditor.rest(); enterEditing(); }
@@ -3586,6 +3616,8 @@
     if (preview) { preview.closePreview(); return; }
     if (closeMenu()) return;
     if (view === 'start') { leaveStudio(); return; }
+    // (the mouse is pulling something, or draws a frame: that is let go)
+    if (pointerState.mode) { pointerState.mode = null; pointerState.moduleId = null; pointerState.parts = null; renderCanvas(); renderEasyPanel(); return; }
     if (onBoard() && boardEditor.back()) return;
     if (choosing) { stopChoosing(); return; }
     if (rowNow()) { if (rowOpen.part) rowOpen.part = ''; else rowOpen = null; renderCanvas(); renderEasyPanel(); return; }
