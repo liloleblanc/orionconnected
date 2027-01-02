@@ -120,6 +120,15 @@ test('a TV reads the weather of each place once, four at a time, and that of a f
   delete box.documentModel.modules[0].props.row; box.weatherAt = {}; box.followPlaces(); await settle(); assert.equal(asked.length, 6, 'a list without weather asks for none');
 });
 
+test('the weather here asks nothing about the city of a flight; the weather there does', () => {
+  const PLAYER = fs.readFileSync(path.join(__dirname, '../fids-current/js/studio-player.js'), 'utf8');
+  const box = { documentModel: { modules: [] } }; vm.createContext(box); vm.runInContext(/\n  function wantsPlace\([^]*?\n  \}\n/.exec(PLAYER)[0], box);
+  const asks = (...props) => { box.documentModel.modules = props.map((one) => ({ type: 'flight-piece', props: one })); return box.wantsPlace(['destination-weather', 'flight-piece']); };
+  assert.equal(asks({ shows: 'weather', here: true }, { shows: 'weather', here: true, only: 'icon' }, { shows: 'city' }), false);
+  assert.equal(asks({ shows: 'weather', here: true }, { shows: 'weather' }), true);
+  box.documentModel.modules = [{ type: 'destination-weather', props: {} }]; assert.equal(box.wantsPlace(['destination-weather', 'flight-piece']), true);
+});
+
 test('an empty list has the colour of its rows, and adverts with nothing to say leave the screen quiet', () => {
   const none = drawn(FULL, { rows: { departures: [], arrivals: [] } }); assert.match(none, /class="fx-empty" data-fit style="background:#003d6b;color:#ffffff"/);
   const pale = drawn(Object.assign(plain(FULL), { ground: '#ffffff', ground2: '#eeeeee' }), { rows: { departures: [], arrivals: [] } }); assert.match(pale, /class="fx-empty" data-fit style="background:#ffffff;color:#(?!ffffff)/);
