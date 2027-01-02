@@ -2159,11 +2159,27 @@
     const out = Schema.ROW_FACTS.filter(function (fact) { return always.indexOf(fact) === -1 && columns[fact] === false; });
     return Templates.readyRow(name, documentModel.canvas.height > documentModel.canvas.width ? 'tall' : 'wide', out);
   }
+  // v24327 - the row as the list stands on the picture: its columns where they
+  // are, its letters as large as they are. null where that is no row of its own.
+  function rowAsShown(module) {
+    const line = $('#studioCanvas .canvas-module[data-module-id="' + module.id + '"] .fx-table:not(.is-own) .fx-row:not(.fx-row-blank)'), room = line && line.getBoundingClientRect();
+    if (!room || !room.width || !room.height) return null;
+    const out = module.props.columns || {}, facts = ['logo', 'airline', 'destination', 'flight', 'gate', 'time', 'status'].filter(function (key) { return out[key] !== false; });
+    const two = function (number) { return Math.round(number * 100) / 100; }, letters = Math.max(Schema.rowLeast('city').h, parseFloat(getComputedStyle(line).fontSize) * 125 / room.height);
+    const parts = Array.prototype.map.call(line.children, function (cell, index) {
+      const its = cell.getBoundingClientRect(), fact = facts[index] === 'destination' ? 'city' : facts[index], least = Schema.rowLeast(fact);
+      const w = Math.max(least.w, its.width / room.width * 100), h = Math.min(96, Math.max(least.h, fact === 'logo' ? its.height / room.height * 100 : letters));
+      return { shows: fact, x: two((rowMirrored() ? room.right - its.right : its.left - room.left) / room.width * 100), y: two((100 - h) / 2), w: two(w), h: two(h) };
+    });
+    const row = { parts: parts, headGround: '#0c2136', headInk: '#4da3ff' }, meets = parts.some(function (part, index) { return parts.some(function (other, at) { return at > index && Schema.rowMeets(part, other); }); });
+    if (module.props.big !== true) { row.gap = 'none'; row.round = 'none'; }
+    return meets ? null : Schema.rowOf(module.type, row);
+  }
   function openRow() {
     const module = effectiveModuleById(selectedModuleId);
     if (!module || !mayOwnRow(module)) return;
     rowOpen = { id: module.id, part: '' };
-    if (!Schema.rowOf(module.type, module.props.row)) { keepRow(readyRow('line', module)); saveDraft(); }
+    if (!Schema.rowOf(module.type, module.props.row)) { keepRow(rowAsShown(module) || readyRow('line', module)); saveDraft(); }
     renderCanvas(); renderEasyPanel(true);
   }
   function rowMeetsAny(row, part) { return row.parts.some(function (other) { return other.shows !== part.shows && Schema.rowMeets(other, part); }); }
@@ -2183,12 +2199,21 @@
   function rowChoice(name, value) {
     const at = rowNow();
     if (!at) return;
-    const row = JSON.parse(JSON.stringify(at.row)), on = ['align', 'weight', 'color', 'sign', 'word'].indexOf(name) !== -1 ? row.parts.find(function (part) { return part.shows === rowOpen.part; }) : row;
+    const row = JSON.parse(JSON.stringify(at.row)), on = ['align', 'weight', 'color', 'sign', 'word', 'column'].indexOf(name) !== -1 ? row.parts.find(function (part) { return part.shows === rowOpen.part; }) : row;
     if (!on) return;
+    // (a switch for a colour: a first one, and none)
+    if (value === true && ROW_TINTS[name]) value = ROW_TINTS[name];
+    if (value === false && ROW_TINTS[name]) value = undefined;
+    // one colour for a whole column, whichever of its things it is chosen for
+    if (name === 'column') {
+      const beside = Schema.rowColumns(row).find(function (column) { return column.shows.indexOf(rowOpen.part) !== -1; }).shows;
+      row.parts.forEach(function (part) { if (beside.indexOf(part.shows) !== -1) delete part.column; });
+    }
     const usual = { align: 'left', weight: 700, sign: false, word: false, heads: true, caps: true, gap: 'usual', round: 'usual' };
     if (value === usual[name]) delete on[name]; else on[name] = value;
     keepRow(row);
   }
+  const ROW_TINTS = { ground2: '#2f8df4', column: '#2f8df4' };
   // the first place with room for it, from the start of the row, smaller where it must
   function roomInRow(row, fact) {
     const size = ROW_ROOM[fact];
@@ -2212,17 +2237,20 @@
     // (in another look it is said, where the usual look has a row of its own)
     if (what === 'usual') { rowOpen = null; commitChoice(moduleById(at.module.id), 'row', 'none', 'none'); done('The usual list again.'); return; }
     // (the colours and the letters of the row are kept)
-    if (what === 'ready') { const ready = readyRow(fact, at.module); ['ground', 'ink', 'caps'].forEach(function (key) { if (key in row) ready[key] = row[key]; }); rowOpen.part = ''; keepRow(ready); done(); return; }
+    if (what === 'plain') { const next = Object.assign({}, row); Schema.ROW_COLOURS.forEach(function (key) { delete next[key]; }); keepRow(next); done('The usual colours again.'); return; }
+    if (what === 'ready') { const ready = readyRow(fact, at.module); Schema.ROW_COLOURS.concat(['caps']).forEach(function (key) { if (key in row) ready[key] = row[key]; }); rowOpen.part = ''; keepRow(ready); done(); return; }
     if (what === 'add') {
-      const one = roomInRow(row, fact);
-      if (!one) { toast('No room in the row. Make something smaller first.'); return; }
-      keepRow(Object.assign({}, row, { parts: row.parts.concat([one]) }));
-      rowOpen.part = fact; done(); return;
+      // (into the first place with room, else the others come closer together)
+      const one = roomInRow(row, fact), next = one ? Object.assign({}, row, { parts: row.parts.concat([one]) }) : Templates.rowWith(row, fact, ROW_ROOM[fact], Schema);
+      if (!next) { toast('No room in the row. Make something smaller first.'); return; }
+      keepRow(next);
+      rowOpen.part = fact; done(one ? undefined : 'The others came closer together.'); return;
     }
     if (what === 'off' && at.part) {
       if (Schema.rowAlways(at.module.type).indexOf(at.part.shows) !== -1) { toast(rowStays(at)); return; }
-      keepRow(Object.assign({}, row, { parts: row.parts.filter(function (part) { return part !== at.part; }) }));
-      rowOpen.part = ''; done();
+      const next = Templates.rowWithout(row, at.part.shows), moved = next.parts.some(function (part) { return !row.parts.some(function (was) { return was.shows === part.shows && was.x === part.x && was.w === part.w; }); });
+      keepRow(next);
+      rowOpen.part = ''; done(moved ? 'Taken off. The others took its room.' : undefined);
     }
   }
   function rowStays(at) { return rowName(at.part.shows, at.module) + ' always stays: passengers need it. You can move it.'; }
@@ -2398,14 +2426,15 @@
     const button = function (what, label, more) { return '<button type="button" class="easy-button" data-row-do="' + what + '"' + (more || '') + '>' + label + '</button>'; };
     const top = function (what, label, name) { return '<button type="button" class="easy-link board-up" data-row-do="' + what + '">← ' + label + '</button><h2>' + name + '</h2>' + (look ? '<p class="easy-in-look">What you change here is only in “' + escapeHTML(lookName(look)) + '”.</p>' : ''); };
     if (part) {
-      const name = part.shows, words = name !== 'logo', always = Schema.rowAlways(module.type).indexOf(name) !== -1;
+      const name = part.shows, words = name !== 'logo', always = Schema.rowAlways(module.type).indexOf(name) !== -1, tint = Schema.rowColumns(row).find(function (column) { return column.shows.indexOf(name) !== -1; }).colour;
       return top('up', 'The whole row', rowName(name, module)) +
         '<p class="easy-line">Move it in the first row, or pull its corners. Its letters are as high as its place.</p>' + ROW_SAYS +
         (words ? '<h3>Line up</h3>' + choiceRow('row-align', [['left', 'Left'], ['center', 'Middle'], ['right', 'Right']], part.align || 'left') +
           '<h3>Thickness</h3>' + choiceRow('row-weight', [['400', 'Thin'], ['700', 'Normal'], ['900', 'Bold']], String(part.weight || 700)) : '') +
         (name === 'gate' ? onOff('row-word', 'The word “' + rowName(name, module) + '” before it', part.word === true) : '') +
         (Schema.ROW_SIGNS.indexOf(name) !== -1 ? onOff('row-sign', 'In a coloured box', part.sign === true) : '') +
-        (name === 'status' ? '<p class="easy-line">Its colour follows what it says.</p>' : words ? '<h3>' + (part.sign ? 'Colour of the box' : 'Colour') + '</h3>' + swatches('row-color', part.color || (part.sign ? name === 'gate' ? '#f9c20b' : '' : name === 'gate' ? '' : row.ink || '#ffffff')) : '') +
+        (name === 'status' ? '<p class="easy-line">Its colour follows what it says.</p>' : words || part.sign ? '<h3>' + (part.sign ? 'Colour of the box' : 'Colour') + '</h3>' + swatches('row-color', part.color || (part.sign ? name === 'gate' ? '#f9c20b' : '' : name === 'gate' ? '' : row.ink || '#ffffff')) : '') +
+        onOff('row-column', 'Colour the whole column', !!tint) + (tint ? swatches('row-column', tint) : '') +
         fold('row-exact', 'Exact place and size', '<div class="easy-two">' + PLACE.map(function (item) {
           return '<label class="easy-field"><span>' + item[1] + '</span><input type="number" inputmode="decimal" step="0.5" data-row-place="' + item[0] + '" data-row-of="' + name + '" value="' + part[item[0]] + '"></label>';
         }).join('') + '</div><p class="easy-line easy-under">In hundredths of the row.</p>') +
@@ -2418,8 +2447,11 @@
       }).join('') + '</div>' +
       '<h3>In the row</h3><div class="easy-row">' + row.parts.slice().sort(function (a, b) { return a.x - b.x || a.y - b.y; }).map(function (one) { return button('pick', rowName(one.shows, module), ' data-row-of="' + one.shows + '"'); }).join('') + '</div>' +
       (out.length ? '<h3>Add to the row</h3><div class="easy-row">' + out.map(function (fact) { return button('add', rowName(fact, module), ' data-row-of="' + fact + '"'); }).join('') + '</div>' : '') +
-      '<h3>Colour of the rows</h3>' + swatches('row-ground', row.ground) + '<h3>Colour of the words</h3>' + swatches('row-ink', row.ink || '#ffffff') +
-      '<p class="easy-line easy-under">Words that could not be read are shown in white or dark.</p>' +
+      '<h3>Colour of the rows</h3>' + swatches('row-ground', row.ground) + onOff('row-ground2', 'Every other row in another colour', !!row.ground2) + (row.ground2 ? swatches('row-ground2', row.ground2) : '') +
+      '<h3>Colour of the words</h3>' + swatches('row-ink', row.ink || '#ffffff') +
+      '<p class="easy-line easy-under">Words that could not be read are shown in white or dark. Late and cancelled flights keep their own colour.</p>' +
+      (row.heads === false ? '' : fold('row-heads', 'Colours of the titles', '<h3>Behind the titles</h3>' + swatches('row-headGround', row.headGround) + '<h3>Colour of the titles</h3>' + swatches('row-headInk', row.headInk || '#8ecae6'))) +
+      (Schema.ROW_COLOURS.some(function (key) { return !!row[key]; }) ? '<div class="easy-row">' + button('plain', 'The usual colours') + '</div>' : '') +
       '<h3>Corners</h3>' + choiceRow('row-round', [['none', 'Square'], ['usual', 'Soft'], ['pill', 'Round']], row.round || 'usual') +
       '<h3>Between the rows</h3>' + choiceRow('row-gap', [['none', 'Nothing'], ['usual', 'A little'], ['wide', 'More']], row.gap || 'usual') +
       onOff('row-heads', 'Titles above the list', row.heads !== false) + onOff('row-caps', 'Capital letters', row.caps !== false) +
@@ -2918,7 +2950,7 @@
     const type = module.type, props = module.props, its = Schema.frameOf(type, props) || {}, own = Schema.FRAME.rounded.indexOf(type) !== -1;
     const ground = !!Schema.behindOf(type, props) || [props.surface, props.plate].some(function (value) { return !!value && value !== 'none'; });
     // (words on nothing have no corners to see)
-    const bare = !own && !its.line && !ground && Schema.BEHIND.types.indexOf(type) !== -1, round = own ? Number(props.radius) || 0 : its.round === undefined ? (ground ? 0.6 : 0) : its.round;
+    const bare = !own && !its.line && !ground && Schema.BEHIND.types.indexOf(type) !== -1 && !Schema.rowAlways(type).length, round = own ? Number(props.radius) || 0 : its.round === undefined ? (ground ? 0.6 : 0) : its.round;
     return '<h3>Line round it</h3>' + choiceRow('frame-line', LINES_ROUND, nearest(numbersOf(LINES_ROUND), its.line || 0)) +
       (its.line ? '<h3>Colour of the line</h3>' + swatches('frame-line', its.colour) : '') + (bare ? '' : '<h3>Corners</h3>' + choiceRow('frame-round', ROUNDNESS, nearest(numbersOf(ROUNDNESS), round)));
   }
@@ -5442,7 +5474,7 @@
     // v24310 - letters to read from across a hall: fewer facts of a flight, each larger
     const drawn = mayOwnRow(module) && Schema.rowOf(type, props.row);
     if (mayOwnRow(module) && !drawn) html += onOff('big', 'Large letters', props.big === true);
-    if (mayOwnRow(module)) html += '<h3>Its rows</h3><p class="easy-line">' + (drawn ? 'You laid out the row yourself.' : 'Lay out one row the way you like it. Every flight follows it.') + '</p><div class="easy-row"><button type="button" class="easy-button" data-row-do="open">' + (drawn ? 'Change the row' : 'Lay out the row') + '</button></div>';
+    if (mayOwnRow(module)) html += '<h3>Its rows</h3><p class="easy-line">' + (drawn ? 'You laid out the row yourself.' : 'Lay out one row the way you like it. Every flight follows it.') + '</p><div class="easy-row"><button type="button" class="easy-button" data-row-do="open">' + (drawn ? 'Change the row' : 'Lay out the row') + '</button></div>' + behindControl(module);
     if (type === 'flight-piece') html += pieceControls(module);
     if (type === 'logo') html += logoLines(module);
     if (type === 'city-photo') html += photoLines(module);
@@ -5520,9 +5552,9 @@
     return '<h3>Behind it</h3>' + choiceRow(name, all, now).replace('class="easy-choices"', 'class="easy-choices is-many"') + under;
   }
   function behindControl(module) {
-    const props = module.props, items = behindChoices([['none', 'Nothing'], ['glass', 'Half dark'], ['solid', 'Dark']]), its = Schema.behindOf(module.type, props);
+    const props = module.props, its = Schema.behindOf(module.type, props), list = mayOwnRow(module), items = list ? [['none', 'Nothing']] : behindChoices([['none', 'Nothing'], ['glass', 'Half dark'], ['solid', 'Dark']]);
     if (Schema.BEHIND.types.indexOf(module.type) === -1) return '<h3>Behind it</h3>' + choiceRow('surface', items, behindNow(props.surface));
-    return groundChoices('surface', items, its ? its.picture ? 'picture' : 'colour' : behindNow(props.surface), groundLines(module));
+    return groundChoices('surface', items, its ? its.picture ? 'picture' : 'colour' : list ? 'none' : behindNow(props.surface), groundLines(module)) + (list && its ? '<p class="easy-line">It is seen between the rows.</p>' : '');
   }
 
   // Whose logo it is, and where it is changed. That of the company is one for

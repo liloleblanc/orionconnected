@@ -3795,7 +3795,9 @@ __name(studioWords, "studioWords");
 const STUDIO_ROW = {
   facts: ["logo", "airline", "city", "flight", "gate", "time", "status"],
   lists: { "flight-table": ["city", "flight", "time", "status"], "claim-table": ["city", "flight", "status"] },
-  signs: ["flight", "gate", "time", "status"],
+  signs: ["logo", "airline", "city", "flight", "gate", "time", "status"],
+  // (v24327: every other row, and the line of titles)
+  colours: { ground: "the colour of the rows", ground2: "the colour of every other row", ink: "the colour of the words", headGround: "the colour behind the titles", headInk: "the colour of the titles" },
   choices: { align: ["center", "right"], weight: [400, 900], gap: ["none", "wide"], round: ["none", "pill"] },
   least: { w: 3, h: 16 },
   need: { city: { w: 12, h: 28 }, flight: { w: 8, h: 28 }, time: { w: 8, h: 28 }, status: { w: 12, h: 28 } }
@@ -3823,6 +3825,7 @@ function studioRow(v, type, where) {
     pick(p, one, "align");
     pick(p, one, "weight");
     if (p.color !== undefined && p.color !== null && p.color !== "") one.color = colour(p.color, "the colour of the " + p.shows);
+    if (p.column !== undefined && p.column !== null && p.column !== "") one.column = colour(p.column, "the colour of the column of the " + p.shows);
     if (p.sign === true && STUDIO_ROW.signs.indexOf(p.shows) !== -1) one.sign = true;
     if (p.word === true && p.shows === "gate") one.word = true;
     const on = parts.find((o) => Math.min(o.x + o.w, one.x + one.w) - Math.max(o.x, one.x) > 0.3 && Math.min(o.y + o.h, one.y + one.h) - Math.max(o.y, one.y) > 1.5);
@@ -3834,7 +3837,7 @@ function studioRow(v, type, where) {
   const out = { parts };
   if (v.heads === false) out.heads = false;
   if (v.caps === false) out.caps = false;
-  for (const key of ["ground", "ink"]) if (v[key] !== undefined && v[key] !== null && v[key] !== "") out[key] = colour(v[key], key === "ground" ? "the colour of the rows" : "the colour of the words");
+  for (const key of Object.keys(STUDIO_ROW.colours)) if (v[key] !== undefined && v[key] !== null && v[key] !== "") out[key] = colour(v[key], STUDIO_ROW.colours[key]);
   pick(v, out, "gap");
   pick(v, out, "round");
   return out;
@@ -3845,7 +3848,7 @@ __name(studioRow, "studioRow");
 // with how much it is darkened and which part of it stays. The same lists as the
 // editor's (studio-schema.js BEHIND; tests/studio-behind.test.js keeps them
 // equal). How dark it is at least under words, the TV sees to (behindOf there).
-const STUDIO_BEHIND = { types: ["box", "text", "clock", "flight-piece", "logo"], focus: ["nw", "n", "ne", "w", "c", "e", "sw", "s", "se"], shade: 90, pictures: 8 };
+const STUDIO_BEHIND = { types: ["box", "text", "clock", "flight-piece", "logo", "flight-table", "claim-table"], focus: ["nw", "n", "ne", "w", "c", "e", "sw", "s", "se"], shade: 90, pictures: 8 };
 function studioBehind(v, type, where) {
   if (STUDIO_BEHIND.types.indexOf(type) === -1) studioRefuse(where + " cannot have a colour or a picture behind it");
   if (v === "none") return v;

@@ -355,7 +355,7 @@
   // the page is said in the line of the heads, over no flight.
   const BIG_TRACKS = Object.freeze({ airline: 1.45, destination: 1.5, flight: 0.98, gate: 0.66, time: 0.95, status: 1.45 });
   function bigTable(module, context, columns, perPage) {
-    const room = boxOf({ layout: module.layout }, context), head = Math.min(0.075 * room.h, 0.05 * room.w, 3.4), gap = 0.01 * room.h;
+    const room = listRoom(module, context), head = Math.min(0.075 * room.h, 0.05 * room.w, 3.4), gap = 0.01 * room.h;
     const row = (room.h - head) / perPage - gap, logo = columns.some(function (column) { return column.key === 'logo'; });
     const parts = columns.reduce(function (all, column) { return all + (BIG_TRACKS[column.key] || 0); }, 0) || 1;
     const between = Math.max(1, 0.011 * room.w), side = 0.016 * room.w, mark = logo ? Math.min(0.68 * row, 0.085 * room.w) : 0;
@@ -378,9 +378,27 @@
   const ROW_GAPS = Object.freeze({ none: 0, wide: 0.024 }), ROW_ROUND = Object.freeze({ none: 0, pill: 0.5 });
   function rowCalm(status) { return status === 'On time' || status === 'Scheduled' || status === 'Expected' || status === 'Departed' || status === 'Arrived'; }
   function ownRow(module, context) { return onlyLater(module.props, context) ? null : Schema.rowOf(module.type, module.props && module.props.row); }
+  // v24327 - the room of a list: who took the photo behind it has a line under it
+  // (css .has-behind.has-credit)
+  function listBehind(module, context) { return onlyLater(module.props, context) ? null : behindNow(module, context); }
+  function listRoom(module, context) {
+    const room = boxOf({ layout: module.layout }, context), set = listBehind(module, context);
+    return set && credited(set.picture) ? Object.assign({}, room, { h: Math.max(1, room.h - 3000 / (Number((context.screenShape || {}).width) || 1920)) }) : room;
+  }
+  // What the rows stand on, one and the next: css is how it is drawn, flat the
+  // colour that words on it are read on. Staff see the colours they chose as they
+  // are; the usual ones let a picture through as far as a status is still read
+  // (Schema.BEHIND_STATUS, whatever the picture).
+  function rowGrounds(row, set) {
+    return [0, 1].map(function (index) {
+      const own = index && row.ground2 || row.ground, dark = (index ? 89 : 85) / 100;
+      if (own || !set || !set.picture) return { css: own || ROW_GROUNDS[index], flat: own || ROW_GROUNDS[index] };
+      return { css: darkOn(Math.round(1000 * Math.max(0, 1 - (1 - dark) / (1 - set.shade / 100))) / 10), flat: ckMix('#ffffff', BEHIND_DARK, dark) };
+    });
+  }
   // the sizes of the list, in hundredths of the width of the picture
   function rowSizes(module, context, row, paged) {
-    const room = boxOf({ layout: module.layout }, context), perPage = listPage(module.props), title = Math.min(0.075 * room.h, 0.05 * room.w, 3.4);
+    const room = listRoom(module, context), perPage = listPage(module.props), title = Math.min(0.075 * room.h, 0.05 * room.w, 3.4);
     const head = row.heads !== false ? title : paged ? 0.7 * title : 0, gap = (row.gap ? ROW_GAPS[row.gap] : 0.01) * room.h;
     return { head: head, gap: gap, line: Math.max(0.5, (room.h - head) / perPage - gap), wide: room.w };
   }
@@ -390,22 +408,27 @@
     const high = part.h / 100 * sizes.line, wide = part.w / 100 * sizes.wide;
     return {
       place: 'inset-inline-start:' + part.x + '%;top:' + part.y + '%;width:' + part.w + '%;height:' + part.h + '%;' +
-        (part.sign ? 'padding:0 ' + Math.min(0.16 * high, 0.06 * wide).toFixed(3) + 'cqw;border-radius:' + (0.14 * high).toFixed(3) + 'cqw;' : ''),
+        (part.sign ? 'padding:' + (part.shows === 'logo' ? (0.1 * Math.min(high, wide)).toFixed(3) + 'cqw' : '0 ' + Math.min(0.16 * high, 0.06 * wide).toFixed(3) + 'cqw') + ';border-radius:' + (0.14 * high).toFixed(3) + 'cqw;' : ''),
       // (and never wider than it: a high narrow place has small letters)
       size: Math.min(high / 1.25 * (part.sign ? 0.78 : 1), 1.6 * wide).toFixed(4) + 'cqw'
     };
   }
   function rowPart(part, row, entry, sizes, ground, ink, module, context) {
-    const flight = entry.row, at = rowPlace(part, sizes), name = part.shows, tint = flight[4] === 'Final call' ? 'status-warn' : statusClass(flight[4]), faint = ckMix(ground, ink, 0.16);
-    const open = function (more) { return '<span class="fx-part is-' + name + (part.sign ? ' is-sign' : '') + '" data-part="' + name + '" style="' + at.place + more + '">'; };
-    if (name === 'logo') return open('') + airlineLogoHTML(airlineFromFlight(flight[0]).code) + '</span>';
+    const flight = entry.row, name = part.shows, tint = flight[4] === 'Final call' ? 'status-warn' : statusClass(flight[4]), faint = ckMix(ground, ink, 0.16);
+    // (v24327: what is wrong with a flight is seen on every colour: where its own
+    // is lost there it stands in a box of it, its letters as large as the others)
+    const boxed = part.sign || name === 'status' && ['status-warn', 'status-bad'].indexOf(tint) !== -1 && !tintOn(tint, ground, '');
+    const at = Object.assign(rowPlace(boxed ? Object.assign({}, part, { sign: true }) : part, sizes), boxed && !part.sign ? { size: rowPlace(part, sizes).size } : null);
+    const open = function (more) { return '<span class="fx-part is-' + name + (boxed ? ' is-sign' : '') + '" data-part="' + name + '" style="' + at.place + more + '">'; };
     const known = name !== 'gate' || /[A-Z0-9]/i.test(String(flight[2] || ''));
     // (a box round nothing would be a sign that says nothing; that all is well
     // is said quietly, so the box of a late flight is the one that is seen)
     const calm = name === 'status' && rowCalm(flight[4]);
-    const wanted = part.sign && known && !calm ? name === 'status' ? ownValue(ROW_SIGN, tint) : part.color || ownValue(ROW_SIGN, name) : '';
+    const wanted = boxed && known && !calm ? name === 'status' ? ownValue(ROW_SIGN, tint) : part.color || ownValue(ROW_SIGN, name) : '';
     // (a box in the colour of the row itself would be no box)
-    const sign = part.sign && known ? wanted && ckContrast(wanted, ground) >= 1.25 ? wanted : faint : '';
+    const seen = function (colour) { return !!colour && ckContrast(colour, ground) >= 1.25; };
+    const sign = boxed && known ? [wanted].concat(wanted && name === 'status' ? ownValue(TINTS, tint) || [] : []).find(seen) || faint : '';
+    if (name === 'logo') return open(sign ? 'background:' + sign + ';' : '') + airlineLogoHTML(airlineFromFlight(flight[0]).code) + '</span>';
     const plain = name === 'status' ? tintOn(tint, calm && sign || ground, ink) : inkOn(ground, part.color || (name === 'gate' && ckContrast('#6cc7ff', ground) >= 4.5 ? '#6cc7ff' : ink));
     const arrivals = listSide(module, context) === 'arrivals';
     const words = {
@@ -454,12 +477,19 @@
   function ownTable(module, context, row, source, pages, page, empty) {
     const arrivals = listSide(module, context) === 'arrivals', sizes = rowSizes(module, context, row, pages > 1), perPage = listPage(module.props);
     const pager = pages > 1 ? (row.heads === false ? TU('colPage', context) + ' ' : '') + (page + 1) + ' / ' + pages : '', corner = rowCorner(row, sizes);
-    const top = ckMix(row.ground || ROW_GROUNDS[0], '#000000', 0.28), at = function (size) { return size.toFixed(3) + 'cqw'; };
-    const head = sizes.head ? '<div class="fx-cols" style="' + (row.heads === false ? '' : 'background:' + top + ';') + 'color:' + inkOn(top, '#8ecae6') + '">' + (row.heads === false ? '' : rowHeads(row, arrivals, context, module, pager, sizes)) +
+    const set = listBehind(module, context), grounds = rowGrounds(row, set), columns = Schema.rowColumns(row);
+    // (the line of titles: its own colour, that of the rows but darker, or as the rows on a picture)
+    const through = !row.headGround && !row.ground && !!set && !!set.picture, top = row.headGround || (through ? grounds[1].flat : ckMix(row.ground || ROW_GROUNDS[0], '#000000', 0.28)), at = function (size) { return size.toFixed(3) + 'cqw'; };
+    const head = sizes.head ? '<div class="fx-cols" style="' + (row.heads === false ? '' : 'background:' + (through ? grounds[1].css : top) + ';') + 'color:' + inkOn(top, row.headInk || '#8ecae6') + '">' + (row.heads === false ? '' : rowHeads(row, arrivals, context, module, pager, sizes)) +
       (pager ? '<span class="fx-page">' + escapeHTML(pager) + '</span>' : '') + '</div>' : '';
     const body = source.map(function (entry, index) {
-      const ground = row.ground || ROW_GROUNDS[index % 2], ink = inkOn(ground, row.ink || '#ffffff');
-      return '<div class="fx-row" style="background:' + ground + ';color:' + ink + '">' + row.parts.map(function (part) { return rowPart(part, row, entry, sizes, ground, ink, module, context); }).join('') + '</div>';
+      const ground = grounds[index % 2], ink = inkOn(ground.flat, row.ink || '#ffffff');
+      return '<div class="fx-row" style="background:' + ground.css + ';color:' + ink + '">' + columns.map(function (column) {
+        return column.colour ? '<i class="fx-col" style="inset-inline-start:' + column.from + '%;width:' + (column.to - column.from).toFixed(2) + '%;background:' + column.colour + '"></i>' : '';
+      }).join('') + row.parts.map(function (part) {
+        const on = columns.find(function (column) { return column.shows.indexOf(part.shows) !== -1; }).colour;
+        return rowPart(part, row, entry, sizes, on || ground.flat, on ? inkOn(on, row.ink || '#ffffff') : ink, module, context);
+      }).join('') + '</div>';
     }).join('') + (source.length ? '<div class="fx-row fx-row-blank"></div>'.repeat(Math.max(0, perPage - source.length)) : empty);
     return '<div class="fx-table is-own' + (row.caps === false ? ' as-written' : '') + '" style="--fx-head:' + at(sizes.head) + ';--fx-gap:' + at(sizes.gap) + ';--fx-corner:' + at(corner) + ';--fx-none:' + at(Math.min(4, 0.4 * sizes.line, 0.07 * sizes.wide)) + '">' + head + body + '</div>';
   }
@@ -3570,8 +3600,10 @@
     const content = moduleContent(module, context);
     // (a piece of the flight with nothing to say has no ground either)
     const says = content && content.indexOf('fx-piece-none') === -1, badge = module.type === 'flight-piece' && module.props.shows === 'logo', set = says && ['box', 'logo'].indexOf(module.type) === -1 && !badge ? behindNow(module, context) : null;
-    const ground = set ? ' mod-surface-own' : module.type === 'text' || module.type === 'clock' || (module.type === 'flight-piece' || onlyLater(module.props, context) && module.type === 'flight-table') && content && content.indexOf('fx-piece-none') === -1 ? surfaceClass(module, context) : '';
-    const own = set ? 'background:' + behindCSS(set, DARK_GROUND) + ';' : ground === ' mod-surface-own' ? 'background:' + context.airlineGround + ';' : '';
+    // (behind a list: seen between its rows, which have no room round them)
+    const list = !!set && Schema.rowAlways(module.type).length > 0 && !onlyLater(module.props, context), through = list ? rowGrounds({}, set) : null;
+    const ground = list ? ' has-behind' : set ? ' mod-surface-own' : module.type === 'text' || module.type === 'clock' || (module.type === 'flight-piece' || onlyLater(module.props, context) && module.type === 'flight-table') && content && content.indexOf('fx-piece-none') === -1 ? surfaceClass(module, context) : '';
+    const own = set ? 'background:' + behindCSS(set, DARK_GROUND) + ';' + (through ? '--row:' + through[0].css + ';--row-next:' + through[1].css + ';' : '') : ground === ' mod-surface-own' ? 'background:' + context.airlineGround + ';' : '';
     // the letters of the airport, on the parts that bring none of their own
     const letters = context.ownOnly && LISTS_AND_ADS.indexOf(module.type) !== -1 ? 'font-family:' + escapeHTML(ckFont(context)) + ';' : '';
     const line = says ? lineOn(module, context) : null, wordy = ['text', 'clock'].indexOf(module.type) !== -1 || module.type === 'flight-piece' && !badge, thin = context.editing && module.type === 'box' && Math.min(module.layout.w, module.layout.h) < 1.5;

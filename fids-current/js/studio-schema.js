@@ -270,11 +270,13 @@
   // high as their place. A list without it is drawn with its columns, as before.
   //   parts   { shows, x, y, w, h }, each fact once, and of each only what is
   //           not as usual: align (left), weight (700), color, sign (in a
-  //           coloured box), word ("Gate" before its number)
+  //           coloured box), word ("Gate" before its number), column (v24327: the
+  //           colour of its whole column, rowColumns)
   //   heads   the line of titles over the list (false: none)
   //   caps    capital letters (false: as they are written)
   //   ground, ink, gap, round    the colours of a row, the room between two and
   //           its corners
+  //   ground2, headGround, headInk    v24327: every other row, the line of titles
   // What tells a passenger of a final call, a new time or a cancelled flight can
   // be moved and never taken off (ROW_LISTS: what each list always has), nor made
   // too small to read (ROW_NEED). A list of belts may leave the time out, as the
@@ -283,7 +285,8 @@
   // tests/studio-own-rows.test.js keeps them equal.)
   const ROW_FACTS = Object.freeze(['logo', 'airline', 'city', 'flight', 'gate', 'time', 'status']);
   const ROW_LISTS = Object.freeze({ 'flight-table': Object.freeze(['city', 'flight', 'time', 'status']), 'claim-table': Object.freeze(['city', 'flight', 'status']) });
-  const ROW_SIGNS = Object.freeze(['flight', 'gate', 'time', 'status']);
+  const ROW_SIGNS = ROW_FACTS;
+  const ROW_COLOURS = Object.freeze(['ground', 'ground2', 'ink', 'headGround', 'headInk']);
   const ROW_CHOICES = Object.freeze({ align: Object.freeze(['center', 'right']), weight: Object.freeze([400, 900]), gap: Object.freeze(['none', 'wide']), round: Object.freeze(['none', 'pill']) });
   const ROW_LEAST = Object.freeze({ w: 3, h: 16 });
   const ROW_NEED = Object.freeze({ city: Object.freeze({ w: 12, h: 28 }), flight: Object.freeze({ w: 8, h: 28 }), time: Object.freeze({ w: 8, h: 28 }), status: Object.freeze({ w: 12, h: 28 }) });
@@ -306,7 +309,7 @@
       const out = { shows: part.shows, x: two(Math.min(100 - w, Math.max(0, part.x))), y: two(Math.min(100 - h, Math.max(0, part.y))), w: two(w), h: two(h) };
       if (ROW_CHOICES.align.indexOf(part.align) !== -1) out.align = part.align;
       if (ROW_CHOICES.weight.indexOf(part.weight) !== -1) out.weight = part.weight;
-      if (typeof part.color === 'string' && ROW_COLOUR.test(part.color)) out.color = part.color.toLowerCase();
+      ['color', 'column'].forEach(function (key) { if (typeof part[key] === 'string' && ROW_COLOUR.test(part[key])) out[key] = part[key].toLowerCase(); });
       if (part.sign === true && ROW_SIGNS.indexOf(part.shows) !== -1) out.sign = true;
       if (part.word === true && part.shows === 'gate') out.word = true;
       return out;
@@ -315,28 +318,50 @@
     const row = { parts: parts };
     if (value.heads === false) row.heads = false;
     if (value.caps === false) row.caps = false;
-    ['ground', 'ink'].forEach(function (key) { if (typeof value[key] === 'string' && ROW_COLOUR.test(value[key])) row[key] = value[key].toLowerCase(); });
+    ROW_COLOURS.forEach(function (key) { if (typeof value[key] === 'string' && ROW_COLOUR.test(value[key])) row[key] = value[key].toLowerCase(); });
     ['gap', 'round'].forEach(function (key) { if (ROW_CHOICES[key].indexOf(value[key]) !== -1) row[key] = value[key]; });
     return row;
+  }
+  // v24327 - THE COLUMNS OF A ROW: what stands over or under each other is one
+  // column, as high as the row, with the colour that one thing in it has. It
+  // goes halfway to the next one at most, and at the side to the edge of the row.
+  //   { from, to, colour ('' for none), shows: the facts in it }
+  function rowColumns(row) {
+    const groups = [], two = function (number) { return Math.round(number * 100) / 100; };
+    row.parts.slice().sort(function (a, b) { return a.x - b.x; }).forEach(function (part) {
+      const last = groups[groups.length - 1];
+      if (last && part.x < last.to - 0.3) { last.to = Math.max(last.to, part.x + part.w); last.parts.push(part); }
+      else groups.push({ from: part.x, to: part.x + part.w, parts: [part] });
+    });
+    return groups.map(function (group, index) {
+      const before = groups[index - 1], after = groups[index + 1], its = group.parts.find(function (part) { return !!part.column; });
+      return {
+        from: two(before ? Math.max((before.to + group.from) / 2, group.from - 1.2) : group.from <= 3 ? 0 : group.from - 1.2),
+        to: two(after ? Math.min((group.to + after.from) / 2, group.to + 1.2) : group.to >= 97 ? 100 : group.to + 1.2),
+        colour: its ? its.column : '', shows: group.parts.map(function (part) { return part.shows; })
+      };
+    });
   }
   // v24322 - WHAT STAFF PUT BEHIND A PART (props.behind): a colour of their own,
   // or a picture. In another look 'none' takes off what the usual look has.
   //   { colour: '#rrggbb' }              words, a clock, a piece, a logo
   //   { picture, shade?, focus? }        these and a Colour box
+  // v24327 - and a list: it is seen between its rows, and a little through them
+  // (studio-render.js rowGrounds), so the picture itself can be as light as it is.
   // shade is how much the picture is darkened (0 to 90): white words are read on
   // any photo from 60 on, and the colours of a status from 85 on, so a part with
   // words is never lighter than that, whatever a design says. focus is the part
   // of the picture that stays when it is cut to the shape of its place.
   // The server keeps the same (workers/fids-proxy.js STUDIO_BEHIND).
   const BEHIND = Object.freeze({
-    types: Object.freeze(['box', 'text', 'clock', 'flight-piece', 'logo']),
+    types: Object.freeze(['box', 'text', 'clock', 'flight-piece', 'logo', 'flight-table', 'claim-table']),
     focus: Object.freeze(['nw', 'n', 'ne', 'w', 'c', 'e', 'sw', 's', 'se']),
     shade: 90, pictures: 8
   });
   const BEHIND_WORDS = 60, BEHIND_STATUS = 85;
   function behindLeast(type, props) {
     const shows = props && props.shows;
-    if (type === 'box' || type === 'logo' || type === 'flight-piece' && shows === 'logo') return 0;
+    if (type === 'box' || type === 'logo' || type === 'flight-piece' && shows === 'logo' || has(ROW_LISTS, type) && !(props && props.later === true)) return 0;
     return type === 'flight-piece' && ['status', 'todo', 'steps'].indexOf(shows) !== -1 ? BEHIND_STATUS : BEHIND_WORDS;
   }
   function behindOf(type, props) {
@@ -829,6 +854,8 @@
     ROW_FACTS,
     ROW_LISTS,
     ROW_SIGNS,
+    ROW_COLOURS,
+    rowColumns,
     ROW_CHOICES,
     ROW_LEAST,
     ROW_NEED,

@@ -70,7 +70,7 @@ const inkOf = (html) => (/[;"]color:(#[0-9a-f]{6})/i.exec(html) || [])[1];
 
 test('the page and the server know the same: which parts, which nine places, how dark, how many pictures', () => {
   assert.deepEqual(plain(server.STUDIO_BEHIND), plain(Schema.BEHIND));
-  const all = ['box', 'text', 'clock', 'flight-piece', 'logo'];
+  const all = ['box', 'text', 'clock', 'flight-piece', 'logo', 'flight-table', 'claim-table'];
   const values = ['none', null, '', 7, 'dark', [], {}, { colour: '#0B2545' }, { colour: 'red' }, { colour: '#fff' }, { colour: '#0b2545ff' }, { colour: 7 }, { picture: PHOTO }, { picture: STORE + 'a.png' }, { picture: PHOTO, shade: 72, focus: 'sw', more: 1 },
     { picture: PHOTO, colour: '#0b2545' }, { picture: PHOTO, shade: 400 }, { picture: PHOTO, shade: 64.6 }, { picture: PHOTO, focus: 'ne' }, { picture: '' , colour: '#FFFFFF' }];
   const refused = [{ picture: PHOTO, shade: '60' }, { picture: PHOTO, focus: 'middle' }, { picture: 'https://elsewhere.invalid/a.png' }, { picture: 'data:image/png;base64,AA' }, { picture: 'javascript:alert(1)' }, { picture: '/logos/../secret.png' }, { picture: 7 }, 'dark', 7, [], {}, { colour: 'red' }, { colour: '#fff' }, { colour: '#0b2545ff' }, { colour: 7 }];

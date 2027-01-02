@@ -128,6 +128,17 @@
 .fx-table.is-own .fx-logo{width:auto;height:100%;max-width:100%;min-height:0;aspect-ratio:1;justify-self:center;grid-template-rows:minmax(0,1fr);border-radius:14%}
 .fx-table.is-own .fx-cols .fx-page{inset-block:0;display:flex;align-items:center;font-size:calc(.46 * var(--fx-head));letter-spacing:.06em;text-transform:uppercase;line-height:1.05;padding:0 1em 0 1.5em;white-space:nowrap}
 .fx-table.is-own .fx-empty{background:#0e2236;letter-spacing:0;font-size:var(--fx-none)}
+.fx-table.is-own .fx-col{position:absolute;inset-block:0}
+/* v24327: a colour or a picture behind a list (studio-render.js rowGrounds): it
+   is seen between the rows, and of a picture a little through them */
+.canvas-module.has-behind>.fx-table{background:transparent}
+.canvas-module.has-behind>.fx-table:not(.is-own):not(.is-big){gap:calc(5 * var(--dp))}
+.canvas-module.has-behind>.fx-table:not(.is-own)>.fx-row{background:var(--row)}
+.canvas-module.has-behind>.fx-table:not(.is-own)>.fx-row:nth-child(odd),.canvas-module.has-behind>.fx-table:not(.is-own)>.fx-cols{background:var(--row-next)}
+.canvas-module.has-behind>.fx-table:not(.is-own)>.fx-row.row-alert{background:linear-gradient(rgba(249,194,11,.15),rgba(249,194,11,.15)),var(--row)}
+.canvas-module.has-behind>.fx-table:not(.is-own)>.fx-row.row-focus{background:linear-gradient(rgba(36,201,160,.14),rgba(36,201,160,.14)),var(--row)}
+.canvas-module.has-behind>.fx-table>.fx-empty{background:var(--row)}
+.canvas-module.has-behind.has-credit{padding-bottom:calc(30 * var(--dp))}
 .fx-page{position:absolute;inset-inline-end:0;bottom:0;background:#f9c20b;color:#101820;font-weight:900;font-size:2em;letter-spacing:.08em;padding:.43em 1.05em .43em 1.45em;clip-path:polygon(1.05em 0,100% 0,100% 100%,0 100%)}
 /* the weather strip at the foot of a board: the board's icon for the sky
    (56) beside the temperature (36) and its word (24), the line 30 */

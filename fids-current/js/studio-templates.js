@@ -418,9 +418,15 @@
    *  the room they had beside the others goes to the others. */
   function readyRow(id, shape, out) {
     const one = ROWS.find(function (item) { return item.id === id; }) || ROWS[0];
-    const row = JSON.parse(JSON.stringify(one[shape === 'tall' ? 'tall' : 'wide'])), two = function (number) { return Math.round(number * 100) / 100; };
-    const gone = row.parts.filter(function (part) { return (out || []).indexOf(part.shows) !== -1; });
-    row.parts = row.parts.filter(function (part) { return gone.indexOf(part) === -1; });
+    const row = JSON.parse(JSON.stringify(one[shape === 'tall' ? 'tall' : 'wide']));
+    row.parts = without(row.parts, out || [], 1.4, 98.6);
+    return row;
+  }
+  // the parts without some facts: what came after one closes up, and the others
+  // stand from one place to the other again
+  function without(all, out, from, to) {
+    const two = function (number) { return Math.round(number * 100) / 100; };
+    const gone = all.filter(function (part) { return out.indexOf(part.shows) !== -1; }), row = { parts: all.filter(function (part) { return gone.indexOf(part) === -1; }) };
     gone.sort(function (a, b) { return b.x - a.x; }).forEach(function (part) {
       const after = row.parts.filter(function (other) { return other.x >= part.x + part.w; });
       if (row.parts.some(function (other) { return other.x < part.x + part.w && other.x + other.w > part.x; })) return;
@@ -428,9 +434,31 @@
       after.forEach(function (other) { other.x -= close; });
     });
     const end = Math.max.apply(null, row.parts.map(function (part) { return part.x + part.w; })), start = Math.min.apply(null, row.parts.map(function (part) { return part.x; }));
-    if (gone.length && end > start) row.parts.forEach(function (part) { const more = (98.6 - 1.4) / (end - start); part.x = two(1.4 + (part.x - start) * more); part.w = two(part.w * more); });
-    return row;
+    if (gone.length && end > start) row.parts.forEach(function (part) { const more = (to - from) / (end - start); part.x = two(from + (part.x - start) * more); part.w = two(part.w * more); });
+    return row.parts;
+  }
+  /** v24327 - A row of staff without one thing: the others take its room, in the
+   *  width that the row had. */
+  function rowWithout(row, fact) {
+    const next = JSON.parse(JSON.stringify(row)), all = next.parts;
+    next.parts = without(all, [fact], Math.min.apply(null, all.map(function (part) { return part.x; })), Math.max.apply(null, all.map(function (part) { return part.x + part.w; })));
+    return next;
+  }
+  /** And with one thing more, at the end of a row that is full: the others come
+   *  closer together. size: its width and height; rules: the smallest place there
+   *  is for each and when two meet (studio-schema.js). null: not even so. */
+  function rowWith(row, fact, size, rules) {
+    const from = Math.min.apply(null, row.parts.map(function (part) { return part.x; })), to = Math.max.apply(null, row.parts.map(function (part) { return part.x + part.w; }));
+    const two = function (number) { return Math.round(number * 100) / 100; }, least = rules.rowLeast, meets = rules.rowMeets;
+    for (const share of [1, 0.75, 0.55]) {
+      const w = Math.max(least(fact).w, size[0] * share), h = Math.max(least(fact).h, size[1]), less = Math.min(1, (98.6 - w - 0.9 - from) / Math.max(1, to - from));
+      const next = JSON.parse(JSON.stringify(row));
+      next.parts.forEach(function (part) { part.x = two(from + (part.x - from) * less); part.w = two(Math.max(least(part.shows).w, part.w * less)); });
+      next.parts.push({ shows: fact, x: two(98.6 - w), y: two((100 - h) / 2), w: two(w), h: two(h) });
+      if (less > 0.3 && !next.parts.some(function (part, index) { return next.parts.some(function (other, at) { return at > index && meets(part, other); }); })) return next;
+    }
+    return null;
   }
 
-  return { LIST: LIST, ROWS: ROWS, readyRow: readyRow, SIZES: SIZES, find: find, make: make, partOf: partOf, cameFrom: cameFrom, shapeOf: shapeOf, turn: turn, places: places, putBack: putBack };
+  return { LIST: LIST, ROWS: ROWS, readyRow: readyRow, rowWithout: rowWithout, rowWith: rowWith, SIZES: SIZES, find: find, make: make, partOf: partOf, cameFrom: cameFrom, shapeOf: shapeOf, turn: turn, places: places, putBack: putBack };
 });
