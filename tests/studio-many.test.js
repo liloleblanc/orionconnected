@@ -131,9 +131,9 @@ test('what is picked: a section comes as one, or its things alone when all is pi
   assert.deepEqual(at(5, 25, 30, 30), ['a', 'b']); assert.deepEqual(at(5, 25, 28, 30), ['a']); assert.deepEqual(at(0, 0, 15, 22), ['logo'], 'things of one section alone: these'); assert.deepEqual(at(0, 0, 25, 45), ['a', 'logo', 'words'], 'beside others, one of a section brings the rest');
   f.box.pointerState.add = ['city']; assert.deepEqual(at(5, 25, 28, 30), ['a', 'city'], 'with Shift the others stay');
   assert.equal(e.steps() + f.steps(), 0, 'to pick is no change');
-  // the header of a check-in screen always stands in its own place
+  // v24330 - the header and the counters of a check-in screen are picked with the rest
   const desk = editor(Schema.newDocument({ airport: AIR, family: 'checkin', name: 'Desk', id: 'desk-one' })); desk.box.pickAll();
-  assert.ok(desk.box.several.length > 1); for (const type of ['airline-brand', 'counter-status']) for (const m of desk.box.documentModel.modules.filter((x) => x.type === type)) { assert.ok(!desk.box.several.includes(m.id), type); desk.box.pickToo(m.id); assert.match(desk.said.pop(), /own place/); }
+  assert.ok(desk.box.several.length > 1); for (const type of ['airline-brand', 'counter-status']) for (const m of desk.box.documentModel.modules.filter((x) => x.type === type)) assert.ok(desk.box.several.includes(m.id), type);
 });
 
 test('without the key Shift: "Pick more", the things one after the other, Done', () => {
@@ -273,8 +273,8 @@ test('cut: copied and taken off in one step; kept together is no choice of one l
   const doc = screen(), e = editor(doc); e.pick('a', 'b'); e.steps(); e.box.cutPicked(); assert.ok(!doc.modules.some((m) => ['a', 'b'].includes(m.id))); assert.equal(e.steps(), 1); assert.equal(e.said.pop(), 'Cut. Paste it here or on another screen.');
   e.box.pasteHere(null); assert.deepEqual(doc.modules.slice(-2).map((m) => m.props.fill), ['#d64545', '#2f8df4']);
   e.box.selectedModuleId = 'city'; e.box.cutPicked(); assert.ok(!doc.modules.some((m) => m.id === 'city')); e.box.selectedModuleId = null; const left = doc.modules.length; e.box.cutPicked(); assert.equal(doc.modules.length, left);
-  // (the head of a check-in screen keeps its place, and is not cut)
-  const desk = Schema.newDocument({ airport: AIR, family: 'checkin', name: 'Desk', id: 'desk' }), d = editor(desk), head = desk.modules.find((m) => m.type === 'airline-brand'); assert.ok(head); d.box.selectedModuleId = head.id; d.box.cutPicked(); assert.ok(desk.modules.includes(head)); assert.equal(d.steps(), 0); assert.equal(Object.keys(d.store).length, 0);
+  // (v24330: the head of a check-in screen too)
+  const desk = Schema.newDocument({ airport: AIR, family: 'checkin', name: 'Desk', id: 'desk' }), d = editor(desk), head = desk.modules.find((m) => m.type === 'airline-brand'); assert.ok(head); d.box.selectedModuleId = head.id; d.box.cutPicked(); assert.ok(!desk.modules.includes(head)); assert.equal(d.steps(), 1); assert.equal(d.said.pop(), 'Cut. Paste it here or on another screen.');
   const evening = look(screen()); const l = editor(evening, { selectedScene: 'evening' }); l.pick('a', 'b');
   assert.ok(!plain(l.box.choicesHere()).some((item) => item[0] === 'together')); assert.doesNotMatch(l.box.severalPanel(l.box.severalNow()), /Keep together/); l.box.cutPicked(); assert.equal(evening.modules.length, 7); assert.match(l.said.pop(), /^Hidden in “Evening” only/);
 });
@@ -382,8 +382,8 @@ test('by hand: a card taken apart counts as one among the things picked, and its
   // another look
   await up(); await p.click('.easy-under-picture [data-choice="look"][data-value="gate-cancelled"]'); await rest(); m = await middle('gate0-gate'); await press(m[0], m[1]); await rest(); m = await middle('gate0-clock'); await press(m[0], m[1], SHIFT); await p.click('#easyPanel [data-many="bottom"]');
   const doc = await p.doc((d) => !!((d.scenes.find((x) => x.id === 'gate-cancelled') || {}).overrides || {})['gate0-clock']); const clock = doc.modules.find((x) => x.id === 'gate0-clock').layout, own = doc.scenes.find((x) => x.id === 'gate-cancelled').overrides['gate0-clock'].layout; near(own.y + own.h, 16); assert.deepEqual([clock.x, clock.y, clock.w, clock.h], was['gate0-clock']);
-  // the header of a check-in screen has its own place
-  await go('check-in'); await p.click('#easyPanel [data-easy-add="box"]:not([data-shows])'); await p.doc((d) => d.modules.some((x) => /^module/.test(x.id))); await rest(); m = await middle('desk-airline'); await press(m[0], m[1], SHIFT); assert.equal(await title(), 'Colour box'); assert.match(await p.js(`document.querySelector('#studioToast').innerText`), /own place/);
+  // v24330 - the header of a check-in screen is picked as well
+  await go('check-in'); await p.click('#easyPanel [data-easy-add="box"]:not([data-shows])'); await p.doc((d) => d.modules.some((x) => /^module/.test(x.id))); await rest(); m = await middle('desk-airline'); await press(m[0], m[1], SHIFT); assert.equal(await title(), '2 things picked');
   // a tall screen: the frame is drawn there as well
   await go('gate-one'); await p.click('#easyPanel [data-choice="shape"][data-value="tall"]'); await p.doc((d) => d.canvas.height > d.canvas.width); await rest(); const tall = await places(), box = Object.entries(tall).filter(([id]) => /boarding|-time$/.test(id)).map(([, b]) => b), left = Math.min(...box.map((b) => b[0])) - 1, top = Math.min(...box.map((b) => b[1])) - 0.6, right = Math.max(...box.map((b) => b[0] + b[2])) + 1, foot = Math.max(...box.map((b) => b[1] + b[3])) + 0.6;
   const r = await p.js(`(function(){var r=document.querySelector('#studioCanvas').getBoundingClientRect();return [r.left,r.top,r.width,r.height]})()`), to = (x, y) => [r[0] + r[2] * x / 100, r[1] + r[3] * y / 100]; await pull(to(left, top), to(right, foot)); await mouse('mouseReleased', ...to(right, foot)); assert.deepEqual((await picked()).sort(), ['gate0-boarding', 'gate0-time']);

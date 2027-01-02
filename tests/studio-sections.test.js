@@ -235,10 +235,10 @@ test('things are chosen on the picture and kept together: Done from two on, one 
   // 20 at most, said before anything is chosen
   doc.sections = Array.from({ length: 20 }, (x, i) => ({ id: 's' + (i + 1), name: 'S' })); box.choosing = null; box.startChoosing(['gate']);
   assert.equal(box.choosing, null); assert.match(e.said.pop(), /20 sections/);
-  // the part of a check-in screen that never moves is not one of them
+  // v24330 - the header of a check-in screen is one of them, as any other part
   const desk = editor(Schema.newDocument({ airport: AIR, family: 'checkin', name: 'Desk', id: 'desk-one' }));
-  const brand = desk.doc.modules.find((m) => m.type === 'airline-brand'); assert.equal(desk.box.togetherLine(brand), '');
-  desk.box.startChoosing([desk.doc.modules.find((m) => m.type === 'flight-assignment').id]); desk.box.chooseToo(brand.id); assert.equal(desk.box.choosing.ids.length, 1); assert.match(desk.said.pop(), /own place/);
+  const brand = desk.doc.modules.find((m) => m.type === 'airline-brand'); assert.match(desk.box.togetherLine(brand), /Keep together with others/);
+  desk.box.startChoosing([desk.doc.modules.find((m) => m.type === 'flight-assignment').id]); desk.box.chooseToo(brand.id); assert.equal(desk.box.choosing.ids.length, 2);
 });
 
 test('the presses on the picture: the whole first, then the one thing; Shift on a second thing picks both', () => {

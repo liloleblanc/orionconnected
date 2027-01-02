@@ -198,7 +198,8 @@ test('a box round the logo, the airline and the city: its colour, seen on the ro
 });
 
 test('a picture behind a list: the page and the server take it, rows let it through only as far as a status is read on it, whatever the picture', () => {
-  for (const type of LISTS) { assert.ok(Schema.BEHIND.types.includes(type)); assert.deepEqual(plain(Schema.behindOf(type, { behind: { picture: PHOTO } })), { picture: PHOTO, shade: 0, focus: 'c' }, 'as light as it is'); assert.deepEqual(plain(server.studioBehind({ picture: PHOTO, shade: 60, focus: 'n' }, type, 'Module 1')), { picture: PHOTO, shade: 60, focus: 'n' }); }
+  // (the flights of a check-in screen stand on the picture of that screen)
+  for (const type of LISTS.filter((one) => one !== 'flight-assignment')) { assert.ok(Schema.BEHIND.types.includes(type)); assert.deepEqual(plain(Schema.behindOf(type, { behind: { picture: PHOTO } })), { picture: PHOTO, shade: 0, focus: 'c' }, 'as light as it is'); assert.deepEqual(plain(server.studioBehind({ picture: PHOTO, shade: 60, focus: 'n' }, type, 'Module 1')), { picture: PHOTO, shade: 60, focus: 'n' }); }
   assert.equal(Schema.behindOf('flight-table', { later: true, behind: { picture: PHOTO } }).shade, Schema.BEHIND_WORDS, 'the later flights are words on it');
   const dark = [6, 16, 31], share = (css) => { const m = /rgba\(6,16,31,([\d.]+)\)/.exec(css); assert.ok(m, css); return Number(m[1]); };
   for (const shade of [0, 30, 60, 72, 85, 90]) for (const white of [[255, 255, 255], [255, 255, 0], [0, 255, 255]]) {

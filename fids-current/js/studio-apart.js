@@ -65,11 +65,14 @@
       box: function (node) { return box(node.getBoundingClientRect()); },
       boxOf: function (nodes) { return box(rectOf(nodes)); },
       // the letters of it: how large (in hundredths of the width), how heavy, which colour
-      size: function (node, most) { return Math.min(most || 12, Math.max(1, two(parseFloat(view.getComputedStyle(node).fontSize) / wide * 100))); },
+      // (fine: to how small a part, for a long line that must stay as long as it was)
+      size: function (node, most, fine) { const by = fine || 100; return Math.min(most || 12, Math.max(1, Math.round(parseFloat(view.getComputedStyle(node).fontSize) / wide * 100 * by) / by)); },
+      px: function (node) { return parseFloat(view.getComputedStyle(node).fontSize); },
       weight: function (node) { return Number(view.getComputedStyle(node).fontWeight) || 700; },
       ink: function (node) { return hex(view.getComputedStyle(node).color); },
       edge: function (node) { return parseFloat(view.getComputedStyle(node).borderTopWidth) || 0; },
       wide: wide,
+      high: host.clientHeight,
       // without its own margins inside (css padding)
       inside: function (node) {
         const its = box(node.getBoundingClientRect()), css = view.getComputedStyle(node);
@@ -146,6 +149,69 @@
       ['surface', 'behind', 'frame'].forEach(function (key) { delete props[key]; });
       return [{ role: 'words', type: 'text', at: inside, props: props }];
     },
+    // (a thing of a check-in header, with what it stands on)
+    'head-piece': function (drawn, module, read, ground, inked, usual) {
+      const its = drawn.querySelector('.ck-piece');
+      if (!its || !ground && !usual) return null;
+      const props = Object.assign({}, module.props, { color: read.ink(its) });
+      ['surface', 'behind', 'frame'].forEach(function (key) { delete props[key]; });
+      return [{ role: 'words', type: module.type, at: read.box(drawn), props: props }];
+    },
+    // THE HEADER OF A CHECK-IN SCREEN (v24330): its ground, with the dress of the
+    // season, and on it the airline, the airport, the line beside it, the time, the
+    // date, the counters and the word Check-in. Each stands where it was drawn, and
+    // has room on the side it grows to.
+    'airline-brand': function (drawn, module, read) {
+      const head = drawn.querySelector('.ck-head'), props = module.props;
+      if (!head || props.bare === true) return null;
+      const find = function (name) { return head.querySelector(name); }, whole = read.box(drawn), bar = find('.ck-datebar'), tab = find('.ck-tab'), far = head.ownerDocument.defaultView.getComputedStyle(head).direction === 'rtl';
+      const ground = Object.assign({}, props, { bare: true }, far ? { tabSide: 'left' } : {});
+      // (what of it is there by itself: the tab behind the word, the bar behind the date)
+      ['counters', 'showCounters', 'showClock'].forEach(function (key) { delete ground[key]; });
+      if (head.classList.contains('is-airline') && !bar) { ground.showDate = false; ground.showCounters = false; } else delete ground.showDate;
+      const out = [{ role: 'ground', type: 'airline-brand', at: whole, props: ground }], seen = function (node) { const box = node && read.box(node); return box && box.right - box.left > 1 && box.bottom - box.top > 1 ? box : null; };
+      const comes = some(props, COMES);
+      // as wide as what is drawn, with its room towards `grows`, never past `edge`
+      const words = function (role, shows, node, align, room, more) {
+        const its = seen(node);
+        if (!its) return;
+        // (its letters, where they are wider than the box they were given)
+        // (and a hair more: another screen may draw them a little wider)
+        const said = read.boxOf(Array.prototype.slice.call(node.childNodes)), hair = (said.right - said.left) * 0.015, at = { left: Math.min(its.left, said.left), right: Math.max(its.right, said.right), top: its.top, bottom: its.bottom };
+        // (as much room over it as under it, so that it stays in the middle)
+        const high = Math.max(0, Math.min((at.bottom - at.top) * 0.14, at.top, read.high - at.bottom)), mid = (at.left + at.right) / 2, half = Math.max((at.right - at.left) / 2, Math.min(mid - room.left, room.right - mid));
+        const across = align === 'center' ? { left: mid - half - hair, right: mid + half + hair } : align === 'right' ? { left: Math.min(at.left - hair, room.left), right: at.right } : { left: at.left, right: Math.max(at.right + hair, room.right) };
+        out.push({ role: role, type: 'head-piece', at: Object.assign(across, { top: at.top - high, bottom: at.bottom + high }), props: Object.assign({ shows: shows, align: align, size: read.size(node, Schema.lettersMost(), 1000) }, node.querySelectorAll('.ck-half').length > 1 ? { halves: node.querySelector('.ck-line-half') ? 'under' : 'side' } : {}, comes, more) });
+      };
+      const band = head.classList.contains('is-airline') ? read.inside(find('.ck-band')) : read.box(head), art = find('.ck-art');
+      if (art) {
+        // (its place is that of any airline, as long as the band leaves it, and is
+        // not measured on a picture that may not be there yet)
+        const em = read.px(head), slot = read.box(art), name = seen(art.querySelector('.ck-name')) && art.querySelector('.ck-name'), now = find('.ck-now'), rest = now && read.box(now), most = 49.2 * em;
+        const high = Math.max(8.9 * em, name && name.classList.contains('is-long') ? read.px(name) * 1.08 * 1.14 * 2 : 0), foot = art.classList.contains('is-lockup') && !name ? slot.bottom : (slot.top + slot.bottom + high) / 2;
+        const across = far ? { left: Math.max(slot.right - most, rest ? rest.right + 4 * em : slot.left), right: slot.right } : { left: slot.left, right: Math.min(slot.left + most, rest ? rest.left - 4 * em : slot.right) };
+        // (a name that reached a little past its place keeps that)
+        const said = name && seen(name); if (said) { across.left = Math.min(across.left, said.left); across.right = Math.max(across.right, said.right); }
+        out.push({ role: 'airline', type: 'head-piece', at: Object.assign(across, { top: foot - high, bottom: foot }), props: Object.assign({ shows: 'airline', align: far ? 'right' : 'left' }, some(props, ['airline']), comes) });
+      }
+      const mark = find('.ck-apmark'), sign = mark && (mark.querySelector('img') || mark), at = seen(sign);
+      if (at) out.push({ role: 'airport', type: 'logo', at: at, props: Object.assign({}, comes) });
+      const line = seen(find('.ck-bar')), clock = find('.ck-clock'), hour = seen(clock), now = find('.ck-now');
+      if (line) out.push({ role: 'line', type: 'box', layout: { x: two(line.left / read.wide * 100), y: two(line.top / read.high * 100), w: two((line.right - line.left) / read.wide * 100), h: two((line.bottom - line.top) / read.high * 100) }, props: Object.assign({ fill: '#ffffff6b', fillFrom: Schema.INK_COLOUR }, comes) });
+      // (beside the line the clock keeps to it; at the end of the band, to that)
+      if (hour) words('time', 'time', clock, line ? far ? 'right' : 'left' : far ? 'left' : 'right', line ? { left: far ? band.left : hour.left, right: far ? hour.right : tab && !head.classList.contains('is-tall') ? read.box(tab).left : whole.right } : read.box(now));
+      const day = find('.ck-date'), desks = find('.ck-range'), under = bar ? read.inside(bar) : now && read.box(now), half = under && (under.left + under.right) / 2;
+      const end = far ? 'left' : 'right', start = far ? 'right' : 'left', part = function (side) { return side === 'left' ? { left: under.left, right: bar && desks ? half : under.right } : { left: bar && desks ? half : under.left, right: under.right }; };
+      if (day) words('date', 'date', day, end, part(end));
+      if (desks) { const home = desks.closest('.ck-tab, .ck-title'); if (home) words('counters', 'counters', desks, 'center', read.inside(home), some(props, ['counters'])); else words('counters', 'counters', desks, bar ? start : end, part(bar ? start : end), some(props, ['counters'])); }
+      const pass = seen(find('.ck-title .ck-ico')), word = find('.ck-words');
+      if (pass) out.push({ role: 'sign', type: 'head-piece', at: pass, props: Object.assign({ shows: 'sign', align: 'center' }, comes) });
+      if (word) {
+        const home = read.inside(word.closest('.ck-tab, .ck-title')), middle = word.classList.contains('is-side') || head.classList.contains('is-tall');
+        words('title', 'title', word, middle ? 'center' : tab ? end : start, home, read.weight(word) === 700 ? {} : { weight: read.weight(word) });
+      }
+      return out;
+    },
     // the picture, the dark line on it, the words of it
     advertisement: function (drawn, module, read, ground, inked, usual) {
       // (several side by side stand over their words, and not under them)
@@ -181,9 +247,11 @@
   // as the editor shows it, for the small words that come with some flights)
   function can(module, family, node) {
     const props = module && module.props || {}, type = module && module.type;
-    if (!module || family === 'checkin') return false;
+    if (!module) return false;
     const ground = type !== 'box' && type !== 'logo' && !!groundOf(type, props);
-    if (type === 'text') return ground;
+    if (type === 'airline-brand') return props.bare !== true;
+    if (type === 'text' || type === 'head-piece') return ground;
+    if (family === 'checkin') return false;
     if (type === 'clock') return ground || props.showTime !== false && props.showDate !== false;
     if (type === 'advertisement') return !props.adTimes && !!(props.headline || props.body) && Render.adPictures(props).length > 0;
     if (type !== 'flight-piece' || props.shows === 'logo' || Schema.GATE_FACTS.indexOf(props.shows) !== -1) return false;
@@ -253,11 +321,14 @@
   // ── The design with the part taken apart ────────────────────────────────
   const same = function (a, b) { return JSON.stringify(a) === JSON.stringify(b); };
   // what a look has other than the usual one
+  const AS_ALWAYS = { showDate: true, showCounters: true, tabSide: 'right', halves: 'fits', weight: 700 };
   function difference(usual, look) {
     const out = {}, props = {};
     if (!same(usual.layout, look.layout)) out.layout = look.layout;
     Object.keys(look.props).forEach(function (key) { if (!same(usual.props[key], look.props[key])) props[key] = look.props[key]; });
     ['fillFrom', 'behind', 'frame'].forEach(function (key) { if (usual.props[key] !== undefined && look.props[key] === undefined) props[key] = 'none'; });
+    // (of a header: what the usual look says and this one does not is as always here)
+    if (usual.type === 'airline-brand' || usual.type === 'head-piece') Object.keys(AS_ALWAYS).forEach(function (key) { if (usual.props[key] !== undefined && look.props[key] === undefined) props[key] = AS_ALWAYS[key]; });
     if (Object.keys(props).length) out.props = props;
     return Object.keys(out).length ? out : null;
   }

@@ -183,6 +183,7 @@ button,input,select,textarea{font:inherit}
 .easy-add+.easy-add-group{margin-top:14px}
 .easy-add-group h4{margin:0 0 6px;color:var(--muted);font-size:14px;font-weight:650}
 .easy-field{display:block;margin:0 0 14px}
+.easy-panel .easy-row+.easy-field{margin-top:16px}
 .easy-field label,.easy-field>span{display:block;margin-bottom:5px;font-size:14px;font-weight:650}
 .easy-field input,.easy-field select,.easy-field textarea{display:block;width:100%;min-height:40px;padding:8px 10px;border:1px solid var(--line-strong);border-radius:8px;background:var(--field-bg);color:var(--text);font-size:16px}
 .easy-field textarea{line-height:1.3;resize:vertical}
