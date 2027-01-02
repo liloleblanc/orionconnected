@@ -148,17 +148,21 @@
     },
     // the picture, the dark line on it, the words of it
     advertisement: function (drawn, module, read, ground, inked, usual) {
-      const pictured = drawn.querySelector('.fx-ad-picture'), band = pictured && pictured.querySelector('.mod-band'), props = module.props, only = Object.assign({}, props);
+      // (several side by side stand over their words, and not under them)
+      const group = drawn.querySelector('.fx-ads'), pictured = group || drawn.querySelector('.fx-ad-picture'), band = pictured && (group ? drawn : pictured).querySelector('.mod-band'), props = module.props, only = Object.assign({}, props);
       if (!band && !usual) return null;
       ['headline', 'body'].forEach(function (key) { delete only[key]; });
-      const picture = { role: 'picture', type: 'advertisement', at: read.box(drawn), props: only };
+      const picture = { role: 'picture', type: 'advertisement', at: read.box(group && band ? group : drawn), props: only };
       // (a look with no picture: its words stay where they are)
       if (!pictured) return usual.filter(function (piece) { return piece.type === 'text' ? props[piece.role] : piece.role !== 'picture' && (props.headline || props.body); }).map(function (piece) { return piece.type === 'text' ? Object.assign({}, piece, { props: Object.assign({}, piece.props, { text: props[piece.role] }) }) : piece; });
       if (!band) return [picture];
       // (its dark band inside the line that is round it, with the corners of that)
       const line = read.box(band), room = read.inside(band), ring = drawn.querySelector('.cm-line'), thick = ring ? read.edge(ring) : 0, its = Schema.frameOf(module.type, props) || {};
       const corner = two(Math.max(0, (its.round || 0) - thick / read.wide * 100)), dark = { left: line.left + thick, right: line.right - thick, top: line.top, bottom: line.bottom - thick };
-      const out = [picture, { role: 'band', type: 'box', at: dark, props: Object.assign({ fill: BAND }, corner ? { radius: corner, foot: true } : {}, some(props, COMES)) }];
+      // (the line round all of it: a box that is seen through)
+      const all = group && its.line ? [{ role: 'ground', type: 'box', at: read.box(drawn), props: Object.assign({ fill: '#00000000', frame: { line: its.line, colour: its.colour } }, its.round ? { radius: its.round } : {}, some(props, COMES)) }] : [];
+      if (group) delete only.frame;
+      const out = all.concat(picture, { role: 'band', type: 'box', at: dark, props: Object.assign({ fill: BAND }, corner ? { radius: corner, foot: true } : {}, some(props, COMES)) });
       [['headline', 'b'], ['body', 'span']].forEach(function (pair) {
         const node = band.querySelector(pair[1]);
         if (!node) return;

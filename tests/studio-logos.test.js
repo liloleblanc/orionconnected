@@ -324,7 +324,11 @@ test('a logo for the whole airport is one of ours or of its library, not that of
   assert.equal((await put1('YHZ', { airport: all.url })).status, 200, 'one of an Admin is for all');
   await put1('YQM', { airline: { code: 'PD', name: mine.url } });
   const held = await w.call('DELETE', '/api/media-library/' + mine.id, undefined, 'yqm'); assert.equal(held.status, 409); assert.match(held.json.error, /^It is a logo on the screens of YQM\./);
-  await put1('YQM', { airline: { code: 'PD', name: '' } }); assert.equal((await w.call('DELETE', '/api/media-library/' + mine.id, undefined, 'yqm')).status, 200);
+  // a white version that goes with a logo on no screen holds neither of them; on a screen it holds both
+  await put1('YQM', { airline: { code: 'PD', name: '' } }); const pale = (await w.bring('yqm', '&category=airport-logo&airport=YQM')).json.item, drop = (id) => w.call('DELETE', '/api/media-library/' + id, undefined, 'yqm');
+  assert.equal((await put1('YQM', { white: { src: mine.url, white: pale.url } })).status, 200); await put1('YQM', { airport: mine.url });
+  for (const one of [mine, pale]) assert.equal((await drop(one.id)).status, 409);
+  await put1('YQM', { airport: '' }); assert.equal((await drop(pale.id)).status, 200); assert.equal((await drop(mine.id)).status, 200);
   // the library does not answer: nothing is changed
   w.broken.add('media-library'); assert.equal((await put1('YHZ', { airline: { code: 'PD', name: all.url } })).status, 503); assert.equal((await put1('YHZ', { airline: { code: 'PD', name: SIGN } })).status, 200, 'one of the build needs no library');
 });
@@ -661,4 +665,16 @@ test('a TV of a gate: a flight that moves away says where it is now, until it le
   // a ready gate design of before watches nothing and says nothing
   const old = await gateTv(Schema.newDocument({ airport: AIR, family: 'gids', name: 'Old', id: 'old-gate' }), (iata, direction) => direction === 'Departure' ? { departures: [ottawa()] } : { arrivals: [] });
   assert.doesNotMatch(old.html(), /cm-always/);
+});
+
+test('the logo an airport was given before there was a library can have a white version; that of another airport cannot', async () => {
+  const w = await world(), old = COMPANY.replace('media-library/company.png', 'airports/YQM/logo.svg'), put1 = (ap) => w.call('PUT', '/api/studio/kit/' + ap, { white: { src: old, white: WHITE } }, 'admin');
+  const r = await put1('YQM'); assert.equal(r.status, 200, JSON.stringify(r.json)); assert.deepEqual(r.json.kit.whites, { [old]: WHITE }); assert.equal((await put1('YHZ')).status, 400);
+});
+
+test('two people change the logos of an airport at the same moment: all of it is there', async () => {
+  const w = await world(), put1 = (body) => w.call('PUT', '/api/studio/kit/YQM', body, 'yqm'); await put1({ logo: '' });
+  const all = await Promise.all([put1({ airport: SIGN }), put1({ white: { src: SIGN, white: WHITE } }), put1({ airline: { code: 'PD', square: SIGN } }), put1({ airline: { code: 'PD', name: WHITE } })]);
+  assert.deepEqual(all.map((one) => one.status), [200, 200, 200, 200]);
+  assert.deepEqual((await w.call('GET', '/api/studio/kit/YQM', undefined, 'wall')).json.kit, { airport: SIGN, whites: { [SIGN]: WHITE }, airlines: { PD: { square: SIGN, name: WHITE } } });
 });

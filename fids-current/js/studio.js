@@ -2974,11 +2974,27 @@
   function whiteHere(module) { return Render.whiteFor(colourLogo(module), { kit: cloud.kit }, isOwnLogo(module) || !!module.props.src); }
   // This one on every screen of the airport, or that of the boards again: both
   // are seen by passengers at once, so both are asked first.
+  // It is seen on something light and on something dark first: a dark logo is lost
+  // on most screens, and its white version can be chosen right there.
   function logoEverywhere(module) {
-    const iata = documentModel.airport.iata, src = module.props.src;
-    easyWindow('Use it on every screen of ' + iata + '?', '<p>Every screen made here shows it in place of the airport logo, the TVs too. The flight boards keep theirs.</p>', [['Cancel', easyClose], ['Use it', function () {
-      keepLogos({ airport: src }, 'Every screen of ' + iata + ' made here has it now.', function () { const now = moduleById(module.id); if (now && now.props.src === src) { commitProp(now, 'src', null); saveDraft(); } });
-    }, 'go']]);
+    const iata = documentModel.airport.iata, src = module.props.src, of = documentModel.id;
+    lookOfPicture(src).then(function (look) {
+      if (documentModel.id !== of) return;
+      const white = Render.whiteFor(src, { kit: cloud.kit }, true), lost = look.onDark && !white;
+      const sample = function (ground, picture, label) { return '<div class="easy-logo-sample is-' + ground + '"><img src="' + escapeHTML(picture) + '" alt=""><small>' + label + '</small></div>'; };
+      const line = look.boxed ? 'It has a white box round it. One with a clear background is better.' : lost ? 'It is hard to see on something dark, and most screens are dark.' : look.onLight ? 'It is hard to see on something light.' : '';
+      easyWindow('Use it on every screen of ' + iata + '?', '<p>Every screen made here shows it in place of the airport logo, the TVs too. The flight boards keep theirs. So does a screen with a logo of its own.</p>' +
+        sample('dark', white || src, white ? 'On something dark, its white version' : 'On something dark') + sample('light', src, 'On something light') + (line ? '<p class="easy-error" role="alert">' + line + '</p>' : ''),
+      [['Cancel', easyClose]].concat(lost ? [['Choose its white version', function () { chooseWhite(module, function () { logoEverywhere(module); }); }]] : [], [['Use it', function () {
+        keepLogos({ airport: src }, 'Every screen of ' + iata + ' made here has it now.', function () {
+          // (this screen too: what it had of its own in that place goes)
+          const now = moduleById(module.id);
+          if (now && now.props.src === src) { commitProp(now, 'src', null); if (now.props.logoAs === 'name') commitProp(now, 'logoAs', null); }
+          if (documentModel.brand && documentModel.brand.logo) documentModel.brand.logo = '';
+          saveDraft();
+        });
+      }, 'go']]));
+    });
   }
   function logoNowhere(own) {
     const iata = escapeHTML(documentModel.airport.iata);
@@ -2986,10 +3002,10 @@
       keepLogos(own ? { logo: '' } : { airport: '' }, own ? 'Your logo is off every screen.' : 'The logo of the boards is back.');
     }, 'bad']]);
   }
-  function chooseWhite(module) {
+  function chooseWhite(module, then) {
     const src = colourLogo(module);
     openAssetPicker(function (path) {
-      keepLogos({ white: { src: src, white: path } }, 'Its white version is kept for ' + documentModel.airport.iata + '.', function () { const now = moduleById(module.id); if (now) { commitChoice(now, 'white', true, false); saveDraft(); } });
+      keepLogos({ white: { src: src, white: path } }, 'Its white version is kept for ' + documentModel.airport.iata + '.', function () { const now = moduleById(module.id); if (now) { commitChoice(now, 'white', true, false); saveDraft(); } if (then) then(); });
     }, '', null, { logo: true, title: 'Choose its white version', line: 'It shows wherever this logo stands on something dark.' });
   }
 
@@ -5846,7 +5862,8 @@
     const everywhere = function (what, label) { return cloud.canChange && !overrideTargetScene() ? '<div class="easy-row">' + button(what, label) + '</div>' : ''; };
     if (chosen) return '<p class="easy-line">A logo you chose, for this place only.</p>' + other + (own ? '' : everywhere('logo-everywhere', 'Use it on every screen of ' + iata));
     const named = onOff('logoAs', 'Its name in place of the logo', module.props.logoAs === 'name');
-    if (!isOwnLogo(module)) return cloud.kit.airport && !(documentModel.brand && documentModel.brand.logo) ? '<p class="easy-line">The logo you chose for every screen of ' + iata + ' made here.</p>' + other + everywhere('logo-nowhere', 'Take it off every screen') + named
+    if (!isOwnLogo(module) && documentModel.brand && documentModel.brand.logo) return '<p class="easy-line">The logo you chose for this screen.</p>' + other + (overrideTargetScene() ? '' : '<div class="easy-row">' + button('no-logo', 'Back to the airport logo') + '</div>') + named;
+    if (!isOwnLogo(module)) return cloud.kit.airport ? '<p class="easy-line">The logo you chose for every screen of ' + iata + ' made here.</p>' + other + everywhere('logo-nowhere', 'Take it off every screen') + named
       : '<p class="easy-line">The logo ' + iata + ' has on the boards. It fills in by itself.</p>' + other + named;
     const said = '<p class="easy-line">The logo of your company. Every screen of ' + iata + ' that has it shows the same one.</p>';
     if (!cloud.signedIn) return said + '<p class="easy-line">Sign in to choose it.</p>';
@@ -6383,7 +6400,7 @@
       else if (name.indexOf('col-') === 0) setColumn(module, name.slice(4), turned);
       else if (name === 'clock24' || name === 'big' || name === 'white' || name === 'spread' || name === 'fitFull') commitChoice(module, name, turned, false);
       else if (name === 'uppercase') commitChoice(module, name, turned, module.type === 'text');
-      else if (name === 'logoAs') commitChoice(module, name, turned ? 'name' : '', '');
+      else if (name === 'logoAs') commitChoice(module, name, turned ? 'name' : 'sign', 'sign');
       else if (name === 'instead') commitChoice(module, 'instead', turned, false);
       else if (name === 'airline-background') { if (turned) documentModel.canvas.backgroundFrom = Schema.AIRLINE_COLOUR; else delete documentModel.canvas.backgroundFrom; }
       else if (name === 'airline-fill') commitChoice(module, 'fillFrom', turned ? Schema.AIRLINE_COLOUR : 'none', 'none');

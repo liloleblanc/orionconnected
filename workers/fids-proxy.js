@@ -3713,7 +3713,7 @@ const STUDIO_PROP_RULES = {
   // the white logo of the airport on a dark ground, and a list in large letters
   white: { yes: true }, big: { yes: true }, oneBelt: { yes: true }, spread: { yes: true },
   // v24329 - several pictures of an advert at once, and a logo as a name
-  together: { one: [2, 3, 4, 6] }, logoAs: { one: ["", "name", "sign"] },
+  together: { one: [1, 2, 3, 4, 6] }, logoAs: { one: ["", "name", "sign"] },
   // the steps of check-in that are shown, and whether the first says from when
   stepOnline: { yes: true }, stepBags: { yes: true }, stepSecurity: { yes: true }, sayHours: { one: ["auto", "yes", "no"] },
   // v24278 — how a part comes on, and in how long (the Motion tab)

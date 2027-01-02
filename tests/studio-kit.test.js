@@ -129,8 +129,61 @@ test('several pictures of an advert at once: whole, the next ones in their turn,
   // the editor draws it again at each turn: three of them for five, two at a time; none when all are there
   const turns = (props) => { const out = new Set(); for (let t = 0; t < 120; t += 10) out.add(Render.turnOf(part('advertisement', Object.assign({ images: all, seconds: 10 }, props)), context({ family: 'fids', nowMs: NOON + t * 1000 }))); return out.size; };
   assert.deepEqual([turns({}), turns({ together: 2 }), turns({ together: 6 })], [5, 3, 1]);
-  // its words, over the foot
-  assert.match(ad({ together: 2, headline: { en: 'Our partners' } }), /fx-ads-words"><b>Our partners/);
+  // its words have a place of their own after the pictures, and are on none of them
+  const worded = ad({ together: 2, headline: { en: 'Our partners' } }); assert.match(worded, /fx-ads-all"><div class="fx-ads"[^>]*>(?:<span><img[^>]*><\/span>){1,2}<\/div><div class="mod-band fx-ads-words"><b>Our partners/);
+  assert.deepEqual([lines({ w: 40, h: 20 }, 4)], [[2, 2]]); assert.deepEqual(/--columns:(\d+);--lines:(\d+)/.exec(ad({ together: 4, images: all.slice(0, 4), headline: { en: 'x' } }, {}, { w: 40, h: 20 })).slice(1).map(Number), [4, 1], 'and with their band there is less room for the pictures');
+});
+
+test('of several side by side the only one that is on now is whole too', () => {
+  const two = { images: [A, B], together: 2, adTimes: [{ src: B, start: '06:00', end: '11:00' }] };
+  const at = (hours) => drawn('advertisement', two, { family: 'fids', nowMs: NOON + hours * 3600000, flightNowMs: NOON + hours * 3600000 });
+  assert.ok(Schema.advertTimes(two.adTimes).length, 'the hours are ones the Studio makes');
+  assert.deepEqual(pictures(at(-4)), [A, B], 'in the morning'); const html = at(0); assert.deepEqual(pictures(html), [A]); assert.match(html, /fx-ads"/); assert.doesNotMatch(html, /object-fit:cover/);
+  assert.match(Render.turnOf(part('advertisement', two), context({ family: 'fids' })), /a\.svg/);
+});
+
+// what a part is drawn as with others under it, the first one behind
+const over = (under, type, props, more) => { const parts = under.concat(part(type, props)); return pictures(Render.moduleHTML(parts[parts.length - 1], context(Object.assign({ screenParts: parts }, more)))); };
+const box = (fill, more) => part('box', Object.assign({ fill, opacity: 100 }, more), { id: 'under', layout: { x: 2, y: 2, w: 50, h: 30 } });
+test('a name, and a logo in white, go by what is really behind them: a box of one colour, a picture, the picture of the screen', () => {
+  const next = { departures: [ROWS[1]], arrivals: [] }, [dark, white] = globalThis.FIDS_SHARED_WORDMARK.PD, night = { screenGround: { background: '#06101f' }, rows: next }, day = { screenGround: { background: '#ffffff' }, rows: next };
+  const name = { shows: 'logo', logoAs: 'name' }, photo = part('image', { src: '/logos/cities/YUL.jpg' }, { id: 'under', layout: { x: 2, y: 2, w: 50, h: 30 } });
+  assert.ok(over([box('#ffffff')], 'flight-piece', name, night).includes(dark)); assert.ok(over([box('#0b2545')], 'flight-piece', name, day).includes(white));
+  assert.ok(over([box('#ffffff', { opacity: 20 })], 'flight-piece', name, night).includes(white), 'what lets most of it through is no ground');
+  assert.ok(over([photo], 'flight-piece', name, day).includes(white)); assert.ok(over([], 'flight-piece', name, Object.assign({}, day, { screenGround: { background: '#ffffff', backgroundImage: '/logos/cities/YUL.jpg' } })).includes(white));
+  // the name of the airport, in letters
+  const ink = (under, more) => { const parts = under.concat(part('logo', { logoAs: 'name' })); return /fx-company-name[^>]*;color:(#[0-9a-f]{6})/.exec(Render.moduleHTML(parts[parts.length - 1], context(Object.assign({ screenParts: parts }, more))))[1]; };
+  assert.deepEqual([ink([], night), ink([box('#ffffff')], night), ink([], day), ink([box('#06101f')], day), ink([photo], day)], ['#ffffff', '#0b2545', '#0b2545', '#ffffff', '#ffffff']);
+  // the white mark: on something dark, and never on something light
+  const mark = (under, more) => over(under, 'logo', { white: true }, more)[0];
+  assert.match(mark([], night), /white/); assert.equal(mark([box('#ffffff')], night), AIR.logo); assert.match(mark([box('#06101f')], day), /white/); assert.match(mark([photo], day), /white/);
+});
+
+test('the top bar: a logo has its height before it is there, its white version is on the dark panel', () => {
+  const head = (props, more) => /<img class="fx-brand-logo"[^>]*>/.exec(drawn('airport-header', props, Object.assign({ family: 'fids' }, more), { x: 0, y: 0, w: 100, h: 20 }))[0], own = kit({ airport: A, whites: { [A]: B } });
+  assert.match(head({}, { kit: own }), /src="\/logos\/a\.svg" alt="" style="height:7\.8\dcqw"/); assert.match(head({ panel: 'dark' }, { kit: own }), /src="\/logos\/b\.svg"/); assert.match(head({ panel: 'dark' }, { kit: kit({ airport: A }) }), /src="\/logos\/a\.svg"/);
+  assert.doesNotMatch(head({}, { brandLogo: '/logos/own.png' }), /style=/, 'a photo of a logo has a size of its own');
+});
+
+test('check-in with a logo for an airline that is not all there: who flies is always said', () => {
+  const rows = { departures: [['PD2294', 'Toronto (YTZ)', '4', '2:00 PM', 'Final call'], ['PD2296', 'Ottawa (YOW)', '4', '3:00 PM', 'On time'], ['AC 8821', 'Toronto (YYZ)', '4', '4:00 PM', 'On time']], arrivals: [] };
+  const list = (airlines) => drawn('flight-assignment', {}, { family: 'checkin', kit: kit({ airlines }), rows }, { w: 94, h: 70 }), of = (html) => html.split('class="ck-tile"').slice(1, 3).map((one) => [(/ck-lettering"><img src="([^"]*)"/.exec(one) || [])[1] || '', /ck-said"[^>]*>PORTER/i.test(one), /data-field="flight"[^>]*>(?:<[^>]*>)*([^<]*)/.exec(one)[1]]);
+  const [dark, white] = globalThis.FIDS_SHARED_WORDMARK.PD;
+  assert.deepEqual(of(list({})), [[dark, false, '2294'], [white, false, '2296']]);
+  assert.deepEqual(of(list({ PD: { name: A, nameWhite: B } })), [[A, false, '2294'], [B, false, '2296']]);
+  assert.deepEqual(of(list({ PD: { nameWhite: B } })), [['', true, '2294'], [B, false, '2296']], 'in letters where the other cut is asked for');
+  assert.deepEqual(of(list({ PD: { name: A } })), [[A, false, '2294'], ['', true, '2296']]);
+  // one that does not come: ours, and then the name in its place
+  const tag = /<span class="ck-lettering">(<img[^>]*>)<b class="ck-in-letters"[^>]*>PORTER/i.exec(list({ PD: { name: A, nameWhite: B } })); assert.ok(tag);
+  const picture = { src: 'x', dataset: { ours: /data-ours="([^"]*)"/.exec(tag[1])[1] }, parentNode: { className: 'ck-lettering' } }, fire = vm.runInNewContext('(function(){' + /onerror="([^"]*)"/.exec(tag[1])[1].replace(/&#39;/g, "'") + '})');
+  fire.call(picture); assert.deepEqual([picture.src, picture.parentNode.className], [dark, 'ck-lettering']); fire.call(picture); assert.equal(picture.parentNode.className, 'ck-lettering no-art');
+  assert.doesNotMatch(list({}), /ck-in-letters/, 'ours are files of the page');
+  // the band of one airline: its new sign stands beside its new name; ours has the sign in it
+  const band = (airlines) => pictures(drawn('airline-brand', { airline: 'PD' }, { family: 'checkin', kit: kit({ airlines }), rows }, { w: 90, h: 20 }));
+  assert.ok(band({ PD: { square: C, name: A, nameWhite: B } }).includes(C)); assert.ok(!band({}).includes(globalThis.FIDS_SHARED_EMBLEM.PD) && band({}).some((src) => /porter/.test(src)), band({}).join(' '));
+  // the disc of its card
+  const card = drawn('flight-assignment', { airline: 'PD' }, { family: 'checkin', kit: kit({ airlines: { PD: { square: C } } }), rows: { departures: [rows.departures[1]], arrivals: [] } }, { w: 90, h: 60 });
+  const disc = /<span class="ck-orb[^"]*"[^>]*>(<img src="\/logos\/c\.svg"[^>]*>)/.exec(card); assert.ok(disc, 'the disc has their sign'); assert.match(disc[1], /data-ours="[^"]+"/);
 });
 
 test('a screen that has none of it is drawn as it was, letter for letter, with and without a kit', () => {
@@ -169,7 +222,7 @@ test('by hand: a logo for every screen of the airport, its white version, and of
   await p.click(on('gate0-airport')); await p.click('#easyPanel [data-onoff="white"]'); await p.doc((d) => d.modules.some((m) => m.id === 'gate0-airport' && !m.props.white));
   await p.click('#easyPanel [data-easy="other-logo"]'); await pick(p, 'oneworld', 'Oneworld-ball.svg');
   await p.until('this place', logo + `.indexOf('Oneworld-ball')>0`);
-  await p.click('#easyPanel [data-easy="logo-everywhere"]'); await p.title('Use it on every screen of YQM?'); await p.click('#easyDialog .easy-go'); await p.closed();
+  await p.click('#easyPanel [data-easy="logo-everywhere"]'); await p.title('Use it on every screen of YQM?'); assert.equal(await p.js(`document.querySelectorAll('#easyDialog .easy-logo-sample img').length`), 2, 'seen on dark and on light first'); await p.click('#easyDialog .easy-go'); await p.closed();
   await p.until('kept', `document.querySelector('#easyPanel [data-easy="logo-nowhere"]')`);
   let doc = await p.doc((d) => d.modules.some((m) => m.id === 'gate0-airport' && m.props.src === undefined)); assert.ok(doc, 'the place follows the airport again');
   assert.match(await p.js(logo), /Oneworld-ball/);
@@ -218,5 +271,55 @@ test('by hand: sponsors side by side: two, then all four, none cut off; and one 
   await p.click('#easyPanel [data-choice="together"][data-value="4"]'); await p.until('all four', count + '===4'); assert.equal(await p.js(inside), true); assert.equal(await p.js(`!!document.querySelector('#easyPanel [data-ad-seconds]')`), false, 'nothing takes turns');
   await p.doc((d) => d.modules[0].props.together === 4);
   await p.click('#easyPanel [data-choice="together"][data-value="1"]'); await p.until('one', count + '===0'); await p.doc((d) => !('together' in d.modules[0].props));
+  assert.deepEqual(s.errors, []);
+});
+
+// a design that is there already, as the server keeps it
+function design(id, modules, more) {
+  const doc = Schema.newDocument({ id, name: id, family: 'fids', airport: AIR, blank: true });
+  doc.languages.enabled = ['en']; doc.languages.primary = 'en'; Object.assign(doc.canvas, more && more.canvas); if (more && more.scenes) doc.scenes = more.scenes; if (more && more.brand) Object.assign(doc.brand, more.brand);
+  doc.modules = modules.map((one, i) => Schema.normalizeModule(Object.assign({ order: i, id: 'part' + i }, one), 'fids', i)); return doc;
+}
+const keep = async (s, doc) => assert.equal((await s.staff('PUT', '/api/studio/designs/YQM/' + doc.id, { document: doc })).status, 200);
+const CANADA = '/logos/airlines/canadian/', ADS = ['westjet-wordmark-light.svg', 'porter-wordmark-light.svg', 'air-canada-wordmark-light.svg'].map((file) => CANADA + file);
+
+test('by hand: a dark logo for every screen is said to be lost on dark ones; its white version is chosen there; this screen follows the airport', async (t) => {
+  const s = await open(t, wide); if (!s) return;
+  // (this screen had a logo of its own from before, and its name in place of it)
+  await keep(s, design('had-one', [{ type: 'logo', props: { logoAs: 'name', src: CANADA + 'porter-wordmark-color.svg' }, layout: { x: 5, y: 5, w: 30, h: 20 } }, { type: 'airport-header', layout: { x: 0, y: 75, w: 100, h: 20 } }], { brand: { logo: CANADA + 'westjet-wordmark-light.svg' }, canvas: { background: '#06101f' } }));
+  const p = s.studio; await p.goto('/studio/?design=had-one'); await p.editor(); await p.click(on('part0')); await p.click('#easyPanel [data-easy="logo-everywhere"]'); await p.title('Use it on every screen of YQM?');
+  assert.match(await p.says('#easyDialogBody'), /It is hard to see on something dark, and most screens are dark/); await p.click('#easyDialog .easy-foot button', 'Choose its white version');
+  await pick(p, 'porter', 'porter-wordmark-light.svg'); await p.until('asked again, with both', `document.querySelectorAll('#easyDialog .easy-logo-sample img[src$="porter-wordmark-light.svg"]').length===1&&!document.querySelector('#easyDialogBody .easy-error')`);
+  await p.click('#easyDialog .easy-go'); await p.closed(); const doc = await p.doc((d) => d.modules.some((m) => m.id === 'part0' && m.props.src === undefined)); const mine = doc.modules.find((m) => m.id === 'part0');
+  assert.deepEqual([mine.props.logoAs, mine.props.white, doc.brand.logo || ''], [undefined, true, '']); await p.until('the logo is here, in white', shown(on('part0')) + `.indexOf('porter-wordmark-light')>0`);
+  assert.match(await p.says('#easyPanel'), /The logo you chose for every screen of YQM made here/); assert.ok(await p.js(shown(on('part1')) + `.indexOf('porter-wordmark-color')>=0`), 'the top bar too');
+  // and there the name of the airport is whole beside it
+  const whole = `(function(){var b=document.querySelector('${on('part1')} .fx-brand'),n=b.querySelector('b'),i=b.querySelector('img'),r=document.createRange();r.selectNodeContents(n);var w=r.getBoundingClientRect(),o=b.getBoundingClientRect(),l=i.getBoundingClientRect();return l.width>20&&w.left>=l.right-1&&w.right<=o.right&&n.scrollWidth<=n.clientWidth+1})()`;
+  await p.until('the whole name', whole);
+  assert.deepEqual(s.errors, []);
+});
+
+test('by hand: in another look one at a time, and the logo again in place of its name; both are kept', async (t) => {
+  const s = await open(t, wide); if (!s) return;
+  await keep(s, design('two-looks', [{ type: 'advertisement', props: { images: ADS, together: 3 }, layout: { x: 5, y: 50, w: 80, h: 30 } }, { type: 'logo', props: { logoAs: 'name' }, layout: { x: 5, y: 5, w: 30, h: 20 } }],
+    { scenes: [{ id: 'default', label: 'Default', priority: 0, rule: { kind: 'none' }, overrides: {} }, { id: 'scene_night', label: 'Night', priority: 60, rule: { kind: 'time', from: '22:00', to: '05:00' }, overrides: {} }] }));
+  const p = s.studio; await p.goto('/studio/?design=two-looks'); await p.editor(); await p.click('[data-choice="look"][data-value="scene_night"]');
+  await p.click(on('part0')); await p.click('#easyPanel [data-choice="together"][data-value="1"]'); await p.until('one at a time', `!document.querySelector('#studioCanvas .fx-ads')`);
+  await p.click(on('part1')); await p.click('#easyPanel [data-onoff="logoAs"]'); await p.until('the logo', shown(on('part1')) + `.length>3`);
+  let night = null; await s.till('both on the server', async () => { night = (await s.design('two-looks')).document.scenes.find((one) => one.id === 'scene_night').overrides; return night.part0 && night.part1; }); assert.deepEqual(plain([night.part0.props, night.part1.props]), [{ together: 1 }, { logoAs: 'sign' }]);
+  assert.deepEqual(s.errors, []);
+});
+
+test('by hand: words under sponsors cover none of them, and taken apart everything stays where it was', async (t) => {
+  const s = await open(t, wide); if (!s) return;
+  await keep(s, design('partners', [{ type: 'advertisement', props: { images: ADS, together: 3, headline: { en: 'Our partners' }, frame: { line: 0.3, colour: '#ffffff', round: 1 } }, layout: { x: 10, y: 20, w: 60, h: 40 } }]));
+  const p = s.studio; await p.goto('/studio/?design=partners'); await p.editor();
+  const where = `(function(){var c=document.querySelector('#studioCanvas'),r=function(n){var b=n.getBoundingClientRect();return [b.left,b.top,b.right,b.bottom].map(Math.round)},i=[].map.call(c.querySelectorAll('.fx-ads img'),r);return {pictures:i,wide:[].every.call(c.querySelectorAll('.fx-ads img'),function(n){return n.naturalWidth>0||n.complete}),band:c.querySelector('.fx-ads-words')&&r(c.querySelector('.fx-ads-words'))}})()`;
+  await p.until('three', `document.querySelectorAll('#studioCanvas .fx-ads img').length===3`); const was = await p.js(where);
+  assert.ok(was.band && was.pictures.every((one) => one[3] <= was.band[1] && one[3] - one[1] > 20), JSON.stringify(was));
+  await p.click(on('part0')); await p.click('#easyPanel [data-easy="pieces"]'); const doc = await p.doc((d) => d.modules.length > 2);
+  assert.deepEqual(doc.modules.map((m) => [m.type, m.id.split('__')[1]]), [['box', 'ground'], ['advertisement', 'picture'], ['box', 'band'], ['text', 'headline']]);
+  assert.equal(doc.modules[0].props.frame.line, 0.3); assert.equal(doc.modules[1].props.frame, undefined); await p.until('the same three', `document.querySelectorAll('#studioCanvas .fx-ads img').length===3&&!document.querySelector('#studioCanvas .fx-ads-words')`);
+  const now = await p.js(where); now.pictures.forEach((one, i) => one.forEach((edge, k) => assert.ok(Math.abs(edge - was.pictures[i][k]) <= 3, JSON.stringify([was.pictures, now.pictures]))));
   assert.deepEqual(s.errors, []);
 });

@@ -224,6 +224,11 @@
     const ours = wornBy(code)[cut] ? airlineLogoOf(code, cut, null) : '';
     return (ours ? ' data-ours="' + escapeHTML(ours) + '"' : '') + ' onerror="' + (ours ? 'if(this.dataset.ours){this.src=this.dataset.ours;delete this.dataset.ours}else ' : '') + 'this.style.visibility=\'hidden\'"';
   }
+  // (where the name can stand in its place, css .no-art, it does)
+  function orItsName(code, cut) {
+    const ours = wornBy(code)[cut] ? airlineLogoOf(code, cut, null) : '';
+    return (ours ? ' data-ours="' + escapeHTML(ours) + '"' : '') + ' onerror="' + (ours ? 'if(this.dataset.ours){this.src=this.dataset.ours;delete this.dataset.ours}else ' : '') + 'this.parentNode.className+=\' no-art\'"';
+  }
   function airlineLogoHTML(code) {
     const art = airlineArt(code);
     if (!art) return '<span class="fx-logo"></span>';
@@ -345,8 +350,11 @@
     const airportName = module.props.brandName
       ? typed(module, 'brandName', context)
       : escapeHTML(airportSaid(context));
-    const brandLogo = context.brandLogo
-      ? '<img class="fx-brand-logo" src="' + escapeHTML(context.brandLogo) + '" alt="">'
+    // (a drawn logo may have no size of its own, and would stand on the name: it gets
+    // the height it may have)
+    const logo = module.props.panel === 'dark' && whiteFor(context.brandLogo, context, true) || context.brandLogo;
+    const brandLogo = logo
+      ? '<img class="fx-brand-logo" src="' + escapeHTML(logo) + '" alt=""' + (/\.svg(\?|$)/i.test(logo) ? ' style="height:' + (boxOf(module, context).h * 0.7).toFixed(2) + 'cqw"' : '') + '>'
       : '<span class="fx-orbit"></span>';
     return '<div class="fx-header"><div class="fx-motif"><i></i><i></i><i></i><i></i><i></i></div>' +
       '<div class="fx-brand' + (module.props.panel === 'dark' ? ' is-dark' : '') + '">' + brandLogo + '<b data-fit>' + airportName + '</b></div>' +
@@ -668,12 +676,14 @@
   // are; the rest has its turn after them
   function adsTogether(module, context) {
     const props = module.props || {}, many = Schema.togetherOf(props), pictures = adPicturesNow(module, context);
-    if (!many || pictures.length < 2) return [];
+    // (the only one that is on now is whole as well)
+    if (!many || !pictures.length || adPictures(props).length < 2) return [];
     const turn = turnAt(Math.ceil(pictures.length / many), adSeconds(props), context);
     return pictures.slice(turn * many, turn * many + many);
   }
   // in the rows that make the pictures largest, for logos about twice as wide as
   // they are high
+  const AD_BAND = 4.6;   // about as high as one line of words on an advert, in hundredths of the width
   function adColumns(count, wide, high) {
     let best = 1, most = 0;
     for (let columns = 1; columns <= count; columns += 1) {
@@ -739,10 +749,11 @@
       return (module.props.headline ? '<b>' + typed(module, 'headline', context) + '</b>' : '') + (module.props.body ? '<span>' + typed(module, 'body', context) + '</span>' : '');
     };
     if (group.length) {
-      const room = boxOf(module, context), words = captions(), columns = adColumns(Math.min(Schema.togetherOf(module.props), adPicturesNow(module, context).length), room.w, room.h);
-      return '<div class="fx-ads" style="--columns:' + columns + ';--lines:' + Math.ceil(Math.min(Schema.togetherOf(module.props), adPicturesNow(module, context).length) / columns) + '">' + group.map(function (src) {
+      // (words have a band of their own, under the pictures: a logo is never covered)
+      const room = boxOf(module, context), words = captions(), columns = adColumns(Math.min(Schema.togetherOf(module.props), adPicturesNow(module, context).length), room.w, Math.max(1, room.h - (words ? AD_BAND : 0)));
+      return '<div class="fx-ads-all"><div class="fx-ads" style="--columns:' + columns + ';--lines:' + Math.ceil(Math.min(Schema.togetherOf(module.props), adPicturesNow(module, context).length) / columns) + '">' + group.map(function (src) {
         return '<span><img src="' + escapeHTML(src) + '" alt="" onerror="this.style.visibility=\'hidden\'">' + photoCredit(src, context, false, true) + '</span>';
-      }).join('') + '</div>' + (words ? '<div class="mod-band fx-ads-words">' + words + '</div>' : '');
+      }).join('') + '</div>' + (words ? '<div class="mod-band fx-ads-words">' + words + '</div>' : '') + '</div>';
     }
     const picture = adPictureNow(module, context);
     if (picture) {
@@ -1826,7 +1837,7 @@
     const word = wordmarkOf(code);
     const emblem = emblemOf(code) || (ours ? page && ownValue(page.FIDS_SHARED_TILE, code) : '');
     const lettering = Array.isArray(word) && typeof word[white ? 1 : 0] === 'string' ? word[white ? 1 : 0] : '';
-    const mark = typeof emblem === 'string' && emblem && !(lettering && CK_LETTERING_ALONE.split(' ').indexOf(code) !== -1) ? '<img class="ck-mark" src="' + escapeHTML(emblem) + '" alt="" onerror="this.style.display=\'none\'">' : '';
+    const mark = typeof emblem === 'string' && emblem && !(ours && lettering && CK_LETTERING_ALONE.split(' ').indexOf(code) !== -1) ? '<img class="ck-mark" src="' + escapeHTML(emblem) + '" alt="" onerror="this.style.display=\'none\'">' : '';
     return '<div class="ck-art' + (lettering ? '' : ' no-letters') + '">' + mark + (lettering ? img('ck-letters', lettering) : '') + name + '</div>';
   }
   function ckAirportMark(context) {
@@ -2039,11 +2050,13 @@
     const key = Object.prototype.hasOwnProperty.call(STATUS_KEYS, row[4]) ? STATUS_KEYS[row[4]] : '';
     const status = key ? ckWord(key, context) : context.strictWords || !row[4] ? [] : [{ lang: 'en', text: String(row[4]), html: escapeHTML(row[4]) }];
     const airline = airlineFromFlight(raw);
-    const lettering = all ? wordmarkOf(code) : null;
+    // (an airport may have given one cut of two: where the other is asked for, the
+    // name stands in letters)
+    const word = all ? wordmarkOf(code) : null, lettering = word && (word[0] || word[1]) ? word : null, both = !!lettering && !!lettering[0] && !!lettering[1];
     return {
-      code: code, art: airlineArt(code), lettering: lettering, name: all && !lettering ? airline.name : '',
+      code: code, art: airlineArt(code), lettering: lettering, name: all && !both ? airline.name : '',
       // beside the lettering of its airline a number has no code, as on the list
-      number: all && (lettering || airline.name) ? number.slice(code.length) : number, whole: number,
+      number: all && (both || airline.name) ? number.slice(code.length) : number, whole: number,
       city: city, sub: sub && sub.toLowerCase() !== city.toLowerCase() ? sub : '', iata: iata ? ckShownCode(iata) : '',
       time: clock[1], half: (clock[2] || '').toUpperCase(), gate: row[2] && row[2] !== '—' ? String(row[2]) : '', status: status, state: ownValue(CK_STATE, row[4]) || '', raw: row[4]
     };
@@ -2055,7 +2068,8 @@
     // the dark cut on the yellow and the orange row and on a light one, the
     // white cut on the others
     const cut = flight.lettering && (flight.state ? flight.state === 'late' || flight.state === 'final' : light) ? flight.lettering[0] : flight.lettering && flight.lettering[1];
-    return ckTile(flight) + (cut ? '<span class="ck-lettering"><img src="' + escapeHTML(cut) + '" alt="' + escapeHTML(airlineFromFlight(flight.code).name) + '"></span>'
+    const said = airlineFromFlight(flight.code).name, its = Schema.KIT.cuts.slice(1).find(function (one) { return cut && cut === wornBy(flight.code)[one]; });
+    return ckTile(flight) + (cut ? '<span class="ck-lettering"><img src="' + escapeHTML(cut) + '" alt="' + escapeHTML(said) + '"' + (its ? orItsName(flight.code, its) + '><b class="ck-in-letters" data-fit>' + escapeHTML(said) + '</b>' : '>') + '</span>'
       : flight.name ? '<span class="ck-said" data-fit' + group('name') + '>' + escapeHTML(flight.name) + '</span>' : '') +
       '<span class="ck-number" data-field="flight" data-fit' + group('flight') + '>' + escapeHTML(flight.number) + '</span>';
   }
@@ -2109,7 +2123,7 @@
       const closer = function (px) { return under ? Math.min(GAP, Math.max(20, px * 0.5)) : GAP; };
       const small = function (px) { return Math.max(30, two ? px * 0.8 : Math.min(px * 0.8, rowH * 0.37)); };
       for (let px = Math.floor(Math.min(rowH * [0.54, 0.3, 0.235][lines - 1], 84)); px >= 30; px -= 1) {
-        const name = widest(function (f) { return f.lettering ? 7 : f.name ? Math.min(9, ckEms(f.name)) : 0; });
+        const name = widest(function (f) { return Math.max(f.lettering ? 7 : 0, f.name ? Math.min(9, ckEms(f.name)) : 0); });
         const who = px * (1.8 + (name ? name + 0.65 : 0) + widest(function (f) { return ckEms(f.number); }));
         const city = function (f) {
           const named = ckEms(f.city) * px + (f.iata ? (ckEms(f.iata) + 0.95) * px : 0), sub = f.sub ? ckEms(f.sub) * Math.max(30, px * 0.8) : 0;
@@ -2209,7 +2223,7 @@
     // or its code in letters
     const own = ckGate(flight.code);
     const emblem = { style: '--ck-disc:' + own.disc + ';--ck-disc-ink:' + own.discInk, cls: own.art ? ' ' + own.how : '',
-      html: own.art ? '<img src="' + escapeHTML(own.art) + '" alt=""' + (own.white ? ' style="filter:brightness(0) invert(1)"' : '') + ' onerror="this.style.visibility=\'hidden\'">' : '<b>' + escapeHTML(flight.code) + '</b>' };
+      html: own.art ? '<img src="' + escapeHTML(own.art) + '" alt=""' + (own.white ? ' style="filter:brightness(0) invert(1)"' : '') + (wornBy(flight.code).square ? orOurs(flight.code, 'square') : ' onerror="this.style.visibility=\'hidden\'"') + '>' : '<b>' + escapeHTML(flight.code) + '</b>' };
     // a change is told on the tab too, as on the gate sign
     const late = flight.state === 'late', moved = late || flight.state === 'off' || flight.state === 'away';
     const good = statusClass(flight.raw);
@@ -2235,7 +2249,7 @@
     const gateWord = ckWord('gateWord', context);
     const widest = function (read, count) { return Math.max.apply(null, flights.slice(0, count).map(read)); };
     // how wide each line of a box is, in em of its type, and how many lines it has
-    const who = function (f) { return 1.8 + (f.lettering ? 7.3 : f.name ? Math.min(9, ckEms(f.name)) + 0.35 : 0) + ckEms(f.number); };
+    const who = function (f) { return 1.8 + Math.max(f.lettering ? 7.3 : 0, f.name ? Math.min(9, ckEms(f.name)) + 0.35 : 0) + ckEms(f.number); };
     const time = function (f) { return shows.time ? ckEms(f.time) + (f.half ? (ckEms(f.half) + 0.16) * 0.6 : 0) : 0; };
     const city = function (f) { return ckEms(f.city) + (f.iata ? ckEms(f.iata) + 0.95 : 0) + (f.sub ? (ckEms(f.sub) + 0.75) * 0.8 : 0); };
     const gate = function (f) { return shows.gate ? (shows.heads ? ckTogether(gateWord) * 0.6 + 0.3 : 0) + ckEms(f.gate || '—') : 0; };
@@ -2646,6 +2660,8 @@
       if (clear < 0.5 || takesSurface(other.type) && !its.surface) continue;
       const flat = other.type === 'box' && (plain || Schema.pieceOnly(props)) ? flatFill(its) : '';
       if (flat) { ground = ckMix(back || (ckRgb(screen.background) ? screen.background : '#061326'), flat, clear); staff = true; break; }
+      // (a name on a picture is the white one, as its words are)
+      if (plain && (other.type === 'image' || other.type === 'city-photo')) return { ground: '', picture: true };
       if (!brand) return none;
       // (the Earth is dark by itself: no dark words of a pale airline on it)
       if (other.type === 'earth-map') { ground = DARK_GROUND; break; }
@@ -2662,8 +2678,9 @@
     const ink = ['#ffffff', '#0b2545'].find(function (one) { return ckContrast(one, ground) >= 4.5; });
     return ink || (ckContrast('#ffffff', ground) >= ckContrast('#000000', ground) ? '#ffffff' : '#000000');
   }
-  function inkOf(module, context, wanted) {
-    const under = underOf(module, context), ground = under.ground;
+  function inkOf(module, context, wanted, plain) {
+    const under = underOf(module, context, plain), ground = under.ground;
+    if (plain && under.picture && !ground) return '#ffffff';
     // on a ground staff chose, the letters of a screen are large: the colour they
     // gave them holds from 3 to 1 on. On a picture the words are light ones.
     if (ground && under.staff) return ckRgb(wanted) && ckContrast(wanted, ground) >= 3 && !(under.picture && ckRel(wanted) < ckRel(ground)) ? wanted : inkOn(ground, wanted);
@@ -2694,12 +2711,14 @@
   // that colour itself (WHITE_ON_OWN). An airline without lettering keeps the
   // square of the lists.
   function letteringOf(module, context) {
-    const under = underOf(module, context), ground = under.staff ? '' : under.ground, row = flightOf(context, Schema.flightSide(context.family, module.props));
+    const usual = underOf(module, context), ground = usual.staff ? '' : usual.ground, row = flightOf(context, Schema.flightSide(context.family, module.props));
     // v24329 - its name in place of its square (props.logoAs), on any ground: in
     // the cut that is read there; or its square on its own colour too
     if (module.props.logoAs === 'sign') return null;
-    const named = module.props.logoAs === 'name', plate = named && !under.staff ? plateOf(module.props) : '', screen = context.screenGround || {};
-    const there = ground || !named ? ground : plate ? plate === 'white' ? '#ffffff' : DARK_GROUND : under.picture ? DARK_GROUND : under.ground || (ckRgb(screen.background) ? screen.background : DARK_GROUND);
+    // (a name has no colour of its own to choose: a box of one colour under it is
+    // what it stands on, and on a picture it is the white one)
+    const named = module.props.logoAs === 'name', under = named ? underOf(module, context, true) : usual, plate = named && !usual.staff ? plateOf(module.props) : '', screen = context.screenGround || {};
+    const there = ground || !named ? ground : plate ? plate === 'white' ? '#ffffff' : DARK_GROUND : under.picture ? DARK_GROUND : under.ground || (ckRgb(screen.background) && !safePicture(screen.backgroundImage) ? screen.background : DARK_GROUND);
     if (!there || !row || !page) return null;
     const airline = airlineFromFlight(row[0]), word = wordmarkOf(airline.code), dark = (there !== context.airlineGround || WHITE_ON_OWN.split(' ').indexOf(airline.code) === -1) && darkInk(inkOn(there, '#ffffff'));
     const letters = Array.isArray(word) && typeof word[dark ? 0 : 1] === 'string' ? word[dark ? 0 : 1] : '';
@@ -3363,8 +3382,9 @@
   // a logo sinks into orange or gold, where the words are dark and big.
   const MARK_BLUE = '#066fb6';
   function whiteStandsOut(module, context) {
-    const under = brandUnder(module, context);
-    if ((behindNow(module, context) || {}).picture) return true;   // (they see the picture, and asked for white)
+    // (v24329: a box of one colour under it counts too, and so does a picture)
+    const its = underOf(module, context, true), under = its.ground;
+    if (its.picture && !under || (behindNow(module, context) || {}).picture) return true;   // (they see the picture, and asked for white)
     if (under) return ckContrast('#ffffff', under) >= ckContrast(MARK_BLUE, under);
     return !darkInk(pieceInk(context.screenGround, null));
   }
@@ -3386,7 +3406,7 @@
       return place ? '<div class="fx-piece-none" data-fit data-fit-floor="0.2"><span>' + escapeHTML(place) + '</span></div>' : '';
     }
     // no logo of the airport, or one that does not come: its name, in its letters
-    const plate = set ? '' : plateOf(props), ink = set && set.picture ? '#ffffff' : plate ? (plate === 'white' ? '#0b2545' : '#ffffff') : inkOf(module, context, pieceInk(context.screenGround, null));
+    const plate = set ? '' : plateOf(props), ink = set && set.picture ? '#ffffff' : plate ? (plate === 'white' ? '#0b2545' : '#ffffff') : inkOf(module, context, pieceInk(context.screenGround, null), true);
     const name = own || chosen ? '' : '<span class="fx-company-name" data-fit data-fit-floor="0.2" lang="' + langOf(context) + '" dir="auto" style="font-family:' + escapeHTML(ckFont(context)) + ';color:' + ink + ';text-align:' + align + '">' + escapeHTML(airportSaid(context)) + '</span>';
     const img = src ? '<img src="' + escapeHTML(src) + '" alt="' + (own || chosen ? '' : escapeHTML(airportSaid(context))) + '" style="object-position:' + align + ' center" onerror="this.parentNode.classList.add(\'is-gone\')">' : '';
     const whose = set && credited(set.picture);
@@ -4133,6 +4153,13 @@
     if (!view || typeof view.getComputedStyle !== 'function' || !width) return 0;
     // (the Earth is drawn in its places after every draw of a screen)
     if (view.StudioEarth) view.StudioEarth.fill(root);
+    // v24329 - a logo in the top bar takes its room when it comes: the name beside
+    // it is fitted again then
+    Array.prototype.forEach.call(root.querySelectorAll('.fx-brand-logo'), function (logo) {
+      if (logo.complete !== false || logo.hasAttribute('data-waits') || typeof logo.addEventListener !== 'function') return;
+      logo.setAttribute('data-waits', '');
+      logo.addEventListener('load', function () { if (logo.isConnected) fitText(root); }, { once: true });
+    });
     let shrunk = 0;
     const groups = {};
     Array.prototype.forEach.call(root.querySelectorAll('[data-fit]'), function (el) {
