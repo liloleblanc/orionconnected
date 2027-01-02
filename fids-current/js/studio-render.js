@@ -3568,6 +3568,43 @@
     const each = Math.max(8, (Number(documentModel.languages && documentModel.languages.rotationSeconds) || 12) * Math.max(1, (context.turns || languagesOf(documentModel, context.airport && context.airport.iata) || []).length));
     return said[turnAt(said.length, each, context)];
   }
+  // ── THE EMERGENCY SCREEN (v24318) ───────────────────────────────────────
+  // What every TV of an airport shows while its emergency screen is on and no
+  // design of its own was picked for it: red, the words of the boards, the name
+  // of the airport. Made here from the words on this page, so a TV draws it
+  // with nothing more from the server. Nobody waits for a turn of the language:
+  // two of them stand on it at once, the languages of the TV, and with more
+  // than two the pair moves on. `tall`: for an upright TV.
+  const EMERGENCY_ID = 'emergency-screen';
+  function emergencyDocument(airport, codes, tall) {
+    const created = Schema.newDocument({ airport: airport, family: 'fids', blank: true, name: EMERGENCY_ID });
+    const said = (codes || []).filter(function (code) { return Schema.LANGUAGES.some(function (item) { return item.code === code; }); });
+    const turns = said.length ? said : languagesOf(created, airport && airport.iata), two = turns.length > 1;
+    // the words of a line in each language on screen: its own, or those of the
+    // next one; a pair stays where it is. A small word stays with the one it
+    // belongs to, so that no line ends on it (du personnel)
+    const words = function (key, step) {
+      const map = {};
+      Schema.LANGUAGES.forEach(function (item) {
+        const at = Math.max(0, turns.indexOf(item.code));
+        map[item.code] = Strings.bs(key, turns.length > 2 ? turns[(at + step) % turns.length] : turns[step % turns.length]).replace(/(^|\s)(\S{1,3}) (?=\S{4})/g, '$1$2\u00a0');
+      });
+      return map;
+    };
+    const line = function (map, size, color, y, h) { return { type: 'text', props: { text: map, size: size, weight: 900, color: color, align: 'center' }, layout: { x: tall ? 5 : 11, y: y, w: tall ? 90 : 78, h: h } }; };
+    const name = {};
+    Schema.LANGUAGES.forEach(function (item) { name[item.code] = '{airport.name}'; });
+    const small = tall ? 6 : 3.6, big = tall ? 10 : 6, pale = '#ffd7d8', white = '#ffffff';
+    const lines = two
+      ? [line(words('emergencyTitle', 0), small, pale, 7, 9), line(words('followStaff', 0), big, white, 17, 25), line(words('emergencyTitle', 1), small, pale, 47, 9), line(words('followStaff', 1), big, white, 57, 25)]
+      : [line(words('emergencyTitle', 0), small * 1.3, pale, 14, 14), line(words('followStaff', 0), big * 1.2, white, 32, 38)];
+    created.id = EMERGENCY_ID;
+    created.languages = Object.assign({}, created.languages, { enabled: turns, rotationSeconds: 8 });
+    created.canvas = Object.assign({}, created.canvas, tall ? { width: 1080, height: 1920 } : { width: 1920, height: 1080 }, { background: '#7f1114' });
+    created.modules = lines.concat([line(name, tall ? 4 : 2.4, pale, 87, 7)]).map(function (module, index) { return Schema.normalizeModule(Object.assign({ order: index }, module), created.family, index); });
+    return created;
+  }
+
   // what the band says now, for the page: it draws again when this changes
   function alwaysTurn(documentModel, context) {
     const now = alwaysNow(documentModel, context);
@@ -3743,6 +3780,7 @@
     isWholePhoto,
     isWholeEarth,
     saysAlways,
+    EMERGENCY_ID, emergencyDocument,
     alwaysSaid,
     alwaysTurn,
     bandShape,

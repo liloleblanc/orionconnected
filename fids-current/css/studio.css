@@ -71,6 +71,10 @@ button,input,select,textarea{font:inherit}
 .easy-start{min-height:100vh}
 .easy-top{display:flex;align-items:center;gap:14px;min-height:60px;padding:8px 24px;background:var(--panel);border-bottom:1px solid var(--line)}
 .easy-where{flex:1 1 auto;min-width:0;color:var(--muted);font-size:14px;text-align:center}
+/* the emergency screen is on the TVs (v24318) */
+.easy-alarm{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:6px 18px;margin:0;padding:12px 24px;background:#7f1114;color:#fff;font-size:17px;font-weight:700;text-align:center}
+.easy-alarm .easy-button{border-color:#fff;background:#fff;color:#7f1114;font-weight:750}
+.easy-alarm-picture{display:block;max-width:460px;margin:0 auto 14px}
 .easy-page{max-width:1240px;margin:0 auto;padding:30px 24px 60px}
 .easy-page h1{margin:0 0 20px;font-size:30px;line-height:1.15;outline:none}
 .easy-page h2{margin:34px 0 14px;font-size:21px}
@@ -325,7 +329,7 @@ button,input,select,textarea{font:inherit}
 @media(max-width:560px){
   .easy-top{gap:8px;padding:8px 12px}
   .easy-where{display:none}
-  .easy-top #easyAccount{margin-left:auto}
+  .easy-top #easyAlarm{margin-left:auto}
   .easy-page{padding:20px 12px 40px}
   .easy-page h1{font-size:25px}
   .easy-ready{gap:10px}

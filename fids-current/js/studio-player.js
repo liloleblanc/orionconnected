@@ -74,10 +74,51 @@
   let tvLine = tvMode && TV_BOARD_RE.test(params.get('board') || '') ? {
     provisional: true, claimed: true, airport: liveAirport.toUpperCase(), board: params.get('board'),
     gate: /^[A-Z]?[0-9]{1,3}[A-Z]?$/i.test(params.get('gate') || '') ? params.get('gate') : '',
-    belt: /^[A-Z0-9]{1,3}(-[A-Z0-9]{1,3})?$/i.test(params.get('belt') || '') ? params.get('belt') : ''
+    belt: /^[A-Z0-9]{1,3}(-[A-Z0-9]{1,3})?$/i.test(params.get('belt') || '') ? params.get('belt') : '',
+    emergency: params.get('emergency') === '1'
   } : null;
   let tvLanguages = null;
   let leaving = false;
+  // v24318 — the emergency screen of the airport is on (the line says so, and
+  // the address until the line is read). The TV then never leaves for a board:
+  // a design that cannot be played gives way to the ready red screen, which is
+  // drawn from the words on this page (Render.emergencyDocument).
+  function emergencyOn() { return tvMode && (tvLine && !tvLine.provisional ? !!tvLine.emergency : params.get('emergency') === '1' || liveDesign === Render.EMERGENCY_ID); }
+  // What the address of this TV had of its own before that (a belt, a turned
+  // screen, its languages) and its line does not have: kept by the page it came
+  // from (fids-core.js _fidsScreenOwnKeep), for the red screen to hang the same
+  // way and for the address it goes back to. Nothing once it is another TV's.
+  const OWN_KEY = 'oc_screen_own', OF_THE_LINE = ['ap', 'screen', 'board', 'gate', 'design', 'emergency'];
+  function ownOf(line) {
+    const own = {};
+    try {
+      const kept = JSON.parse(localStorage.getItem(OWN_KEY) || 'null');
+      if (!kept || !line || kept.id !== tvScreen || kept.airport !== line.airport || kept.board !== line.board || kept.gate !== (line.gate || '')) return own;
+      new URLSearchParams(kept.own || '').forEach(function (value, key) {
+        if (/^[a-z]{1,16}$/i.test(key) && value.length <= 64 && OF_THE_LINE.indexOf(key) === -1) own[key] = value;
+      });
+    } catch (error) {}
+    return own;
+  }
+  function keepOwn(line) {
+    try {
+      const own = new URLSearchParams(location.search);
+      OF_THE_LINE.forEach(function (key) { own.delete(key); });
+      localStorage.setItem(OWN_KEY, JSON.stringify({ id: tvScreen, airport: line.airport, board: line.board, gate: line.gate || '', own: own.toString().slice(0, 400) }));
+    } catch (error) {}
+  }
+  // the address it goes back to, with what the line does not say
+  function asBefore(address, line) {
+    const own = ownOf(line), said = new URLSearchParams(address.split('?')[1] || '');
+    try { localStorage.removeItem(OWN_KEY); } catch (error) {}
+    return Object.keys(own).reduce(function (whole, key) { return said.has(key) ? whole : whole + '&' + encodeURIComponent(key) + '=' + encodeURIComponent(own[key]); }, address);
+  }
+  function readyRed() { return !!documentModel && documentModel.id === Render.EMERGENCY_ID; }
+  function redDocument() {
+    const upright = window.innerHeight > window.innerWidth || !!turnedBy();
+    return Render.emergencyDocument(airport, tvLanguages && tvLanguages.length ? BoardStrings.frenchFirst(tvLanguages, airport.iata) : [], upright);
+  }
+  function showRed() { documentModel = redDocument(); documentVersion = 0; }
 
   // Nothing to play: no design in the address, or one that cannot be had. One
   // line for whoever opened the page, and the way to the Studio.
@@ -210,6 +251,7 @@
   // do. With more than two, pairs take turns; every other kind shows one.
   function languageTurns() {
     const list = languagesShown();
+    if (readyRed() && list.length === 2) return [[list[0]]];   // (v24318: both are on it)
     if (documentModel.family !== 'checkin') return list.map(function (code) { return [code]; });
     if (fixedLanguage) return [[fixedLanguage]];
     const turns = [];
@@ -232,9 +274,10 @@
   // for the TV stand. "up" is a TV that turns its own picture: its window is
   // upright already, and an upright window is never turned a second time.
   function turnedBy() {
-    if (!documentModel || documentModel.family !== 'checkin' || window.innerHeight > window.innerWidth) return '';
-    let turned = params.get('rot') || '';
-    if (!turned && !params.get('orient') && tvMode) {
+    if (!emergencyOn() && (!documentModel || documentModel.family !== 'checkin') || window.innerHeight > window.innerWidth) return '';
+    const hung = emergencyOn() ? ownOf(tvLine) : {};
+    let turned = params.get('rot') || hung.rot || '';
+    if (!turned && !params.get('orient') && !hung.orient && tvMode) {
       let own = tvLine && !tvLine.provisional ? tvLine.choices : null;
       if (!tvLine || tvLine.provisional) {
         try {
@@ -251,7 +294,7 @@
   function canvasShown(turned) {
     const canvas = documentModel.canvas;
     const ratio = turned ? window.innerHeight / window.innerWidth : window.innerWidth / window.innerHeight;
-    if (documentModel.family !== 'checkin' || !(ratio >= 0.5 && ratio <= 2.4)) return canvas;
+    if (documentModel.family !== 'checkin' && !readyRed() || !(ratio >= 0.5 && ratio <= 2.4)) return canvas;
     const width = ratio < 1 ? 1080 : 1920;
     return Object.assign({}, canvas, { width: width, height: Math.round(width / ratio) });
   }
@@ -337,6 +380,7 @@
   }
   function renderFrame() {
     if (!documentModel) return;
+    if (readyRed()) documentModel = redDocument();   // (the languages of the airport, once its record is in)
     const frame = $('#playerFrame');
     const language = Schema.LANGUAGES.find(function (item) { return item.code === activeLanguage(); }) || Schema.LANGUAGES[0];
     const clock = clockNow(language.code);
@@ -440,7 +484,7 @@
     const namesReady = new Promise(function (done) {
       if (window.FIDS_SHARED_OFF_BOARD) { done(); return; }
       const names = document.createElement('script');
-      names.src = '../js/shared-names.js?v=24317';
+      names.src = '../js/shared-names.js?v=24318';
       names.async = true;
       names.addEventListener('load', function () { done(); });
       names.addEventListener('error', function () { done(); });
@@ -448,7 +492,7 @@
     });
     pilotRouterPromise = new Promise(function (resolve, reject) {
       const script = document.createElement('script');
-      script.src = '../js/feed-router.js?v=24317';
+      script.src = '../js/feed-router.js?v=24318';
       script.async = true;
       script.addEventListener('load', function () {
         if (typeof window.adbFetch === 'function') namesReady.then(function () { resolve(window.adbFetch); });
@@ -475,6 +519,7 @@
   function drawFrame() {
     try { renderFrame(); }
     catch (error) {
+      if (emergencyOn() && !readyRed()) { showRed(); drawFrame(); return; }
       if (tvMode) { toBoard(tvLine, true); return; }
       throw error;
     }
@@ -497,7 +542,8 @@
 
   // Leaves for where the line says: its board (with its own choices kept
   // for it, as screen.html keeps them), another design, or the pairing page.
-  function toBoard(line, failed) {
+  // back: the emergency screen was on until now
+  function toBoard(line, failed, back) {
     if (leaving || !tvMode) return;
     leaving = true;
     try {
@@ -509,7 +555,8 @@
         localStorage.setItem('oc_screen_choices', JSON.stringify({ id: tvScreen, choices: own, at: Date.now() }));
       }
     } catch (error) {}
-    location.replace(line && line.claimed && line.airport && line.board ? boardAddress(line) : '/screen.html');
+    const address = line && line.claimed && line.airport && line.board ? boardAddress(line) : '';
+    location.replace(address && back ? asBefore(address, line) : address || '/screen.html');
   }
 
   // An answer, { missing } when the server says there is nothing there (404,
@@ -525,10 +572,14 @@
   }
 
   // The TV's line: null when it could not be read (offline: stay as it is).
-  function followLine() {
-    return readJson(API + '/api/screens/' + tvScreen).then(function (line) {
+  // seen: the version of the screens the brain has told, or 'now' as the page
+  // starts, so that the line is not read from a moment before it
+  function followLine(seen) {
+    return readJson(API + '/api/screens/' + tvScreen + (seen ? '?v=' + seen : '')).then(function (line) {
       if (!line || typeof line !== 'object' || line.missing) return null;
       if (line.claimed === false) { toBoard(null, false); return null; }
+      const back = emergencyOn() && !line.emergency;
+      if (line.emergency && !emergencyOn()) keepOwn(line);
       tvLine = line;
       const langs = line.choices && Array.isArray(line.choices.langs) ? line.choices.langs.filter(function (code) { return BoardStrings.isLang(code); }) : [];
       tvLanguages = langs.length ? langs : null;
@@ -543,8 +594,9 @@
           if (TV_BOARD_RE.test(line.board || '')) next += '&board=' + encodeURIComponent(line.board);
           if (line.gate) next += '&gate=' + encodeURIComponent(line.gate);
           if (line.belt && line.board === 'bids') next += '&belt=' + encodeURIComponent(line.belt);
-          location.replace(next);
-        } else toBoard(line, false);
+          if (line.emergency) next += '&emergency=1';
+          location.replace(back ? asBefore(next, line) : next);
+        } else toBoard(line, false, back);
         return null;
       }
       return line;
@@ -554,6 +606,20 @@
   // The published design, from the server. A design that is gone, or that
   // the schema cannot read, or is not for this kind of screen, is broken.
   function loadLiveDesign() {
+    // v24318 — the ready red screen asks nothing; and while the emergency
+    // screen is on, what cannot be played gives way to it
+    if (liveDesign === Render.EMERGENCY_ID) {
+      if (!tvMode || readyRed()) return Promise.resolve(false);
+      showRed();
+      return Promise.resolve(true);
+    }
+    return readLiveDesign().then(function (fresh) {
+      if (documentModel || !emergencyOn() || leaving) return fresh;
+      showRed();
+      return true;
+    });
+  }
+  function readLiveDesign() {
     // the version it plays: the server answers { same } without the design
     const have = documentModel && documentVersion ? '?have=' + documentVersion : '';
     return readJson(API + '/api/studio/live/' + encodeURIComponent(airport.iata) + '/' + encodeURIComponent(liveDesign) + have).then(function (answer) {
@@ -566,13 +632,14 @@
       if (typeof answer.logo === 'string') ownLogo = Render.safePicture(answer.logo) ? answer.logo : '';
       if (answer.same && documentModel && answer.version === documentVersion) return ownLogo !== wore;
       setupWhy = answer.missing || !answer.document ? 'missing' : Schema.isRetired(answer.document.family) ? 'retired' : '';
-      if (answer.missing || !answer.document) { if (tvMode) toBoard(tvLine, true); return false; }
+      if (answer.missing || !answer.document) { if (tvMode && !emergencyOn()) toBoard(tvLine, true); return false; }
       // v24278: a design made on a real board is played by that board, and
       // nothing of it is drawn here. A TV whose line could not be read goes
       // there by what the design says; one whose line was read and does not say
       // so would be sent back here by the board, so it keeps its normal board.
       const family = answer.document.base === 'board' && /^(fids|gids|bids)$/.test(answer.document.family) ? answer.document.family : '';
       if (family) {
+        if (emergencyOn()) return false;
         if (!tvMode) location.replace('/' + family + '.html?ap=' + encodeURIComponent(airport.iata) + '&design=' + encodeURIComponent(liveDesign));
         else if (tvLine && (!tvLine.provisional || tvLine.board !== family)) toBoard(tvLine, true);
         else toBoard(Object.assign({ provisional: true, claimed: true, airport: airport.iata, board: family }, tvLine, { boardDesign: liveDesign }), false);
@@ -583,8 +650,8 @@
         next = Schema.normalizeDocument(answer.document);
         validation = Schema.validateDocument(next);
       } catch (error) { next = null; }
-      const fits = !!next && (!tvLine || !tvLine.board || next.family === tvLine.board);
-      if (!validation.valid || !fits) { if (tvMode) toBoard(tvLine, true); return false; }
+      const fits = !!next && (emergencyOn() || !tvLine || !tvLine.board || next.family === tvLine.board);
+      if (!validation.valid || !fits) { if (tvMode && !emergencyOn()) toBoard(tvLine, true); return false; }
       if (next.airport && next.airport.timezone) airport.timezone = next.airport.timezone;
       documentModel = next;
       documentVersion = answer.version || 1;
@@ -596,7 +663,7 @@
   // boards do (fids-core.js _fidsDockedSelfCheck); the tour brings the TV
   // back here once the airport is out of the dock (rotate.html checkHome).
   function checkDock() {
-    if (!tvMode || window.self !== window.top) return;
+    if (!tvMode || window.self !== window.top || emergencyOn()) return;
     readJson(API + '/api/dry-dock').then(function (dock) {
       if (!dock || !Array.isArray(dock.docked)) return;
       const off = dock.docked.concat(Array.isArray(dock.auto) ? dock.auto : []).map(function (code) { return String(code || '').toUpperCase(); });
@@ -612,7 +679,7 @@
     if (!dataAdapter || dataAdapter.id !== 'operational-read-only') {
       let routerFetch = null;
       try { routerFetch = await ensurePilotRouter(); } catch (error) {}
-      if (!routerFetch) { if (tvMode) toBoard(tvLine, true); return; }
+      if (!routerFetch) { if (tvMode && !emergencyOn()) toBoard(tvLine, true); return; }
       dataAdapter = StudioData.operationalReadOnlyAdapter(routerFetch, airport);
     }
     let failed = 0;
@@ -700,9 +767,16 @@
     brainAsker = brain.createBrainAsker({
       base: API,
       airport: function () { return airport.iata; },
-      parts: ['flights'],
+      // v24318 - and of the lines of the TVs: another design, the emergency
+      // screen on or off, within 20 seconds or so and not at the next look
+      parts: tvMode ? ['flights', 'screens'] : ['flights'],
       gapMs: { flights: 30000 },
-      onChange: { flights: function () { if (!leaving && documentModel) refreshLiveData(); } }
+      followUp: { screens: true },
+      catchUp: ['screens'],   // (what changed while this page was starting)
+      onChange: {
+        flights: function () { if (!leaving && documentModel) refreshLiveData(); },
+        screens: function () { if (!leaving) followLine(Number((brainAsker.state().known || {}).screens) || 0); }
+      }
     }).start();
   }
 
@@ -720,7 +794,7 @@
     $('#playerSetup').hidden = true;
     if (tvMode) {
       // offline at the start: the design alone, and the line on the next turn
-      await followLine();
+      await followLine('now');
       if (leaving) return;
     }
     const loaded = await loadLiveDesign();
@@ -735,7 +809,7 @@
     startBrain();
     setInterval(checkBuild, BUILD_MS);
     if (tvMode) {
-      setInterval(function () { if (!leaving) followLine(); }, FOLLOW_MS);
+      setInterval(function () { if (!leaving) followLine(brainAsker ? Number((brainAsker.state().known || {}).screens) || 0 : 0); }, FOLLOW_MS);
       setInterval(function () { if (!leaving) loadLiveDesign().then(function (fresh) { if (fresh) drawFrame(); }); }, DESIGN_MS);
       setTimeout(checkDock, 8000);
       setInterval(checkDock, DOCK_MS);

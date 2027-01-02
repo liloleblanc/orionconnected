@@ -1013,7 +1013,8 @@ function _fidsScreenDrift(doc, id) {
   if (!onBoard && typeof doc.design === 'string' && /^[A-Za-z0-9_-]{3,64}$/.test(doc.design)) {
     var off = null;
     try { off = JSON.parse(localStorage.getItem('oc_screen_design_off') || 'null'); } catch (e) {}
-    var played = off && off.id === id && off.design === doc.design && Date.now() - Number(off.at || 0) < FIDS_SCREEN_DESIGN_OFF_MS;
+    // (v24318: never for the emergency screen, which the player always plays)
+    var played = !doc.emergency && off && off.id === id && off.design === doc.design && Date.now() - Number(off.at || 0) < FIDS_SCREEN_DESIGN_OFF_MS;
     if (!played) {
       // the board, gate and belt ride along: the player falls back to this
       // board with them when it cannot read anything at its start (offline)
@@ -1021,6 +1022,7 @@ function _fidsScreenDrift(doc, id) {
              + '&design=' + encodeURIComponent(doc.design) + '&board=' + encodeURIComponent(doc.board);
       if (doc.gate) pu += '&gate=' + encodeURIComponent(doc.gate);
       if (doc.belt && doc.board === 'bids') pu += '&belt=' + encodeURIComponent(doc.belt);
+      if (doc.emergency) pu += '&emergency=1';
       return pu;
     }
   }
@@ -1172,6 +1174,18 @@ try {
 // v24290 - the 30-second timer calls this with nothing, and reads nothing
 // while the brain answers (_fidsBrainOk): the line is read when the screens
 // of the airport change (ask is brain, _fidsBrainStart).
+// v24318 - THE EMERGENCY SCREEN COMES ON. What the address of this TV has of its
+// own and its line does not (a belt, a turned screen, its languages, a view:
+// set by hand or from the menu of the board) is kept, so that the TV is hung
+// the same way while it is on and comes back as it was (studio-player.js).
+function _fidsScreenOwnKeep(doc, id) {
+  try {
+    var own = new URLSearchParams(window.location.search);
+    ['ap', 'screen', 'board', 'gate', 'design', 'emergency'].forEach(function (k) { own.delete(k); });
+    localStorage.setItem('oc_screen_own', JSON.stringify({ id: id, airport: doc.airport, board: doc.board, gate: doc.gate || '', own: own.toString().slice(0, 400) }));
+  } catch (e) {}
+}
+
 function _fidsScreenFollow(ask) {
   var id = _fidsScreenId();
   if (!id) return;
@@ -1180,7 +1194,11 @@ function _fidsScreenFollow(ask) {
   // the timer reads it, brain or not
   if (!ask && typeof _fidsScreenDesignOffDue === 'function' && _fidsScreenDesignOffDue()) ask = 'off';
   if (!ask && typeof _fidsBrainOk === 'function' && _fidsBrainOk()) return;
-  fetch(FIDS_API_BASE + '/api/screens/' + id + '?_oc=' + Date.now(), { cache: 'no-store' })
+  // v24318 - with the version of the screens the brain has just told (v): the
+  // emergency screen of the airport is then never read from a moment before it
+  var seen = 0;
+  try { seen = Number(window._fidsBrain.state().known.screens) || 0; } catch (eV) { seen = 0; }
+  fetch(FIDS_API_BASE + '/api/screens/' + id + '?_oc=' + Date.now() + (seen ? '&v=' + seen : ''), { cache: 'no-store' })
     .then(function (r) { return r.ok ? r.json() : null; })
     .then(function (doc) {
       if (!doc || typeof doc !== 'object') return;          // unreadable: stay put
@@ -1193,6 +1211,7 @@ function _fidsScreenFollow(ask) {
       }
       var to = _fidsScreenDrift(doc, id);
       if (to) {
+        if (doc.emergency) _fidsScreenOwnKeep(doc, id);
         // v24231 - the choices go with it, so the new page starts with them
         _fidsScreenChoicesKeep(doc);
         window.location.replace(to);
@@ -43476,7 +43495,7 @@ try { if (typeof window !== 'undefined') { window._gateLbl = _gateLbl; window._G
 
 // On-screen BUILD TAG (bottom-left, faint) — ends the 'which build am I
 // looking at' guessing during preview reviews. Bump with the cache token.
-var FIDS_BUILD_TAG = 'v24317';
+var FIDS_BUILD_TAG = 'v24318';
 // v23333 — THE SECOND STREAM MOVES TO THE AIRPORT TOUR. The stream box loads
 // rotate.html?ap=MIA&stream=2 once and keeps that page for weeks; only the
 // boards inside it reload on a build-tag change (this line). Miami has had

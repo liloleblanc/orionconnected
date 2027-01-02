@@ -40,7 +40,7 @@ function findChrome() {
 }
 
 // the real worker, over a store in memory, with one person who may change things
-async function server() {
+async function server(given) {
   const m = new Map();
   const kv = {
     async get(k, o) { if (!m.has(k)) return null; const v = m.get(k); return (o === 'json' || (o && o.type === 'json')) ? JSON.parse(v) : v; },
@@ -49,6 +49,14 @@ async function server() {
   };
   const mod = await import(path.join(REPO, 'workers', 'fids-proxy.js'));
   const env = { FIDS_USERS: kv, JWT_SECRET: crypto.randomBytes(24).toString('hex') };
+  // open(t, { brain: true }): the brain of each airport too (workers/airport-brain.js)
+  if (given && given.brain) {
+    const brains = new Map();
+    env.AIRPORT_BRAIN = { idFromName: (name) => name, get(name) {
+      if (!brains.has(name)) { const held = new Map(); brains.set(name, new mod.AirportBrain({ storage: { get: async (k) => held.get(k), put: async (k, v) => { held.set(k, structuredClone(v)); }, getAlarm: async () => 1, setAlarm: async () => {} } }, env)); }
+      return { fetch: (address, init) => brains.get(name).fetch(new Request(address, init)) };
+    } };
+  }
   const pass = crypto.randomBytes(12).toString('hex'), salt = crypto.randomBytes(16);
   m.set('user:staff', JSON.stringify({ password: { alg: 'pbkdf2-sha256', salt: salt.toString('base64'), iterations: 1000, hash: crypto.pbkdf2Sync(pass, salt, 1000, 32, 'sha256').toString('base64') }, role: 'admin', displayName: 'Staff', createdAt: '2026-01-01T00:00:00.000Z' }));
   m.set('media-library', JSON.stringify({ items: [['sea', 'Harbour'], ['hills', 'Hills']].map(([id, label]) => ({ id, type: 'image', category: 'background', source: 'upload', label, url: R2 + id + '.svg', uploadedAt: 1 })), updatedAt: 1 }));
@@ -90,7 +98,7 @@ function moncton(clock) {
 async function open(t, options) {
   const given = options || {}, chrome = findChrome();
   if (!chrome) { t.skip('no Chrome or Chromium installed'); return null; }
-  const w = await server();
+  const w = await server(given);
   const prof = fs.mkdtempSync(path.join(os.tmpdir(), 'studio-one-'));
   const size = { width: given.width || 1440, height: given.height || 900 };
   const args = ['--headless=new', '--remote-debugging-pipe', '--use-mock-keychain', '--password-store=basic', '--disable-gpu', '--mute-audio', '--hide-scrollbars', '--no-first-run', '--no-default-browser-check', '--disable-dev-shm-usage', '--disable-extensions', '--disable-background-networking', '--disable-component-update', '--disable-sync',
@@ -134,7 +142,7 @@ async function open(t, options) {
     }
     if (u.origin === API) {
       if (request.method === 'OPTIONS') return json(200, {});
-      if (/^\/(api\/(studio|screens|media-library|me)|auth)\b/.test(p)) { const a = await w.call(request.method, p + u.search, request.postData, request.headers.Authorization || request.headers.authorization); return json(a.status, a.json); }
+      if (/^\/(api\/(studio|screens|emergency|media-library|me)|auth)\b/.test(p) || given.brain && p.startsWith('/brain/')) { const a = await w.call(request.method, p + u.search, request.postData, request.headers.Authorization || request.headers.authorization); return json(a.status, a.json); }
       if (p === '/api/airport-config/YQM') return json(200, RECORD);
       if (p.startsWith('/api/dry-dock')) return json(200, { v: 1, docked: [] });
       if (p === '/api/media-assignments') return json(200, { airlines: {}, updatedAt: 1 });
@@ -214,8 +222,10 @@ return top&&(n===top||n.contains(top)||(top.closest('label')&&top.closest('label
   studio.doc = async (ready) => till('the design is kept', async () => { const doc = await studio.js(`(function(){var id=new URLSearchParams(location.search).get('design'),all=JSON.parse(localStorage.getItem('orion_studio_documents:v1:yqm')||'{}')||{},open=JSON.parse(localStorage.getItem('orion_studio_active_draft:v1:yqm')||'null');return id&&all[id]||open||null;})()`); return doc && (!ready || ready(doc)) ? doc : null; });
   studio.saved = async () => { await studio.until('kept for the airport', `document.querySelector('#easySaved').textContent==='Saved'`); return studio.doc(); };
   // a TV that is turned on with its code, its clock at a time of day in Moncton
-  s.tv = async (code, clock) => {
-    if (!s.wall) s.wall = await tab((await send('Target.createTarget', { url: 'about:blank' })).targetId, 1920, 1080);
+  // (one TV at a time, lying; with `size` another one beside it)
+  s.tv = async (code, clock, size) => {
+    if (size) s.wall = null;
+    if (!s.wall) s.wall = await tab((await send('Target.createTarget', { url: 'about:blank' })).targetId, (size || [1920, 1080])[0], (size || [1920, 1080])[1]);
     await s.wall.before((clock ? onTheWall(moncton(clock)) : onTheWall('Date.now()')) + `try{localStorage.setItem('oc_screen_id','${code}');}catch(e){}`);
     await s.wall.goto('/screen.html');
     return s.wall;

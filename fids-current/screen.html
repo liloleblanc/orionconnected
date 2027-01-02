@@ -131,11 +131,13 @@
     if (!onBoard && typeof a.design === 'string' && /^[A-Za-z0-9_-]{3,64}$/.test(a.design)) {
       var off = null;
       try { off = JSON.parse(localStorage.getItem('oc_screen_design_off') || 'null'); } catch (e) {}
-      if (!(off && off.id === ID && off.design === a.design && Date.now() - Number(off.at || 0) < 600000)) {
+      // (v24318: the emergency screen of the airport is always played there)
+      if (a.emergency || !(off && off.id === ID && off.design === a.design && Date.now() - Number(off.at || 0) < 600000)) {
         // the board, gate and belt ride along, for the player to fall back to
         var pu = '/studio/player.html?ap=' + encodeURIComponent(a.airport) + '&screen=' + encodeURIComponent(ID) + '&design=' + encodeURIComponent(a.design) + '&board=' + encodeURIComponent(a.board);
         if (a.gate) pu += '&gate=' + encodeURIComponent(a.gate);
         if (a.belt && a.board === 'bids') pu += '&belt=' + encodeURIComponent(a.belt);
+        if (a.emergency) pu += '&emergency=1';
         return pu;
       }
     }
@@ -168,7 +170,8 @@
 
   var failures = 0;
   function poll() {
-    fetch(API + '/api/screens/' + ID + '?_oc=' + Date.now(), { cache: 'no-store' })
+    // (v=now: as its line is at this moment, the emergency screen included)
+    fetch(API + '/api/screens/' + ID + '?v=now&_oc=' + Date.now(), { cache: 'no-store' })
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (doc) {
         if (!doc || typeof doc !== 'object') { throw new Error('unreadable'); }
