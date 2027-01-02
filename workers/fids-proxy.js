@@ -7109,6 +7109,7 @@ function yqmServeReset() {
   _yqmUpMem.good = null; _yqmUpMem.failAt = 0; _yqmUpMem.p = null; _yqmUpMem.pAt = 0;
   _yqmStampMem.departures = null; _yqmStampMem.arrivals = null;
   for (const k of Object.keys(_yqmCyqmMem)) delete _yqmCyqmMem[k];
+  for (const k of Object.keys(_yqmCyqmHung)) delete _yqmCyqmHung[k];
   _yqmMark.seq = 0; _yqmMark.base = { a: false, d: false, r: false }; _yqmMark.el = {};
 }
 __name(yqmServeReset, "yqmServeReset");
@@ -8635,25 +8636,45 @@ function feedYqmRows(t) {
 __name(feedYqmRows, "feedYqmRows");
 const YQM_CYQM_MEMO_MS = 30000;
 const _yqmCyqmMem = {};
-function yqmCyqmText(seg) {
+// v24320 — A SITE THAT TAKES THE QUESTION AND NEVER ANSWERS. On the evening of
+// Jan 1 2027 cyqm.ca did not refuse, it hung: each of the board's three tries
+// waited as long as the connection lasted, and a screen just switched on said
+// "Loading flights" for minutes while the last good list lay here. So an ask
+// is given up after YQM_CYQM_WAIT_MS, and for YQM_CYQM_HUNG_MS after that the
+// try that can take the last good copy (?lastgood=1) has it at once. Every
+// other try asks the site again, so that one stalled connection never puts an
+// old list on a screen that asks next.
+const YQM_CYQM_WAIT_MS = 10000;
+const YQM_CYQM_HUNG_MS = 20000;
+const _yqmCyqmHung = {};
+function yqmCyqmText(seg, takesCopy) {
   const now = Date.now();
   const m = _yqmCyqmMem[seg];
   if (m && now - m.at >= 0 && now - m.at < YQM_CYQM_MEMO_MS) {
     feedNote("ok");
     return Promise.resolve(m.text);
   }
+  const hung = _yqmCyqmHung[seg];
+  if (takesCopy && hung && now - hung >= 0 && now - hung < YQM_CYQM_HUNG_MS) {
+    feedNote("error", "no answer (held)");
+    return Promise.resolve(null);
+  }
+  let signal;
+  try { signal = AbortSignal.timeout(YQM_CYQM_WAIT_MS); } catch (e) { signal = undefined; }
   return fetchAuthorityText(
     "yqm/" + seg,
     "https://www.cyqm.ca/wp-json/ch-flight-data/v1/flights/" + seg,
     null,
     60,
-    { feedExpect: "json", headers: {
+    { feedExpect: "json", signal, headers: {
       "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36",
       "Accept": "application/json, text/plain, */*",
       "Accept-Language": "en-CA,en;q=0.9",
       "Referer": "https://www.cyqm.ca/"
     } }
   ).then((text) => {
+    if (text == null && signal && signal.aborted) _yqmCyqmHung[seg] = Date.now();
+    else delete _yqmCyqmHung[seg];
     // a list with rows only: an empty one is asked again, as a refusal is
     if (typeof text === "string" && feedYqmRows(text) > 0) _yqmCyqmMem[seg] = { at: Date.now(), text };
     return text;
@@ -11006,7 +11027,12 @@ async function fetchAuthorityText(cachePath, srcUrl, marker, ttlS, fetchOpts) {
       text = await r.text();
       kind = feedClassifyResponse(r, expect, srcUrl, text);
     }
-  } catch (e) {}
+  } catch (e) {
+    // v24320 — good headers and then no whole body (the connection broke, or
+    // the time was up) is a failure. Left at "ok" it went out as a list with
+    // no flights, and over the last good copy.
+    if (text == null && kind === "ok") { kind = "error"; why = "the answer stopped part way"; }
+  }
   // v23998 — the marker is not proof enough: a JSON body must parse and an
   // XML one must close its root (feedBodyComplete). A body cut off mid-row
   // still carries the marker; so does a list followed by a PHP fatal error.
@@ -21743,7 +21769,7 @@ var fids_proxy_default = {
       // the copy — kept 3 h — goes only to the board's LAST try, which asks
       // for it (?lastgood=1); every answer still records Moncton's health.
       const _wantLastGood = url.searchParams.get("lastgood") === "1";
-      const _g = await feedGuard(env, ctx, "YQM", _seg, "cyqm", () => yqmCyqmText(_seg),
+      const _g = await feedGuard(env, ctx, "YQM", _seg, "cyqm", () => yqmCyqmText(_seg, _wantLastGood),
         { rows: feedYqmRows, empty: () => "[]" });
       const _txt = (_g.state === "ok" && typeof _g.payload === "string") ? _g.payload : null;
       if (_txt) {

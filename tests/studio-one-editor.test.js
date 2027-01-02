@@ -323,9 +323,10 @@ test('the one editor of the Studio, with a TV', { timeout: 600000 * PACE }, asyn
       await p.home(); await p.reload(); await p.start();
       await p.click(`[data-menu="${id}"]`); await p.click('[data-menu-do="versions"]'); await p.title('Earlier versions');
       await p.until('two of them', `document.querySelectorAll('#easyDialog .easy-looks li').length===2`);
-      // the one on the TVs, and on the website board for the flight list
+      // the one on the TVs, and on the website board for the flight list (a run
+      // over midnight has one of them from the day before)
       const site = family === 'fids';
-      assert.match(await p.says('#easyDialog .easy-looks'), new RegExp('^Today, .*[ap]m ' + (site ? 'On the TVs and the website now' : 'On the TVs now') + ' Today, .*[ap]m Go back to this one$'));
+      assert.match(await p.says('#easyDialog .easy-looks'), new RegExp('^(Today|Yesterday), .*[ap]m ' + (site ? 'On the TVs and the website now' : 'On the TVs now') + ' (Today|Yesterday), .*[ap]m Go back to this one$'));
       await p.click('[data-version="1"]'); await p.title('Go back to this one?');
       assert.match(await p.says('#easyDialogBody'), site ? new RegExp(name + ' and the YQM board on the website change within about a minute\\. So does every TV of YQM without its own design\\.') : new RegExp(name + ' changes within about a minute\\. Back Go back to this one$'));
       await p.click('#easyDialog .easy-go'); await p.title('Done'); await p.click('#easyDialog .easy-foot button'); await p.closed();

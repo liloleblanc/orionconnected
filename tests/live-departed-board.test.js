@@ -399,7 +399,7 @@ test('the router asks for the notes for the departures list only, and only when 
   assert.match(block, /_upDone = direction === 'Departure' && String\(\(r\.headers && r\.headers\.get\('X-Feed-Up'\)\) \|\| ''\) === 'rx';/);
   assert.match(block, /const rowsAll = \(direction === 'Departure' && !_upDone\) \? yqmFoldTakeoffs\(rowsFeed, await yqmTakeoffNotes\(\)\) : rowsFeed;[\s\S]*const _split = yqmSplitRemembered\(rowsAll, direction\);/);
   // never from the browser's own cache (a load the brain starts must find the fold)
-  assert.match(block, /await fetch\(attempt === 3 \? yqmUrl \+ '\?lastgood=1' : yqmUrl, \{ cache: 'no-store', headers: \{ 'Accept': 'application\/json' \} \}\);/);
+  assert.match(block, /await fetch\(attempt === 3 \? yqmUrl \+ '\?lastgood=1' : yqmUrl, \{ cache: 'no-store', headers: \{ 'Accept': 'application\/json' \}, signal: _stop \? _stop\.signal : undefined \}\);/);
   const notes = fnIn(ROUTER, 'yqmTakeoffNotes');
   assert.ok(!/fids-proxy|workers\.dev|\/adsb\/|acadiecentre|adsb\.orionconnected|now\.json/.test(notes), 'the board site itself');
   assert.equal((ROUTER.match(/\/traffic\/YQM\/takeoffs/g) || []).length, 2, 'one request (and its comment)');
