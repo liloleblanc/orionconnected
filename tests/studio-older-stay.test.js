@@ -34,7 +34,7 @@ const live = (text) => Schema.LANGUAGES.reduce((all, item) => { all[item.code] =
 const screen = (modules, more) => {
   const doc = Schema.newDocument(Object.assign({ airport: AIR, family: 'gids', id: 'one', name: 'One' }, more && more.fresh ? { blank: true, fromEmpty: true } : {}));
   if (!(more && more.fresh)) doc.canvas.always = true;
-  doc.modules = modules.map((one, index) => Object.assign({ enabled: true, order: index }, one)); return Schema.normalizeDocument(doc);
+  doc.modules = modules.map((one, index) => Object.assign({ enabled: true, order: index }, one)); if (more && more.sections) doc.sections = more.sections; return Schema.normalizeDocument(doc);
 };
 const status = (more) => ({ id: 'status', type: 'flight-piece', layout: at(20, 20, 60, 16), props: Object.assign({ shows: 'status', only: 'value', size: 5, color: '#ffffff' }, more) });
 const says = (html, id) => (html.split('data-module-id="' + id + '"')[1] || '').split('data-module-id=')[0].split('<div class="cm-always')[0].replace(/>/g, '>\n').split('\n').slice(1).filter((line) => line && line[0] !== '<').map((line) => line.split('<')[0].trim()).filter(Boolean).join(' ');
@@ -69,7 +69,7 @@ test('pieces of an older card on a screen that is turned keep their order, and a
   const card = [{ id: 'box', type: 'box', layout: at(20, 20, 60, 60), props: { fill: '#0b2545', card: true } }, { id: 'status', type: 'flight-piece', layout: at(22, 22, 56, 12), props: Object.assign({ shows: 'status', only: 'value' }, older) },
     { id: 'number', type: 'text', layout: at(22, 36, 56, 20), props: Object.assign({ text: live('{flight.flight}') }, older) }, { id: 'city', type: 'text', layout: at(22, 58, 56, 10), props: Object.assign({ text: live('{flight.city}') }, older) }].map(mark);
   const edge = [{ id: 'plate', type: 'box', layout: at(0, 0, 30, 10), props: { fill: '#ffffff' } }, { id: 'edge', type: 'box', layout: at(28, 0, 4, 10), props: { fill: '#ffffff', skew: -22.37, whole: true } }, { id: 'slant', type: 'box', layout: at(50, 50, 20, 20), props: { fill: '#ffffff', skew: -20 } }];
-  const doc = screen(card.concat(edge), { fresh: true }); doc.sections = [{ id: 's1', name: 'Card' }]; doc.scenes = doc.scenes.concat([{ id: 'night', priority: 20, rule: { kind: 'none' }, overrides: { edge: { props: { skew: 22.37 } } } }]);
+  const doc = screen(card.concat(edge), { fresh: true, sections: [{ id: 's1', name: 'Card' }] }); assert.equal(doc.modules.filter((one) => one.section === 's1').length, card.length); doc.scenes = doc.scenes.concat([{ id: 'night', priority: 20, rule: { kind: 'none' }, overrides: { edge: { props: { skew: 22.37 } } } }]);
   const was = plain(doc.modules), its = (id) => doc.modules.find((one) => one.id === id), lean = (module, width, height) => Math.tan(module.props.skew * Math.PI / 180) * module.layout.h * height / (module.layout.w * width);
   const before = lean(its('edge'), 1920, 1080);
   Templates.turn(doc, 'tall'); for (const id of ['status', 'number', 'city']) assert.deepEqual(plain(its(id).layout), was.find((one) => one.id === id).layout, id);
