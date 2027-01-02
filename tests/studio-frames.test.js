@@ -175,7 +175,7 @@ test('in a low part the line gives way and not the words; and it stands clear of
   const FACTS = [['AC 8821', 'Toronto (YYZ)', '4', '2:00 PM', 'On time']], sun = { temperature: 21, unit: 'C', condition: 'Cloudy' };
   // a card, as low as the number in it is only just read: two pixels of a line, and the number nearly as large
   const card = (shows, h, frame) => html('flight-piece', Object.assign({ shows, fitBox: true }, frame ? { frame } : {}), { w: 27, h }, { destinationWeather: sun, weather: sun });
-  const low = card('weather', 7, LINE); assert.equal(thick(low), 0.1); assert.ok(Number(/max-height:([\d.]+)cqw/.exec(low)[1]) > 0.75, low); assert.equal(thick(card('weather', 30, LINE)), 0.5); assert.equal(thick(card('time', 30, LINE)), 0.5);
+  const low = card('weather', 7, LINE); assert.equal(thick(low), 0.1); assert.match(room(low), /^0\.1cqw /); assert.ok(Number(/max-height:([\d.]+)cqw/.exec(low)[1]) > 0.75, low); assert.equal(thick(card('weather', 30, LINE)), 0.5); assert.equal(thick(card('time', 30, LINE)), 0.5);
   assert.ok(thick(card('time', 4, LINE)) >= 0.1 && thick(card('time', 4, LINE)) < 0.28); assert.ok(thick(card('status', 4, LINE)) >= 0.25, 'a Status has no small words that need the room');
   const when = { utc: '2026-06-10 17:00Z', local: '2026-06-10 14:00-03:00' }, leaving = [{ number: 'AC 8821', status: 'Expected', airline: { iata: 'AC', name: 'Air Canada' }, aircraft: { model: 'E75' }, departure: { gate: '4', airline: { iata: 'AC', name: 'Air Canada' }, scheduledTime: when }, arrival: { airport: { name: 'Toronto', iata: 'YYZ' } } }].map((flight) => Data.normalizeOperationalFlight(flight, 'departures'));
   const FULL = { departures: leaving.map((one) => Data.withFacts([one.flight, 'Toronto (YYZ)', '4', one.time, one.status], one, [], Data.boardList(leaving))), arrivals: [] };
@@ -192,7 +192,7 @@ test('in a low part the line gives way and not the words; and it stands clear of
   // a clock inside a line is as large as there is room for, its date with it; and as it was without one, or with room enough
   const clock = (frame, layout) => html('clock', Object.assign({ size: 3.2 }, frame ? { frame } : {}), layout, { clock: { time: '1:00pm', time24: '13:00', date: 'Saturday, January 2', minutes: 780 } });
   const small = clock(LINE, { w: 20, h: 9 }), day = Number(/<small style="font-size:([\d.]+)cqw/.exec(small)[1]); assert.ok(letters(small) < 3 && letters(small) > 1.5 && day < 1.1 && day > 0.6, small); assert.ok(letters(small) + 1.35 * day <= 9 * 0.5625 - 2 * parseFloat(room(small)) + 0.01);
-  for (const its of [clock(null, { w: 20, h: 9 }), clock(LINE, { w: 30, h: 20 })]) assert.match(its, /<b data-fit style="font-size:3\.2cqw">1:00pm<\/b><small>Saturday/);
+  for (const its of [clock(null, { w: 20, h: 9 }), clock(null, { w: 20, h: 6 }), clock(LINE, { w: 30, h: 20 })]) assert.match(its, /<b data-fit style="font-size:3\.2cqw">1:00pm<\/b><small>Saturday/);
   // a photo with a name to credit: under words it keeps the line it has, and elsewhere it stands clear of the corner and of a slant
   const NAMED = '/logos/cities/YDF.jpg'; assert.ok(/fx-photo-credit/.test(html('image', { src: NAMED, fit: 'cover' })), 'this one has a name to credit');
   const words = html('text', { text: { en: 'Hello' }, behind: { picture: NAMED, shade: 60 }, frame: LINE }); assert.match(room(words), /^0\.\d+cqw 1\.2cqw calc\(0\.\d+cqw \+ 30 \* var\(--dp\)\)$/);
@@ -321,6 +321,8 @@ test('by hand: a line never hides a final call, a card counts the room in it, an
   await fold('frame'); await choose('frame-line', '0.5'); await choose('frame-round', '2'); await rest(); const shown = (await at(ad)).layout; await p.click('#easyPanel [data-easy="pieces"]'); const pieces = (await p.doc((d) => d.modules.some((m) => m.id === ad + '__band'))).modules.filter((m) => m.id.startsWith(ad));
   assert.deepEqual(pieces.map((m) => [m.id.slice(ad.length + 2), !!m.props.frame]).sort(), [['band', false], ['headline', false], ['picture', true]]);
   const band = pieces.find((m) => /__band$/.test(m.id)); assert.ok(band.layout.x > shown.x + 0.3 && band.layout.x + band.layout.w < shown.x + shown.w - 0.3 && band.layout.y + band.layout.h < shown.y + shown.h - 0.3, JSON.stringify([shown, band.layout])); assert.equal(Math.round(band.props.radius * 10) / 10, 1.5); assert.equal(band.props.foot, true);
+  // (corners that staff choose for it then are all four of them)
+  await line(band.id); await fold('frame'); await choose('frame-round', '0.6'); assert.equal((await p.doc((d) => d.modules.some((m) => m.id === band.id && m.props.radius === 0.6))).modules.find((m) => m.id === band.id).props.foot, undefined); await p.click('#easyUndo'); await p.doc((d) => d.modules.some((m) => m.id === band.id && m.props.foot === true));
   assert.ok((await all()).modules.length > 0); assert.deepEqual(s.errors, []);
 });
 
