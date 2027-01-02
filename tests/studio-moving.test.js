@@ -68,7 +68,7 @@ test('drawn: every line comes in by its first letter and goes out whole, from th
   await p.goto('/studio/?ap=YQM'); await p.start();
   const put = async (props, more, family) => {
     const html = Render.canvasHTML(screen([words(Object.assign({ text }, props))], family), context(Object.assign({ family: family || 'fids' }, more)));
-    return p.js(`(function(){var host=document.getElementById('mine')||document.body.appendChild(document.createElement('div'));host.id='mine';host.className='display-canvas';host.style.cssText='position:fixed;left:0;top:0;width:1200px;height:675px;max-width:none;z-index:9999';host.dataset.direction=${JSON.stringify(more.direction)};
+    return p.js(`(function(){var host=document.getElementById('mine')||document.body.appendChild(document.createElement('div'));host.id='mine';host.className='display-canvas';host.style.cssText='position:fixed;left:0;top:0;width:1200px;height:675px;max-width:none;z-index:9999';host.dataset.direction=${more.direction === 'rtl' ? "'rtl'" : "'ltr'"};
       host.innerHTML=new TextDecoder().decode(Uint8Array.from(atob('${Buffer.from(html).toString('base64')}'),function(c){return c.charCodeAt(0);}));
       var box=host.querySelector('.fx-moves'),edge=box.getBoundingClientRect(),spans=[].slice.call(box.children),round=parseFloat(getComputedStyle(box).getPropertyValue('--round'))*1000;
       var at=function(share){return spans.map(function(span){span.getAnimations().forEach(function(one){one.pause();one.currentTime=(1+share)*round+one.effect.getTiming().delay+(share===1?-0.01:0.01);});
