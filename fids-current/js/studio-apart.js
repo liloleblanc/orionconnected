@@ -91,6 +91,8 @@
         return { role: role, type: 'flight-piece', at: Object.assign({ left: inside.left, right: inside.right }, at), props: Object.assign({}, its, { only: only, size: read.size(node, Schema.lettersMost({ only: only })), weight: read.weight(node) }, more) };
       };
       // (one thing already: what it stands on comes off, and nothing else)
+      // (a picture is as large as its box)
+      if (was === 'icon') return [{ role: was, type: 'flight-piece', at: read.box(piece.querySelector('.wx-icon')), props: Object.assign({}, its, { only: was }) }];
       if (was) return [{ role: was, type: 'flight-piece', at: { left: inside.left, right: inside.right, top: whole.top, bottom: whole.bottom }, props: Object.assign({}, its, { only: was, size: read.size(piece, Schema.lettersMost(props)) }, some(props, ['weight', 'instead'])) }];
       const label = piece.querySelector('.fx-piece-label'), value = piece.querySelector('.fx-piece-value'), under = piece.querySelector('.fx-piece-sub'), icon = value && value.querySelector('.wx-icon');
       if (!value) return null;
@@ -106,8 +108,7 @@
         const at = align === 'center' ? { left: middle - half, right: middle + half } : align === 'left' ? { left: words.left, right: before ? inside.right : art.left } : { left: before ? art.right : inside.left, right: words.right };
         // (the picture of the sky does not stand on the middle of the number)
         out.push(one('value', 'bare', value, Object.assign(at, round(words, over ? over.bottom : whole.top, foot ? foot.top : whole.bottom)), Object.assign({ align: align }, turns)));
-        const more = (art.right - art.left) * 0.06;
-        out.push(one('icon', 'icon', value, { left: art.left - more, right: art.right + more, top: art.top - more, bottom: art.bottom + more }, { align: 'center' }));
+        out.push({ role: 'icon', type: 'flight-piece', at: art, props: Object.assign({}, its, { only: 'icon', align: 'center' }) });
       } else out.push(one('value', foot ? 'bare' : 'value', value, room, turns));
       if (label) out.push(one('title', 'title', label, round(over, over.top, over.bottom)));
       if (under) out.push(one('under', 'under', under, round(foot, foot.top, foot.bottom)));

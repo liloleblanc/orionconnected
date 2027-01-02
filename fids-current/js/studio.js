@@ -1096,7 +1096,7 @@
   // on a check-in screen that has none is as big as its place)
   function lettersOf(part) {
     const usual = { text: 2, clock: documentModel.family === 'checkin' ? 0 : 3.2, 'flight-piece': 4 }[part.type];
-    return usual === undefined || isLogoPiece(part) || isGatePiece(part) ? 0 : Number(part.props.size) || usual;
+    return usual === undefined || isLogoPiece(part) || isGatePiece(part) || Schema.pieceOnly(part.props) === 'icon' ? 0 : Number(part.props.size) || usual;
   }
   function insetOf(part) { return moduleKeepsSafe(part) && documentModel.canvas.safeArea ? SAFE_INSET : 0; }
   // a part after such a change: its place, and its letters and round corners in proportion
@@ -4855,9 +4855,9 @@
     // a clock on a check-in screen is as big as its place, in the ink of the other cards
     const card = type === 'clock' && documentModel.family === 'checkin';
     if (type === 'clock' && !isDateAlone(module)) html += onOff('showDate', 'Show the date', props.showDate !== false) + onOff('clock24', '24-hour clock in every language', props.clock24 === true);
-    const piece = type === 'flight-piece', logo = piece && props.shows === 'logo' || type === 'logo';
+    const piece = type === 'flight-piece', logo = piece && props.shows === 'logo' || type === 'logo', sky = piece && Schema.pieceOnly(props) === 'icon';
     const behind = Schema.behindOf(type, props), usual = function (ink) { return behind && !card ? Render.inkBehind(module, '#ffffff') : ink; };
-    if (piece && !logo && (props.shows !== 'status' || !Schema.saysFact(props))) html += '<h3>Colour</h3>' + swatches('color', props.color || usual(Render.pieceInk(documentModel.canvas, props))) + inkLine(module);
+    if (piece && !logo && !sky && (props.shows !== 'status' || !Schema.saysFact(props))) html += '<h3>Colour</h3>' + swatches('color', props.color || usual(Render.pieceInk(documentModel.canvas, props))) + inkLine(module);
     if (type === 'text' || type === 'clock') html += '<h3>Colour</h3>' + swatches('color', props.color || (card ? '' : usual(isDateAlone(module) ? '#9db4cf' : '#ffffff'))) + (card ? '' : inkLine(module));
     const theirs = type === 'box' && props.fillFrom === Schema.AIRLINE_COLOUR && Schema.followsOneFlight(documentModel.family);
     if (type === 'box') html += (behind ? '<p class="easy-line">Take the picture out to see its colour again.</p>' : '<h3>Colour</h3>' + swatches('fill', theirs ? '' : props.fill || '#f9c20b') + airlineChoice('fill', theirs)) +
@@ -4865,10 +4865,10 @@
     // (those that are as big as their box, however big it is)
     const filled = isGatePiece(module);
     if ((piece && !logo || type === 'text' || type === 'clock') && !card) html += behindControl(module);
-    if (['text', 'clock', 'box', 'image', 'flight-piece', 'logo', 'city-photo', 'earth-map'].indexOf(type) !== -1 && !card) {
+    if (['text', 'clock', 'box', 'image', 'flight-piece', 'logo', 'city-photo', 'earth-map'].indexOf(type) !== -1 && !card && !sky) {
       html += '<h3>Size</h3>' + choiceRow('size', type === 'city-photo' || type === 'earth-map' ? PHOTO_SIZES : piece && !logo && !filled && !Schema.pieceOnly(props) ? SIZES.concat([['box', 'Fill its box']]) : SIZES, sizeNow(module));
     }
-    if (type === 'text' || piece && (!filled || props.shows === 'todo') || logo) html += (logo || filled ? '' : '<h3>Thickness</h3>' + choiceRow('weight', [['400', 'Thin'], ['700', 'Normal'], ['900', 'Bold']], nearest([400, 700, 900], Number(props.weight) || 700))) +
+    if (type === 'text' || piece && (!filled || props.shows === 'todo') || logo) html += (logo || filled || sky ? '' : '<h3>Thickness</h3>' + choiceRow('weight', [['400', 'Thin'], ['700', 'Normal'], ['900', 'Bold']], nearest([400, 700, 900], Number(props.weight) || 700))) +
       '<h3>Line up</h3>' + choiceRow('align', [['left', 'Left'], ['center', 'Middle'], ['right', 'Right']], props.align === 'center' || props.align === 'right' || props.align === 'left' ? props.align : type === 'logo' || filled ? 'center' : 'left');
     // a logo that cannot be read on the background: a plate behind it, never by
     // itself (an older one can have a ground of words: another choice clears it)

@@ -2960,10 +2960,11 @@
     // v24323 - ONE THING OF IT, a part of its own: in its own size, on the line
     // it had in the piece
     if (only) {
+      // (a picture is as large as its box)
+      if (only === 'icon') return icon && '<div class="' + classes + ' is-only is-only-icon" dir="' + (context.direction === 'rtl' ? 'rtl' : 'ltr') + '" data-fact="' + escapeHTML(props.shows) + '" style="--to:' + align + '">' + icon + '</div>';
       const small = only === 'under' ? fact.sub || fact.unit : '';
       const inner = only === 'title' ? title && '<small class="fx-piece-label">' + title + '</small>' :
         only === 'under' ? small && '<small class="fx-piece-sub">' + escapeHTML(small) + '</small>' :
-        only === 'icon' ? icon && '<span class="fx-piece-value is-icon">' + icon + '</span>' :
         value + tint + '>' + print + (only === 'value' && fact.sub ? '<small class="fx-piece-sub">' + escapeHTML(fact.sub) + '</small>' : '');
       if (!inner) return only === 'value' || only === 'bare' ? standsHere(context, props.shows) : '';
       return '<div class="' + classes + ' is-only is-only-' + only + '" dir="' + (context.direction === 'rtl' ? 'rtl' : 'ltr') + '" data-fact="' + escapeHTML(props.shows) + '" data-fit data-fit-floor="0.2" style="' + face + 'font-size:' + safeNumber(props.size, 1, Schema.lettersMost(props), 4) + 'cqw;' + look + '">' + inner + '</div>';

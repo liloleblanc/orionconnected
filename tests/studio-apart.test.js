@@ -299,6 +299,28 @@ test('the screen turned for a tall TV and back: the pieces go where the part goe
 
 // ═══ BY HAND ══════════════════════════════════════════════════════════════
 
+test('by hand: the picture of the weather is as large as its box, and its panel offers only what does something to it', { timeout: 240000 }, async (t) => {
+  const s = await open(t);
+  if (!s) return;
+  const p = s.studio, sky = '#studioCanvas .canvas-module[data-module-id="gate0-weather__icon"]', wide = () => p.js(`(function(){var n=document.querySelector('${sky} .wx-icon').getBoundingClientRect(),c=document.querySelector('#studioCanvas').getBoundingClientRect();return Math.min(n.width,n.height)/c.width*100})()`);
+  await p.goto('/studio/?ap=YQM'); await p.start(); await p.click('[data-template="gate-one"]'); await p.editor();
+  await p.click('#studioCanvas .canvas-module[data-module-id="gate0-weather"]');
+  const before = await p.js(`(function(){var n=document.querySelector('#studioCanvas [data-module-id="gate0-weather"] .wx-icon').getBoundingClientRect(),c=document.querySelector('#studioCanvas').getBoundingClientRect();return n.width/c.width*100})()`);
+  await p.click('#easyPanel [data-easy="pieces"]'); await p.until('its pieces', `!!document.querySelector('${sky}')`);
+  assert.ok(Math.abs(await wide() - before) < 0.05, 'as large as it was');
+  await p.click(sky); await p.click(sky);
+  const heads = await p.js(`[].map.call(document.querySelectorAll('#easyPanel h3'),function(n){return n.textContent})`);
+  for (const no of ['Colour', 'Size', 'Thickness']) assert.equal(heads.indexOf(no), -1, no);
+  for (const yes of ['Behind it', 'Line up']) assert.ok(heads.indexOf(yes) !== -1, yes);
+  const is = (await p.doc((d) => d.modules.some((m) => m.id === 'gate0-weather__icon'))).modules.find((m) => m.id === 'gate0-weather__icon');
+  assert.deepEqual([is.props.size, is.props.weight], [undefined, undefined]);
+  await p.js(`document.querySelector('#easyPanel details[data-fold="exact"]').open=true`);
+  for (const [key, value] of [['w', is.layout.w * 19.2 * 2], ['h', is.layout.h * 10.8 * 2]]) { await p.type(`[data-place="${key}"]`, String(Math.round(value))); await p.key('Tab'); }
+  await p.doc((d) => d.modules.find((m) => m.id === 'gate0-weather__icon').layout.h > is.layout.h * 1.9);
+  assert.ok(Math.abs(await wide() / before - 2) < 0.05, 'twice the box, twice the picture');
+  assert.deepEqual(s.errors, []);
+});
+
 test('a screen that is full stays as it was, and with no room for one more group the pieces are loose', () => {
   const STUDIO = read('fids-current/js/studio.js'), lift = (name) => new RegExp('\\n  function ' + name + '\\([\\s\\S]*?\\n  \\}\\n').exec(STUDIO)[0];
   const press = (others, sections, more) => {
