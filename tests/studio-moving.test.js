@@ -47,6 +47,13 @@ test('as fast as staff chose, and where the clock has it', () => {
   for (const moves of ['none', '', undefined]) assert.equal(line({ moves }), '');
 });
 
+test('on a TV that asks for less motion the words stand still, whole, and take turns as any others', () => {
+  const all = () => Render.canvasHTML(screen([words({})]), context()); assert.match(all(), /fx-moves/);
+  const was = globalThis.matchMedia; globalThis.matchMedia = (asked) => ({ matches: /prefers-reduced-motion: reduce/.test(asked) });
+  try { const still = all(); assert.doesNotMatch(still, /fx-moves/); assert.match(still, /Welcome to Moncton/); } finally { if (was === undefined) delete globalThis.matchMedia; else globalThis.matchMedia = was; }
+  assert.match(all(), /fx-moves/);
+});
+
 test('they can hide no final call, and the server keeps the pace', () => {
   assert.deepEqual(Array.from(Schema.bothWays('text', { moves: 'slow' })), []); assert.equal(Schema.bothWays('text', { moves: 'none' }).length, 3);
   assert.match(WORKER, /moves: \{ one: \["", "none", "slow", "normal", "fast"\] \}/); assert.deepEqual(Array.from(Schema.MOVES), ['slow', 'normal', 'fast']);
