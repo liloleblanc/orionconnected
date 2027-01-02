@@ -123,6 +123,21 @@ test('a circle over the Status takes the word away, so the screen says a final c
   assert.equal(band({ shows: 'clock', round: 'none' }), false); assert.equal(band({ shows: 'circle', fill: '#0b2545' }, true), false, 'behind it the word is read');
 });
 
+test('a badge over the Status takes the word away without its circle too; letters alone do not', () => {
+  const status = { id: 'status', type: 'flight-piece', layout: at(20, 20, 12, 16), props: { shows: 'status', only: 'value', size: 2, color: '#ffffff' } };
+  const band = (code, props) => { const c = air(code), last = context('final'); c.rows = { departures: [Object.assign([code + last.rows.departures[0][0].slice(2)].concat(Array.prototype.slice.call(last.rows.departures[0], 1)))], arrivals: [] }; Object.defineProperty(c.rows.departures[0], 'facts', { value: last.rows.departures[0].facts }); return /class="cm-always is-final/.test(Render.canvasHTML(screen([status, sign(Object.assign({ shows: 'emblem', round: 'none' }, props), { layout: at(20, 18, 11, 19) })]), c)); };
+  assert.equal(band('AC'), true, 'its picture lies over the word'); assert.equal(band('AC', { shows: 'plane' }), false); assert.equal(band('ZZ'), false, 'the two letters of an airline with no badge');
+});
+
+test('a code stands whole inside its circle, in the widest typeface too; a sign makes no older screen change its letters', () => {
+  for (const font of [undefined].concat(Object.keys(Schema.LETTERS || {}))) {
+    const html = drawn(screen([sign(Object.assign({ shows: 'code', round: 'shine' }, font ? { font } : {}))]), context('waiting')), size = Number(/<b style="font-size:([\d.]+)cqw"/.exec(html)[1]), side = Number(/class="fx-sign-round[^"]*" style="font-size:([\d.]+)cqw/.exec(html)[1]);
+    assert.ok(size <= 0.3601 * side && size > 0.15 * side, font + ' ' + size + ' of ' + side);
+  }
+  const older = (more) => { const doc = Schema.newDocument({ airport: AIR, family: 'gids', blank: true, id: 'one', name: 'One' }); doc.modules = [{ id: 'words', type: 'text', enabled: true, order: 1, layout: at(5, 5, 40, 10), props: { text: { en: 'Welcome' }, size: 2 } }].concat(more); return (/<div class="fx-text"[^>]*>/.exec(Render.canvasHTML(Schema.normalizeDocument(doc), context('waiting'))) || [''])[0]; };
+  assert.ok(older([])); assert.equal(older([Object.assign({ enabled: true, order: 2 }, sign({ shows: 'plane' }))]), older([]));
+});
+
 test('taken apart: the circle and the sign are where they were, as large, in the same colours, wide and tall', { timeout: 200000 }, async (t) => {
   const s = await open(t);
   if (!s) return;

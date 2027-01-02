@@ -17,7 +17,7 @@ const AIR = { id: 'yqm', iata: 'YQM', name: 'Greater Moncton', timezone: 'Americ
 const words = (props) => ({ id: 'line', type: 'text', enabled: true, order: 1, layout: { x: 2, y: 90, w: 96, h: 5 }, props: Object.assign({ text: { en: 'Welcome to Moncton', fr: 'Bienvenue à Moncton' }, size: 2, moves: 'normal', uppercase: false }, props) });
 const screen = (modules, family) => { const doc = Schema.newDocument({ airport: AIR, family: family || 'fids', blank: true, fromEmpty: true, id: 'one', name: 'One' }); doc.modules = modules; return Schema.normalizeDocument(doc); };
 const context = (more) => Object.assign({ family: 'fids', airport: AIR, language: 'en', languages: ['en'], turns: ['en', 'fr'], direction: 'ltr', strictWords: true, nowMs: 1000000, flightNowMs: 1000000, screenShape: { width: 1920, height: 1080 }, rows: { departures: [], arrivals: [] }, clock: { time: '10:10am', time24: '10:10', date: 'Friday, January 1', minutes: 610 } }, more);
-const line = (props, more) => (/<div class="fx-moves"[\s\S]*?<\/div>/.exec(Render.canvasHTML(screen([words(props)]), context(more))) || [''])[0];
+const line = (props, more) => (/<div class="fx-moves(?: is-two)?"[\s\S]*?<\/div>/.exec(Render.canvasHTML(screen([words(props)]), context(more))) || [''])[0];
 const said = (html) => Array.from(html.matchAll(/<bdi lang="(\w+)" dir="(\w+)">([^<]*)<\/bdi>/g)).map((one) => one.slice(1));
 const pace = (html) => ({ round: Number(/--round:([\d.]+)s/.exec(html)[1]), gone: Number(/--gone:-([\d.]+)s/.exec(html)[1]) });
 
@@ -26,8 +26,17 @@ test('each language of the screen after the other, whichever it has turned to; t
   assert.deepEqual(said(line()), both); assert.equal(line({}, { language: 'fr', languages: ['fr'] }), line(), 'it does not begin again when the language turns');
   assert.deepEqual(said(line({ text: { en: 'Moncton', fr: 'Moncton' } })), [['en', 'ltr', 'Moncton']], 'the same words once'); assert.deepEqual(said(line({}, { turns: ['fr'] })), [both[1]]);
   assert.deepEqual(said(line({ text: { en: 'One\nTwo', fr: 'Un' } })).map((one) => one[2]), ['One', 'Two', 'Un']);
-  const arabic = line({ text: { ar: 'أهلا', en: 'Hello' } }, { turns: ['ar', 'en'], language: 'ar', languages: ['ar'], direction: 'rtl' }); assert.match(arabic, /class="fx-moves" dir="rtl"/); assert.deepEqual(said(arabic).map((one) => one[1]), ['rtl', 'ltr']);
+  const arabic = line({ text: { ar: 'أهلا', en: 'Hello' } }, { turns: ['ar', 'en'], language: 'ar', languages: ['ar'], direction: 'rtl' }); assert.match(arabic, /class="fx-moves is-two" dir="rtl"/); assert.deepEqual(said(arabic).map((one) => one[1]), ['rtl', 'ltr']);
+  // the language that comes next, in each of them
+  assert.deepEqual(said(line({ text: { en: 'Next: {language.next}', fr: 'Ensuite : {language.next}' } })).map((one) => one[2].slice(-2)), ['FR', 'EN']);
   assert.match(line({ text: { en: '<b>x</b>', fr: 'y' } }), /&lt;b&gt;/, 'what staff type is never read as the page');
+});
+
+test('from their own edge, whatever side they were lined up to; each way of reading has its own part of the round', () => {
+  for (const align of ['left', 'center', 'right']) assert.doesNotMatch(line({ align }), /justify-content|text-align|[";]direction:/, align);
+  const two = line({ text: { en: 'Welcome to Moncton', fr: 'Bienvenue à Moncton', ar: 'أهلا بكم في مونكتون' } }, { turns: ['en', 'ar', 'fr'] }), spans = two.split('<span').slice(1);
+  assert.equal(spans.length, 2); assert.match(spans[0], /^ dir="ltr"/); assert.match(spans[1], /^ dir="rtl"/); assert.deepEqual(spans.map((one) => said(one).map((half) => half[0])), [['en', 'fr'], ['ar']]);
+  assert.ok(Math.abs(pace(two).round - 2 * pace(line()).round) < 0.1, 'at the pace of one'); assert.doesNotMatch(line(), /is-two/);
 });
 
 test('as fast as staff chose, and where the clock has it', () => {
@@ -42,6 +51,37 @@ test('they can hide no final call, and the server keeps the pace', () => {
   assert.deepEqual(Array.from(Schema.bothWays('text', { moves: 'slow' })), []); assert.equal(Schema.bothWays('text', { moves: 'none' }).length, 3);
   assert.match(WORKER, /moves: \{ one: \["", "none", "slow", "normal", "fast"\] \}/); assert.deepEqual(Array.from(Schema.MOVES), ['slow', 'normal', 'fast']);
   assert.match(fs.readFileSync(path.join(__dirname, '../fids-current/js/studio-render.js'), 'utf8'), /if \(Schema\.movesOf\(module\.type, props\)\) return false;/);
+});
+
+// drawn in a real browser at moments of the round: what has come in is the start of it
+test('drawn: every line comes in by its first letter and goes out whole, from the left, from the right and both', { timeout: 120000 }, async (t) => {
+  const s = await open(t);
+  if (!s) return;
+  const p = s.studio, text = { en: 'Welcome to Moncton', fr: 'Bienvenue à Moncton', ar: 'أهلا بكم في مونكتون' };
+  await p.goto('/studio/?ap=YQM'); await p.start();
+  const put = async (props, more, family) => {
+    const html = Render.canvasHTML(screen([words(Object.assign({ text }, props))], family), context(Object.assign({ family: family || 'fids' }, more)));
+    return p.js(`(function(){var host=document.getElementById('mine')||document.body.appendChild(document.createElement('div'));host.id='mine';host.className='display-canvas';host.style.cssText='position:fixed;left:0;top:0;width:1200px;height:675px;max-width:none;z-index:9999';host.dataset.direction=${JSON.stringify(more.direction)};
+      host.innerHTML=new TextDecoder().decode(Uint8Array.from(atob('${Buffer.from(html).toString('base64')}'),function(c){return c.charCodeAt(0);}));
+      var box=host.querySelector('.fx-moves'),edge=box.getBoundingClientRect(),spans=[].slice.call(box.children),round=parseFloat(getComputedStyle(box).getPropertyValue('--round'))*1000;
+      var at=function(share){return spans.map(function(span){span.getAnimations().forEach(function(one){one.pause();one.currentTime=(1+share)*round+one.effect.getTiming().delay+(share===1?-0.01:0.01);});
+        var way=getComputedStyle(span).direction,bits=[].slice.call(span.querySelectorAll('bdi')).map(function(one){return one.getBoundingClientRect();});
+        // how far its first letter and its last one have come in from the edge they are read to: 0 at that edge, 1 at the other
+        var far=function(x){return way==='rtl'?(x-edge.left)/edge.width:(edge.right-x)/edge.width;};
+        return {way:way,first:+far(way==='rtl'?bits[0].right:bits[0].left).toFixed(3),last:+far(way==='rtl'?bits[bits.length-1].left:bits[bits.length-1].right).toFixed(3)};});};
+      return [0,0.05,0.5,0.55,1].map(at);})()`);
+  };
+  for (const align of ['left', 'center', 'right']) for (const [turns, direction, family] of [[['en', 'fr'], 'ltr'], [['ar'], 'rtl'], [['ar'], 'rtl', 'checkin']]) {
+    const [start, soon, , , end] = await put({ align }, { turns, languages: turns, language: turns[0], direction }, family), why = [align, turns, family, JSON.stringify([start, soon, end])].join(' ');
+    assert.ok(Math.abs(start[0].first) < 0.01, 'begins at its edge: ' + why); assert.ok(soon[0].first > 0.02 && soon[0].last < soon[0].first, 'its first letter first: ' + why); assert.ok(end[0].last > 0.99, 'goes out whole: ' + why);
+  }
+  for (const [turns, direction] of [[['en', 'ar'], 'ltr'], [['ar', 'en'], 'rtl']]) {
+    const [start, soon, half, later, end] = await put({}, { turns, languages: [turns[0]], language: turns[0], direction }), why = JSON.stringify([start, soon, half, later, end]);
+    assert.deepEqual(start.map((one) => one.way), direction === 'rtl' ? ['rtl', 'ltr'] : ['ltr', 'rtl']);
+    assert.ok(soon[0].first > 0.02 && Math.abs(soon[1].first) < 0.01, 'the second waits: ' + why); assert.ok(half[0].last > 0.99 && Math.abs(half[1].first) < 0.01, 'the first is out as the second comes: ' + why);
+    assert.ok(later[1].first > 0.02 && later[1].last < later[1].first && later[0].last > 0.99, 'by its first letter: ' + why); assert.ok(end[1].last > 0.99, why);
+  }
+  assert.deepEqual(s.errors, []);
 });
 
 test('by hand: a line of words that moves, put at the foot of a flight list; it runs on, and on the TV too', { timeout: 300000 }, async (t) => {
