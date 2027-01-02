@@ -92,8 +92,8 @@
   function cardPlaces(at, shape) {
     const by = shape === 'tall' ? 1920 / 1080 : 1080 / 1920, x = at[0], y = at[1], w = at[2], h = at[3], high = h * by, round = 0.53 * high, from = Math.min(0.61 * high, w * 0.27);
     const two = function (list) { return list.map(function (value) { return Math.round(value * 100) / 100; }); };
-    return { box: two([x, y, w, h]), title: two([x + from, y, w - from, 0.176 * h]), line: two([x + from, y + 0.176 * h, w - from, Math.max(0.16, 0.018 * h)]),
-      sign: two([x + 0.045 * high, y + 0.265 * h, round, round / by]), value: two([x + from, y + 0.2 * h, w - from - 0.02 * w, 0.76 * h]), letters: two([0.115 * high, 0.45 * high]) };
+    return { box: two([x, y, w, h]), title: two([x + from, y, w - from, 0.19 * h]), line: two([x + from, y + 0.19 * h, w - from, Math.max(0.16, 0.018 * h)]),
+      sign: two([x + 0.045 * high, y + 0.265 * h, round, round / by]), value: two([x + from, y + 0.21 * h, w - from - 0.02 * w, 0.75 * h]), letters: two([Math.max(1, 0.112 * high), 0.45 * high]) };
   }
   function factCard(name, shows, drawing, wide, tall, more) {
     const a = cardPlaces(wide, 'wide'), b = cardPlaces(tall, 'tall');
@@ -170,8 +170,8 @@
       { canvas: { background: NAVY, backgroundFrom: AIRLINE },
         parts: [
           piece('gate3-logo', { align: 'left' }, [2.5, 2.8, 20, 8.4], [4, 1.6, 46, 4]),
-          piece('gate3-flight', { size: 3, weight: 900 }, [24.5, 2.8, 14, 8.4], [4, 5.8, 46, 3], { size: 5 }),
-          piece('gate3-city', { size: 3, showLabel: false }, [39.5, 2.8, 25, 8.4], [4, 8.8, 46, 3.4], { size: 5 }),
+          piece('gate3-flight', { size: 3, weight: 900 }, [24.5, 2.8, 14, 8.4], [4, 5.7, 46, 4], { size: 5 }),
+          piece('gate3-city', { size: 3, showLabel: false }, [39.5, 2.8, 25, 8.4], [4, 9.7, 46, 4], { size: 5 }),
           piece('gate3-boarding', card('glass', { keepSafe: false }), [65.5, 0, 17, 14], [52, 0, 24, 12.4]),
           piece('gate3-gate', card('glass', { weight: 900, keepSafe: false }), [83.5, 0, 16.5, 14], [77, 0, 23, 12.4]),
           hidden(piece('gate3-status', card('glass', { keepSafe: false }), [65.5, 0, 17, 14], [52, 0, 24, 12.4])),

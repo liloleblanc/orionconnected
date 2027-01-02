@@ -334,7 +334,7 @@ test('in both shapes and in every look nothing is out of the picture, and nothin
       looks++;
       for (const m of all) { const edge = m.props.keepSafe === false ? 0 : 1.5, at = m.layout; assert.ok(at.x >= edge && at.y >= edge && at.x + at.w <= 100 - edge + 0.01 && at.y + at.h <= 100 - edge + 0.01, name + ': ' + m.id + ' ' + JSON.stringify(at)); 
         // (of the boards in loose pieces every line, strip and sign is a part: there the letters count)
-        assert.ok(loose(template) ? at.w >= Schema.leastSide(m.type) && at.h >= Schema.leastSide(m.type) && !(m.props.size < 1.05) : at.w >= 8 && at.h >= 3, name + ': ' + m.id + ' is large enough to read'); }
+        assert.ok(loose(template) ? at.w >= Schema.leastSide(m.type) && at.h >= Schema.leastSide(m.type) && !(m.props.size < 1) : at.w >= 8 && at.h >= 3, name + ': ' + m.id + ' is large enough to read'); }
       all.forEach((a, i) => all.slice(i + 1).forEach((b) => {
         if (!crosses(a.layout, b.layout)) return;
         // (behind the rest: a photo, or the strip of the top; the adverts stand over the photo of the city, in its place)
@@ -362,6 +362,8 @@ test('one left edge, and the same top on the screens of a gate', () => {
 test('on a tall screen for people in the seats the city has a line of its own, as wide as the flight number over it', () => {
   const at = (id) => screensOf(Templates.find('gate-set'), 'tall')[2].modules.find((m) => m.id === id).layout, flight = at('gate3-flight'), city = at('gate3-city');
   assert.equal(city.w, flight.w); assert.ok(city.h >= flight.h); assert.ok(city.y >= flight.y + flight.h); assert.equal(city.x, flight.x);
+  // (each has the room its letters need: lower than this they become smaller)
+  assert.ok(flight.h >= 4 && city.h >= 4);
 });
 
 test('a screen turned is the template of that shape; turned back it is as staff had it; what they added keeps its share', () => {

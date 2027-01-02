@@ -479,7 +479,7 @@
 /* where a piece stands that has nothing to say now: the editor alone */
 /* v24335 - a box in the colours of the airport */
 .fx-boxfill.is-airports{overflow:hidden}
-.fx-boxfill.is-airports>.ck-head.is-airport{height:100%;border-radius:0}
+.fx-boxfill.is-airports>.is-airport.ck-head{height:100%;border-radius:0}
 /* (the place of the adverts, over what is seen while there are none) */
 .fx-piece-none.is-over{place-items:end;padding:.4em;background:none}
 .fx-piece-none.is-over span{padding:.15em .5em;border-radius:.3em;background:rgba(6,16,31,.72);font-size:.8em}
