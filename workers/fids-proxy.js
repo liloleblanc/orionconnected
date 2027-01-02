@@ -3799,8 +3799,10 @@ const STUDIO_ROW = {
   // (v24327: every other row, and the line of titles)
   colours: { ground: "the colour of the rows", ground2: "the colour of every other row", ink: "the colour of the words", headGround: "the colour behind the titles", headInk: "the colour of the titles" },
   choices: { align: ["center", "right"], weight: [400, 900], gap: ["none", "wide"], round: ["none", "pill"] },
-  least: { w: 3, h: 16 },
-  need: { city: { w: 12, h: 28 }, flight: { w: 8, h: 28 }, time: { w: 8, h: 28 }, status: { w: 12, h: 28 } }
+  // (v24327: how high a thing is at least for its letters to be read depends on
+  // how many flights the list has: the page sees to it, studio-schema.js rowSeen)
+  least: { w: 3, h: 5 },
+  need: { city: { w: 12, h: 5 }, flight: { w: 8, h: 5 }, time: { w: 8, h: 5 }, status: { w: 12, h: 5 } }
 };
 const STUDIO_ROW_COLOUR_RE = /^#[0-9a-fA-F]{6}$/;
 function studioRow(v, type, where) {

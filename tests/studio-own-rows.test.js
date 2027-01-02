@@ -92,7 +92,7 @@ test('a row goes through the page and the server the same: numbers held in the r
   const page = plain(Schema.rowOf('flight-table', messy));
   assert.deepEqual(page, take(messy));
   assert.deepEqual(page, { parts: [
-    { shows: 'city', x: 0, y: 2.35, w: 30, h: 50, color: '#ffcc00' }, { shows: 'flight', x: 32, y: 10, w: 8, h: 28, weight: 900 },
+    { shows: 'city', x: 0, y: 2.35, w: 30, h: 50, color: '#ffcc00' }, { shows: 'flight', x: 32, y: 10, w: 8, h: 5, weight: 900 },
     { shows: 'time', x: 40, y: 10, w: 12, h: 60, align: 'right', sign: true }, { shows: 'status', x: 80, y: 60, w: 20, h: 40 }, { shows: 'gate', x: 60, y: 10, w: 8, h: 60, word: true }],
   heads: false, ground: '#0b2545', gap: 'wide' });
   // and once more it is the same
@@ -108,8 +108,13 @@ test('what always stays is never made too small to read, by the page or by the s
     page.parts.forEach((part) => {
       const least = Schema.rowLeast(part.shows);
       assert.deepEqual([part.w, part.h], [least.w, least.h], part.shows);
-      if (Schema.rowAlways('flight-table').includes(part.shows)) assert.ok(part.w >= 8 && part.h >= 28, type + ': the ' + part.shows + ' can be read');
+      if (Schema.rowAlways('flight-table').includes(part.shows)) assert.ok(part.w >= 8, type + ': the ' + part.shows + ' can be read');
     });
+    // (v24327: how high depends on how many flights there are. On the TV no letters are smaller than 16 of the 1080 dots of its short side, or than they ever could be)
+    for (const [width, height] of [[1920, 1080], [1080, 1920]]) for (const maxRows of [3, 6, 12]) {
+      const shape = { width, height }, module = list(page, { type, props: { row: page, maxRows }, layout: { x: 2, y: 10, w: 96, h: 86 } }), sizes = Render.rowSizes(module, { screenShape: shape }, page, false), high = Render.rowHigh(sizes, { screenShape: shape });
+      Schema.rowSeen(page, high).parts.filter((part) => Schema.rowAlways(type).includes(part.shows)).forEach((part) => assert.ok(part.h >= 27.9 || part.h / 100 * sizes.line / 1.25 / 100 * width >= 16 / 1080 * Math.min(width, height) - 0.01, [type, width, maxRows, part.shows, part.h].join(' ')));
+    }
   }
   // and in a high narrow place the letters are no wider than it
   const sizes = { line: 10, wide: 90, head: 0, gap: 0 };
@@ -423,8 +428,8 @@ test('by numbers: a typed place is kept for the thing it was typed for, the curs
   assert.equal(await p.js('document.activeElement.dataset.rowPlace||""'), 'y');
   // less than can be read is not kept, and the field says what was
   await p.type(field('h'), '5'); await p.key('Tab');
-  await rowIn((one) => part(one, 'city').h === 28);
-  assert.equal(await p.value(field('h')), '28');
+  const least = part(await rowIn((one) => part(one, 'city').h < 20), 'city').h; assert.ok(least > 6, String(least));
+  assert.equal(await p.value(field('h')), String(least));
   await p.click('#easyUndo');
   await rowIn((one) => part(one, 'city').h === part(first, 'city').h);
   assert.equal(await says(), '', 'all of it can be read');

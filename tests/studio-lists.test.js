@@ -108,12 +108,54 @@ test('with one thing less the others take its room, with one more they come clos
   assert.equal(row(all), 'logo airline city flight gate time status'); for (const fact of ['gate', 'logo', 'airline']) { const back = Templates.rowWith(Templates.rowWithout(all, fact), fact, [13, 48], Schema); assert.equal(row(back), row(all), fact); if (fact !== 'logo') assert.equal(at(back, fact).h, at(back, 'city').h); }
   // (things that stand over each other have no such order: it comes at the end)
   const pair = Templates.rowWithout(Templates.readyRow('two', 'wide'), 'gate'), added = Templates.rowWith(pair, 'gate', [8, 48], Schema); assert.ok(added && added.parts.every((part) => part.shows === 'gate' || part.x < at(added, 'gate').x));
+  // what has no room as wide as it likes to be comes in smaller, and nobody is pushed over anybody
+  const near = { parts: [['city', 1.4, 12], ['flight', 15.4, 20], ['time', 40, 20], ['status', 65, 33.4]].map(([shows, x, w]) => ({ shows, x, y: 10, w, h: 80 })) }, into = Templates.rowWith(near, 'airline', [20, 32], Schema); assert.ok(into && !meets(into.parts)); assert.equal(at(into, 'airline').w, 15); assert.equal(at(into, 'city').w, 12);
   // where nothing can be smaller, there is no room
   const tight = { parts: Schema.rowAlways('flight-table').map((shows, index) => ({ shows, x: 25 * index, y: 10, w: 25, h: 80 })) }; tight.parts.push({ shows: 'logo', x: 0, y: 0, w: 1, h: 1 });
   assert.equal(Templates.rowWith(tight, 'airline', [95, 60], Schema), null);
 });
 
+test('a row that was laid out with few flights is read with many: what is too small gets higher, with what stands over and under it', () => {
+  for (const one of Templates.ROWS) for (const shape of SHAPES) { const row = Schema.rowOf('flight-table', Templates.readyRow(one.id, shape)); for (const high of [5, 28, 90]) assert.equal(Schema.rowSeen(row, high), row, 'as high as it always had to be: as it was'); }
+  for (const one of Templates.ROWS) for (const by of [0.1, 0.2, 0.35]) for (const high of [6, 15, 40]) {
+    const row = plain(Schema.rowOf('flight-table', Templates.readyRow(one.id, 'wide'))); row.parts.forEach((part) => { part.h = Math.max(5, Math.round(part.h * by * 100) / 100); part.y = Math.round((part.y * by + 30) * 100) / 100; }); if (meets(row.parts)) continue;
+    const seen = Schema.rowSeen(row, high), name = [one.id, by, high].join(' '); assert.ok(!meets(seen.parts), name); assert.deepEqual(seen.parts.map((part) => [part.shows, part.x, part.w]), row.parts.map((part) => [part.shows, part.x, part.w]));
+    seen.parts.forEach((part, index) => { assert.ok(part.y >= 0 && part.y + part.h <= 100.02, name); assert.ok(part.h >= row.parts[index].h); });
+    // (alone in its column it has all it needs; two of them share the height of the row)
+    Schema.rowColumns(row).forEach((column) => { const its = seen.parts.filter((part) => column.shows.includes(part.shows)), whole = Math.max(...its.map((part) => part.y + part.h)) - Math.min(...its.map((part) => part.y)); its.forEach((part) => assert.ok(part.h >= Schema.rowLeast(part.shows, high).h - 0.02 || whole > 99.9, name + ' ' + part.shows)); });
+  }
+  // three flights, small letters, laid out on a large list; then twelve of them on the same
+  const as = (h) => { const row = Templates.readyRow('line', 'wide'); row.parts.forEach((part) => { part.h = h; part.y = 50 - h / 2; }); return row; }, letters = (h, maxRows) => Number(/font-size:([\d.]+)cqw/.exec(cellOf(rowsOf(drawn(list({ row: as(h), maxRows })))[0], 'status'))[1]);
+  assert.ok(letters(9, 3) < letters(28, 3) && letters(9, 3) > 16 / 19.2 - 0.01, 'small letters stay small in a high row'); assert.equal(letters(9, 12), letters(28, 12), 'and are as large as they always had to be in a low one');
+});
+
 // ═══ ON A TV ══════════════════════════════════════════════════════════════
+
+test('the titles of a list with a picture behind it let it through, as its rows do; a colour of staff for them, or for the rows, does not', () => {
+  const head = (row, props) => /class="fx-cols" style="background:([^;]+);/.exec(drawn(list(Object.assign({ row: Object.assign(Templates.readyRow('line', 'wide'), row) }, props))))[1], behind = { behind: { picture: PHOTO } };
+  for (const row of [{}, Schema.ROW_TITLES, { ground2: '#f9c20b' }, Object.assign({ ground2: '#f9c20b' }, Schema.ROW_TITLES)]) assert.match(head(row, behind), /^rgba\(6,16,31,0\.89\)$/, JSON.stringify(row));
+  assert.equal(head({ headGround: '#1fa65a' }, behind), '#1fa65a'); assert.equal(head(Object.assign({ ground: '#1fa65a' }, Schema.ROW_TITLES), behind), Schema.ROW_TITLES.headGround); assert.equal(head(Schema.ROW_TITLES), Schema.ROW_TITLES.headGround);
+  // the darker the picture is made, the more of it the rows let through, and they are worked out as the darkest it can be
+  const shares = [0, 30, 60].map((shade) => Number(/background:rgba\(6,16,31,([\d.]+)\)/.exec(rowsOf(drawn(list({ row: Templates.readyRow('line', 'wide'), behind: { picture: PHOTO, shade } })))[0])[1])).map((share) => Math.round(1000 * share) / 1000); assert.deepEqual(shares, [0.85, 0.786, 0.625]);
+  // a red that is read on the dark row, and not on a white photo: no box round it
+  const cancelled = rowsOf(drawn(list(Object.assign({ row: Templates.readyRow('line', 'wide') }, behind)))).map((one) => cellOf(one, 'status')); assert.ok(cancelled.every((cell) => !/is-sign/.test(cell)), 'the usual rows need no box');
+  // the later flights are words on it, and no list with rows
+  assert.doesNotMatch(Render.moduleHTML(list(Object.assign({ later: true }, behind)), Object.assign(context(), { family: 'gids' })), /--row:/);
+});
+
+test('a box in a colour that staff chose is that colour on every row of another colour, as light as the row or not', () => {
+  const box = (colour, ground) => { const row = Object.assign(Templates.readyRow('line', 'wide'), { ground }), one = row.parts.find((part) => part.shows === 'logo'); one.sign = true; one.color = colour; return /is-logo is-sign"[^>]*background:(#[0-9a-f]{6})/.exec(rowsOf(drawn(list({ row })))[0])[1]; };
+  for (const [colour, ground] of [['#2f8df4', '#1fa65a'], ['#f9c20b', '#8ecae6'], ['#1fa65a', '#2f8df4'], ['#ffffff', '#0b2545']]) assert.equal(box(colour, ground), colour);
+  for (const colour of ['#1fa65a', '#21a45c']) assert.notEqual(box(colour, '#1fa65a'), colour, 'in the colour of the row itself it would be no box');
+});
+
+test('the name of who took the photo stands under the rows, whatever the frame of the list', () => {
+  for (const frame of [undefined, { round: 2 }, { line: 0.5, colour: '#ffffff' }, { line: 0.5, colour: '#ffffff', round: 2 }]) for (const row of [undefined, Templates.readyRow('line', 'wide')]) for (const maxRows of [6, 12]) {
+    const its = list({ row, maxRows, big: true, frame, behind: { picture: PHOTO } }), html = Render.moduleHTML(its, context()), lift = Number((/--credit-in:([\d.]+)cqw/.exec(html) || [0, 0])[1]);
+    const sizes = Render.rowSizes(its, context(), row || {}, false), high = its.layout.h * 1080 / 1920, used = sizes.head + (sizes.line + sizes.gap) * maxRows;
+    assert.ok(high - used >= 3000 / 1920 + lift - 0.01, JSON.stringify([frame, maxRows, high, used, lift])); assert.equal(lift > 0, !!frame);
+  }
+});
 
 test('the colours stand where they were chosen: one row and the next, the titles, a column over every flight', () => {
   const row = Object.assign(Templates.readyRow('line', 'wide'), { ground: '#0b2545', ground2: '#8ecae6', headGround: '#000000', headInk: '#f9c20b' }); row.parts.find((part) => part.shows === 'city').column = '#1fa65a';
@@ -166,6 +208,8 @@ test('a picture behind a list: the page and the server take it, rows let it thro
     const rows = rowsOf(drawn(list(Object.assign({ row: Templates.readyRow('line', 'wide') }, props)))).map((one) => over(under, dark, share(/background:([^;]+);/.exec(one)[1])));
     for (const ground of grounds.concat(rows.slice(0, 2))) for (const ink of ['#ffffff', '#39d98f', '#f9c20b', '#ff6b6e', '#6cc7ff']) assert.ok(contrast(rgb(ink), ground) >= 4.5, [shade, white, ink, contrast(rgb(ink), ground)].join(' '));
   }
+  // the words of such a row are in the colours of a dark one: white, and a status in its own
+  rowsOf(drawn(list({ row: Templates.readyRow('line', 'wide'), behind: { picture: PHOTO } }))).forEach((one, index) => { assert.match(cellOf(one, 'city'), /;color:#ffffff;/); if (FLIGHTS[index][4] === 'Cancelled') assert.match(cellOf(one, 'status'), /;color:#ff6b6e;/); });
   // a row in a colour of staff is that colour, and the others let it through
   const own = rowsOf(drawn(list({ row: Object.assign(Templates.readyRow('line', 'wide'), { ground2: '#1fa65a' }), behind: { picture: PHOTO } }))); assert.match(own[0], /^ style="background:rgba/); assert.match(own[1], /^ style="background:#1fa65a/);
   assert.match(Render.moduleHTML(list({ behind: { picture: PHOTO } }), context()), /class="canvas-module has-behind has-credit"[^>]*logos\/cities/); assert.match(Render.moduleHTML(list({ behind: { picture: PHOTO } }), context()), /fx-photo-credit/);
@@ -182,23 +226,26 @@ async function at(s, template, id, arabic) {
   const p = s.studio, row = (words) => p.js(`[].map.call(document.querySelectorAll('${ON(id)} .fx-row:nth-child(2)>.fx-part,${ON(id)} .fx-row:nth-child(2)>span:not(.fx-part),${ON(id)} .fx-row:nth-child(2)>.fx-logo'),function(n){var r=n.getBoundingClientRect(),w=n.querySelector('[data-fit]')||n;return [${words ? 'n.innerText.trim(),' : ''}Math.round(r.left*10)/10,Math.round(r.width*10)/10,Math.round(parseFloat(getComputedStyle(w).fontSize)*10)/10];})`);
   const act = (what, of) => p.click('#easyPanel [data-row-do="' + what + '"]' + (of ? '[data-row-of="' + of + '"]' : '')), on = (name) => p.click('#easyPanel [data-onoff="' + name + '"]'), colour = (name, value) => p.click('#easyPanel [data-swatch="' + name + '"][data-colour="' + value + '"]');
   const kept = async (ready) => (await p.doc((doc) => { const one = doc.modules.find((m) => m.id === id); return !!one && ready(one.props); })).modules.find((m) => m.id === id).props, toast = () => p.js(`document.querySelector('#studioToast').textContent`);
+  const few = async (number) => { const now = () => p.js(`Number(document.querySelector('#easyPanel .easy-count output').textContent)`); for (let at = await now(); at !== number; at = await now()) await p.click('#easyPanel [data-rows="' + (at < number ? 1 : -1) + '"]'); await kept((props) => Number(props.maxRows) === number); };
   await p.goto('/studio/?ap=YQM'); await p.start(); if (arabic) assert.equal(await p.js(`(function(){window.BoardStrings.resolveLangs=function(){return {langs:['ar','en']};};return window.BoardStrings.resolveLangs({}).langs[0];})()`), 'ar'); await p.click('[data-template="' + template + '"]'); await p.editor(); await p.click(ON(id));
-  return { p, row, act, on, colour, kept, toast };
+  return { p, row, act, on, colour, kept, toast, few };
 }
 
 test('by hand: a row opens as the list stands, wide, tall, small letters and from right to left', { timeout: 240000 }, async (t) => {
   const s = await open(t);
   if (!s) return;
-  const LIST = 'list-flights', { p, row, act, on, kept } = await at(s, 'flight-list', LIST);
+  const LIST = 'list-flights', { p, row, act, on, kept, few } = await at(s, 'flight-list', LIST);
+  const titles = () => p.js(`(function(){var c=getComputedStyle(document.querySelector('${ON(LIST)} .fx-cols')),t=getComputedStyle(document.querySelector('${ON(LIST)} .fx-cols [data-fit]'));return c.backgroundColor+' '+t.color})()`), space = () => p.js(`(function(){var r=document.querySelectorAll('${ON(LIST)} .fx-row'),l=document.querySelector('${ON(LIST)}').getBoundingClientRect();return (r[1].getBoundingClientRect().top-r[0].getBoundingClientRect().bottom)/l.height*100})()`);
   const same = async (name) => {
-    await s.sleep(250); const was = await row(); await act('open'); await kept((props) => !!props.row); await s.sleep(250); const now = await row();
+    await s.sleep(250); const was = await row(), head = await titles(), gap = await space(); await act('open'); await kept((props) => !!props.row); await s.sleep(250); const now = await row();
+    assert.equal(await titles(), head, name + ': the titles in their colours'); assert.ok(Math.abs(await space() - gap) < 0.6, name + ': the rows as close ' + gap + ' ' + await space());
     assert.equal(now.length, was.length, name); was.forEach((cell, index) => { assert.ok(Math.abs(cell[0] - now[index][0]) < 2.5 && Math.abs(cell[1] - now[index][1]) < 4, name + ' ' + index + ': ' + JSON.stringify([cell, now[index]])); if (index) assert.ok(now[index][2] > cell[2] - 0.2 && now[index][2] < 1.15 * cell[2], name + ' letters: ' + JSON.stringify([cell, now[index]])); });
     // (the name of an airline is as small as its column asks)
     const sizes = (cells) => new Set(cells.slice(2).map((cell) => cell[2])).size; assert.ok(sizes(now) <= sizes(was), name + ': letters of one size stay so ' + JSON.stringify([was, now]));
     await act('usual'); await kept((props) => !props.row);
   };
-  await same('wide'); await on('big'); await same('small letters'); await on('big');
-  await p.click('#easyPanel [data-easy="up"]'); await p.click('#easyPanel [data-choice="shape"][data-value="tall"]'); await s.sleep(300); await p.click(ON(LIST)); await same('tall');
+  await same('wide'); await on('big'); await same('small letters'); await few(3); await same('small letters, three flights'); await on('big'); await same('three flights'); await few(6);
+  await p.click('#easyPanel [data-easy="up"]'); await p.click('#easyPanel [data-choice="shape"][data-value="tall"]'); await s.sleep(300); await p.click(ON(LIST)); await same('tall'); await few(3); await same('tall, three flights'); await on('big'); await same('tall, three flights, small letters');
   assert.deepEqual(s.errors, []);
 });
 
@@ -230,13 +277,35 @@ test('by hand: every other row, the titles, a column, a box round the logo; one 
   const tv = await s.tv('HALL22', '10:00:00'); await tv.until('the rows', `document.querySelectorAll('.fx-table.is-own .fx-row .fx-part').length>6`); const seen = await tv.js(`(function(){var c=function(n){return getComputedStyle(n).backgroundColor;},t=document.querySelector('.fx-table.is-own');return [c(t.querySelector('.fx-cols')),c(t.querySelector('.fx-row')),c(t.querySelector('.fx-col')),c(t.querySelector('.fx-part.is-logo'))];})()`);
   assert.deepEqual(seen, ['rgb(0, 0, 0)', 'rgb(11, 37, 69)', 'rgb(249, 194, 11)', 'rgb(255, 255, 255)']);
   // the usual colours again: what was laid out stays
-  await act('open'); await act('plain'); props = await kept((one) => !Schema.ROW_COLOURS.some((key) => one.row[key])); assert.ok(find(props, 'logo').sign); assert.deepEqual(s.errors, []);
+  const plainly = () => p.js(`!!document.querySelector('#easyPanel [data-row-do="plain"]')`);
+  await act('open'); await act('plain'); props = await kept((one) => one.row.headGround === Schema.ROW_TITLES.headGround); assert.ok(find(props, 'logo').sign); assert.deepEqual(plain(Schema.ROW_COLOURS.map((key) => props.row[key] || '')), ['', '', '', Schema.ROW_TITLES.headGround, Schema.ROW_TITLES.headInk]); assert.ok(props.row.parts.every((part) => !part.color && !part.column)); assert.equal(await plainly(), false, 'there is nothing to take back');
+  // one column alone is a colour too; a ready row keeps the colours of the whole row, and who of it
+  await act('pick', 'city'); await on('row-column'); await act('up'); assert.equal(await plainly(), true); await colour('row-ground', '#1fa65a'); await on('row-caps'); await act('ready', 'two'); props = await kept((one) => one.row.ground === '#1fa65a' && find(one, 'airline')); assert.equal(props.row.caps, false); assert.equal(props.row.headInk, Schema.ROW_TITLES.headInk);
+  // the colour of a column goes to what is left in it when its thing is taken off; and off on one is off on the others
+  await act('pick', 'airline'); await on('row-column'); await kept((one) => !!find(one, 'airline').column); await act('off'); props = await kept((one) => !find(one, 'airline')); assert.equal(props.row.parts.filter((part) => part.column).length, 1); assert.ok(Schema.rowColumns(props.row).find((column) => column.colour).shows.includes('city'));
+  // where things stand over each other it comes back into the place that is free, and nobody moves for it
+  const others = (one) => plain(one.row.parts.filter((part) => part.shows !== 'airline').map((part) => [part.shows, part.x, part.y, part.w])), stood = others(props); await act('add', 'airline'); props = await kept((one) => !!find(one, 'airline')); assert.deepEqual(others(props), stood); await act('off'); await kept((one) => !find(one, 'airline'));
+  await act('pick', 'flight'); await on('row-column'); await kept((one) => !one.row.parts.some((part) => part.column)); assert.deepEqual(s.errors, []);
+});
+
+test('by hand: what is added to a row of one line stands beside the others, in its place, and takes no title from them', { timeout: 240000 }, async (t) => {
+  const s = await open(t);
+  if (!s) return;
+  const BAGS = 'bags-flights', { p, act, on, kept } = await at(s, 'baggage', BAGS), heads = () => p.js(`[].map.call(document.querySelectorAll('${ON(BAGS)} .fx-cols [data-fit]'),function(n){return n.textContent})`);
+  await act('open'); await kept((props) => !!props.row); const was = await heads(); let row;
+  for (const fact of ['time', 'gate', 'airline']) { await act('add', fact); row = (await kept((props) => !!(props.row || { parts: [] }).parts.find((part) => part.shows === fact))).row; await act('up'); assert.ok(Templates.rowIsLine(row), fact + ': ' + JSON.stringify(row.parts)); assert.ok(!meets(row.parts)); }
+  const now = await heads(); was.forEach((word) => assert.ok(now.includes(word), word + ' in ' + now.join(' '))); assert.equal(now.length, was.length + 3);
+  const order = row.parts.slice().sort((a, b) => a.x - b.x).map((part) => part.shows); assert.deepEqual(order, plain(Schema.ROW_FACTS).filter((fact) => order.includes(fact)));
+  // a flight list with small letters: taken off and added again it stands where it stood
+  const LIST = 'list-flights', list = await at(s, 'flight-list', LIST); await list.on('big'); await list.act('open'); const first = (await list.kept((props) => !!props.row)).row.parts.find((part) => part.shows === 'airline'); assert.ok(first);
+  await list.act('pick', 'airline'); await list.act('off'); await list.kept((props) => !props.row.parts.some((part) => part.shows === 'airline')); await list.act('add', 'airline'); const back = (await list.kept((props) => props.row.parts.some((part) => part.shows === 'airline'))).row; assert.ok(Templates.rowIsLine(back)); assert.equal(back.parts.find((part) => part.shows === 'airline').h, back.parts.find((part) => part.shows === 'city').h);
+  assert.deepEqual(s.errors, []);
 });
 
 test('by hand: a picture behind a list, a colour, and nothing again; on a TV it is seen between the rows and no row is cut', { timeout: 240000 }, async (t) => {
   const s = await open(t);
   if (!s) return;
-  const LIST = 'list-flights', { p, kept } = await at(s, 'flight-list', LIST), choose = (value) => p.click('#easyPanel [data-choice="surface"][data-value="' + value + '"]'), code = /([A-Z]{3})\.jpg/.exec(PHOTO)[1];
+  const LIST = 'list-flights', { p, kept, few } = await at(s, 'flight-list', LIST), choose = (value) => p.click('#easyPanel [data-choice="surface"][data-value="' + value + '"]'), code = /([A-Z]{3})\.jpg/.exec(PHOTO)[1];
   const look = (page, root) => page.js(`(function(){var n=document.querySelector('${root}'),r=n.getBoundingClientRect(),rows=[].slice.call(n.querySelectorAll('.fx-row')),last=rows[rows.length-1].getBoundingClientRect(),c=n.querySelector('.fx-photo-credit').getBoundingClientRect();return {image:getComputedStyle(n).backgroundImage.indexOf('${code}')!==-1,row:getComputedStyle(rows[0]).backgroundColor,between:rows[1].getBoundingClientRect().top-rows[0].getBoundingClientRect().bottom,inside:last.bottom<=r.bottom+0.5,clear:c.top>=last.bottom-1.5,cut:rows.some(function(x){return x.scrollHeight>x.clientHeight+1;})};})()`);
   const good = (its, name) => { assert.deepEqual([its.image, its.inside, its.clear, its.cut], [true, true, true, false], name + JSON.stringify(its)); assert.ok(its.between > 1, name); assert.match(its.row, /^rgba\(6, 16, 31, 0\.6/, name); };
   await choose('picture'); await p.until('the pictures', `document.querySelectorAll('[data-pick-src]').length>0`); await p.type('#pickerSearch', SHARED.FIDS_SHARED_CITY[code]); await p.until('found', `!!document.querySelector('[data-pick-src="${PHOTO}"]')`); await p.click('[data-pick-src="' + PHOTO + '"]');
@@ -245,5 +314,14 @@ test('by hand: a picture behind a list, a colour, and nothing again; on a TV it 
   await p.click('#easyPanel [data-row-do="open"]'); await kept((props) => !!props.row); await p.click('#easyPanel [data-choice="row-gap"][data-value="wide"]'); await kept((props) => props.row.gap === 'wide'); await p.click('#easyPanel [data-row-do="close"]');
   await p.saved(); await p.click('#easyPutOn'); await p.click('[data-tv-code="HALL22"]'); await p.click('#easyDialog .easy-go'); await p.title('Done'); await p.click('#easyDialog button');
   const tv = await s.tv('HALL22', '10:00:00'); await tv.until('the rows', `document.querySelectorAll('.has-behind .fx-row .fx-part').length>6`); await s.sleep(300); good(await look(tv, '.has-behind'), 'a row of its own, on a TV');
-  await choose('colour'); assert.ok((await kept((props) => !!(props.behind || {}).colour)).behind.colour); await choose('none'); await kept((props) => !props.behind); assert.equal(await p.js(`document.querySelectorAll('.has-behind').length`), 0); assert.deepEqual(s.errors, []);
+  // with a frame and as many flights as it holds the name still stands under the last one
+  await p.js(`document.querySelector('#easyPanel details[data-fold="frame"]').open=true`); for (const [name, value] of [['frame-round', '2'], ['frame-line', '0.5']]) await p.click('#easyPanel [data-choice="' + name + '"][data-value="' + value + '"]');
+  await few(12); await s.sleep(300); const framed = await look(p, ON(LIST)); assert.deepEqual([framed.inside, framed.clear, framed.cut], [true, true, false], JSON.stringify(framed));
+  await choose('colour'); assert.ok((await kept((props) => !!(props.behind || {}).colour)).behind.colour); await choose('none'); await kept((props) => !props.behind); assert.equal(await p.js(`document.querySelectorAll('.has-behind').length`), 0);
+  // small letters have no room between the rows of their own: opened with a colour behind them, the rows keep theirs, and where they touch the panel says so
+  const lines = () => p.js(`document.querySelector('#easyPanel').innerText`), between = async () => { await s.sleep(250); return p.js(`(function(){var r=document.querySelectorAll('${ON(LIST)} .fx-row');return r[1].getBoundingClientRect().top-r[0].getBoundingClientRect().bottom})()`); };
+  await p.click('#easyPanel [data-row-do="open"]'); await p.click('#easyPanel [data-row-do="usual"]'); await kept((props) => !props.row); await few(5); await choose('colour'); await kept((props) => !!(props.behind || {}).colour);
+  await p.click('#easyPanel [data-row-do="open"]'); assert.equal((await kept((props) => !!props.row)).row.gap, undefined); assert.ok(await between() > 0.5); await p.click('#easyPanel [data-row-do="close"]'); assert.match(await lines(), /It is seen between the rows/);
+  await p.click('#easyPanel [data-row-do="open"]'); await p.click('#easyPanel [data-choice="row-gap"][data-value="none"]'); await kept((props) => props.row.gap === 'none'); await p.click('#easyPanel [data-row-do="close"]'); assert.match(await lines(), /The rows touch/);
+  assert.deepEqual(s.errors, []);
 });

@@ -380,10 +380,9 @@
   function ownRow(module, context) { return onlyLater(module.props, context) ? null : Schema.rowOf(module.type, module.props && module.props.row); }
   // v24327 - the room of a list: who took the photo behind it has a line under it
   // (css .has-behind.has-credit)
-  function listBehind(module, context) { return onlyLater(module.props, context) ? null : behindNow(module, context); }
   function listRoom(module, context) {
-    const room = boxOf({ layout: module.layout }, context), set = listBehind(module, context);
-    return set && credited(set.picture) ? Object.assign({}, room, { h: Math.max(1, room.h - 3000 / (Number((context.screenShape || {}).width) || 1920)) }) : room;
+    const room = boxOf({ layout: module.layout }, context), set = behindNow(module, context);
+    return set && credited(set.picture) ? Object.assign({}, room, { h: Math.max(1, room.h - creditRoom(module, context)) }) : room;
   }
   // What the rows stand on, one and the next: css is how it is drawn, flat the
   // colour that words on it are read on. Staff see the colours they chose as they
@@ -401,6 +400,12 @@
     const room = listRoom(module, context), perPage = listPage(module.props), title = Math.min(0.075 * room.h, 0.05 * room.w, 3.4);
     const head = row.heads !== false ? title : paged ? 0.7 * title : 0, gap = (row.gap ? ROW_GAPS[row.gap] : 0.01) * room.h;
     return { head: head, gap: gap, line: Math.max(0.5, (room.h - head) / perPage - gap), wide: room.w };
+  }
+  // the place of the smallest letters that are read, in hundredths of the row:
+  // 16 of the 1080 dots of the short side (the editor warns of the same, rowSmall)
+  function rowHigh(sizes, context) {
+    const shape = context.screenShape || context.canvas || {}, wide = Number(shape.width) || 1920, high = Number(shape.height) || 1080;
+    return Math.ceil(125 * 16 / 10.8 * Math.min(wide, high) / wide / sizes.line * 10) / 10;
   }
   // where a part stands and how large its letters are: the editor moves it with
   // the same (studio.js), so what is dragged is what is drawn
@@ -426,7 +431,9 @@
     const calm = name === 'status' && rowCalm(flight[4]);
     const wanted = boxed && known && !calm ? name === 'status' ? ownValue(ROW_SIGN, tint) : part.color || ownValue(ROW_SIGN, name) : '';
     // (a box in the colour of the row itself would be no box)
-    const seen = function (colour) { return !!colour && ckContrast(colour, ground) >= 1.25; };
+    // (and one that staff chose is seen where it is another colour, as light as the
+    // row or not; that a flight is late is seen by who sees no red and green too)
+    const seen = function (colour) { return !!colour && (ckContrast(colour, ground) >= 1.25 || name !== 'status' && ckFar(colour, ground) >= 90); };
     const sign = boxed && known ? [wanted].concat(wanted && name === 'status' ? ownValue(TINTS, tint) || [] : []).find(seen) || faint : '';
     if (name === 'logo') return open(sign ? 'background:' + sign + ';' : '') + airlineLogoHTML(airlineFromFlight(flight[0]).code) + '</span>';
     const plain = name === 'status' ? tintOn(tint, calm && sign || ground, ink) : inkOn(ground, part.color || (name === 'gate' && ckContrast('#6cc7ff', ground) >= 4.5 ? '#6cc7ff' : ink));
@@ -474,13 +481,15 @@
       return Math.min(round, side + up + Math.sqrt(2 * side * up));
     }, Math.min(0.5, row.round ? ROW_ROUND[row.round] : 0.09) * sizes.line);
   }
-  function ownTable(module, context, row, source, pages, page, empty) {
-    const arrivals = listSide(module, context) === 'arrivals', sizes = rowSizes(module, context, row, pages > 1), perPage = listPage(module.props);
+  function ownTable(module, context, laid, source, pages, page, empty) {
+    const arrivals = listSide(module, context) === 'arrivals', sizes = rowSizes(module, context, laid, pages > 1), perPage = listPage(module.props), row = Schema.rowSeen(laid, rowHigh(sizes, context));
     const pager = pages > 1 ? (row.heads === false ? TU('colPage', context) + ' ' : '') + (page + 1) + ' / ' + pages : '', corner = rowCorner(row, sizes);
-    const set = listBehind(module, context), grounds = rowGrounds(row, set), columns = Schema.rowColumns(row);
+    const set = behindNow(module, context), grounds = rowGrounds(row, set), columns = Schema.rowColumns(row);
     // (the line of titles: its own colour, that of the rows but darker, or as the rows on a picture)
-    const through = !row.headGround && !row.ground && !!set && !!set.picture, top = row.headGround || (through ? grounds[1].flat : ckMix(row.ground || ROW_GROUNDS[0], '#000000', 0.28)), at = function (size) { return size.toFixed(3) + 'cqw'; };
-    const head = sizes.head ? '<div class="fx-cols" style="' + (row.heads === false ? '' : 'background:' + (through ? grounds[1].css : top) + ';') + 'color:' + inkOn(top, row.headInk || '#8ecae6') + '">' + (row.heads === false ? '' : rowHeads(row, arrivals, context, module, pager, sizes)) +
+    // (those of the list itself are no colour that staff chose: a picture is seen through them)
+    const picture = !row.ground && !!set && !!set.picture, own = picture && row.headGround === Schema.ROW_TITLES.headGround ? '' : row.headGround, through = !own && picture, dim = rowGrounds({}, set)[1];
+    const top = own || (through ? dim.flat : ckMix(row.ground || ROW_GROUNDS[0], '#000000', 0.28)), at = function (size) { return size.toFixed(3) + 'cqw'; };
+    const head = sizes.head ? '<div class="fx-cols" style="' + (row.heads === false ? '' : 'background:' + (through ? dim.css : top) + ';') + 'color:' + inkOn(top, row.headInk || '#8ecae6') + '">' + (row.heads === false ? '' : rowHeads(row, arrivals, context, module, pager, sizes)) +
       (pager ? '<span class="fx-page">' + escapeHTML(pager) + '</span>' : '') + '</div>' : '';
     const body = source.map(function (entry, index) {
       const ground = grounds[index % 2], ink = inkOn(ground.flat, row.ink || '#ffffff');
@@ -1217,6 +1226,8 @@
     const c = (ckRgb(hex) || [0, 0, 0]).map(function (v) { const x = v / 255; return x <= 0.04045 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); });
     return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
   }
+  // how far apart two colours are, whatever their lightness (0 the same, 441 black and white)
+  function ckFar(a, b) { const x = ckRgb(a), y = ckRgb(b); return x && y ? Math.sqrt(x.reduce(function (sum, c, i) { return sum + (c - y[i]) * (c - y[i]); }, 0)) : 441; }
   function ckContrast(a, b) { const x = ckRel(a), y = ckRel(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); }
   function ckInk(ink, ground) {
     if (ckRgb(ink) && ckContrast(ink, ground) >= 3) return ink;
@@ -2637,9 +2648,16 @@
     const ring = lineOf(module, context), own = Math.max(ground ? 1.2 : 0, ring.side), within = Math.max(0, pad - ring.top);
     const side = ground ? Math.max(own, pad) - own : 0, set = behindNow(module, context);
     // (the name of who took the photo has a line of its own, css .has-credit)
-    const line = set && credited(set.picture) ? 3000 / (Number(shape.width) || 1920) : 0;
+    const line = set && credited(set.picture) ? creditRoom(module, context) : 0;
     return { w: Math.max(2, wide - 2 * own - 2 * side), h: Math.max(1, high - line - 2 * (ring.top + within)), pad: within, side: side };
   }
+  // (and with a frame it stands clear of the line and of the corner: as much more)
+  function creditIn(module, context) {
+    const its = Schema.frameOf(module.type, module.props) || {}, round = Schema.FRAME.rounded.indexOf(module.type) !== -1 ? safeNumber((module.props || {}).radius, 0, 20, 0) : its.round;
+    return Object.keys(its).length ? Math.round((lineOf(module, context).line + 0.3 * (round || 0)) * 100) / 100 : 0;
+  }
+  function creditMore(module, context) { return Math.max(0, Math.round((creditIn(module, context) - lineOf(module, context).top) * 100) / 100); }
+  function creditRoom(module, context) { return 3000 / (Number((context.screenShape || {}).width) || 1920) + creditMore(module, context); }
   // v24325 - THE LINE ROUND A PART: how thick it is, and the room words and logos
   // have inside it (studio-schema.js frameOf). It is never so thick for its part
   // that words are hidden: a final call is read whatever line staff put round it.
@@ -3678,10 +3696,10 @@
     // (the name of who took a photo in it stands inside the line, clear of the
     // corner and of the slant; under words it has a line of its own)
     const set = Schema.BEHIND.types.indexOf(type) !== -1 ? behindNow(module, context) : null, named = !!set && credited(set.picture), photo = type === 'image' ? props.src : type === 'city-photo' ? cityPhotoOf(props, context) : '', at = module.layout || {}, shape = context.screenShape || {};
-    const lean = skew < 0 ? Math.tan(-skew * Math.PI / 180) * (Number(at.h) || 30) * (Number(shape.height) || 1080) / (Number(shape.width) || 1920) / 2 : 0, clear = Math.round((line + 0.3 * (round || 0)) * 100) / 100;
+    const lean = skew < 0 ? Math.tan(-skew * Math.PI / 180) * (Number(at.h) || 30) * (Number(shape.height) || 1080) / (Number(shape.width) || 1920) / 2 : 0, clear = Math.round((line + 0.3 * (round || 0)) * 100) / 100, more = creditMore(module, context);
     const credit = clear && (named || credited(photo)) ? '--credit-in:' + clear + 'cqw;' + (lean ? '--credit-lean:' + lean.toFixed(2) + 'cqw;' : '') : '';
     return {
-      corner: corner + inside + credit + (ring.top ? 'padding:' + ring.top + 'cqw ' + ring.side + 'cqw' + (named && !plate ? ' calc(' + ring.top + 'cqw + 30 * var(--dp))' : '') + ';' : ''),
+      corner: corner + inside + credit + (ring.top ? 'padding:' + ring.top + 'cqw ' + ring.side + 'cqw' + (named && !plate ? ' calc(' + Math.round((ring.top + more) * 100) / 100 + 'cqw + 30 * var(--dp))' : '') + ';' : ''),
       html: line ? '<i class="cm-line" style="border:' + line + 'cqw solid ' + its.colour + (skew ? ';transform:skewX(' + skew + 'deg)' : '') + spread + (spread && round ? ';border-radius:' + round + 'cqw' : '') + '">' + sides + '</i>' : ''
     };
   }
@@ -4052,6 +4070,7 @@
     ownRow,
     rowSizes,
     rowPlace,
+    rowHigh,
     momentOfRow,
     gateMoment,
     pieceFact,
