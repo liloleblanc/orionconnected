@@ -551,8 +551,8 @@ test('cyqm.ca is asked at most once per 30 s per direction for a good answer; a 
     assert.equal(calls, 2, 'each direction on its own');
     fresh(); mood = 'blocked';
     assert.equal(await W.yqmCyqmText('arrivals'), null);
-    assert.equal(await W.yqmCyqmText('arrivals'), null);
-    assert.equal(calls, 4, 'a refusal is asked again at once');
+    assert.equal(await W.yqmCyqmText('arrivals', true), null);
+    assert.equal(calls, 4, 'a refusal is asked again at once, by the last try too');
     mood = 'empty';
     await W.yqmCyqmText('arrivals'); await W.yqmCyqmText('arrivals');
     assert.equal(calls, 6, 'an empty list too');
@@ -562,17 +562,18 @@ test('cyqm.ca is asked at most once per 30 s per direction for a good answer; a 
 });
 
 // 9b. A SITE THAT TAKES THE QUESTION AND NEVER ANSWERS (v24320)
-test('cyqm.ca hangs: given up after ten seconds, not asked again by this isolate for twenty, and the last try has the last good list at once', async () => {
+test('cyqm.ca hangs: given up after ten seconds, before the answer or in the middle of it, and the last try has the last good list at once', async () => {
   fresh();
   const rows = JSON.stringify([row('AC1986', WALL(11, 0), 'OnTime')]);
   let mood = 'ok', calls = 0;
   const limits = [], limit = AbortSignal.timeout;
   // (ten seconds are twenty milliseconds here; what was asked for is kept)
-  AbortSignal.timeout = (ms) => { limits.push(ms); return limit.call(AbortSignal, 20); };
+  AbortSignal.timeout = (ms) => { limits.push(ms); const stop = new AbortController(); setTimeout(() => stop.abort(new Error('time')), 20); return stop.signal; };
   const n = net((url, init) => {
     if (!/cyqm\.ca/.test(url)) return new Response('', { status: 404 });
     calls++;
     if (mood === 'ok') return new Response(rows, { status: 200 });
+    if (mood === 'stalls') return new Response(new ReadableStream({ start(body) { body.enqueue(new TextEncoder().encode(rows.slice(0, 30))); init.signal.addEventListener('abort', () => body.error(init.signal.reason)); } }), { status: 200, headers: { 'Content-Type': 'application/json' } });
     return new Promise((yes, no) => { init.signal.addEventListener('abort', () => no(init.signal.reason)); });
   });
   const real = Date.now;
@@ -587,16 +588,26 @@ test('cyqm.ca hangs: given up after ten seconds, not asked again by this isolate
     assert.equal(calls, 2);
     assert.ok(limits.length && limits.every((ms) => ms === 10000), 'ten seconds: ' + limits);
     assert.equal((await route(env, '/yqm/flights/arrivals')).status, 503);
+    assert.equal(calls, 3, 'a try that cannot take the copy asks it again');
     const last = await route(env, '/yqm/flights/arrivals?lastgood=1');
-    assert.equal(calls, 2, 'neither of the next two tries waits for it again');
+    assert.equal(calls, 3, 'the last one does not wait for it');
     assert.equal(last.status, 200);
     assert.equal(last.headers.get('X-Feed-State'), 'stale');
     assert.match(await last.text(), /AC1986/);
-    assert.equal(await W.yqmCyqmText('departures'), null);
-    assert.equal(calls, 3, 'each direction on its own');
+    assert.equal(await W.yqmCyqmText('departures', true), null);
+    assert.equal(calls, 4, 'each direction on its own');
     at += 20001; mood = 'ok';
-    assert.equal(await W.yqmCyqmText('arrivals'), rows, 'asked again twenty seconds on');
-    assert.equal(calls, 4);
+    assert.equal(await W.yqmCyqmText('arrivals', true), rows, 'asked again twenty seconds on');
+    assert.equal(calls, 5);
+    // the headers come and the body never ends: no list, and never an empty one over the good one
+    at += 200000; mood = 'stalls';
+    const cut = await route(env, '/yqm/flights/arrivals');
+    assert.deepEqual([cut.status, calls], [503, 6], 'half an answer is no list');
+    const kept = await route(env, '/yqm/flights/arrivals?lastgood=1');
+    assert.equal(calls, 6); assert.equal(kept.headers.get('X-Feed-State'), 'stale'); assert.match(await kept.text(), /AC1986/);
+    // one stalled connection, and the site is well: the next screen has the live list
+    mood = 'ok'; const next = await route(env, '/yqm/flights/arrivals');
+    assert.deepEqual([next.status, next.headers.get('X-Feed-State'), calls], [200, 'live', 7]);
   } finally { Date.now = real; AbortSignal.timeout = limit; n.restore(); fresh(); }
 });
 

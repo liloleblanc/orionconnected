@@ -629,7 +629,7 @@ test('Moncton is a far end: flights into YQM read cyqm.ca\'s own arrivals', asyn
   // use (yqmCyqmText), not a new upstream.
   assert.match(fnSource(WORKER, 'farArrList'), /if \(k === "yqm"\) \{\n\s*const txt = await yqmCyqmText\("arrivals"\);/);
   // v23996 — through the feed protection, which asks the very same function.
-  assert.match(WORKER, /feedGuard\(env, ctx, "YQM", _seg, "cyqm", \(\) => yqmCyqmText\(_seg\)/, 'the /yqm/flights route shares it');
+  assert.match(WORKER, /feedGuard\(env, ctx, "YQM", _seg, "cyqm", \(\) => yqmCyqmText\(_seg, _wantLastGood\)/, 'the /yqm/flights route shares it');
 });
 
 // The worker with the network and the edge cache stood in for.

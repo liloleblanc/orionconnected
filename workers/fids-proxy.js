@@ -8640,14 +8640,14 @@ const _yqmCyqmMem = {};
 // Jan 1 2027 cyqm.ca did not refuse, it hung: each of the board's three tries
 // waited as long as the connection lasted, and a screen just switched on said
 // "Loading flights" for minutes while the last good list lay here. So an ask
-// is given up after YQM_CYQM_WAIT_MS, and a direction that hung is not asked
-// again by this isolate for YQM_CYQM_HUNG_MS: the next try fails at once, and
-// the last one (?lastgood=1) gets the copy at once. A refusal is asked again
-// at once, as before.
+// is given up after YQM_CYQM_WAIT_MS, and for YQM_CYQM_HUNG_MS after that the
+// try that can take the last good copy (?lastgood=1) has it at once. Every
+// other try asks the site again, so that one stalled connection never puts an
+// old list on a screen that asks next.
 const YQM_CYQM_WAIT_MS = 10000;
 const YQM_CYQM_HUNG_MS = 20000;
 const _yqmCyqmHung = {};
-function yqmCyqmText(seg) {
+function yqmCyqmText(seg, takesCopy) {
   const now = Date.now();
   const m = _yqmCyqmMem[seg];
   if (m && now - m.at >= 0 && now - m.at < YQM_CYQM_MEMO_MS) {
@@ -8655,7 +8655,7 @@ function yqmCyqmText(seg) {
     return Promise.resolve(m.text);
   }
   const hung = _yqmCyqmHung[seg];
-  if (hung && now - hung >= 0 && now - hung < YQM_CYQM_HUNG_MS) {
+  if (takesCopy && hung && now - hung >= 0 && now - hung < YQM_CYQM_HUNG_MS) {
     feedNote("error", "no answer (held)");
     return Promise.resolve(null);
   }
@@ -11027,7 +11027,12 @@ async function fetchAuthorityText(cachePath, srcUrl, marker, ttlS, fetchOpts) {
       text = await r.text();
       kind = feedClassifyResponse(r, expect, srcUrl, text);
     }
-  } catch (e) {}
+  } catch (e) {
+    // v24320 — good headers and then no whole body (the connection broke, or
+    // the time was up) is a failure. Left at "ok" it went out as a list with
+    // no flights, and over the last good copy.
+    if (text == null && kind === "ok") { kind = "error"; why = "the answer stopped part way"; }
+  }
   // v23998 — the marker is not proof enough: a JSON body must parse and an
   // XML one must close its root (feedBodyComplete). A body cut off mid-row
   // still carries the marker; so does a list followed by a PHP fatal error.
@@ -21764,7 +21769,7 @@ var fids_proxy_default = {
       // the copy — kept 3 h — goes only to the board's LAST try, which asks
       // for it (?lastgood=1); every answer still records Moncton's health.
       const _wantLastGood = url.searchParams.get("lastgood") === "1";
-      const _g = await feedGuard(env, ctx, "YQM", _seg, "cyqm", () => yqmCyqmText(_seg),
+      const _g = await feedGuard(env, ctx, "YQM", _seg, "cyqm", () => yqmCyqmText(_seg, _wantLastGood),
         { rows: feedYqmRows, empty: () => "[]" });
       const _txt = (_g.state === "ok" && typeof _g.payload === "string") ? _g.payload : null;
       if (_txt) {
