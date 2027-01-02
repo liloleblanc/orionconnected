@@ -5,6 +5,10 @@
 
 .canvas-module{position:absolute;overflow:hidden;border-radius:4px}
 .studio-app .canvas-module{cursor:move}
+/* (v24324: pulled with a finger, a part moves and the page does not. On a phone
+   the page still moves under what is not picked) */
+.studio-app .canvas-module.is-selected,.cm-edge,.cm-handle{touch-action:none}
+@media(min-width:800px){.studio-app .canvas-module{touch-action:none}}
 /* v24278: the frame of what is picked, above the whole picture: the part
    itself stays in front of or behind the others. Its line and its handles
    take the pointer, its middle lets it through to the parts. */
