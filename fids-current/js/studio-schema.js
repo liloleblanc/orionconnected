@@ -799,6 +799,7 @@
     rowOf,
     rowMeets,
     BEHIND,
+    BEHIND_WORDS,
     behindLeast,
     behindOf,
     behindPictures,

@@ -3950,7 +3950,7 @@ function studioProps(raw, type, where, family) {
       const c = {};
       for (const col of rule.columns) if (v[col] !== undefined) c[col] = v[col] !== false;
       out[k] = c;
-    } else if (rule.picture) out[k] = studioPicture(v, at);
+    } else if (rule.picture) out[k] = type === "logo" && v === "none" ? v : studioPicture(v, at); // ("none": in a look, the logo of the airport again)
     else if (rule.pictures) {
       if (!Array.isArray(v)) studioRefuse(at + " must be a list of pictures");
       if (v.length > rule.pictures) studioRefuse(at + " can hold " + rule.pictures + " pictures at most");
