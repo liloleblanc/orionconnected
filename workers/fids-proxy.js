@@ -3980,6 +3980,34 @@ function studioAdTimes(v, at) {
 __name(studioAdTimes, "studioAdTimes");
 
 // (look: these are the changes of another look of the screen, not the part itself)
+// v24330 - where a check-in header that was taken apart had its pieces
+// (js/studio.js keepLaid): only numbers and words of this list.
+const STUDIO_LAID_PIECES = ["airline", "title", "counters", "time", "date", "sign", "airport", "line"];
+function studioLaid(v, at) {
+  const four = (list) => {
+    if (!Array.isArray(list) || list.length !== 4 || list.some((n) => typeof n !== "number" || !Number.isFinite(n))) studioRefuse(at + " must have four numbers for a place");
+    return list.map((n) => Math.round(Math.min(300, Math.max(-300, n)) * 100) / 100);
+  };
+  if (typeof v !== "object" || Array.isArray(v) || !v.pieces || typeof v.pieces !== "object") studioRefuse(at + " must be the places of a header");
+  const out = { at: four(v.at), side: v.side === "left" ? "left" : "right", pieces: {} };
+  if (out.at[2] < 1 || out.at[3] < 1) studioRefuse(at + " must be the places of a header");
+  if (v.turned === true) out.turned = true;
+  const less = Array.isArray(v.less) ? ["time", "date", "counters"].filter((k) => v.less.indexOf(k) !== -1) : [];
+  if (less.length) out.less = less;
+  for (const k of STUDIO_LAID_PIECES) {
+    const its = v.pieces[k];
+    if (!its || typeof its !== "object") continue;
+    const one = out.pieces[k] = { at: four(its.at) };
+    if (its.off === true) one.off = true;
+    if (typeof its.size === "number" && Number.isFinite(its.size)) one.size = Math.round(Math.min(60, Math.max(0.1, its.size)) * 1000) / 1000;
+    if (typeof its.weight === "number" && Number.isFinite(its.weight)) one.weight = Math.round(Math.min(900, Math.max(300, its.weight)));
+    if (["left", "center", "right"].indexOf(its.align) !== -1) one.align = its.align;
+    if (["fits", "side", "under"].indexOf(its.halves) !== -1) one.halves = its.halves;
+    for (const f of ["showDate", "showCounters"]) if (typeof its[f] === "boolean") one[f] = its[f];
+  }
+  return out;
+}
+__name(studioLaid, "studioLaid");
 function studioProps(raw, type, where, family, look) {
   const out = {};
   if (raw === undefined || raw === null) return out;
@@ -4024,6 +4052,7 @@ function studioProps(raw, type, where, family, look) {
     // header with nothing written on it
     if (type === "head-piece" && k === "shows") { if (STUDIO_HEAD_FACTS.indexOf(v) === -1) studioRefuse(at + " is not a piece of the header the Studio has"); out.shows = v; continue; }
     if (k === "bare") { if (type === "airline-brand" && v === true) out.bare = true; continue; }
+    if (k === "laid") { if (type === "airline-brand" && v) out.laid = studioLaid(v, at); continue; }
     // (every airline, in a look of a screen that has one)
     if (k === "airline" && v === "" && look) { out.airline = ""; continue; }
     if (k === "tabSide") { if (type === "airline-brand" && (v === "left" || v === "right")) out.tabSide = v; continue; }
