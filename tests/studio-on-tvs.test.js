@@ -206,11 +206,12 @@ test('rights: an Admin and a Manager of the airport save and publish; a User and
   assert.equal((await w.call('POST', at('gate-look') + '/publish', undefined, yqm)).json.version, 1);
   const admin = await w.token('admin');
   assert.equal((await w.call('POST', at('hfx-look', 'YHZ') + '/publish', undefined, admin)).json.version, 1);
-  // a TV reads the published version with no sign-in, in one storage read
+  // a TV reads the published version with no sign-in, in two storage reads: the
+  // design, and the logos of its airport (v24329), for it has a logo in it
   const before = w.kv.reads;
   const live = await w.call('GET', '/api/studio/live/YQM/gate-look');
   assert.equal(live.status, 200);
-  assert.equal(w.kv.reads - before, 1, 'one storage read per refresh');
+  assert.equal(w.kv.reads - before, 2, 'two storage reads per refresh');
   assert.equal(live.json.version, 1);
   assert.equal(live.json.document.family, 'gids');
   assert.equal(live.json.document.status, 'published');

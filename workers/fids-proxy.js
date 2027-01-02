@@ -4653,12 +4653,13 @@ function studioWearsKit(doc) {
 }
 __name(studioWearsKit, "studioWearsKit");
 /** What is kept, address by address: { logo, airport, whites, airlines }, and
- *  what cannot be drawn left out. null when it could not be read. */
+ *  what cannot be drawn left out; `none` where the airport never kept a thing.
+ *  null when it could not be read. */
 async function studioKitRead(env, ap) {
   let raw, kit = null;
   try { raw = await env.FIDS_USERS.get("studio:kit:" + ap); } catch (e) { return null; }
   try { kit = raw ? JSON.parse(raw) : null; } catch (e) {}
-  const its = kit && typeof kit === "object" && !Array.isArray(kit) ? kit : {}, out = { logo: "", airport: "", whites: {}, airlines: {} };
+  const its = kit && typeof kit === "object" && !Array.isArray(kit) ? kit : {}, out = { none: !raw, logo: "", airport: "", whites: {}, airlines: {} };
   const good = (v) => { try { return typeof v === "string" ? studioPicture(v, "The logo") : ""; } catch (e) { return ""; } };
   const list = (v) => v && typeof v === "object" && !Array.isArray(v) ? Object.entries(v) : [];
   out.logo = good(its.logo); out.airport = good(its.airport);
@@ -4890,7 +4891,7 @@ async function handleStudioLive(env, origin, code, id, have) {
   if (!live || !live.document) return jsonResponse({ error: "No published design here" }, 404, origin);
   // (v24329: and with every other logo in it, the other logos of the airport)
   const logos = studioWearsKit(live.document) ? await studioKitRead(env, ap) : null;
-  const kit = logos === null ? {} : { ...studioHasOwnLogo(live.document) ? { logo: logos.logo } : {}, kit: { airport: logos.airport, whites: logos.whites, airlines: logos.airlines } };
+  const kit = logos === null ? {} : { ...studioHasOwnLogo(live.document) ? { logo: logos.logo } : {}, ...logos.none ? {} : { kit: { airport: logos.airport, whites: logos.whites, airlines: logos.airlines } } };
   if (have && /^\d{1,9}$/.test(have) && Number(have) === live.version) return jsonResponse({ id, airport: ap, version: live.version, same: true, ...kit }, 200, origin);
   // a design published before its airport's zone was kept (UTC) runs in it all the same
   const doc = live.document;

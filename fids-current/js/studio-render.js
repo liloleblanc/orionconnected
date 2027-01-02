@@ -2711,7 +2711,7 @@
     const airline = its.airline, letters = its.letters, ground = its.ground, set = behindNow(module, context);
     const sign = CK_LETTERING_ALONE.split(' ').indexOf(airline.code) === -1 || Object.keys(wornBy(airline.code)).length ? emblemOf(airline.code) : '';
     const room = boxOf(module, context), wide = room.w > room.h * 2.2;
-    const given = wornBy(airline.code), cut = letters === given.name ? 'name' : letters === given.nameWhite ? 'nameWhite' : '';
+    const given = wornBy(airline.code), cut = Schema.KIT.cuts.slice(1).find(function (one) { return letters === given[one]; }) || '';
     const img = function (name, src, alt, which) { return '<img class="' + name + '" src="' + escapeHTML(src) + '" alt="' + escapeHTML(alt) + '"' + orOurs(airline.code, which) + '>'; };
     const own = module.props.plate === Schema.AIRLINE_COLOUR && ground, plate = own ? ' has-plate' : its.named ? plateClass(module.props, set) : '';
     return '<div class="fx-piece-logo fx-piece-lettering' + plate + (set && credited(set.picture) ? ' has-credit' : '') + (wide ? '' : ' is-stacked') + (sign ? '' : ' is-alone') + '" dir="ltr" style="' + (own ? 'background:' + ground + ';' : its.named ? plateStyle(set) : '') + '--to:' + ({ left: 'flex-start', center: 'center', right: 'flex-end' })[align] + '">' +
