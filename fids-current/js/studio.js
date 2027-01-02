@@ -6408,8 +6408,12 @@
   function saysTwo(type, props) {
     const only = Schema.pieceOnly(props);
     if (!Schema.bothWays(type, props).length || type === 'clock' && props.showDate === false && props.showTime !== false || type === 'flight-table' && props.showTitle === false) return false;
+    // (the title of the time there is its city, which is no word)
+    if (type === 'flight-piece' && props.shows === 'localtime') return false;
     return type !== 'flight-piece' || props.shows === 'status' || isGateWord(props) || only === 'title' || only === 'under' || !only && (Render.pieceLabelled(props) || props.shows === 'weather');
   }
+  // (the titles over the columns of a list take turns as its rows do, taken apart too)
+  function isColumnTitle(module) { return module.type === 'text' && /__(?:col[a-z]+|gateword)\d*$/.test(module.id || ''); }
   function isGateWord(props) { return Schema.GATE_FACTS.indexOf(props.shows) !== -1; }
   // The same for the whole screen in one press: every part that can, in every look.
   // (Of a status the words stand under each other, as on the boards, and so do long
@@ -6417,8 +6421,8 @@
   function sayBoth(on) {
     documentModel.modules.forEach(function (module) {
       const ways = Schema.bothWays(module.type, module.props), only = Schema.pieceOnly(module.props);
-      if (!ways.length) return;
-      const text = module.type === 'text' && module.props.text, long = text && typeof text === 'object' && Object.keys(text).some(function (lang) { return String(text[lang]).length > 24; });
+      if (!ways.length || on && isColumnTitle(module)) return;
+      const text = module.type === 'text' && module.props.text, long = text && typeof text === 'object' && Object.keys(text).some(function (lang) { const said = String(text[lang]).trim(); return said.length > 24 || /\n/.test(said); });
       if (!on) delete module.props.halves;
       else module.props.halves = ways.length === 2 ? ways[1] : long || module.type === 'flight-piece' && module.props.shows === 'status' && only !== 'title' ? 'under' : 'side';
       documentModel.scenes.forEach(function (scene) { const own = ((scene.overrides || {})[module.id] || {}).props; if (own) delete own.halves; });
@@ -6428,7 +6432,7 @@
   }
   // how the screen has it now: all together, all in turn, or '' (some of each)
   function saysBoth() {
-    const words = documentModel.modules.filter(function (module) { return saysTwo(module.type, module.props); }), many = words.filter(function (module) { return Schema.bothOf(module.type, module.props, documentModel.family); }).length;
+    const words = documentModel.modules.filter(function (module) { return saysTwo(module.type, module.props) && !isColumnTitle(module); }), many = words.filter(function (module) { return Schema.bothOf(module.type, module.props, documentModel.family); }).length;
     return !words.length ? null : !many ? 'turn' : many === words.length ? 'side' : '';
   }
 

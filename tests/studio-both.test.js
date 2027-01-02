@@ -131,6 +131,39 @@ test('drawn: words in both languages, what is no word once, and no place too nar
   assert.equal(startsAt(out.arabic[0][1]).size, 1, out.arabic[0][1].join(' / ')); assert.equal(startsAt(out.arabic[0][2]).size, 1, out.arabic[0][2].join(' / '));
 });
 
+// What a fresh reader found (v24333): the second language stood in the way of the first.
+test('drawn: the second language makes no fact small, cuts no title and covers no time; the largest of the two ways', { timeout: 120000 }, async (t) => {
+  const s = await open(t);
+  if (!s) return;
+  const p = s.studio;
+  await p.goto('/studio/?ap=YQM'); await p.start(); await p.js(IN_THE_PAGE); await p.js(ONE); await p.js('document.fonts.ready.then(function(){return true;})');
+  const out = await p.js(`(function () {
+    var two = ['en', 'fr'], left = 192, out = {};
+    var room = function (at) { return at.w / 100 * 1920; };
+    // a part in one language and in both: the letters of its largest word, and how far anything goes past its box
+    var both = function (type, props, at, langs, more) {
+      var its = Object.assign({}, at, more), one = partSays(type, props, langs || two, (langs || two)[0], its), pair = partSays(type, Object.assign({}, props, { halves: 'side' }), langs || two, (langs || two)[0], its);
+      var high = function (all) { return Math.max.apply(null, all.map(function (it) { return it.letters; })); }, low = function (all) { return Math.min.apply(null, all.map(function (it) { return it.letters; })); };
+      return { one: high(one), both: high(pair), small: low(pair), past: Math.max.apply(null, pair.map(function (it) { return Math.max(left - it.x, it.x + it.w - left - room(at)); })), says: pair.map(function (it) { return it.says; }), at: pair.map(function (it) { return [it.says, Math.round(it.x), Math.round(it.y), Math.round(it.w)]; }) };
+    };
+    // as the list Add gives them
+    [['boarding', 26, 16.8], ['countdown', 30, 16.8], ['time', 34, 16.8], ['gate', 16, 16.8], ['weather', 34, 20]].forEach(function (one) { out[one[0]] = both('flight-piece', { shows: one[0], size: 4.5, weight: 800 }, { w: one[1], h: one[2] }); });
+    out.card = both('flight-piece', { shows: 'boarding', fitBox: true, surface: 'solid' }, { w: 11, h: 24 });
+    [26, 38].forEach(function (w) { out['clock' + w] = both('clock', { fitFull: true }, { w: w, h: 17 }, null, { date: ['Wednesday, September 23', 'Mercredi 23 septembre'] }); });
+    out.title = both('text', { text: { en: 'Departures', fr: 'Départs' }, size: 5.4, weight: 900, uppercase: false }, { w: 41, h: 11 });
+    out.lines = partSays('text', { text: { en: 'Doors 1 to 3\\nZone A', fr: 'Portes 1 à 3\\nZone A' }, size: 2.4, uppercase: false, halves: 'side' }, two, 'en', { w: 70, h: 30 }).map(function (it) { return it.says; });
+    out.later = partSays('flight-table', { later: true, surface: 'glass', halves: 'side' }, ['es', 'pt'], 'es', { w: 70, h: 13 }).map(function (it) { return [it.says, Math.round(it.x), Math.round(it.x + it.w)]; });
+    return out;
+  })()`);
+  for (const name of ['boarding', 'countdown', 'time', 'gate', 'weather']) { const its = out[name]; assert.equal(its.both, its.one, name + ': the fact is as large as alone'); assert.ok(its.past < 1, name + ' past its box: ' + JSON.stringify(its.at)); assert.ok(its.small >= 24, name + ': its title can be read: ' + its.small); }
+  assert.deepEqual(out.weather.says.filter((word) => /MONTR/.test(word)), ['MÉTÉO · MONTRÉAL'], 'the city once');
+  assert.ok(out.card.past < 1 && out.card.small >= 15, 'a narrow card: ' + JSON.stringify(out.card));
+  for (const w of [26, 38]) { const its = out['clock' + w]; assert.ok(its.past < 1, 'a clock ' + w + ' wide past its box: ' + JSON.stringify(its.at)); assert.ok(its.both >= 0.75 * its.one, 'its time: ' + its.both + ' of ' + its.one); }
+  assert.ok(out.title.both > 0.6 * out.title.one, 'a title side by side where that is larger: ' + out.title.both + ' of ' + out.title.one);
+  assert.deepEqual(out.lines, ['Doors 1 to 3', 'Zone A', 'Portes 1 à 3', 'Zone A'], 'words on lines of their own: one language after the other');
+  assert.ok(out.later[0][0] !== out.later[1][0]); const title = out.later.slice(0, 2), hour = out.later.find((one) => /\d:\d\d/.test(one[0])); assert.ok(title.every((one) => one[2] <= hour[1]), 'the title of Later at this gate ends before the time: ' + JSON.stringify(out.later));
+});
+
 test('every part that says two at once, taken apart: each thing where it was, as large, in both', { timeout: 300000 }, async (t) => {
   const s = await open(t);
   if (!s) return;
