@@ -119,6 +119,8 @@ test('what is picked: a section comes as one, or its things alone when all is pi
   box.pickToo('words'); assert.deepEqual(e.picked(), ['a', 'b', 'logo', 'words']); box.pickToo('logo'); assert.deepEqual(e.picked(), ['a', 'b']);
   box.pickToo('a'); assert.equal(e.picked(), 'b'); box.pickToo('b'); assert.equal(e.picked(), null);
   box.selectedModuleId = 'logo'; box.pickToo('words'); assert.equal(e.picked(), 'section:s1'); box.pickToo('logo'); assert.equal(e.picked(), null, 'the whole of it goes as the whole of it came');
+  // (all of a section is that section, and no longer things inside it)
+  assert.equal(box.insideOne(['logo', 'words']), null); assert.equal(box.insideOne(['logo']).id, 's1'); assert.equal(box.insideOne(['logo', 'a']), null);
   // what is hidden is not among them, and neither is what fills the screen
   const doc = screen(); put(doc, { id: 'photo', type: 'city-photo', props: { keepSafe: false }, layout: { x: 0, y: 0, w: 100, h: 100 } }); doc.modules.find((m) => m.id === 'c').enabled = false;
   const f = editor(doc); f.box.pickAll(); assert.deepEqual(f.picked(), ['a', 'b', 'city', 'line', 'logo', 'words']);
@@ -171,6 +173,8 @@ test('equal gaps, to a tenth of a percent; none where there is no room; offered 
   const doc = screen(), e = editor(doc); e.pick('c', 'a', 'b'); e.box.many('gaps-x');
   const at = ['a', 'b', 'c'].map((id) => box4(doc, id)), gaps = [at[1][0] - at[0][0] - at[0][2], at[2][0] - at[1][0] - at[1][2]];
   assert.ok(Math.abs(gaps[0] - gaps[1]) < 0.1, gaps.join()); assert.deepEqual([at[0][0], at[2][0] + at[2][2]], [10, 82], 'the first and the last stay'); assert.deepEqual(at.map((b) => b[1]), [30, 36, 32]);
+  // (as they stand on the picture, whichever of them was made first)
+  const turned = screen(); turned.modules.find((m) => m.id === 'a').layout.x = 80; const g = editor(turned); g.pick('a', 'b', 'c'); g.box.many('gaps-x'); assert.deepEqual(['b', 'c', 'a'].map((id) => box4(turned, id)[0]), [24, 56, 80]);
   const was = boxes(doc); e.said.length = 0; e.box.many('gaps-y'); assert.match(e.said[0], /no room between them/); assert.deepEqual(boxes(doc), was);
   // a section is one of them
   const all = screen(), f = editor(all); f.pick('logo', 'words', 'a', 'city'); f.box.many('gaps-y');
@@ -236,6 +240,9 @@ test('copied on a gate screen and pasted on others: as it stood, with its sectio
 test('what was left in the browser and is no copy of ours changes nothing; the later copy counts; a full screen takes no more', () => {
   for (const odd of ['', 'x', '{}', '[]', '{"modules":[]}', '{"modules":[{"type":"box"}]}', '{"modules":[{"type":"box"}],"canvas":{"width":0,"height":0}}']) { const e = editor(screen(), { localStorage: { getItem: () => odd, setItem() {} } }); assert.equal(e.box.copiedNow(), null, odd); }
   const e = editor(screen(), { localStorage: { getItem: () => null, setItem() { throw new Error('full'); } } }); e.pick('a', 'b'); e.box.many('take'); assert.equal(e.box.copiedNow().modules.length, 2, 'without a store it is kept in the page');
+  // (copied here, and then something else in another tab)
+  const tab = editor(screen()); tab.pick('a', 'b'); tab.box.many('take'); const key = Object.keys(tab.store)[0], here = JSON.parse(tab.store[key]); tab.store[key] = JSON.stringify(Object.assign({}, here, { at: here.at + 1, modules: here.modules.slice(0, 1) })); assert.equal(tab.box.copiedNow().modules.length, 1);
+  tab.store[key] = JSON.stringify(Object.assign({}, here, { at: here.at - 1, modules: here.modules.slice(0, 1) })); assert.equal(tab.box.copiedNow().modules.length, 2);
   const full = screen(); while (full.modules.length < 59) put(full, { id: 'box-' + full.modules.length, type: 'box' }); const f = editor(full); f.pick('a', 'b'); f.box.many('take'); f.said.length = 0; f.box.pasteHere(null); assert.match(f.said.pop(), /60 things/); f.box.many('copy'); assert.match(f.said.pop(), /60 things/); assert.equal(full.modules.length, 59); assert.equal(f.steps(), 0);
 });
 
@@ -280,7 +287,7 @@ test('by hand: a frame drawn on the picture picks what is in it; lined up, pulle
   if (!s) return;
   const { p, mouse, spot, rest, press, pull, middle, picked, places, toast, title } = await at(s), command = (await p.js('navigator.platform')).indexOf('Mac') === 0 ? MAC : CTRL;
   // from a place where only the photo lies: the photo stays where it is, and a frame is seen
-  const a = await spot(59.6, 17.5), b = await spot(1, 53); await pull(a, b); assert.equal(await p.js(`document.querySelectorAll('#studioCanvas .cm-pick').length`), 1); await mouse('mouseReleased', b[0], b[1]);
+  const a = await spot(59.6, 17.5), b = await spot(1, 53); await pull(a, b); assert.equal(await p.js(`document.querySelectorAll('#studioCanvas .cm-pick').length`), 1); assert.match(await p.js(`(function(n){var c=getComputedStyle(n);return c.position+' '+(parseFloat(c.borderTopWidth)>0)+' '+c.pointerEvents})(document.querySelector('#studioCanvas .cm-pick'))`), /^absolute true none$/); await mouse('mouseReleased', b[0], b[1]);
   assert.equal(await p.js(`document.querySelectorAll('#studioCanvas .cm-pick').length`), 0); assert.deepEqual((await picked()).sort(), ['gate0-city', 'gate0-flight', 'gate0-status']); assert.equal(await title(), '3 things picked');
   const was = await places(); assert.deepEqual(was['gate0-photo'], [0, 0, 100, 100]);
   await p.click('#easyPanel [data-many="right"]'); let now = await places(); for (const id of ['gate0-city', 'gate0-flight', 'gate0-status']) near(now[id][0] + now[id][2], 58.5, id);
