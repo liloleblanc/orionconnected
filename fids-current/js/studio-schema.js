@@ -312,6 +312,8 @@
   const AIRLINE_COLOUR = 'airline';
   // v24330 - and a thin box in the colour of the words of the header it stands on
   const INK_COLOUR = 'ink';
+  // v24331 - and a box on a check-in screen that looks as the cards of that screen do
+  const CARD_COLOUR = 'card';
   function followsOneFlight(family) { return family === 'gids' || family === 'bids'; }
   const EARTH_ROUTES = Object.freeze(['list', 'one', 'none']);
   function earthRoute(family, props, under) { const own = props && props.route; return EARTH_ROUTES.indexOf(own) !== -1 ? own : under ? 'none' : followsOneFlight(family) ? 'one' : 'list'; }
@@ -988,6 +990,7 @@
     NO_MINUTES,
     AIRLINE_COLOUR,
     INK_COLOUR,
+    CARD_COLOUR,
     followsOneFlight,
     EARTH_ROUTES,
     earthRoute,
