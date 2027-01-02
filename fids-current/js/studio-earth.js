@@ -14,7 +14,7 @@
 (function () {
   'use strict';
   const doc = document;
-  const SRC = '/js/fids-earth.js?v=24334', PLACES = '/js/earth-places.js?v=24334';
+  const SRC = '/js/fids-earth.js?v=24335', PLACES = '/js/earth-places.js?v=24335';
   const STEPS = [0.2, 0.35, 0.5, 0.75, 1, 1.5, 2];   // the sharpness a planet is drawn at
   const MOST_DOTS = 2.4e6, KEPT = 5, SETTLE_MS = 300, AGAIN_MS = 600000;
   let asked = false, placesAsked = false, failed = {}, count = 0;

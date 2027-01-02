@@ -138,6 +138,9 @@ test('the board of the airport is set by an Admin or a Manager of that airport, 
   // the list of designs of the Studio says it too
   const list = await w.call('GET', '/api/studio/designs/YQM', undefined, await w.token('wall'));
   assert.deepEqual(list.json.boardDesigns, { fids: 'flight-list', gids: 'gate-look' });
+  // (v24335: and the colour its flight list wears at the top, for a new screen "as on our boards")
+  assert.equal(list.json.boardBand, '#a52a2a');
+  const none = await w.call('GET', '/api/studio/designs/YHZ', undefined, await w.token('admin')); assert.equal(none.status, 200); assert.ok(!('boardBand' in none.json), 'an airport without one');
   // another airport is not touched
   assert.equal(w.stored('airport:YHZ'), null);
 });

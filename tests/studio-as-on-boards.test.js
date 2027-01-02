@@ -104,6 +104,14 @@ test('the small things on those boards can be as low as they are there; a pictur
   assert.deepEqual([low('flight-piece', { shows: 'gate', only: 'title' }), low('clock', {}), low('text', { text: 'x' })], [1.7, 1.7, 1.7]); assert.equal(Schema.leastSide('image'), 4);
 });
 
+test('an empty list has the colour of its rows, and adverts with nothing to say leave the screen quiet', () => {
+  const none = drawn(FULL, { rows: { departures: [], arrivals: [] } }); assert.match(none, /class="fx-empty" data-fit style="background:#003d6b;color:#ffffff"/);
+  const pale = drawn(Object.assign(plain(FULL), { ground: '#ffffff', ground2: '#eeeeee' }), { rows: { departures: [], arrivals: [] } }); assert.match(pale, /class="fx-empty" data-fit style="background:#ffffff;color:#(?!ffffff)/);
+  const older = plain(FULL); delete older.ground; delete older.ground2; assert.match(drawn(older, { rows: { departures: [], arrivals: [] } }), /class="fx-empty" data-fit>/, 'rows with no colour of their own: as it was');
+  const advert = (props) => Render.moduleContent({ id: 'a', type: 'advertisement', enabled: true, props, layout: { x: 20, y: 20, w: 40, h: 40 } }, { family: 'gids', airport: { iata: 'YQM' }, language: 'en', languages: ['en'], direction: 'ltr', canvas: { width: 1920, height: 1080 }, screenShape: { width: 1920, height: 1080 }, rows: { departures: FLIGHTS, arrivals: [] }, clock: { time: '10:10am', date: '' } });
+  assert.equal(said(advert({ quiet: true })), ''); assert.match(said(advert({ quiet: true, headline: 'Hello' })), /Hello/);
+});
+
 test('by hand: the gate as it hangs now is on a TV with every thing loose; a final call is said with the middle taken off', { timeout: 300000 }, async (t) => {
   const s = await open(t, { width: 1680, height: 1000, brain: true });
   if (!s) return;
@@ -139,6 +147,25 @@ test('by hand: the flight list as it hangs now wears the colour of the airport, 
   await p.click('#easyPutOn'); await p.click('[data-tv-code="HALL22"]'); await p.click('#easyDialog .easy-go'); await p.title('Done'); await p.click('#easyDialog button');
   const tv = await s.tv('HALL22', '10:00:00'); await tv.until('the weather of the places', `[].filter.call(document.querySelectorAll('.fx-row .is-weather'),function(n){return /-10°/.test(n.textContent);}).length>2`);
   assert.ok(await tv.js(`document.querySelectorAll('.fx-row .is-airline img').length`) > 2, 'the airlines as their logos');
+  assert.deepEqual(s.errors, []);
+});
+
+test('by hand: the flight list starts with the colour the airport gave its own, and each new thing of a row goes off and on', { timeout: 300000 }, async (t) => {
+  const s = await open(t, { width: 1680, height: 1000, brain: true });
+  if (!s) return;
+  const look = { schema: 'orion.airport-display-studio', schemaVersion: 1, id: 'flight-list', name: 'Ours', family: 'fids', base: 'board', changes: { v: 1, band: '#2b7350' }, modules: [] };
+  for (const [way, where, body] of [['PUT', '', { document: look }], ['POST', '/publish', ''], ['POST', '/main', { on: true }]]) { const answer = await s.staff(way, '/api/studio/designs/YQM/flight-list' + where, body); assert.equal(answer.status, 200, way + where + ' ' + JSON.stringify(answer.json)); }
+  const p = s.studio; await p.goto('/studio/?ap=YQM'); await p.start(); await p.click('[data-template="flight-board"]'); await p.editor();
+  await p.click('#studioCanvas [data-module-id="board-flights"]'); const row = async (test) => { let its = null; await s.till('the row', async () => { const doc = await p.saved(); its = doc && (doc.modules.find((one) => one.id === 'board-flights') || { props: {} }).props.row; return its && test(its); }); return its; };
+  await p.js(`document.querySelectorAll('#easyPanel details').forEach(function(d){d.open=true;})`);
+  await p.click('#easyPanel [data-row-do="open"]'); await p.click('#easyPanel [data-onoff="row-states"]'); await row((its) => !its.states);
+  const doc = await p.saved(), top = doc.modules.find((one) => one.type === 'box' && one.props.lit === true); assert.ok(top, 'a light in its middle'); assert.equal(top.props.fill, '#2b7350'); assert.ok(!doc.modules.some((one) => one.props.fillFrom === 'airport'));
+  await p.click('#easyPanel [data-onoff="row-states"]'); await row((its) => its.states === true);
+  await p.click('.cm-row-part[data-row-part="airline"]'); await p.click('#easyPanel [data-onoff="row-art"]'); await row((its) => !its.parts.find((one) => one.shows === 'airline').art);
+  assert.equal(await p.js(`document.querySelectorAll('#studioCanvas .is-airline img').length`), 0); await p.click('#easyPanel [data-onoff="row-art"]'); await row((its) => its.parts.find((one) => one.shows === 'airline').art === true);
+  for (const fact of ['weather', 'revised', 'code'].filter((one) => doc.modules.find((its) => its.id === 'board-flights').props.row.parts.some((its) => its.shows === one))) {
+    await p.click(`.cm-row-part[data-row-part="${fact}"]`); await p.key('Delete'); await row((its) => !its.parts.some((one) => one.shows === fact)); await p.click(`#easyPanel [data-row-do="add"][data-row-of="${fact}"]`); await row((its) => its.parts.some((one) => one.shows === fact));
+  }
   assert.deepEqual(s.errors, []);
 });
 
