@@ -467,7 +467,7 @@ test('Esc: a window nobody typed in closes at the first; typed in, it says so fi
 
 const panelBox = (doc) => studio(
   ['renderEasyPanel', 'partControls', 'wordControl', 'languageLine', 'wordsLine', 'languageNames', 'languagesLeft', 'wordIn', 'logoControl', 'swatches', 'choiceRow', 'sizeNow', 'nearestSize', 'countersOf', 'counterRange', 'counterControls', 'airlineOptions', 'airlinesOf', 'airlineKey', 'noFlightsLine', 'airlineChoices', 'airlineNow', 'mainLanguage', 'languageOf', 'hiddenParts'],
-  ['PLAIN_NAMES', 'WORD_LABELS', 'PART_LABELS', 'COLOURS', 'SIZES', 'WORD_SIZES', 'BOX_SIZES', 'COUNTERS_MOST', 'MAIN_CODES', 'STAYS_PUT'],
+  ['PLAIN_NAMES', 'WORD_LABELS', 'PART_LABELS', 'COLOURS', 'SIZES', 'WORD_SIZES', 'BOX_SIZES', 'COUNTERS_MOST', 'MAIN_CODES'],
   { documentModel: doc, escapeHTML: Render.escapeHTML, previewLanguage: 'en', window: SHARED, cloud: {}, $: () => null }
 );
 
@@ -490,7 +490,7 @@ test('the simple panel speaks plainly: no pixels, percentages, tokens or Studio 
 });
 
 // v24287 — they can be hidden as every other part can: their room goes to the rest
-test('the counters and the band of the airline have no Copy, in front or behind: one of each, in its place; Hide and Delete can be taken back', () => {
+test('the counters and the band of the airline are parts like any other (v24330): copied, put in front, hidden; deleted, they can be shown again', () => {
   const doc = design('checkin', 'A', 'a');
   const foot = (type) => {
     const panel = { dataset: {}, contains: () => false, innerHTML: '' };
@@ -500,7 +500,7 @@ test('the counters and the band of the airline have no Copy, in front or behind:
     return [...panel.innerHTML.matchAll(/data-easy="(copy|hide|delete|front|behind)"/g)].map((m) => m[1]);
   };
   for (const type of ['airline-brand', 'counter-status']) {
-    assert.deepEqual(foot(type), ['hide', 'delete'], type);
+    assert.deepEqual(foot(type), ['front', 'behind', 'copy', 'hide', 'delete'], type);
     const kept = doc.modules;
     doc.modules = kept.filter((m) => m.type !== type);
     assert.ok(plain(panelBox(doc).hiddenParts()).some((part) => part.type === type), 'deleted, it can be shown again');
@@ -1841,8 +1841,8 @@ test('the exact place and size: pixels of the screen, the finish, and the edge, 
   assert.equal(percentFromPx(960, 'x'), 50); assert.equal(percentFromPx(270, 'y'), 25); assert.equal(percentFromPx('', 'x'), 0);
   assert.deepEqual(plain(clampLayout({ x: 0, y: 95, w: 20, h: 20 }, true)), { x: 2, y: 78, w: 20, h: 20 });
   assert.deepEqual(plain(clampLayout({ x: 0, y: 95, w: 20, h: 20 }, false)), { x: 0, y: 80, w: 20, h: 20 });
-  // the counters and the band of the airline have no numbers: one of each, in its place
-  for (const type of ['airline-brand', 'counter-status']) { const doc = design('checkin', 'A', 'a'); assert.doesNotMatch(panelBox(doc).partControls(doc.modules.find((m) => m.type === type)), /data-place/, type); }
+  // v24330 - the counters and the band of the airline have their numbers too
+  for (const type of ['airline-brand', 'counter-status']) { const doc = design('checkin', 'A', 'a'); assert.match(panelBox(doc).partControls(doc.modules.find((m) => m.type === type)), /data-place="x"/, type); }
 });
 
 test('something live goes into the words where the cursor is, and stands in nine languages by itself', () => {

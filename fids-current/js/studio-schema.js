@@ -208,8 +208,19 @@
     fids: Object.freeze(['flight-piece', 'claim-table', 'logo', 'city-photo', 'checkin-steps', 'earth-map']),
     gids: Object.freeze(['flight-piece', 'flight-table', 'logo', 'city-photo', 'earth-map']),
     bids: Object.freeze(['flight-piece', 'flight-table', 'advertisement', 'logo', 'city-photo', 'earth-map']),
-    checkin: Object.freeze(['logo', 'checkin-steps'])
+    checkin: Object.freeze(['logo', 'checkin-steps', 'head-piece'])
   });
+  // v24330 - THE HEADER OF A CHECK-IN SCREEN IN PIECES: a head-piece is one
+  // thing of it, anywhere on the screen and of any size (props.shows):
+  //   airline    the logo or the name of the airline of the screen
+  //   title      the word Check-in
+  //   counters   the numbers of the counters, those of every counter sign
+  //   time, date the clock of the airport
+  //   sign       the small boarding pass
+  // The header itself keeps its ground, in the colours of the airline and in the
+  // dress of the season, with nothing written on it (props.bare).
+  const HEAD_FACTS = Object.freeze(['airline', 'title', 'counters', 'time', 'date', 'sign']);
+  function headShows(props) { return props && HEAD_FACTS.indexOf(props.shows) !== -1 ? props.shows : 'title'; }
   const LOGO_OWNERS = Object.freeze(['airport', 'own']);
   // the kinds of screen built from the pieces of a flight: an empty one of
   // these starts in the letters of the boards (madeFromEmpty)
@@ -234,9 +245,9 @@
   // of the airport again), and letters as large as its place holds
   // (props.fitFull). The server keeps the same (STUDIO_LETTERS).
   const LETTERS = Object.freeze({
-    font: Object.freeze(['text', 'clock', 'flight-piece', 'flight-table', 'claim-table', 'advertisement', 'checkin-steps']),
-    fitFull: Object.freeze(['text', 'clock', 'flight-piece']),
-    uppercase: Object.freeze(['text', 'flight-piece']),
+    font: Object.freeze(['text', 'clock', 'flight-piece', 'flight-table', 'claim-table', 'advertisement', 'checkin-steps', 'head-piece']),
+    fitFull: Object.freeze(['text', 'clock', 'flight-piece', 'head-piece']),
+    uppercase: Object.freeze(['text', 'flight-piece', 'head-piece']),
     clock: Object.freeze(['lineUp', 'thick', 'dateColor', 'dateShare']),
     least: 1, most: 60
   });
@@ -310,7 +321,9 @@
   // (The server holds the same: workers/fids-proxy.js STUDIO_ROW and studioRow;
   // tests/studio-own-rows.test.js keeps them equal.)
   const ROW_FACTS = Object.freeze(['logo', 'airline', 'city', 'flight', 'gate', 'time', 'status']);
-  const ROW_LISTS = Object.freeze({ 'flight-table': Object.freeze(['city', 'flight', 'time', 'status']), 'claim-table': Object.freeze(['city', 'flight', 'status']) });
+  const ROW_LISTS = Object.freeze({ 'flight-table': Object.freeze(['city', 'flight', 'time', 'status']), 'claim-table': Object.freeze(['city', 'flight', 'status']),
+    // v24330: the next flights of a check-in screen
+    'flight-assignment': Object.freeze(['city', 'flight', 'time', 'status']) });
   const ROW_SIGNS = ROW_FACTS;
   const ROW_COLOURS = Object.freeze(['ground', 'ground2', 'ink', 'headGround', 'headInk']);
   const ROW_CHOICES = Object.freeze({ align: Object.freeze(['center', 'right']), weight: Object.freeze([400, 900]), gap: Object.freeze(['none', 'wide']), round: Object.freeze(['none', 'pill']) });
@@ -404,14 +417,14 @@
   // of the picture that stays when it is cut to the shape of its place.
   // The server keeps the same (workers/fids-proxy.js STUDIO_BEHIND).
   const BEHIND = Object.freeze({
-    types: Object.freeze(['box', 'text', 'clock', 'flight-piece', 'logo', 'flight-table', 'claim-table']),
+    types: Object.freeze(['box', 'text', 'clock', 'flight-piece', 'logo', 'flight-table', 'claim-table', 'head-piece']),
     focus: Object.freeze(['nw', 'n', 'ne', 'w', 'c', 'e', 'sw', 's', 'se']),
     shade: 90, pictures: 8
   });
   const BEHIND_WORDS = 60, BEHIND_STATUS = 85;
   function behindLeast(type, props) {
     const shows = props && props.shows;
-    if (type === 'box' || type === 'logo' || type === 'flight-piece' && shows === 'logo' || has(ROW_LISTS, type) && !(props && props.later === true)) return 0;
+    if (type === 'box' || type === 'logo' || type === 'flight-piece' && shows === 'logo' || type === 'head-piece' && shows === 'airline' || has(ROW_LISTS, type) && !(props && props.later === true)) return 0;
     return type === 'flight-piece' && ['status', 'todo', 'steps'].indexOf(shows) !== -1 ? BEHIND_STATUS : BEHIND_WORDS;
   }
   function behindOf(type, props) {
@@ -897,6 +910,8 @@
     checkinColumns,
     BUILDING_BLOCKS,
     OPEN_PARTS,
+    HEAD_FACTS,
+    headShows,
     FLIGHT_FACTS,
     realDay,
     advertTimes,

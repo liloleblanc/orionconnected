@@ -551,7 +551,7 @@ test('the list Add: groups with plain names, the pieces that make sense for the 
   assert.deepEqual(groups('bids'), { Flight: ['airline', 'flight', 'city', 'belt', 'status', 'time'], Logos: ['airport logo', 'logo', 'own logo', 'other logo'], Lists: ['claim-table', 'flight-table'], 'Pictures and words': ['text', 'image', 'city-photo', 'earth-map', 'advertisement', 'box', 'line'], 'Time and weather': ['clock'] });
   assert.deepEqual(groups('fids').Lists, ['flight-table', 'claim-table']);
   assert.deepEqual(groups('fids').Flight, ['airline', 'flight', 'city', 'gate', 'belt', 'status', 'time', 'boarding', 'countdown']);
-  assert.deepEqual(groups('checkin'), { Logos: ['airport logo', 'own logo', 'other logo'] }, 'the four it had, and the logos');
+  assert.deepEqual(groups('checkin'), { Header: ['airline', 'title', 'counters', 'time', 'date', 'sign'], Logos: ['airport logo', 'own logo', 'other logo'] }, 'the four it had, the things of its header (v24330), and the logos');
 });
 
 test('the emergency screen, and an empty screen of before, take the four things they took, and never turn into an older kind', () => {

@@ -3558,8 +3558,11 @@ const STUDIO_OPEN_TYPES = {
   fids: ["flight-piece", "claim-table", "logo", "city-photo", "checkin-steps", "earth-map"],
   gids: ["flight-piece", "flight-table", "logo", "city-photo", "earth-map"],
   bids: ["flight-piece", "flight-table", "advertisement", "logo", "city-photo", "earth-map"],
-  checkin: ["logo", "checkin-steps"]
+  checkin: ["logo", "checkin-steps", "head-piece"]
 };
+// v24330 - the things of the header of a check-in screen that can stand by
+// themselves (studio-schema.js HEAD_FACTS): `shows` of a head-piece
+const STUDIO_HEAD_FACTS = ["airline", "title", "counters", "time", "date", "sign"];
 // Each airport's time zone, as the boards keep it (fids-core.js AP, each
 // airport's tz; tests/studio-on-tvs.test.js holds the two equal). A design
 // is stored with its airport's zone whatever the Studio sent: the player on
@@ -3653,7 +3656,8 @@ const STUDIO_WORD_PROPS = {
   "queue-guidance": ["body"],
   "oversize-message": ["title", "body"],
   "passenger-message": ["title", "body"],
-  "airline-brand": ["counters"]
+  "airline-brand": ["counters"],
+  "head-piece": ["counters"]
 };
 const STUDIO_WORD_MAX = 400;
 const STUDIO_COUNTERS_MAX = 12;   // on one check-in screen (studio-render.js COUNTERS_MAX)
@@ -3676,7 +3680,7 @@ const STUDIO_PROP_RULES = {
   // v24238 — what the Studio took over from the retired Template Designer:
   // an ad's pictures shown in turn and the seconds each, a 24-hour clock
   seconds: { min: 3, max: 120 }, images: { pictures: 8 }, clock24: { yes: true },
-  align: { one: ["", "left", "center", "right"] }, fit: { one: ["", "contain", "cover"] },
+  halves: { one: ["", "fits", "side", "under"] }, align: { one: ["", "left", "center", "right"] }, fit: { one: ["", "contain", "cover"] },
   surface: { one: ["", "none", "glass", "solid", "airline"] }, panel: { one: ["", "dark", "light"] },
   direction: { one: ["departures", "arrivals"] }, sort: { one: ["", "manual"] },
   uppercase: { yes: true }, lockAspect: { yes: true }, keepSafe: { yes: true }, showDate: { yes: true },
@@ -3724,8 +3728,8 @@ const STUDIO_PROP_RULES = {
 // place, how heavy it is and the colour of its date. On any other part they are
 // left out.
 const STUDIO_LETTERS = {
-  font: ["text", "clock", "flight-piece", "flight-table", "claim-table", "advertisement", "checkin-steps"],
-  fitFull: ["text", "clock", "flight-piece"],
+  font: ["text", "clock", "flight-piece", "flight-table", "claim-table", "advertisement", "checkin-steps", "head-piece"],
+  fitFull: ["text", "clock", "flight-piece", "head-piece"],
   lineUp: ["clock"], thick: ["clock"], dateColor: ["clock"], dateShare: ["clock"]
 };
 function studioLetter(key, value, at) {
@@ -3827,7 +3831,7 @@ __name(studioWords, "studioWords");
 // flight is always in it, and nothing stands on anything else.
 const STUDIO_ROW = {
   facts: ["logo", "airline", "city", "flight", "gate", "time", "status"],
-  lists: { "flight-table": ["city", "flight", "time", "status"], "claim-table": ["city", "flight", "status"] },
+  lists: { "flight-table": ["city", "flight", "time", "status"], "claim-table": ["city", "flight", "status"], "flight-assignment": ["city", "flight", "time", "status"] },
   signs: ["logo", "airline", "city", "flight", "gate", "time", "status"],
   // (v24327: every other row, and the line of titles)
   colours: { ground: "the colour of the rows", ground2: "the colour of every other row", ink: "the colour of the words", headGround: "the colour behind the titles", headInk: "the colour of the titles" },
@@ -3883,7 +3887,7 @@ __name(studioRow, "studioRow");
 // with how much it is darkened and which part of it stays. The same lists as the
 // editor's (studio-schema.js BEHIND; tests/studio-behind.test.js keeps them
 // equal). How dark it is at least under words, the TV sees to (behindOf there).
-const STUDIO_BEHIND = { types: ["box", "text", "clock", "flight-piece", "logo", "flight-table", "claim-table"], focus: ["nw", "n", "ne", "w", "c", "e", "sw", "s", "se"], shade: 90, pictures: 8 };
+const STUDIO_BEHIND = { types: ["box", "text", "clock", "flight-piece", "logo", "flight-table", "claim-table", "head-piece"], focus: ["nw", "n", "ne", "w", "c", "e", "sw", "s", "se"], shade: 90, pictures: 8 };
 function studioBehind(v, type, where) {
   if (STUDIO_BEHIND.types.indexOf(type) === -1) studioRefuse(where + " cannot have a colour or a picture behind it");
   if (v === "none") return v;
@@ -4015,6 +4019,11 @@ function studioProps(raw, type, where, family) {
     }
     // (an empty list is kept: in a look it lets a picture always show)
     if (k === "adTimes") { if (type === "advertisement" && v !== undefined && v !== null && v !== "") out.adTimes = studioAdTimes(v, at); continue; }
+    // v24330 - the things of a check-in header are not those of a flight; and a
+    // header with nothing written on it
+    if (type === "head-piece" && k === "shows") { if (STUDIO_HEAD_FACTS.indexOf(v) === -1) studioRefuse(at + " is not a piece of the header the Studio has"); out.shows = v; continue; }
+    if (k === "bare") { if (type === "airline-brand" && v === true) out.bare = true; continue; }
+    if (k === "tabSide") { if (type === "airline-brand" && (v === "left" || v === "right")) out.tabSide = v; continue; }
     const rule = STUDIO_PROP_RULES[k];
     if (!rule) continue;                      // an unknown setting is left out
     if (v === undefined || v === null || v === "") continue;
@@ -4662,7 +4671,7 @@ __name(studioHasOwnLogo, "studioHasOwnLogo");
 // another logo for an airline (airlines). A design with a logo in it, that of an
 // airline too, is played with them.
 const STUDIO_KIT = { whites: 40, airlines: 60, cuts: ["square", "name", "nameWhite"] };
-const STUDIO_KIT_TYPES = ["logo", "flight-piece", "flight-table", "claim-table", "airport-header", "airline-brand", "flight-assignment"];
+const STUDIO_KIT_TYPES = ["logo", "flight-piece", "flight-table", "claim-table", "airport-header", "airline-brand", "flight-assignment", "head-piece"];
 function studioWearsKit(doc) {
   return !!doc && (Array.isArray(doc.modules) ? doc.modules : []).some((m) => m && STUDIO_KIT_TYPES.indexOf(m.type) !== -1);
 }
