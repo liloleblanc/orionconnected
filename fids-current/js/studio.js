@@ -710,7 +710,7 @@
     boardEditor.hide();
     const context = renderContext();
     // (the pieces of a part stand the way this language is read)
-    Schema.turnReading(documentModel, context.direction === 'rtl' ? 'rtl' : 'ltr');
+    Schema.turnReading(documentModel, context.direction === 'rtl' ? 'rtl' : 'ltr', Render.bothWay(context));
     context.marks = marksNow();
     canvas.dataset.direction = context.direction;
     canvas.style.aspectRatio = documentModel.canvas.width + ' / ' + documentModel.canvas.height;
@@ -1126,7 +1126,7 @@
     if (module.type === 'airline-brand') { if (ids.ground) laidFirst(moduleById(ids.ground), whole, made); }
     // (and they turn round with the language, as the part did)
     else if (Schema.turnsRound(module)) {
-      const ours = documentModel.modules.filter(function (part) { return all.indexOf(part.id) !== -1; }), reads = module.props.reads || '', way = renderContext({}).direction === 'rtl' ? 'rtl' : 'ltr';
+      const ours = documentModel.modules.filter(function (part) { return all.indexOf(part.id) !== -1; }), reads = module.props.reads || '', now = renderContext({}), way = Schema.bothOf(module.type, module.props, documentModel.family) ? Render.bothWay(now) : now.direction === 'rtl' ? 'rtl' : 'ltr';
       ours.forEach(function (part) { delete part.props.reads; });
       Schema.readsFresh(ours.map(function (part) { return { props: { reads: reads || way + ':g1' } }; }), documentModel).forEach(function (its, index) { ours[index].props.reads = reads || its.props.reads; });
     }
@@ -2032,7 +2032,8 @@
     const here = keptHere(kept), names = {};
     if (!here.parts.length) { toast('None of it can stand on this screen.'); return; }
     // (as they are read on the picture now, or a free place is looked for with others)
-    here.parts = Schema.readRound(here.parts, renderContext({}).direction === 'rtl' ? 'rtl' : 'ltr', documentModel.family);
+    const its = renderContext({});
+    here.parts = Schema.readRound(here.parts, its.direction === 'rtl' ? 'rtl' : 'ltr', documentModel.family, Render.bothWay(its));
     Object.keys(kept.names || {}).forEach(function (id) { if (here.parts.filter(function (part) { return part.section === id; }).length > 1) names[id] = String(kept.names[id] || ''); });
     if (!roomFor(here.parts.length, Object.keys(names).length) || !roomForPictures(here.parts)) return;
     // (a header comes to the place of one, where the screen has none: that is free)
@@ -6233,6 +6234,7 @@
     // (v24331: the light behind a step and the arrow to the next have a colour too)
     // (and so has a sign of the boards; the picture of a plane and the sky have their own)
     if (type === 'text' && documentModel.family === 'checkin' && checkinPair(documentModel).length > 1) html += '<h3>Its two languages</h3>' + choiceRow('halves', [['side', 'Side by side'], ['under', 'One under the other']], props.halves === 'side' ? 'side' : 'under');
+    html += pairControl(module, props);
     const sign = sky && isGateFact(module) && props.shows !== 'aircraft' && Schema.pieceOnly(props) === 'icon';
     if (sky && (sign || Schema.pieceOnly(props) !== 'icon')) html += '<h3>Colour</h3>' + swatches('color', props.color || (desk ? '#68bbf3' : sign ? Render.pieceInk(documentModel.canvas, props) : '#ffffff'));
     const behind = Schema.behindOf(type, props), usual = function (ink) { return behind && !card ? Render.inkBehind(module, '#ffffff') : ink; };
@@ -6359,6 +6361,48 @@
     return which + (family === 'fids' ? '<h3>Of which flight?</h3>' + choiceRow('direction', [['departures', 'Next to leave'], ['arrivals', 'Next to come in']], side) : '') +
       '<p class="easy-line">' + (side === 'arrivals' ? 'The city the flight comes from' : 'The city the flight goes to') + ', by day or at night. With no flight, the city of the airport.' + (instead ? '' : ' A city we have no photo of shows nothing.') + '</p>' +
       (more ? onOff('instead', 'With no photo, say more about the flight', instead) : '');
+  }
+
+  // v24333 - TWO LANGUAGES TOGETHER, or one after the other, where the part says
+  // words and the screen has two languages or more (studio-schema.js bothOf)
+  function pairControl(module, props) {
+    const langs = Render.languagesOf(documentModel), ways = Schema.bothWays(module.type, props), now = Schema.bothOf(module.type, props, documentModel.family);
+    if (documentModel.family === 'checkin' || langs.length < 2 || !saysTwo(module.type, props)) return '';
+    return '<h3>Its languages</h3>' + choiceRow('halves', [['turn', 'One after the other'], ['side', ways.length > 2 ? 'Side by side' : 'Two at once'], ['under', ways.length > 2 ? 'One under the other' : 'Two at once']].filter(function (item) { return ways.indexOf(item[0]) !== -1; }), now || 'turn') +
+      (now === 'side' && standsUnder(module.id) ? '<p class="easy-line easy-under">No room side by side: they stand under each other.</p>' : '') +
+      (langs.length > 2 && now ? '<p class="easy-line easy-under">The first language stays. The others take turns beside it.</p>' : '');
+  }
+  function standsUnder(id) { const drawn = $('#studioCanvas .canvas-module[data-module-id="' + id + '"]'); return !!drawn && !!drawn.querySelector('.fx-text .ck-line-half,.fx-clockblock .ck-line-half,.fx-piece.is-only .ck-line-half'); }
+  // (a time, a number and a city are no words: said once)
+  function saysTwo(type, props) {
+    const only = Schema.pieceOnly(props);
+    if (!Schema.bothWays(type, props).length || type === 'clock' && props.showDate === false && props.showTime !== false || type === 'flight-table' && props.showTitle === false) return false;
+    // (the title of the time there is its city, which is no word)
+    if (type === 'flight-piece' && props.shows === 'localtime') return false;
+    return type !== 'flight-piece' || props.shows === 'status' || isGateWord(props) || only === 'title' || only === 'under' || !only && (Render.pieceLabelled(props) || props.shows === 'weather');
+  }
+  // (the titles over the columns of a list take turns as its rows do, taken apart too)
+  function isColumnTitle(module) { return module.type === 'text' && /__(?:col[a-z]+|gateword)\d*$/.test(module.id || ''); }
+  function isGateWord(props) { return Schema.GATE_FACTS.indexOf(props.shows) !== -1; }
+  // The same for the whole screen in one press: every part that can, in every look.
+  // (Of a status the words stand under each other, as on the boards, and so do long
+  // words of staff.) What is no word is then always in the first language.
+  function sayBoth(on) {
+    documentModel.modules.forEach(function (module) {
+      const ways = Schema.bothWays(module.type, module.props), only = Schema.pieceOnly(module.props);
+      if (!ways.length || on && isColumnTitle(module)) return;
+      const text = module.type === 'text' && module.props.text, long = text && typeof text === 'object' && Object.keys(text).some(function (lang) { const said = String(text[lang]).trim(); return said.length > 24 || /\n/.test(said); });
+      if (!on) delete module.props.halves;
+      else module.props.halves = ways.length === 2 ? ways[1] : long || module.type === 'flight-piece' && module.props.shows === 'status' && only !== 'title' ? 'under' : 'side';
+      documentModel.scenes.forEach(function (scene) { const own = ((scene.overrides || {})[module.id] || {}).props; if (own) delete own.halves; });
+    });
+    renderCanvas(); renderEasyPanel();
+    saveDraft(on ? 'The languages stand together now.' : 'The languages take turns again.');
+  }
+  // how the screen has it now: all together, all in turn, or '' (some of each)
+  function saysBoth() {
+    const words = documentModel.modules.filter(function (module) { return saysTwo(module.type, module.props) && !isColumnTitle(module); }), many = words.filter(function (module) { return Schema.bothOf(module.type, module.props, documentModel.family); }).length;
+    return !words.length ? null : !many ? 'turn' : many === words.length ? 'side' : '';
   }
 
   // One fact of the flight of the screen: which flight that is, and its title
@@ -6793,7 +6837,8 @@
   function turnsControl() {
     const turns = turnsOf(documentModel), desk = documentModel.family === 'checkin';
     if (turns.length < 2) return '';
-    return (desk ? '' : '<h3>Languages</h3><p class="easy-line">' + escapeHTML(languageNames(Render.languagesOf(documentModel))) + ' take turns.</p>') +
+    const both = desk ? null : saysBoth(), langs = Render.languagesOf(documentModel), names = escapeHTML(languageNames(langs));
+    return (desk ? '' : '<h3>Languages</h3><p class="easy-line">' + names + (both === null ? ' take turns.' : '.') + '</p>' + (both === null ? '' : choiceRow('both', [['turn', 'They take turns'], ['side', langs.length > 2 ? 'Two at once' : 'Both at once']], both))) +
       '<label class="easy-field easy-seconds"><span>' + (desk ? 'Seconds for each two languages' : 'Seconds in each language') + '</span><input type="number" inputmode="numeric" min="4" max="60" data-seconds value="' + (Number(documentModel.languages.rotationSeconds) || 12) + '"></label>';
   }
 
@@ -6921,7 +6966,8 @@
       else if (name === 'weight') commitChoice(module, 'weight', Number(value), module.type === 'head-piece' && module.props.shows === 'time' ? 900 : 700);
       else if (name === 'clock-thick') commitChoice(module, 'thick', Number(value), isDateAlone(module) ? 400 : 800);
       else if (name === 'lineUp') commitChoice(module, 'lineUp', value, 'right');
-      else if (name === 'halves') commitChoice(module, name, value, 'fits');
+      else if (name === 'halves') commitChoice(module, name, value, documentModel.family === 'checkin' ? 'fits' : 'turn');
+      else if (name === 'both') { sayBoth(value === 'side'); return; }
       else if (name === 'tabSide') asOneHead(function () { commitChoice(module, name, value, 'right'); });
       else if (name === 'fit') commitChoice(module, 'fit', value, 'contain');
       else if (name === 'surface') { commitChoice(module, 'surface', value, 'none'); if (Schema.BEHIND.types.indexOf(module.type) !== -1) keepBehind(module, null); }

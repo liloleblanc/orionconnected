@@ -1342,6 +1342,37 @@
       return { lang: lang, text: date, html: escapeHTML(date) };
     }));
   }
+  // v24333 - TWO LANGUAGES TOGETHER on any other screen (studio-schema.js bothOf):
+  // the first of the screen, and the one it has turned to; while that is the first,
+  // the second. So a screen of two languages stands still, and one of three says
+  // each of them beside the first.
+  function pairLangs(context) {
+    const all = (Array.isArray(context.turns) && context.turns.length ? context.turns : Array.isArray(context.languages) ? context.languages : []).filter(function (code) { return Strings && Strings.isLang(code); });
+    const now = langOf(context), first = all[0] || now, other = now !== first ? now : all[1];
+    return other && other !== first ? [first, other] : [first];
+  }
+  // which way a part is read that says both
+  function bothWay(context) { return wayOf(pairLangs(context)[0]); }
+  function pairIn(context, lang) { return Object.assign({}, ckIn(context, lang), { direction: wayOf(lang) }); }
+  // the context in each of them, and what that one says: { html, halves }
+  function inPair(context, pair, say) { return ckHalves(pair.map(function (lang) { const its = say(ckIn(context, lang)) || ''; return { lang: lang, text: its.text === undefined ? String(its) : its.text, html: its.html === undefined ? escapeHTML(its) : its.html }; })); }
+  function pairHTML(halves, way) { return way === 'under' ? ckStack(halves) : halves.length > 1 ? '<span class="fx-pair">' + ckSide(halves) + '</span>' : ckSide(halves); }
+  // Beside each other while they can be read so: where one under the other they are
+  // a good deal larger, they stand so, and never on two lines with the bar at the
+  // end of one. Words on lines of their own always do: the end of one language
+  // would run into the start of the other.
+  // (its: high, the height there is; caps and airy, how their letters are drawn;
+  // wraps, whether one language may take more lines than one)
+  function pairWay(way, halves, size, width, its) {
+    if (way !== 'side' || halves.length < 2) return way;
+    if (halves.some(function (half) { return /\n/.test(String(half.text).trim()); })) return 'under';
+    const how = its || {}, wide = halves.map(function (half) { return ckEms(how.caps ? String(half.text).toLocaleUpperCase(half.lang) : half.text) + (how.airy || 0) * String(half.text).length; });
+    const lines = function (at) { return wide.reduce(function (sum, one) { return sum + (how.wraps ? Math.ceil(one * 1.05 * at / width) : 1); }, 0); };
+    const side = Math.min(size, width / (wide.reduce(function (sum, one) { return sum + one; }, 0) + 0.95 * (wide.length - 1)));
+    let under = how.wraps ? size : Math.min(size, width / Math.max.apply(null, wide));
+    while (how.high && under > 1 && lines(under) * 1.2 * under > how.high) under *= 0.94;
+    return side >= 0.72 * under ? 'side' : 'under';
+  }
   // A clock on a board is the first language's own: 1:20PM, or 13:20.
   function ckClock(context, lang) {
     const minutes = timeToMinutes(context.clock && (context.clock.time24 || context.clock.time));
@@ -2670,8 +2701,15 @@
     // (v24331: the titles of a list that was taken apart are of one size, as they
     // were on it, while staff leave them so)
     const titles = !full && /^(.+)__(?:col[a-z]+|gateword)\d*$/.exec(module.id || '');
-    return '<div class="fx-text" data-fit' + (full ? ' data-fit-full' : '') + (titles ? ' data-fit-group="' + escapeHTML(titles[1] + ':titles:' + safeNumber(props.size, 1, Schema.lettersMost(), 2)) + '"' : '') + ' style="' + style + (saysPageAlone(module) ? 'white-space:nowrap;' : '') + '">' + (halves ? halves : props.text ? typed(module, 'text', context) : resolveTokens(text, context)) + '</div>';
+    const inOneSize = titles ? ' data-fit-group="' + escapeHTML(titles[1] + ':titles:' + safeNumber(props.size, 1, Schema.lettersMost(), 2)) + '"' : '';
+    // (v24333: on any other screen where staff chose it)
+    const way = Schema.bothOf('text', props, context.family), pair = way && given && given.props ? typedPair(given.props.text, context) : [];
+    if (pair.length) { ckFace = ckFaceWidth(context); const lay = pairWay(way, pair, full ? Number(full) : safeNumber(props.size, 1, Schema.lettersMost(), 2), boxOf(module, context).w, { high: boxOf(module, context).h, caps: props.uppercase !== false, airy: (props.uppercase === false ? 0 : 0.04) + safeNumber(props.airy, 0, 0.3, 0), wraps: true }); return '<div class="fx-text" data-fit' + (full ? ' data-fit-full' : '') + inOneSize + ' style="' + style + 'direction:' + bothWay(context) + '"><div' + (lay === 'under' ? ' class="ck-wrapped"' : '') + '>' + pairHTML(pair, lay) + '</div></div>'; }
+    return '<div class="fx-text" data-fit' + (full ? ' data-fit-full' : '') + inOneSize + ' style="' + style + (saysPageAlone(module) ? 'white-space:nowrap;' : '') + '">' + (halves ? halves : props.text ? typed(module, 'text', context) : resolveTokens(text, context)) + '</div>';
   }
+
+  // what staff typed, in the two languages that stand together (ckTyped)
+  function typedPair(value, context) { return typedLangs(value).length ? ckTyped(value, Object.assign({}, context, { languages: pairLangs(context) })) : []; }
 
   // ── THE FLIGHT OF A SCREEN, AND ITS PIECES (v24307) ─────────────────────
   // A flight-piece prints ONE fact of ONE flight, big: which fact is its
@@ -2861,7 +2899,7 @@
   }
   function veilUnder(module, context) {
     const props = module.props || {}, at = module.layout;
-    if (!at || !(module.type === 'box' && props.joins) && (module.type !== 'flight-piece' || Schema.GATE_FACTS.indexOf(props.shows) === -1 || !(Schema.ofAPart(props) || module.wasPart) || props.surface)) return null;
+    if (!at || !(module.type === 'box' && props.joins) && (module.type !== 'flight-piece' || !(Schema.ofAPart(props) || module.wasPart) || props.surface)) return null;
     const x = at.x + at.w / 2, y = at.y + at.h / 2, parts = context.screenParts || [];
     return parts.slice(0, Math.max(0, standsAs(parts, module))).reverse().find(function (other) { const its = other.layout; return isCard(other) && !!other.section && other.section === module.section && /^#0c1b2d[0-9a-f]{2}$/i.test(other.props.fill || '') && x > its.x && x < its.x + its.w && y > its.y && y < its.y + its.h; }) || null;
   }
@@ -3177,14 +3215,25 @@
       default: return { name: said('appArrTime'), sub: (pieceFact('city', 'departures', context) || {}).value || '', time: displayTime(step.hhmm, context) };
     }
   }
+  // (v24333: in two languages at once, its name and the word with its time)
+  function stepSaid(step, inbound, row, context, other) {
+    const its = stepWords(step, inbound, row, context);
+    if (!other) return its;
+    const also = stepWords(step, inbound, row, ckIn(context, other)), both = function (of) { const two = ckHalves([[langOf(context), its], [other, also]].map(function (one) { const said = of(one[1]) || ''; return { lang: one[0], text: said, html: escapeHTML(said) }; })); return two.length > 1 ? two : null; };
+    return Object.assign(its, { names: both(function (one) { return one.name; }), words: both(function (one) { return one.word; }) });
+  }
+  // how many lines its name takes at so many letters a line
+  function nameLines(said, ems) { return !said.names ? linesAt(said.name, ems) : ckTogether(said.names) <= ems ? 1 : said.names.reduce(function (sum, half) { return sum + linesAt(half.text, ems); }, 0); }
   function stepsContent(module, context) {
+    const pair = Schema.bothOf('flight-piece', module.props, context.family) ? pairLangs(context) : [];
+    if (pair.length) context = pairIn(context, pair[0]);
     const row = flightOf(context, 'departures'), way = stepsNow(row, context), count = way.list.length;
     if (!count) return '';
-    if (Schema.stepOf(module.props)) return oneStepContent(module, context, row, way);
+    if (Schema.stepOf(module.props)) return oneStepContent(module, context, row, way, pair[1]);
     const room = boxOf(module, context), inks = gateInks(module, context), wide = room.w > 2.7 * room.h, across = wide && count > 1, alone = wide && count === 1;
     ckFace = ckFaceWidth(context);
     const high = across ? room.h : Math.min(room.h / count, 0.3 * room.w), each = across ? room.w / count : room.w;
-    const words = way.list.map(function (step) { return stepWords(step, way.inbound, row, context); });
+    const words = way.list.map(function (step) { return stepSaid(step, way.inbound, row, context, pair[1]); });
     // everything of the fullest step stands in the height it has. (As large with
     // four steps as with five: they do not grow as steps go by. One alone, a
     // flight that is cancelled, does: in a low wide box its symbol, its name and
@@ -3192,8 +3241,8 @@
     const even = room.h / (alone ? 1.3 : count === 1 ? 2.4 : Math.max(count, 5)), least = across ? 0.6 : Math.max(0.6, Math.min(even * 0.3, room.w * 0.062));
     const fits = function (size) {
       return words.every(function (one) {
-        const lines = linesAt(one.name, across ? each / size - 0.9 : each / size - 4.8 - 1.32 * ckEms(one.time || ''));
-        return across ? 3.5 + 1.16 * Math.min(2, lines) + (one.sub ? 1 : 0) + (one.time ? 1.4 : 0) + (one.word ? 0.9 : 0) <= high / size : 1.16 * lines + (one.sub ? 1 : 0) + 0.6 <= even / size;
+        const lines = nameLines(one, across ? each / size - 0.9 : each / size - 4.8 - 1.32 * ckEms(one.time || ''));
+        return across ? 3.5 + 1.16 * Math.min(2, lines) + (one.sub ? 1 : 0) + (one.time ? 1.4 : 0) + (one.word ? one.words ? 1.8 : 0.9 : 0) <= high / size : Math.max(1.16 * lines + (one.sub ? 1 : 0), one.words && one.word ? (one.time ? 1.5 : 0) + 1.8 : 0) + 0.6 <= even / size;
       });
     };
     const largest = function () {
@@ -3213,19 +3262,19 @@
   function stepHTML(module, step, said, next, across, each, size, inks) {
       const group = escapeHTML(module.id), fit = function (name, floor) { return ' data-fit data-fit-floor="' + floor + '" data-fit-group="' + group + ':' + name + '"'; };
       const colour = function (name) { return name ? ' style="color:' + inks.tint(name) + '"' : ''; };
-      const time = said.time || said.word ? '<div class="fx-step-when">' + (said.old ? '<s>' + escapeHTML(said.old) + '</s>' : '') + (said.time ? '<b' + colour(said.timeTint) + fit('time', 0.4) + '>' + (said.off ? '<s>' + escapeHTML(said.time) + '</s>' : bdi(said.time)) + '</b>' : '') + (said.word ? '<small' + colour(said.tint) + fit('word', 0.5) + '>' + escapeHTML(said.word) + '</small>' : '') + '</div>' : '';
+      const time = said.time || said.word ? '<div class="fx-step-when">' + (said.old ? '<s>' + escapeHTML(said.old) + '</s>' : '') + (said.time ? '<b' + colour(said.timeTint) + fit('time', 0.4) + '>' + (said.off ? '<s>' + escapeHTML(said.time) + '</s>' : bdi(said.time)) + '</b>' : '') + (said.word ? '<small' + colour(said.tint) + fit('word', 0.5) + '>' + (said.words ? pairHTML(said.words, 'under') : escapeHTML(said.word)) + '</small>' : '') + '</div>' : '';
       // (the line under a name stays one line, a little smaller where that is enough)
       const free = across ? each / size - 0.8 : each / size - 4.8 - 1.32 * ckEms(said.time || '') - (said.time ? 0 : 0.72 * ckEms(said.word || '')), one = !!said.sub && ckEms(said.sub) * 0.72 * 0.75 <= free;
       return '<div class="fx-step is-' + step.is + (one ? ' is-one' : '') + (next && next.is === 'now' ? ' is-before' : '') + '" data-step="' + step.id + '">' + symbolHTML(STEP_SYMBOL[step.id]) +
-        '<div class="fx-step-what"><b' + colour(said.nameTint) + fit('what', 0.5) + '>' + escapeHTML(said.name) + '</b>' + (said.sub ? '<small' + fit('sub', 0.5) + '>' + bdi(said.sub) + '</small>' : '') + '</div>' + time + '</div>';
+        '<div class="fx-step-what"><b' + colour(said.nameTint) + fit('what', 0.5) + '>' + (said.names ? pairHTML(said.names, 1.05 * ckTogether(said.names) <= (across ? each / size - 0.9 : each / size - 4.8 - 1.32 * ckEms(said.time || '')) ? 'side' : 'under') : escapeHTML(said.name)) + '</b>' + (said.sub ? '<small' + fit('sub', 0.5) + '>' + bdi(said.sub) + '</small>' : '') + '</div>' + time + '</div>';
   }
   // v24331 - ONE OF THE STEPS, a part of its own (props.step): as it stood among
   // the others, in letters of its own size, its sign beside its words or over them
   // (props.stand). One that this flight does not have is not there.
-  function oneStepContent(module, context, row, way) {
+  function oneStepContent(module, context, row, way, other) {
     const step = way.list.find(function (one) { return one.id === module.props.step; });
     if (!step) return standsHere(context, 'steps-' + module.props.step);
-    const room = boxOf(module, context), inks = gateInks(module, context), across = module.props.stand === 'over', said = stepWords(step, way.inbound, row, context);
+    const room = boxOf(module, context), inks = gateInks(module, context), across = module.props.stand === 'over', said = stepSaid(step, way.inbound, row, context, other);
     const size = Math.min(safeNumber(module.props.size, 1, Schema.lettersMost(), 2), room.h / (across ? 3.6 : 1.8));
     return gateFrame(module, context, 'fx-steps' + (way.list.length > 1 ? ' is-one-step' : '') + (across ? ' is-across' : ''), inks, room, 'font-size:' + size.toFixed(3) + 'cqw;--row:' + (room.h / size).toFixed(3) + 'em;--count:1', stepHTML(module, step, said, null, across, room.w, size, inks));
   }
@@ -3288,7 +3337,7 @@
     let size = most;
     for (let step = 0; step < 70; step += 1, size *= 0.96) {
       const wide = (room.w - (across && mark ? (mark + 0.7) * size : 0)) / size * 0.97;
-      const rows = [[now.head, TODO.head], [now.who, TODO.who], [now.say, 1]].filter(function (one) { return one[0]; });
+      const rows = [now, now.also].filter(Boolean).reduce(function (all, one) { return all.concat([[one.head, TODO.head], [one.who, TODO.who], [one.say, 1]]); }, []).filter(function (one) { return one[0]; });
       const high = rows.reduce(function (sum, one) { return sum + linesAt(one[0], wide / one[1]) * one[1] * 1.16; }, 0) + Math.max(0, rows.length - 1 + (mark && !across ? 1 : 0)) * TODO.gap + (across ? 0 : mark);
       if (high * size <= room.h) return size;
     }
@@ -3305,10 +3354,13 @@
     // (v24331: the sign of it can be a part of its own, and its words without it)
     const words = Schema.pieceOnly(module.props) === 'value', full = !words || Schema.fillsFull('flight-piece', module.props);
     const whole = function (its) { const now = large(todoNow(its), its); if (now && words) now.symbol = ''; return now && module.saidBeside && now.say ? Object.assign(now, { head: '' }) : now; };
-    const now = whole(context);
+    // (v24333: in two languages, the one under the other; whom it calls once)
+    const pair = Schema.bothOf('flight-piece', module.props, context.family) ? pairLangs(context) : [], wholeIn = function (one, two) { const its = whole(one === langOf(context) ? context : ckIn(context, one)), also = its && two && whole(ckIn(context, two)); return also && also.head + also.say !== its.head + its.say ? Object.assign({}, its, { also: Object.assign({}, also, also.who === its.who ? { who: '' } : {}) }) : its; };
+    const now = pair.length ? wholeIn(pair[0], pair[1]) : whole(context);
+    if (pair.length) context = pairIn(context, pair[0]);
     if (!now) return '';
-    const room = boxOf(module, context), inks = gateInks(module, context);
-    const said = [now].concat((Array.isArray(context.turns) ? context.turns : []).filter(function (lang) { return lang !== langOf(context); }).map(function (lang) { return whole(ckIn(context, lang)); })).filter(Boolean);
+    const room = boxOf(module, context), inks = gateInks(module, context), others = (Array.isArray(context.turns) ? context.turns : []).filter(function (lang) { return lang !== langOf(context) && pair.indexOf(lang) === -1; });
+    const said = [now].concat(others.map(function (lang) { return pair.length ? wholeIn(pair[0], lang) : whole(ckIn(context, lang)); })).filter(Boolean);
     const at = function (across) { ckFace = ckFaceWidth(context); return Math.min.apply(null, said.map(function (one) { return todoSize(one, room, across, words); })); };
     // the symbol over the words, or beside them where they are larger so
     const over = at(false), beside = now.symbol ? at(true) : 0, across = beside > over * 1.12, most = across ? beside : over, mine = full ? 0 : safeNumber(module.props.size, 1, Schema.lettersMost(), 4);
@@ -3316,9 +3368,9 @@
     // room, fitText)
     const size = mine || most;
     const align = ['left', 'right'].indexOf(module.props.align) !== -1 ? module.props.align : 'center';
-    const line = function (name, text, tint) { return text ? '<' + (name === 'head' ? 'b' : 'span') + ' class="fx-todo-' + name + '"' + (tint ? ' style="color:' + inks.tint(tint) + '"' : '') + '>' + (name === 'who' ? bdi(text) : clausesHTML(text)) + '</' + (name === 'head' ? 'b' : 'span') + '>' : ''; };
+    const line = function (name, text, tint, lang) { return text ? '<' + (name === 'head' ? 'b' : 'span') + ' class="fx-todo-' + name + '"' + (lang ? ' lang="' + lang + '" dir="' + wayOf(lang) + '"' : '') + (tint ? ' style="color:' + inks.tint(tint) + '"' : '') + '>' + (name === 'who' ? bdi(text) : clausesHTML(text)) + '</' + (name === 'head' ? 'b' : 'span') + '>' : ''; };
     return gateFrame(module, context, 'fx-todo is-' + now.name + (across ? ' is-across' : '') + ' is-' + align, inks, room, 'font-size:' + size.toFixed(3) + 'cqw;--symbol-size:' + TODO.symbol + 'em;--gap:' + TODO.gap + 'em',
-      '<div class="fx-todo-all" data-fit data-fit-floor="0.3"' + (words && module.props.weight ? ' style="font-weight:' + safeNumber(module.props.weight, 300, 900, 700) + '"' : '') + '>' + (now.symbol ? symbolHTML(now.symbol) : '') + '<div class="fx-todo-words">' + line('head', now.head, now.tint) + line('who', now.who) + line('say', now.say) + '</div></div>');
+      '<div class="fx-todo-all" data-fit data-fit-floor="0.3"' + (words && module.props.weight ? ' style="font-weight:' + safeNumber(module.props.weight, 300, 900, 700) + '"' : '') + '>' + (now.symbol ? symbolHTML(now.symbol) : '') + '<div class="fx-todo-words">' + line('head', now.head, now.tint) + (now.also ? line('head', now.also.head, now.also.tint, pair[1]) : '') + line('who', now.who) + line('say', now.say) + (now.also ? line('who', now.also.who) + line('say', now.also.say, '', pair[1]) : '') + '</div></div>');
   }
 
   // ── YOUR AIRCRAFT ───────────────────────────────────────────────────────
@@ -3330,14 +3382,26 @@
   }
   // (the flight it comes in as, from where and when: on one line, or the time on a second)
   function craftFrom(comes, city, parted, style, inks) {
-    return '<div class="fx-craft-from' + (parted ? ' is-parted' : '') + '" data-fit data-fit-floor="0.5" style="' + style + '">' + symbolHTML('landing') + '<span>' + (parted ? [comes.flight, city] : [comes.flight, city, comes.time]).filter(Boolean).map(bdi).join('<i class="fx-dot"> · </i>') + '</span>' + (parted && comes.time ? '<span class="fx-craft-time">' + bdi(comes.time) + '</span>' : '') + (comes.word ? '<b style="color:' + inks.tint(comes.tint) + '">' + escapeHTML(comes.word) + '</b>' : '') + '</div>';
+    return '<div class="fx-craft-from' + (parted ? ' is-parted' : '') + '" data-fit data-fit-floor="0.5" style="' + style + '">' + symbolHTML('landing') + '<span>' + (parted ? [comes.flight, city] : [comes.flight, city, comes.time]).filter(Boolean).map(bdi).join('<i class="fx-dot"> · </i>') + '</span>' + (parted && comes.time ? '<span class="fx-craft-time">' + bdi(comes.time) + '</span>' : '') + (comes.word ? '<b style="color:' + inks.tint(comes.tint) + '">' + (comes.wordHTML || escapeHTML(comes.word)) + '</b>' : '') + '</div>';
+  }
+  // (v24333: the word at its end in two languages; what both take is measured)
+  function saidTwice(comes, inbound, step, context, other) {
+    const more = other && comes.word ? inboundSaid(inbound, step, ckIn(context, other)).word : '';
+    if (!more || more === comes.word) return comes.word;
+    comes.wordHTML = pairHTML([{ lang: langOf(context), html: escapeHTML(comes.word) }, { lang: other, html: escapeHTML(more) }], 'side');
+    return comes.word + ' | ' + more;
   }
   function aircraftContent(module, context) {
     const row = flightOf(context, 'departures'), its = aircraftOfRow(row, context);
     if (!its.name) return '';
     const room = boxOf(module, context), inks = gateInks(module, context), across = !!its.picture && room.w > 3.4 * room.h;
+    // (v24333: in two languages its title and the word at the end)
+    const pair = Schema.bothOf('flight-piece', module.props, context.family) ? pairLangs(context) : [];
+    if (pair.length) context = pairIn(context, pair[0]);
     const way = stepsNow(row, context), step = way.list.find(function (one) { return one.id === 'aircraft'; }), comes = step ? inboundSaid(way.inbound, step, context) : null;
     ckFace = ckFaceWidth(context);
+    const titles = pair.length > 1 ? ckWord('pieceAircraft', Object.assign({}, context, { languages: pair })) : [];
+    if (comes) comes.word = saidTwice(comes, way.inbound, step, context, pair[1]);
     const label = T('pieceAircraft', context), wide = across ? room.w * 0.5 : room.w;
     // the name as large as it can be, on one line, or on two beside its picture
     // or without one; the rest in shares of it
@@ -3357,7 +3421,7 @@
     const line = comes ? craftFrom(comes, way.inbound.city, parted, small, inks) : '';
     return gateFrame(module, context, 'fx-craft' + (across ? ' is-across' : '') + (its.picture ? '' : ' is-name'), inks, room, 'font-size:' + size.toFixed(3) + 'cqw',
       (its.picture ? '<div class="fx-craft-art"><img src="' + escapeHTML(its.picture) + '" alt="" onerror="this.style.visibility=\'hidden\'"></div>' : '') +
-      '<div class="fx-craft-words"><small data-fit data-fit-floor="0.5" style="' + small + '">' + escapeHTML(label) + '</small><b data-fit data-fit-floor="0.4">' + bdi(its.name) + '</b>' + line + '</div>');
+      '<div class="fx-craft-words"><small data-fit data-fit-floor="0.5" style="' + small + '">' + (titles.length > 1 ? pairHTML(titles, 'side') : escapeHTML(label)) + '</small><b data-fit data-fit-floor="0.4">' + bdi(its.name) + '</b>' + line + '</div>');
   }
 
   // ── LATER AT THIS GATE ──────────────────────────────────────────────────
@@ -3379,6 +3443,8 @@
     });
   }
   function laterContent(module, context) {
+    const pair = Schema.bothOf('flight-table', module.props, context.family) ? pairLangs(context) : [];
+    if (pair.length) context = pairIn(context, pair[0]);
     const rows = laterRows(context), room = boxOf(module, context), tall = (Number((context.screenShape || {}).height) || 0) > (Number((context.screenShape || {}).width) || 1);
     if (!rows.length) return standsHere(context, 'later');
     // on one line the title stands before the flight; else over the rows
@@ -3393,7 +3459,7 @@
     }).join('');
     return gateFrame(module, context, 'fx-later' + (line ? ' is-line' : ''), gateInks(module, context), room, 'font-size:' + size.toFixed(3) + 'cqw;--rows:' + many,
       // (v24331: the title can be a part of its own: its place is free then)
-      '<small class="fx-later-title" data-fit data-fit-floor="0.5" style="font-size:' + head.toFixed(3) + 'cqw' + (module.props.showTitle === false ? ';visibility:hidden' : '') + '">' + escapeHTML(T('laterAtGate', context)) + '</small><div class="fx-later-list">' + list + '</div>');
+      '<small class="fx-later-title" data-fit data-fit-floor="0.5" style="font-size:' + head.toFixed(3) + 'cqw' + (module.props.showTitle === false ? ';visibility:hidden' : '') + '">' + (pair.length > 1 ? pairHTML(ckWord('laterAtGate', Object.assign({}, context, { languages: pair })), line ? 'under' : 'side') : escapeHTML(T('laterAtGate', context))) + '</small><div class="fx-later-list">' + list + '</div>');
   }
 
   // ── THE THREE STEPS OF CHECK-IN (v24310) ────────────────────────────────
@@ -3466,7 +3532,8 @@
   // v24331 - ONE THING OF THEM, a part of its own (studio-schema.js PIECE_ONLY).
   // What it says now: { html, tint, past, weight, art }, null where this flight has
   // none of it. (The words of What to do now are todoContent without its sign.)
-  function gateThing(module, context, inks) {
+  // (also: the context in a second language, where both stand together, and how: lay)
+  function gateThing(module, context, inks, also, lay) {
     const props = module.props, only = Schema.pieceOnly(props), row = flightOf(context, 'departures'), up = function (word) { return word && props.uppercase === true ? String(word).toLocaleUpperCase(langOf(context)) : word || ''; };
     const plain = function (word, more) { return word ? Object.assign({ html: clausesHTML(up(word)) }, more) : null; };
     if (props.shows === 'todo') {
@@ -3474,7 +3541,8 @@
       if (!now) return null;
       if (only === 'icon') return now.symbol ? { art: symbolHTML(now.symbol) } : null;
       if (only === 'title') return plain(now.head, { tint: now.tint });
-      return only === 'under' && (now.say || now.who) ? { html: (now.who ? '<span class="fx-piece-who">' + bdi(up(now.who)) + '</span>' : '') + clausesHTML(up(now.say)) } : null;
+      const other = also && only === 'under' ? todoNow(also) : null, two = other && other.say && other.say !== now.say ? [[langOf(context), now.say], [langOf(also), other.say]].map(function (one) { return { lang: one[0], text: one[1], html: clausesHTML(props.uppercase === true ? String(one[1]).toLocaleUpperCase(one[0]) : one[1]) }; }) : null;
+      return only === 'under' && (now.say || now.who) ? { html: (now.who ? '<span class="fx-piece-who">' + bdi(up(now.who)) + '</span>' : '') + (two ? pairHTML(two, lay) : clausesHTML(up(now.say))) } : null;
     }
     const way = stepsNow(row, context);
     if (props.shows === 'aircraft') {
@@ -3484,9 +3552,9 @@
       if (only === 'title') return plain(T('pieceAircraft', context));
       if (only !== 'under') return { html: bdi(up(its.name)) };
       if (!step) return null;
-      const comes = inboundSaid(way.inbound, step, context), room = boxOf(module, context), size = safeNumber(props.size, 1, Schema.lettersMost(), 2);
+      const comes = inboundSaid(way.inbound, step, context), room = boxOf(module, context), pair = Schema.bothOf('flight-piece', props, context.family) ? pairLangs(context) : [], more = pair.length ? saidTwice(comes, way.inbound, step, context, pair[1]) : comes.word, size = safeNumber(props.size, 1, Schema.lettersMost(), 2);
       ckFace = ckFaceWidth(context);
-      const wide = ckEms([comes.flight, way.inbound.city, [comes.time, comes.word].filter(Boolean).join(' ')].filter(Boolean).join(' · ')) + 2.4;
+      const wide = ckEms([comes.flight, way.inbound.city, [comes.time, more].filter(Boolean).join(' ')].filter(Boolean).join(' · ')) + 2.4;
       // (props.stand 'over': its time under it, as staff chose or as it stood)
       return { html: craftFrom(comes, way.inbound.city, !!comes.time && room.h > 2 * size && (props.stand === 'over' || wide * size * 0.86 > room.w), '', inks) };
     }
@@ -3494,17 +3562,20 @@
     if (!step) return null;
     // (nor for the only step there is, as where they stand together)
     if (only === 'light') return step.is === 'now' && way.list.length > 1 ? { art: '<i class="fx-piece-light"' + (ckRgb(props.color) ? ' style="background:' + props.color + '40"' : '') + '></i>' } : null;
-    const said = stepWords(step, way.inbound, row, context), past = step.is === 'past';
+    const pair = only !== 'title' && only !== 'under' && Schema.bothOf('flight-piece', props, context.family) ? pairLangs(context) : [], said = stepSaid(step, way.inbound, row, context, pair[1]), past = step.is === 'past';
     if (only === 'icon') return { art: symbolHTML(STEP_SYMBOL[step.id]), past: past };
     if (only === 'title') return plain(said.name, { tint: said.nameTint, past: past, weight: step.is === 'now' ? 800 : 700 });
     if (only === 'under') return said.sub ? { html: bdi(up(said.sub)), past: past } : null;
     if (only === 'line' || !said.time && !said.word) return null;
     return { past: past, html: (said.old ? '<s>' + escapeHTML(said.old) + '</s>' : '') + (said.time ? '<span>' + (said.off ? '<s class="is-off">' + escapeHTML(said.time) + '</s>' : bdi(said.time)) + '</span>' : '') +
-      (said.word ? '<small' + (said.tint ? ' style="color:' + inks.tint(said.tint) + '"' : '') + '>' + escapeHTML(up(said.word)) + '</small>' : '') };
+      (said.word ? '<small' + (said.tint ? ' style="color:' + inks.tint(said.tint) + '"' : '') + '>' + (said.words ? pairHTML(said.words.map(function (half) { return Object.assign({}, half, { html: escapeHTML(up(half.text)) }); }), 'under') : escapeHTML(up(said.word))) + '</small>' : '') };
   }
   function isGateThing(props) { const only = Schema.pieceOnly(props); return !!only && !(props.shows === 'todo' && only === 'value'); }
   function gateThingContent(module, context) {
-    const props = module.props, only = Schema.pieceOnly(props), inks = gateInks(module, context), its = gateThing(module, context, inks);
+    const props = module.props, only = Schema.pieceOnly(props), inks = gateInks(module, context), way = Schema.bothOf('flight-piece', props, context.family), pair = way ? pairLangs(context) : [];
+    if (pair.length) context = pairIn(context, pair[0]);
+    const its = gateThing(module, context, inks, pair[1] ? ckIn(context, pair[1]) : null, way);
+    if (its && !its.art && pair[1] && (only === 'title' || only === 'under' && props.shows === 'steps')) { const two = ckHalves(pair.map(function (lang) { const one = gateThing(module, ckIn(context, lang), inks); return { lang: lang, text: '', html: one && one.html || '' }; })); if (two.length > 1) its.html = pairHTML(two, way); }
     // (the light of another step: nothing is there now, in the editor too)
     if (!its) return only === 'light' ? '' : standsHere(context, props.shows + '-' + only) || standsHere(context, props.shows);
     const align = ['left', 'center', 'right'].indexOf(props.align) !== -1 ? props.align : only === 'icon' ? 'center' : context.direction === 'rtl' ? 'right' : 'left';
@@ -3534,7 +3605,29 @@
     const props = module.props, side = Schema.flightSide(context.family, props);
     if (module.saidBeside && props.shows === 'status') return standsHere(context, props.shows);
     if (isGatePiece(props, context)) return isGateThing(props) ? gateThingContent(module, context) : gatePieceContent(module, context) || standsHere(context, props.shows);
-    const fact = inCapitals(props, context, context.family === 'checkin' ? null : pieceFact(props.shows, side, context, props.here === true)), full = Schema.fillsFull('flight-piece', props);
+    // (v24333: in two languages at once, in the first of them what is no word)
+    const way = Schema.bothOf('flight-piece', props, context.family), pair = way ? pairLangs(context) : [], screen = context;
+    if (pair.length) context = pairIn(screen, pair[0]);
+    const factIn = function (its) { return inCapitals(props, its, its.family === 'checkin' ? null : pieceFact(props.shows, side, its, props.here === true)); };
+    const fact = factIn(context), full = Schema.fillsFull('flight-piece', props), more = pair[1] ? factIn(ckIn(screen, pair[1])) : null;
+    // (the city in the title of the weather is no word: it is said once)
+    const halves = function (key) {
+      let said = [fact, more].map(function (its) { return its && its[key] || ''; });
+      const parts = key === 'label' && props.shows === 'weather' ? said.map(function (one) { return one.split(' · '); }) : [];
+      if (parts.length && parts[0].length === 2 && parts[0][1] === parts[1][1]) said = parts[0][0] === parts[1][0] ? said.slice(0, 1) : [parts[0][0], said[1]];
+      return ckHalves(said.map(function (one, index) { return { lang: pair[index], text: one, html: key === 'value' ? whole(one) : escapeHTML(one) }; }));
+    };
+    const said2 = function (key, how, size) { if (!more || !fact[key]) return escapeHTML(fact[key]); const two = halves(key); ckFace = ckFaceWidth(context); return pairHTML(two, size ? pairWay(how, two, size, boxOf(module, context).w, { high: boxOf(module, context).h }) : how); };
+    // A small line of a piece in two languages has a size of its own, so that it is
+    // whole in its box and never makes the fact smaller. share: of the letters of
+    // the fact, least: what it never goes under there
+    const small2 = function (key, name, share, mine, least) {
+      const two = halves(key);
+      if (two.length < 2) return '<small class="' + name + '">' + pairHTML(two, 'side') + '</small>';
+      ckFace = ckFaceWidth(context);
+      const wide = boxOf(module, context).w * 0.98, most = Math.max(share * mine, least), side = Math.min(most, wide / ckTogether(two)), under = Math.min(most, wide / ckLongest(two)), lay = side >= 0.7 * under ? 'side' : 'under', at = lay === 'side' ? side : under;
+      return '<small class="' + name + '" data-fit data-fit-floor="0.5" style="overflow:hidden;font-size:max(' + (at / mine).toFixed(4) + 'em,' + Math.min(at, least).toFixed(3) + 'cqw)">' + pairHTML(two, lay) + '</small>';
+    };
     const align = props.align === 'center' || props.align === 'right' || props.align === 'left' ? props.align : context.direction === 'rtl' ? 'right' : 'left', set = behindNow(module, context);
     // (an airline may have its lettering and no square)
     const lettered = fact && props.shows === 'logo' ? airlineLettering(module, context, align) : '';
@@ -3551,12 +3644,12 @@
     // (a part taken from a piece stands on a box that was its ground: how dark it
     // is under it, its own letters say)
     const pale = under || Schema.pieceOnly(props) ? darkInk(ink) : pieceInk(context.screenGround, props) !== '#ffffff';
-    const only = Schema.pieceOnly(props), title = fact.label && (only ? only === 'title' : pieceLabelled(props)) ? escapeHTML(fact.label) : '';
+    const only = Schema.pieceOnly(props), ownSize = full ? Number(fullSize(boxOf(module, context).h / 1.06)) : safeNumber(props.size, 1, Schema.lettersMost(), 4), title = fact.label && (only ? only === 'title' : pieceLabelled(props)) ? said2('label', only ? way : 'side', only ? ownSize : 0) : '';
     const words = props.shows === 'city' || props.shows === 'airline' || props.shows === 'status';
     const tint = fact.tint && under ? ' style="color:' + tintOn(fact.tint, under, ink) + '"' : '';
     const value = '<span class="fx-piece-value' + (fact.tint ? ' ' + fact.tint : '') + '"';
     // (a card strikes the time that holds no more, and so does a part taken from one)
-    const off = fact.off === true && (props.fitBox === true || !!only), said = words ? whole(fact.value) : '<bdi>' + escapeHTML(fact.value) + '</bdi>', old = off ? '' : fact.old;
+    const twice = more && props.shows === 'status' ? halves('value') : [], off = fact.off === true && (props.fitBox === true || !!only), said = twice.length > 1 ? pairHTML(twice, way) : words ? whole(fact.value) : '<bdi>' + escapeHTML(fact.value) + '</bdi>', old = off ? '' : fact.old;
     const icon = fact.weather && only !== 'bare' ? wxIconHTML(fact.weather) : '', beside = fact.unit && only !== 'bare' ? ' <small>' + escapeHTML(fact.unit) + '</small>' : '';
     const print = icon + (old ? '<s>' + escapeHTML(old) + '</s> ' : '') +
       (off ? '<s class="is-off">' + said + '</s>' : said) + beside + '</span>';
@@ -3569,11 +3662,11 @@
       if (only === 'icon') return icon && '<div class="' + classes + ' is-only is-only-icon" dir="' + (context.direction === 'rtl' ? 'rtl' : 'ltr') + '" data-fact="' + escapeHTML(props.shows) + '" style="--to:' + align + '">' + icon + '</div>';
       const small = only === 'under' ? fact.sub || fact.unit : '';
       const inner = only === 'title' ? title && '<small class="fx-piece-label">' + title + '</small>' :
-        only === 'under' ? small && '<small class="fx-piece-sub">' + escapeHTML(small) + '</small>' :
-        value + tint + '>' + print + (only === 'value' && fact.sub ? '<small class="fx-piece-sub">' + escapeHTML(fact.sub) + '</small>' : '');
+        only === 'under' ? small && '<small class="fx-piece-sub">' + said2(fact.sub ? 'sub' : 'unit', way, ownSize) + '</small>' :
+        value + tint + '>' + print + (only === 'value' && fact.sub ? '<small class="fx-piece-sub">' + said2('sub', 'side') + '</small>' : '');
       // (large letters go down as far as small ones before a word is cut; the
       // times of two cards alike are one size, as on the cards)
-      const size = full ? Number(fullSize(boxOf(module, context).h / 1.06)) : safeNumber(props.size, 1, Schema.lettersMost(), 4), at = module.layout || {};
+      const size = ownSize, at = module.layout || {};
       const held = !words && (only === 'value' || only === 'bare') ? ' data-fit-group="piece:' + safeNumber(at.w, 0, 100, 0).toFixed(1) + 'x' + safeNumber(at.h, 0, 100, 0).toFixed(1) + ':' + size + '"' : '';
       if (!inner) return only === 'value' || only === 'bare' ? standsHere(context, props.shows) : '';
       return '<div class="' + classes + ' is-only is-only-' + only + '" dir="' + (context.direction === 'rtl' ? 'rtl' : 'ltr') + '" data-fact="' + escapeHTML(props.shows) + '" data-fit' + (full ? ' data-fit-full' : '') + ' data-fit-floor="' + Math.min(0.2, 1 / size).toFixed(3) + '"' + held + ' style="' + face + 'font-size:' + size + 'cqw;' + spaced(props) + look + '">' + inner + '</div>';
@@ -3587,32 +3680,36 @@
     if (props.fitBox === true) {
       const room = boxOf(module, context), sub = !!fact.sub, box = room.w.toFixed(1) + 'x' + room.h.toFixed(1) + (sub ? 's' : '');
       const small = title ? Math.max(1, Math.min(0.185 * room.h, 0.11 * room.w)) : 0, under2 = sub ? Math.max(1, Math.min(0.18 * room.h, 0.09 * room.w)) : 0;
-      const left = room.h - (small + under2) * 1.2 - ((small ? 1 : 0) + (sub ? 1 : 0)) * 0.06 * room.h;
+      // (its title in two languages: one under the other where it would be too small)
+      ckFace = ckFaceWidth(context);
+      const both = title && more ? halves('label') : [], over1 = both.length > 1 && room.w / ckTogether(both) < 0.7 * small, smallAt = over1 ? Math.min(small, room.w / ckLongest(both)) : small, heading = over1 ? pairHTML(both, 'under') : title;
+      const left = room.h - (smallAt * (over1 ? 2 : 1) + under2) * 1.2 - ((small ? 1 : 0) + (sub ? 1 : 0)) * 0.06 * room.h;
       // (how wide it is printed: a struck time and a unit are half as large)
       ckFace = ckFaceWidth(context);
-      const ems = ckEms(fact.value) + (old ? 0.5 * ckEms(old + ' ') : 0) + (fact.unit ? 0.5 * ckEms('  ' + fact.unit) : 0) + (fact.weather ? 1.75 : 0);
-      const lone = 0.94 * room.w / ems, two = words && /\s/.test(fact.value) ? Math.min(left / 2.3, 0.94 * room.w / Math.max.apply(null, fact.value.split(' ').map(ckEms))) : 0;
-      const big = Math.max(1.2, Math.min(left / 1.1, room.h > room.w ? Infinity : 0.62 * room.h, words ? 0.26 * room.w : Infinity, Math.max(lone, two)));
+      const over2 = twice.length > 1 && way === 'under';
+      const ems = (twice.length > 1 ? over2 ? ckLongest(twice) : ckTogether(twice) : ckEms(fact.value)) + (old ? 0.5 * ckEms(old + ' ') : 0) + (fact.unit ? 0.5 * ckEms('  ' + fact.unit) : 0) + (fact.weather ? 1.75 : 0);
+      const lone = 0.94 * room.w / ems, two = over2 ? Math.min(left / 2.3, lone) : words && twice.length < 2 && /\s/.test(fact.value) ? Math.min(left / 2.3, 0.94 * room.w / Math.max.apply(null, fact.value.split(' ').map(ckEms))) : 0;
+      const big = Math.max(1.2, Math.min(left / 1.1, room.h > room.w ? Infinity : 0.62 * room.h, words ? 0.26 * room.w : Infinity, over2 ? two : Math.max(lone, two)));
       const at = function (size) { return 'font-size:' + size.toFixed(3) + 'cqw'; };
       // (a number with its unit beside it, or in a high box, where the number
       // is a good deal larger so, with the unit under it)
       const unit = fact.unit ? Math.max(1, Math.min(0.13 * room.h, 0.13 * room.w)) : 0;
       const over = unit ? Math.min((left - 1.2 * unit) / 1.02, 0.94 * room.w / Math.max(ckEms(fact.value), ckEms('00'))) : 0, stacked = over > big * 1.25;
       if (stacked) return '<div class="' + classes + ' is-card is-stacked" dir="' + (context.direction === 'rtl' ? 'rtl' : 'ltr') + '" data-fact="' + escapeHTML(props.shows) + '" style="' + face + look + 'padding:' + room.pad.toFixed(2) + 'cqw ' + room.side.toFixed(2) + 'cqw;gap:0">' +
-        (title ? '<small class="fx-piece-label" data-fit data-fit-floor="0.4" style="' + at(small) + '">' + title + '</small>' : '') +
-        '<span class="fx-piece-value" data-fit data-fit-floor="0.2" style="' + at(over) + '"><bdi>' + escapeHTML(fact.value) + '</bdi></span><small class="fx-piece-sub" data-fit data-fit-floor="0.4" style="' + at(unit) + '">' + escapeHTML(fact.unit) + '</small></div>';
+        (title ? '<small class="fx-piece-label" data-fit data-fit-floor="0.4" style="' + at(smallAt) + '">' + heading + '</small>' : '') +
+        '<span class="fx-piece-value" data-fit data-fit-floor="0.2" style="' + at(over) + '"><bdi>' + escapeHTML(fact.value) + '</bdi></span><small class="fx-piece-sub" data-fit data-fit-floor="0.4" style="' + at(unit) + '">' + said2('unit', 'side', unit) + '</small></div>';
       const held = words ? '' : ' data-fit-group="card:' + box + ':fact"', tone = fact.tint && (under || paleGlass(module, context)) ? ';color:' + tintOn(fact.tint, under || paleGlass(module, context), ink) : '';
       const drawn = ' data-fit data-fit-floor="0.2"' + held + ' style="' + at(big) + ';max-height:' + left.toFixed(2) + 'cqw' + tone + '">';
       return '<div class="' + classes + ' is-card" dir="' + (context.direction === 'rtl' ? 'rtl' : 'ltr') + '" data-fact="' + escapeHTML(props.shows) + '" style="' + face + look + 'padding:' + room.pad.toFixed(2) + 'cqw ' + room.side.toFixed(2) + 'cqw;gap:' + (0.06 * room.h).toFixed(2) + 'cqw">' +
-        (title ? '<small class="fx-piece-label" data-fit data-fit-floor="0.4"' + (fact.weather ? '' : ' data-fit-group="card:' + box + ':word"') + ' style="' + at(small) + '">' + title + '</small>' : '') +
+        (title ? '<small class="fx-piece-label" data-fit data-fit-floor="0.4"' + (fact.weather || over1 ? '' : ' data-fit-group="card:' + box + ':word"') + ' style="' + at(smallAt) + '">' + heading + '</small>' : '') +
         value + drawn + print +
-        (fact.sub ? '<small class="fx-piece-sub" data-fit data-fit-floor="0.4" style="' + at(under2) + '">' + escapeHTML(fact.sub) + '</small>' : '') + '</div>';
+        (fact.sub ? '<small class="fx-piece-sub" data-fit data-fit-floor="0.4" style="' + at(under2) + '">' + said2('sub', 'side') + '</small>' : '') + '</div>';
     }
-    const style = face + 'font-size:' + safeNumber(props.size, 1, Schema.lettersMost(), 4) + 'cqw;' + look;
+    const mine = safeNumber(props.size, 1, Schema.lettersMost(), 4), style = face + 'font-size:' + mine + 'cqw;' + look;
     return '<div class="' + classes + '" dir="' + (context.direction === 'rtl' ? 'rtl' : 'ltr') + '" data-fact="' + escapeHTML(props.shows) + '" data-fit data-fit-floor="0.2" style="' + style + '">' +
-      (title ? '<small class="fx-piece-label">' + title + '</small>' : '') +
+      (!title ? '' : more ? small2('label', 'fx-piece-label', 0.38, mine, 3400 / (Number((context.canvas || {}).width) || 1920)) : '<small class="fx-piece-label">' + title + '</small>') +
       value + tint + '>' + print +
-      (fact.sub ? '<small class="fx-piece-sub">' + escapeHTML(fact.sub) + '</small>' : '') + '</div>';
+      (!fact.sub ? '' : more ? small2('sub', 'fx-piece-sub', 0.46, mine, 0) : '<small class="fx-piece-sub">' + escapeHTML(fact.sub) + '</small>') + '</div>';
   }
   // v24310 - WHEN A PART HAS NOTHING TO SHOW. The minutes to boarding are there
   // for an hour and a half and gone when boarding begins; of some cities there
@@ -3985,15 +4082,35 @@
     if (context.family === 'checkin') return ckClockCard(module, context);
     const props = module.props;
     const size = safeNumber(props.size, 1, Schema.lettersMost(), 3.2), full = Schema.fillsFull('clock', props);
+    // (v24333: its date in two languages at once, and its time the way of the first)
+    const way = Schema.bothOf('clock', props, context.family), pair = way ? pairLangs(context) : [], days = pair.length > 1 ? inPair(context, pair, function (its) { const said = its.clock && its.clock.date || ''; return said.charAt(0).toUpperCase() + said.slice(1); }) : [];
+    if (pair.length) context = pairIn(context, pair[0]);
+    ckFace = ckFaceWidth(context);
+    // (as large as the date is drawn under the time)
+    const under = props.dateShare ? Math.max(1, size * safeNumber(props.dateShare, 0.1, 1, 0.36)) : 2200 / (Number((context.screenShape || {}).width) || 1920);
+    // (the letters of a date stand a tenth of their size from each other, and it is
+    // not made smaller to stand side by side: css .fx-clockblock small)
+    const long = days.length > 1 ? ckTogether(days) + days.reduce(function (sum, half) { return sum + 0.1 * half.text.length; }, 0) : 0;
+    // (one that fills its box: the way in which its time is the largest)
+    const largest = function (two) {
+      const at = boxOf(module, context), wide = days.map(function (half) { return ckEms(half.text) + 0.1 * half.text.length; }), row = at.h < 4.5 && at.w > 5 * at.h, hour = ckEms(context.clock.time);
+      const need = two === 'under' ? Math.max.apply(null, wide) : wide.reduce(function (sum, one) { return sum + one; }, 0) + 0.95, many = two === 'under' ? 2 : 1;
+      for (let time = at.h; time > 1; time *= 0.95) {
+        const day = Math.max((row ? 0.5 : 0.3) * time, 1);
+        if (row ? (hour + 0.45) * time + need * day <= at.w && many * day <= at.h : hour * time <= at.w && need * day <= at.w && time + (0.35 + many) * day <= at.h) return time;
+      }
+      return 0;
+    };
+    const lay = days.length < 2 ? '' : full ? way !== 'side' ? way : props.showTime === false ? pairWay(way, days, boxOf(module, context).h / 1.05, boxOf(module, context).w, { high: boxOf(module, context).h, airy: 0.1 }) : largest('side') >= Math.max(1, 0.95 * largest('under')) ? 'side' : 'under' : way === 'side' && long * (props.showTime === false ? size : under) > boxOf(module, context).w ? 'under' : way, today = lay ? pairHTML(days, lay) : escapeHTML(context.clock.date), lines = lay === 'under' ? 2 : 1;
     // v24328 - at the right of its place, until staff line it up; its letters
     // their own. (A clock made before can have an `align` or a `weight` that was
     // never drawn: these have names of their own, and it stays as it was.)
     const to = ({ left: 'flex-start', center: 'center' })[props.lineUp], thick = props.thick ? 'font-weight:' + safeNumber(props.thick, 300, 900, 800) + ';' : '';
-    const letters = (context.ownOnly || context.partFont ? 'font-family:' + escapeHTML(ckFont(context)) + ';' : '') + (to ? 'align-items:' + to + ';text-align:' + props.lineUp + ';' : full ? 'text-align:end;' : '');
+    const letters = (lay ? 'direction:' + bothWay(context) + ';' : '') + (context.ownOnly || context.partFont ? 'font-family:' + escapeHTML(ckFont(context)) + ';' : '') + (to ? 'align-items:' + to + ';text-align:' + props.lineUp + ';' : full ? 'text-align:end;' : '');
     const box = boxOf(module, context), room = box.h;
     // v24323 - the date alone, a part of its own: in its own size and colour
-    if (props.showTime === false) return '<div class="fx-clockblock" style="' + letters + 'color:' + inkOf(module, context, safeColor(props.color, '#9db4cf')) + '"><small data-fit' + (full ? ' data-fit-full' : '') + ' style="margin:0;color:inherit;' + thick + 'font-size:' + (full ? fullSize(room / 1.05) + (box.w > 2.5 * room ? 'cqw;white-space:nowrap' : 'cqw') : size + 'cqw') + '">' + escapeHTML(context.clock.date) + '</small></div>';
-    const date = props.showDate === false ? '' : '<small>' + escapeHTML(context.clock.date) + '</small>';
+    if (props.showTime === false) return '<div class="fx-clockblock" style="' + letters + 'color:' + inkOf(module, context, safeColor(props.color, '#9db4cf')) + '"><small data-fit' + (full ? ' data-fit-full' : '') + ' style="margin:0;color:inherit;' + thick + 'font-size:' + (full ? fullSize(room / 1.05 / lines) + (box.w > 2.5 * room / lines ? 'cqw;white-space:nowrap' : 'cqw') : size + 'cqw') + '">' + today + '</small></div>';
+    const date = props.showDate === false ? '' : '<small>' + today + '</small>';
     // v24238 — a 24-hour clock on any language when staff choose it (the
     // retired Template Designer's 12/24 choice); otherwise the language on
     // screen decides, as on the boards (5:35pm in English, 17:35 in the rest)
@@ -4004,13 +4121,13 @@
     // (props.dateShare: the date as high as that part of the time, once its
     // letters were given a height or pulled, never under 19 px of the screen
     // while there is room)
-    const share = date && props.dateShare ? safeNumber(props.dateShare, 0.1, 1, 0.36) : 0, own = !!(context.partFont || props.thick || props.lineUp || props.dateColor || share);
-    const day = share ? Math.max(1, size * share) : 2200 / (Number((context.screenShape || {}).width) || 1920), high = size + (date ? 1.35 * day : 0), less = (lineOf(module, context).line || own) && high > room ? room / high : 1;
+    const share = date && props.dateShare ? safeNumber(props.dateShare, 0.1, 1, 0.36) : 0, own = !!(context.partFont || props.thick || props.lineUp || props.dateColor || share || lay);
+    const day = share ? Math.max(1, size * share) : 2200 / (Number((context.screenShape || {}).width) || 1920), high = size + (date ? (0.35 + lines) * day : 0), less = (lineOf(module, context).line || own) && high > room ? room / high : 1;
     // (the date in a colour of its own, where staff gave it one)
     const its = (ckRgb(props.dateColor) ? 'color:' + inkOf(module, context, props.dateColor) + ';' : brandUnder(module, context) ? 'color:inherit;' : '') + (less < 1 || share ? 'font-size:' + (day * less).toFixed(3) + 'cqw' : '') + (share ? ';white-space:nowrap' : '');
     // (a low and wide place: the date beside the time, or it is too small to read)
     const beside = full && !!date && room < 4.5 && box.w > 5 * room;
-    if (full) return '<div class="fx-clockblock" data-fit data-fit-full style="' + letters + 'color:' + inkOf(module, context, safeColor(props.color, '#ffffff')) + ';overflow:hidden;' + (beside ? 'flex-direction:row;align-items:center;justify-content:' + (to || 'flex-end') + ';gap:.45em;' : '') + 'font-size:' + fullSize(room / (date && !beside ? 1.2 : 1.02)) + 'cqw"><b style="white-space:nowrap;font-size:1em;' + thick + '">' + escapeHTML(time) + '</b>' + date.replace('<small>', '<small style="' + its.replace(/font-size:[^;]*;?/, '') + 'white-space:nowrap;' + (beside ? 'margin:0;font-size:max(.5em,1cqw)">' : 'font-size:max(.3em,1cqw)">')) + '</div>';
+    if (full) return '<div class="fx-clockblock" data-fit data-fit-full style="' + letters + 'color:' + inkOf(module, context, safeColor(props.color, '#ffffff')) + ';overflow:hidden;' + (beside ? 'flex-direction:row;align-items:center;justify-content:' + (to || 'flex-end') + ';gap:.45em;' : '') + 'font-size:' + fullSize(room / (date && !beside ? 1.2 + 0.3 * (lines - 1) : 1.02)) + 'cqw"><b style="white-space:nowrap;font-size:1em;' + thick + '">' + escapeHTML(time) + '</b>' + date.replace('<small>', '<small style="' + its.replace(/font-size:[^;]*;?/, '') + 'white-space:nowrap;' + (beside ? 'margin:0;font-size:max(.5em,1cqw)">' : 'font-size:max(.3em,1cqw)">')) + '</div>';
     return '<div class="fx-clockblock" style="' + letters + 'color:' + inkOf(module, context, safeColor(props.color, '#ffffff')) + '"><b data-fit style="' + thick + 'font-size:' + (less < 1 ? (size * less).toFixed(3) : size) + 'cqw">' + escapeHTML(time) + '</b>' + (its ? date.replace('<small>', '<small' + (share ? ' data-fit data-fit-floor="' + Math.min(0.5, 0.6 / (day * less)).toFixed(3) + '"' : '') + ' style="' + its.replace(/^;|;$/g, '') + '">') : date) + '</div>';
   }
 
@@ -4505,7 +4622,7 @@
   function canvasHTML(documentModel, context) {
     wearing(context);
     if (saysAlways(documentModel)) context = Object.assign({}, context, { byClock: true });
-    const modules = Schema.readRound(effectiveModules(documentModel, context.scene), context.direction === 'rtl' ? 'rtl' : 'ltr', documentModel.family).sort(function (a, b) { return (a.order || 0) - (b.order || 0); });
+    const modules = Schema.readRound(effectiveModules(documentModel, context.scene), context.direction === 'rtl' ? 'rtl' : 'ltr', documentModel.family, bothWay(context)).sort(function (a, b) { return (a.order || 0) - (b.order || 0); });
     let visible = modules.filter(function (module) { return module.enabled !== false; });
     let ground = '';
     if (documentModel.family === 'checkin') {
@@ -4737,6 +4854,7 @@
     newYearTick,
     // what is copied from the boards, for the test that holds it equal to them
     checkinTables: Object.freeze({ colours: CK_COLOURS, gate: CK_GATE, plates: CK_PLATES, labels: CK_LABELS, flatBands: CK_FLAT_BANDS, looks: CK_LOOKS, cardOf: ckGate, lockups: CK_LOCKUPS, lightArt: CK_LIGHT_ART, letteringAlone: CK_LETTERING_ALONE, fonts: CK_FONTS, airportMarks: CK_AIRPORT_MARKS, states: CK_STATE, noChristmas: CK_NO_CHRISTMAS, noNewYear: CK_NO_NEW_YEAR, newYearAt: CK_NEW_YEAR_AT, snowOnly: CK_SNOW_ONLY, yearOnly: CK_YEAR_ONLY, newYearArt: CK_NEW_YEAR_ART, bands: CK_BANDS, left: ckLeft }),
+    bothWay: bothWay,
     canvasHTML,
     wxIconName,
     fitText,

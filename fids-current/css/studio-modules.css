@@ -250,6 +250,14 @@
    flightPieceContent). The small word is at the top and the fact in the middle
    of what is left, so that the words of cards side by side are on one line */
 .fx-piece.is-card{line-height:1.1}
+/* v24333: two languages together, with the bar of the boards between them */
+.fx-piece.is-of-todo .ck-line-half+.ck-line-half{margin-top:.32em}
+.fx-piece.is-only-title.is-of-todo .ck-line-half+.ck-line-half{margin-top:.246em}
+.fx-piece .bs-sep,.fx-clockblock .bs-sep{margin:0 .18em;font-weight:400;opacity:.6}
+.fx-pair,.fx-clockblock .ck-half{white-space:nowrap}
+/* (one under the other they begin at one side, Arabic too) */
+.fx-facts .ck-line-half,.fx-todo-words>*,.fx-text .ck-line-half,.fx-piece .ck-line-half,.fx-clockblock .ck-line-half{text-align:-webkit-match-parent;text-align:match-parent}
+.fx-todo .bs-sep,.fx-craft .bs-sep,.fx-steps .bs-sep,.fx-later-title .bs-sep,.fx-text .fx-pair .bs-sep{margin:0 .18em;font-weight:400;opacity:.6}
 /* v24323 - one thing of a piece, a part of its own: the size is that of the part */
 .fx-piece.is-only .fx-piece-label,.fx-piece.is-only-under .fx-piece-sub{font-size:1em;font-weight:inherit}
 .fx-piece.is-only-icon .wx-icon{display:block;flex:1;min-height:0;width:100%;height:100%;object-fit:contain;object-position:var(--to,center)}
