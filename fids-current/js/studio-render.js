@@ -2607,12 +2607,17 @@
   // dark lettering on a light colour, but for the airlines whose lettering has
   // that colour itself (WHITE_ON_OWN). An airline without lettering keeps the
   // square of the lists.
-  function airlineLettering(module, context, align) {
+  function letteringOf(module, context) {
     const under = underOf(module, context), ground = under.staff ? '' : under.ground, row = flightOf(context, Schema.flightSide(context.family, module.props));
-    if (!ground || !row || !page) return '';
+    if (!ground || !row || !page) return null;
     const airline = airlineFromFlight(row[0]), word = ownValue(page.FIDS_SHARED_WORDMARK, airline.code), dark = WHITE_ON_OWN.split(' ').indexOf(airline.code) === -1 && darkInk(inkOn(ground, '#ffffff'));
     const letters = Array.isArray(word) && typeof word[dark ? 0 : 1] === 'string' ? word[dark ? 0 : 1] : '';
-    if (!letters) return '';
+    return letters ? { airline: airline, letters: letters, ground: ground } : null;
+  }
+  function airlineLettering(module, context, align) {
+    const its = letteringOf(module, context);
+    if (!its) return '';
+    const airline = its.airline, letters = its.letters, ground = its.ground;
     const sign = CK_LETTERING_ALONE.split(' ').indexOf(airline.code) === -1 ? ownValue(page.FIDS_SHARED_EMBLEM, airline.code) : '';
     const room = boxOf(module, context), wide = room.w > room.h * 2.2;
     const img = function (name, src, alt) { return '<img class="' + name + '" src="' + escapeHTML(src) + '" alt="' + escapeHTML(alt) + '" onerror="this.style.visibility=\'hidden\'">'; };
@@ -2626,7 +2631,7 @@
   function boxOf(module, context) {
     const at = module.layout || {}, shape = context.screenShape || {}, ratio = (Number(shape.height) || 1080) / (Number(shape.width) || 1920);
     const wide = Number(at.w) || 40, high = (Number(at.h) || 30) * ratio * (context.roomShare || 1);
-    const ground = !!(module.props && module.props.surface) || !!behindNow(module, context), pad = ground ? Math.min(2, 0.09 * Math.min(wide, high) + 0.4) : 0;
+    const ground = onGround(module, context), pad = groundRoom(ground, wide, high);
     // (1.2 of the sides is the ground's own, css .canvas-module.mod-surface-*; and
     // the room inside a line round the part is part of this room)
     const ring = lineOf(module, context), own = Math.max(ground ? 1.2 : 0, ring.side), within = Math.max(0, pad - ring.top);
@@ -2638,15 +2643,35 @@
   // v24325 - THE LINE ROUND A PART: how thick it is, and the room words and logos
   // have inside it (studio-schema.js frameOf). It is never so thick for its part
   // that words are hidden: a final call is read whatever line staff put round it.
-  const LINED_OVER = ['box', 'image', 'city-photo', 'earth-map', 'advertisement', 'flight-table', 'claim-table'];
-  // (what is behind a logo is its own, css .has-plate, with room round the logo)
-  function plated(module, context) { const props = module.props || {}; return (module.type === 'logo' || module.type === 'flight-piece' && props.shows === 'logo') && (!!props.plate && props.plate !== 'none' || !!behindNow(module, context)); }
+  // Those that fill their place, or have room of their own inside (the cards of
+  // the steps of check-in), have it over them; the list of later flights is words.
+  const LINED_OVER = ['box', 'image', 'city-photo', 'earth-map', 'advertisement', 'flight-table', 'claim-table', 'checkin-steps'];
+  function linedOver(module, context) { return LINED_OVER.indexOf(module.type) !== -1 && !(module.type === 'flight-table' && onlyLater(module.props, context)); }
+  // (what is behind a logo is its own, css .has-plate, with room round the logo.
+  // The colour of its airline is there only where the lettering is drawn on it)
+  function plated(module, context) {
+    const props = module.props || {};
+    if (module.type !== 'logo' && !(module.type === 'flight-piece' && props.shows === 'logo')) return false;
+    if (behindNow(module, context)) return true;
+    return !!props.plate && props.plate !== 'none' && (module.type === 'logo' || props.plate !== Schema.AIRLINE_COLOUR || !!letteringOf(module, context));
+  }
+  function onGround(module, context) { return !!(module.props && module.props.surface) || !!behindNow(module, context); }
+  function groundRoom(ground, wide, high) { return ground ? Math.min(2, 0.09 * Math.min(wide, high) + 0.4) : 0; }
+  // The height in which what a part says can still be read, where it works out its
+  // letters from its box: in a low one the line gives way, and not the words.
+  function leastRoom(module, context) {
+    const props = module.props || {};
+    if (module.type !== 'flight-piece') return 0;
+    if (isGatePiece(props, context)) return 3.2;
+    return props.fitBox === true ? 1.35 * (1 + (pieceLabelled(props) ? 1 : 0) + (props.shows === 'weather' ? 1 : 0)) : 0;
+  }
   function lineOf(module, context) {
-    const its = Schema.frameOf(module.type, module.props) || {}, over = LINED_OVER.indexOf(module.type) !== -1 || plated(module, context), two = function (number) { return Math.round(number * 100) / 100; };
+    const its = Schema.frameOf(module.type, module.props) || {}, over = linedOver(module, context) || plated(module, context), two = function (number) { return Math.round(number * 100) / 100; };
     if (!its.line || thinBox(module)) return { line: 0, top: 0, side: 0 };
     const at = module.layout || {}, shape = context.screenShape || {}, wide = Number(at.w) || 40, high = (Number(at.h) || 30) * (Number(shape.height) || 1080) / (Number(shape.width) || 1920) * (context.roomShare || 1);
-    const line = Math.min(its.line, Math.max(0.05, two(Math.min(wide, high) * (over ? 0.25 : 0.12))));
-    return { line: line, top: over ? 0 : two(line + Math.min(line * 0.5, high * 0.025)), side: over ? 0 : Math.max(1.2, two(line * 1.8)) };
+    const least = over ? 0 : leastRoom(module, context), spare = least ? Math.max(0.1, groundRoom(onGround(module, context), wide, high), (high - least) / 2) : Infinity;
+    const line = Math.min(its.line, Math.max(0.05, two(Math.min(wide, high) * (over ? 0.25 : 0.12))), Math.max(0.1, two(spare * 0.7)));
+    return { line: line, top: over ? 0 : two(line + Math.min(line * 0.5, high * 0.025, spare - line)), side: over ? 0 : Math.max(1.2, two(line * 1.8)) };
   }
 
   // ── WHAT ONLY A GATE SHOWS (v24310, studio-schema.js GATE_FACTS) ─────────
@@ -3369,11 +3394,13 @@
     return '<div class="fx-earth" aria-hidden="true" style="' + style + '" data-earth="' + escapeHTML(JSON.stringify(spec)) + '"></div>';
   }
 
+  // (foot: the band of an advert that was taken apart, straight at its top)
+  function boxCorners(props) { const round = safeNumber(props.radius, 0, 20, 0) + 'cqw'; return props.foot === true ? '0 0 ' + round + ' ' + round : round; }
   function boxBlockContent(module, context) {
     const props = module.props, fill = brandBox(module, context) || safeColor(props.fill, '#f9c20b'), set = behindNow(module, context);
     const style = 'background:' + (set ? behindCSS(set, fill) : fill) + ';' +
       'opacity:' + (safeNumber(props.opacity, 5, 100, 100) / 100) + ';' +
-      'border-radius:' + safeNumber(props.radius, 0, 20, 0) + 'cqw;' +
+      'border-radius:' + boxCorners(props) + ';' +
       (safeNumber(props.skew, -45, 45, 0) !== 0 ? 'transform:skewX(' + safeNumber(props.skew, -45, 45, 0) + 'deg);' : '');
     return '<div class="fx-boxfill" style="' + style + '"></div>' + (set ? photoCredit(set.picture, context) : '');
   }
@@ -3406,7 +3433,11 @@
     // retired Template Designer's 12/24 choice); otherwise the language on
     // screen decides, as on the boards (5:35pm in English, 17:35 in the rest)
     const time = props.clock24 === true && context.clock.time24 ? context.clock.time24 : context.clock.time;
-    return '<div class="fx-clockblock" style="' + letters + 'color:' + inkOf(module, context, safeColor(props.color, '#ffffff')) + '"><b data-fit style="font-size:' + size + 'cqw">' + escapeHTML(time) + '</b>' + (brandUnder(module, context) ? date.replace('<small>', '<small style="color:inherit">') : date) + '</div>';
+    // (inside a line round it both are as large as there is room for: css, the
+    // date is 22 px of the screen, with a third of that over it)
+    const day = 2200 / (Number((context.screenShape || {}).width) || 1920), high = size + (date ? 1.35 * day : 0), room = boxOf(module, context).h, less = lineOf(module, context).line && high > room ? room / high : 1;
+    const its = (brandUnder(module, context) ? 'color:inherit;' : '') + (less < 1 ? 'font-size:' + (day * less).toFixed(3) + 'cqw' : '');
+    return '<div class="fx-clockblock" style="' + letters + 'color:' + inkOf(module, context, safeColor(props.color, '#ffffff')) + '"><b data-fit style="font-size:' + (less < 1 ? (size * less).toFixed(3) : size) + 'cqw">' + escapeHTML(time) + '</b>' + (its ? date.replace('<small>', '<small style="' + its.replace(/;$/, '') + '">') : date) + '</div>';
   }
 
   // ── WORDS STAFF TYPE (v24237) ───────────────────────────────────────────
@@ -3633,18 +3664,24 @@
   function lineOn(module, context, ground) {
     const props = module.props || {}, type = module.type, its = Schema.frameOf(type, props) || {}, ring = lineOf(module, context), line = ring.line;
     const spread = ['image', 'advertisement'].indexOf(type) !== -1 ? spreadOf(props, context) : '', part = context.part, skew = type === 'box' ? safeNumber(props.skew, -45, 45, 0) : 0;
-    const round = Schema.FRAME.rounded.indexOf(type) !== -1 ? safeNumber(props.radius, 0, 20, 0) : its.round, over = LINED_OVER.indexOf(type) !== -1;
+    const round = Schema.FRAME.rounded.indexOf(type) !== -1 ? safeNumber(props.radius, 0, 20, 0) : its.round, over = linedOver(module, context);
     if (!Object.keys(its).length && !(spread && round)) return null;
     // (words on nothing have no corners to see: they would only be cut by them)
     const plate = plated(module, context);
-    const bare = !over && !ground && !plate && !line && Schema.BEHIND.types.indexOf(type) !== -1;
+    const bare = !over && !ground && !plate && !line && (type === 'flight-table' || Schema.BEHIND.types.indexOf(type) !== -1);
     // (a picture over the TVs of a row: one line and the corners of all of it, none where two of them meet)
-    const corner = spread ? 'border-radius:0;' + (round ? 'clip-path:inset(0 ' + (part.at - part.of) * 100 + '% 0 ' + (1 - part.at) * 100 + '% round ' + round + 'cqw);' : '') : round === undefined || bare ? '' : 'border-radius:' + round + 'cqw;' + (plate ? '--plate-corner:' + round + 'cqw;' : '');
+    const corner = spread ? 'border-radius:0;' + (round ? 'clip-path:inset(0 ' + (part.at - part.of) * 100 + '% 0 ' + (1 - part.at) * 100 + '% round ' + round + 'cqw);' : '') : round === undefined || bare ? '' : 'border-radius:' + (type === 'box' ? boxCorners(props) : round + 'cqw') + ';' + (plate ? '--plate-corner:' + round + 'cqw;' : '');
     const inside = plate && line ? '--plate-room:' + Math.round(line * 150) / 100 + 'cqw;' : '';
-    // (what the slant of a box takes past its place is cut there: the line goes along that side too)
-    const sides = skew ? '<i style="border-color:' + its.colour + ';border-width:0 ' + line + 'cqw;inset:-' + line + 'cqw;transform:skewX(' + -skew + 'deg)"></i>' : '';
+    // (what the slant of a box takes past its place is cut there: the line goes
+    // along that side too, and round its corners)
+    const sides = skew ? '<i style="border-color:' + its.colour + ';border-width:' + line + 'cqw;inset:-' + line + 'cqw;transform:skewX(' + -skew + 'deg)"></i>' : '';
+    // (the name of who took a photo in it stands inside the line, clear of the
+    // corner and of the slant; under words it has a line of its own)
+    const set = Schema.BEHIND.types.indexOf(type) !== -1 ? behindNow(module, context) : null, named = !!set && credited(set.picture), photo = type === 'image' ? props.src : type === 'city-photo' ? cityPhotoOf(props, context) : '', at = module.layout || {}, shape = context.screenShape || {};
+    const lean = skew < 0 ? Math.tan(-skew * Math.PI / 180) * (Number(at.h) || 30) * (Number(shape.height) || 1080) / (Number(shape.width) || 1920) / 2 : 0, clear = Math.round((line + 0.3 * (round || 0)) * 100) / 100;
+    const credit = clear && (named || credited(photo)) ? '--credit-in:' + clear + 'cqw;' + (lean ? '--credit-lean:' + lean.toFixed(2) + 'cqw;' : '') : '';
     return {
-      corner: corner + inside + (ring.top ? 'padding:' + ring.top + 'cqw ' + ring.side + 'cqw;' : ''),
+      corner: corner + inside + credit + (ring.top ? 'padding:' + ring.top + 'cqw ' + ring.side + 'cqw' + (named && !plate ? ' calc(' + ring.top + 'cqw + 30 * var(--dp))' : '') + ';' : ''),
       html: line ? '<i class="cm-line" style="border:' + line + 'cqw solid ' + its.colour + (skew ? ';transform:skewX(' + skew + 'deg)' : '') + spread + (spread && round ? ';border-radius:' + round + 'cqw' : '') + '">' + sides + '</i>' : ''
     };
   }
