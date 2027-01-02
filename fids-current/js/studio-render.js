@@ -564,6 +564,15 @@
         '<span data-fit data-fit-floor="0.45"' + (beside ? '' : ' data-fit-group="' + escapeHTML(module.id + ':heads') + '"') + '>' + (desk ? ckSide(desk) : escapeHTML(label)) + '</span></span>';
     }).join('');
   }
+  // (v24335: the titles are read to become parts of their own, and the last one ends
+  // where its column ends: with one page it stays there, and the number, when there
+  // is one, has its place before it where there is room)
+  function pageBefore(row, arrivals, context, pager, sizes) {
+    const all = row.parts.filter(function (part) { return ROW_HEADS[part.shows]; }).sort(function (a, b) { return a.x + a.w - b.x - b.w; }), last = all[all.length - 1], from = all[all.length - 2];
+    if (!last || last.align !== 'right' || !from) return false;
+    const wide = function (part) { return ckEms(ROW_COLUMNS.find(function (column) { return column.key === ROW_HEADS[part.shows]; }).label(arrivals, context).toUpperCase()) * 1.3 * 0.56 * sizes.head / sizes.wide * 100; };
+    return last.x + last.w - wide(last) - (ckEms(pager) * 1.15 + 3) * 0.46 * sizes.head / sizes.wide * 100 > (from.align === 'right' ? from.x + from.w : from.x + wide(from));
+  }
   // The corners of a row are as round as was chosen, and never so round that they
   // cut what stands in a corner (letters have a little air over them).
   function rowCorner(row, sizes) {
@@ -595,7 +604,7 @@
     // (those of the list itself are no colour that staff chose: a picture is seen through them)
     const picture = !row.ground && !!set && !!set.picture, own = picture && row.headGround === Schema.ROW_TITLES.headGround ? '' : row.headGround, through = !own && picture, dim = rowGrounds({}, set)[1];
     const top = own || (through ? dim.flat : desk && !row.ground ? desk.head : ckMix(row.ground || ROW_GROUNDS[0], '#000000', 0.28)), at = function (size) { return size.toFixed(3) + 'cqw'; };
-    const head = sizes.head && apart ? '<div class="fx-cols"></div>' : sizes.head ? '<div class="fx-cols" style="' + (row.heads === false ? '' : 'background:' + (through ? dim.css : top) + ';') + 'color:' + inkOn(top, row.headInk || '#8ecae6') + '">' + (row.heads === false ? '' : rowHeads(row, arrivals, context, module, pager, sizes)) +
+    const head = sizes.head && apart ? '<div class="fx-cols"></div>' : sizes.head ? '<div class="fx-cols" style="' + (row.heads === false ? '' : 'background:' + (through ? dim.css : top) + ';') + 'color:' + inkOn(top, row.headInk || '#8ecae6') + '">' + (row.heads === false ? '' : rowHeads(row, arrivals, context, module, context.measuring && pages < 2 && pager && context.family !== 'checkin' && pageBefore(row, arrivals, context, pager, sizes) ? '' : pager, sizes)) +
       (pager ? '<span class="fx-page">' + escapeHTML(pager) + '</span>' : '') + '</div>' : '';
     // (the weather of a place is drawn white: on a light row it is dark, as its words)
     const skied = row.parts.some(function (part) { return part.shows === 'weather'; });

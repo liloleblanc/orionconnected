@@ -234,6 +234,9 @@ test('the lists, the steps of a flight, what to do now and the aeroplane, whole 
   await p.goto('/studio/?ap=YQM'); await p.start(); await p.js(IN_THE_PAGE); await p.js('document.fonts.ready.then(function(){return true;})');
   const found = await p.js(`(function () {
     var out = { taken: 0, kinds: {}, wrong: [] }, T = window.OrionStudioTemplates, A = window.OrionStudioApart, S = window.OrionStudioSchema;
+    // (with one page too, where it reached into the place of that number: at the same
+    // spot, whole, and no larger than it was. How often is counted)
+    var gave = false, gives = function (doc, id, pair) { if (pair[0] === 'new') return gave; gave = false; var was = pair[0], now = pair[1], number = doc.modules.find(function (one) { return one.id === id + '__page'; }); if (!number || !was.letters) return false; var from = number.layout.x / 100 * doc.canvas.width, ends = from + number.layout.w / 100 * doc.canvas.width, far = (from + ends) / 2 < (was.x + was.w / 2); var ok = (far ? was.x < ends + 20 : was.x + was.w > from - 20) && Math.abs(far ? was.x + was.w - now.x - now.w : was.x - now.x) <= 2 && now.letters <= was.letters && now.fit <= 3 && now.ink === was.ink; if (ok) { out.gives = (out.gives || 0) + 1; gave = true; } return ok; };
     // (as they are; with lists of several pages; a narrow aeroplane; a pale screen; on the clear
     // ground in the yellow of an airline)
     ['', 'pages', 'narrow', 'pale', 'yellow'].forEach(function (way) { var two = way === 'pages'; window.TWO = two; T.LIST.filter(function (one) { return one.family !== 'checkin' && (!two || one.family !== 'gids') && (!way || two || one.family === 'gids'); }).forEach(function (template) {
@@ -241,7 +244,7 @@ test('the lists, the steps of a flight, what to do now and the aeroplane, whole 
         var whole = designOf(template, index, shape), context = ctx(template.family, language);
         whole.modules.forEach(function (one) { if (/table/.test(one.type) && !one.props.later && !S.rowOf(one.type, one.props.row)) one.props.row = T.readyRow('line', shape, []); });
         if (way === 'pale') { Object.assign(whole.canvas, { background: '#eef2f6', backgroundImage: '' }); delete whole.canvas.backgroundFrom; whole.modules.forEach(function (one) { if (['box', 'image', 'city-photo'].indexOf(one.type) !== -1) one.enabled = false; }); } if (way === 'narrow') whole.modules.forEach(function (one) { if (one.props.shows === 'aircraft') one.layout.w *= 0.5; });
-        if (way === 'yellow') { context.turns = [language]; context.rows.departures[0][0] = 'TR 7995'; whole.modules.forEach(function (one) { if (['todo', 'steps', 'aircraft'].indexOf(one.props.shows) !== -1) one.props.surface = 'glass'; }); }
+        if (way === 'yellow') { context.turns = [language]; context.rows.departures[0][0] = 'TR 7995'; whole.modules.forEach(function (one) { if (['todo', 'steps', 'aircraft'].indexOf(one.props.shows) !== -1 && !one.props.only) one.props.surface = 'glass'; }); }
         var before = draw(whole, context);
         whole.modules.forEach(function (part) {
           if (way === 'narrow' && part.props.shows !== 'aircraft') return;
@@ -251,7 +254,7 @@ test('the lists, the steps of a flight, what to do now and the aeroplane, whole 
           out.taken += 1; its.made.pieces.forEach(function (one) { if (one.props.joins && !/^(aircraft (boarding|closes|departure)|boarding (closes|departure)|closes departure)$/.test(one.props.joins)) out.wrong.push(name.concat([one.props.joins])); }); out.parted = out.parted || its.made.pieces.some(function (one) { return one.props.stand === 'over' && one.props.only === 'under' && one.props.shows === 'aircraft'; }); var kind = part.type + ' ' + (part.props.shows || (part.props.later ? 'later' : '')), roles = Object.keys(its.ids).join(' '); if (roles.length > (out.kinds[kind] || '').length) out.kinds[kind] = roles;
           var mine = function (one) { return one.id === part.id || one.id.indexOf(part.id + '__') === 0; }, was = before.filter(mine);
           // (beside the number of a page the last title had a size of its own: as a part it has that of the others)
-          var same = function (level) { var bad = moved(was, draw(doc, context).filter(mine), shape === 'tall' ? 4 : 2).filter(function (one) { return !two || !/__colstatus$/.test((one[1] || {}).id || ''); }); if (bad.length) out.wrong.push(name.concat([level, bad.length, bad[0]])); };
+          var same = function (level) { var now = draw(doc, context).filter(mine), paged = now.some(function (one) { return /__page$/.test(one.id) && one.w; }), bad = moved(was, now, shape === 'tall' ? 4 : 2).filter(function (one) { return !/__colstatus$/.test((one[1] || {}).id || '') || !paged && !gives(doc, part.id, one); }); if (bad.length) out.wrong.push(name.concat([level, bad.length, bad[0]])); };
           same('one');
           Object.keys(its.ids).forEach(function (role) { var one = doc.modules.find(function (m) { return m.id === its.ids[role]; }); if (/table/.test(one.type) || !A.can(one, template.family, null)) return; var more = apart(doc, one.id, context); if (!more) out.wrong.push([one.id, shape, language, 'offered, and is one thing']); else out.kinds[kind + ' > ' + role] = Object.keys(more.ids).join(' '); });
           same('two');
@@ -260,7 +263,7 @@ test('the lists, the steps of a flight, what to do now and the aeroplane, whole 
     }); });
     return out;
   })()`);
-  assert.deepEqual(found.wrong, []);
+  assert.deepEqual(found.wrong, []); assert.ok(!found.gives || found.gives <= 8, 'a title that gives way to the number of the page: ' + found.gives);
   assert.ok(found.taken >= 120, 'parts taken apart: ' + found.taken); assert.ok(found.parted, 'and a plane whose last line stands on two');
   assert.match(found.kinds['flight-table '], /^list ground .*colto .*gateword .*colstatus page$/);
   assert.match(found.kinds['flight-piece steps'], /^box aircraft line-aircraft boarding line-boarding closes line-closes departure/);
@@ -422,7 +425,7 @@ test('taken apart while a flight waits, all that was said is said at every other
       var whole = designOf(template, index, shape), plain = { dark: '#0b2545', pale: '#eef2f6' }[pair[1]]; if (plain) { pair = [pair[0]]; Object.assign(whole.canvas, { background: plain, backgroundImage: '' }); delete whole.canvas.backgroundFrom; whole.modules.forEach(function (one) { if (['box', 'image', 'city-photo'].indexOf(one.type) !== -1) one.enabled = false; }); }
       var at = function (moment, lang) { return Object.assign(ctx('gids', lang, moment), { languages: [lang], turns: pair }); };
       whole.modules.forEach(function (part) {
-        if (['todo', 'steps', 'aircraft'].indexOf(part.props.shows) === -1 || !A.can(part, 'gids', null)) return;
+        if (part.enabled === false || ['todo', 'steps', 'aircraft'].indexOf(part.props.shows) === -1 || !A.can(part, 'gids', null)) return;
         var doc = JSON.parse(JSON.stringify(whole)), made = A.plan(doc, part.id, function () { var all = [at('waiting', pair[0])]; all.also = ['boarding', 'final', 'closed', 'cancelled', 'delayed'].map(function (one) { return at(one, pair[0]); }); return all; }, document);
         if (!made) { out.wrong.push([part.id, 'one thing']); return; }
         var ids = A.put(doc, part.id, made); doc.modules.forEach(function (one) { if (!one.section && Object.keys(ids).some(function (role) { return ids[role] === one.id; })) one.section = 's1'; }); doc.sections = [{ id: 's1', name: 'x' }];

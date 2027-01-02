@@ -548,7 +548,7 @@ test('the list Add: groups with plain names, the pieces that make sense for the 
   };
   // (v24308: the logos stand together, on a check-in screen too)
   assert.deepEqual(groups('gids'), { Flight: ['airline', 'flight', 'city', 'gate', 'status', 'time', 'boarding', 'countdown', 'todo', 'steps', 'aircraft'], Logos: ['airport logo', 'logo', 'own logo', 'other logo'], Lists: ['flight-table', 'later'], 'Pictures and words': ['text', 'moving', 'image', 'city-photo', 'earth-map', 'advertisement', 'box', 'line', 'sign'], 'Time and weather': ['clock', 'weather', 'localtime'] });
-  assert.deepEqual(groups('bids'), { Flight: ['airline', 'flight', 'city', 'belt', 'status', 'time'], Logos: ['airport logo', 'logo', 'own logo', 'other logo'], Lists: ['claim-table', 'flight-table'], 'Pictures and words': ['text', 'moving', 'image', 'city-photo', 'earth-map', 'advertisement', 'box', 'line', 'sign'], 'Time and weather': ['clock'] });
+  assert.deepEqual(groups('bids'), { Flight: ['airline', 'flight', 'city', 'belt', 'status', 'time'], Logos: ['airport logo', 'logo', 'own logo', 'other logo'], Lists: ['claim-table', 'flight-table'], 'Pictures and words': ['text', 'moving', 'image', 'city-photo', 'earth-map', 'advertisement', 'box', 'line', 'sign'], 'Time and weather': ['clock', 'here'] });
   assert.deepEqual(groups('fids').Lists, ['flight-table', 'claim-table']);
   assert.deepEqual(groups('fids').Flight, ['airline', 'flight', 'city', 'gate', 'belt', 'status', 'time', 'boarding', 'countdown']);
   assert.deepEqual(groups('checkin'), { Header: ['airline', 'title', 'counters', 'time', 'date', 'sign'], Logos: ['airport logo', 'own logo', 'other logo'] }, 'the four it had, the things of its header (v24330), and the logos');
@@ -593,11 +593,11 @@ test('what is added is on the picture, in a free place, picked, and the server k
       one.easyAdd(type, shows);
       await settle();
       const made = fresh.modules[0];
-      assert.equal(fresh.modules.length, 1, type); assert.deepEqual([made.type, type === 'logo' ? made.props.whose || 'airport' : made.props.later ? 'later' : shows === 'line' && made.type === 'box' && made.layout.h < 1 ? 'line' : made.props.moves ? 'moving' : made.props.shows, one.selectedModuleId], [type, shows, made.id]);
+      assert.equal(fresh.modules.length, 1, type); assert.deepEqual([made.type, type === 'logo' ? made.props.whose || 'airport' : made.props.later ? 'later' : shows === 'line' && made.type === 'box' && made.layout.h < 1 ? 'line' : made.props.moves ? 'moving' : made.props.here ? 'here' : made.props.shows, one.selectedModuleId], [type, shows, made.id]);
       const at = made.layout;
       assert.ok(at.x >= 0 && at.y >= 0 && at.x + at.w <= 100.01 && at.y + at.h <= 100.01 && at.w >= (type === 'sign' ? 7 : 8) && at.h >= (shows === 'line' ? 0.5 : 6), type + ' ' + shows + ' ' + JSON.stringify(at));
       // it says something at once, with the example flight
-      if (type === 'flight-piece' && !['weather'].includes(shows)) {
+      if (type === 'flight-piece' && !['weather', 'here'].includes(shows)) {
         const side = Schema.flightSide(family, made.props);
         assert.ok(Schema.flightFacts(side, family).includes(shows), family + ': ' + shows + ' of ' + side);
       }

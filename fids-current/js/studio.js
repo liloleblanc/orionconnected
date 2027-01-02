@@ -6471,7 +6471,7 @@
       (plane ? onOff('instead', 'When we do not know the plane, say more about the flight', props.instead === true) : '') +
       (title ? onOff('showLabel', title, Render.pieceLabelled(props)) : '');
   }
-  function whichWeather(here) { return '<h3>The weather of which place?</h3>' + choiceRow('here', [['there', 'The city of the flight'], ['here', 'Here']], here ? 'here' : 'there'); }
+  function whichWeather(here) { return documentModel.family === 'bids' ? '' : '<h3>The weather of which place?</h3>' + choiceRow('here', [['there', 'The city of the flight'], ['here', 'Here']], here ? 'here' : 'there'); }
 
   // ── THE PIECES OF A CHECK-IN SCREEN (v24287) ────────────────────────────
   // Each piece of the header and of the next flights on or off; the airline
@@ -6875,7 +6875,9 @@
     return group('Flight', facts.filter(function (fact) { return fact !== 'logo' && there.indexOf(fact) === -1; }).map(piece)) + logos +
       group('Lists', family === 'bids' ? lists.reverse() : family === 'gids' ? lists.concat([['flight-table', LATER, 'later']]) : lists) +
       group('Pictures and words', [['text', 'Words'], ['text', 'Moving words', 'moving'], ['image', 'Picture'], ['city-photo', 'City photo'], ['earth-map', PLAIN_NAMES['earth-map']], ['advertisement', 'Adverts in turn'], ['box', 'Colour box'], ['box', 'Line', 'line'], ['sign', PLAIN_NAMES.sign]].concat(own.indexOf('checkin-steps') !== -1 ? [['checkin-steps', PLAIN_NAMES['checkin-steps']]] : [])) +
-      group('Time and weather', [['clock', 'Clock']].concat(facts.filter(function (fact) { return there.indexOf(fact) !== -1; }).map(piece)));
+      group('Time and weather', [['clock', 'Clock']].concat(facts.filter(function (fact) { return there.indexOf(fact) !== -1; }).map(piece),
+        // (v24335: no flight to ask about where it goes: the weather of the airport)
+        family === 'bids' ? [['flight-piece', 'Weather here', 'here']] : []));
   }
 
   // how long each language stays, where the TV shows them in turn
@@ -7518,7 +7520,8 @@
   // where, and quiet when somebody is busy with something else. Then: is it on?)
   function easyAdd(type, shows, given) {
     if (!roomFor(1)) return;
-    const look = overrideTargetScene();
+    const look = overrideTargetScene(), local = shows === 'here';
+    if (local) shows = 'weather';
     // on a check-in screen words are one more message, in the look of the one at its foot
     const kind = type === 'text' && makesRoom() ? 'passenger-message' : type;
     // (v24330: a thing of a header in pieces costs the flights no room)
@@ -7596,7 +7599,7 @@
     if (type === 'flight-piece') {
       // on a flight list, a belt is that of a flight that comes in
       const comes = documentModel.family === 'fids' && Schema.flightFacts('departures').indexOf(shows) === -1;
-      place(Object.assign({ shows: shows }, shows === 'logo' || Schema.GATE_FACTS.indexOf(shows) !== -1 ? {} : { size: WORD_SIZES['flight-piece'].medium }, comes ? { direction: 'arrivals' } : {}));
+      place(Object.assign({ shows: shows }, shows === 'logo' || Schema.GATE_FACTS.indexOf(shows) !== -1 ? {} : { size: WORD_SIZES['flight-piece'].medium }, comes ? { direction: 'arrivals' } : {}, local ? { here: true } : {}));
       return;
     }
     if (type === 'claim-table' && documentModel.family === 'fids') { place({ direction: 'arrivals' }); return; }

@@ -830,7 +830,7 @@
   // whether the design shows the weather where its flight goes: the card of
   // the ready gate screen, or the piece of it
   function wantsPlace(types) {
-    return types.some(function (type) { return documentModel.modules.some(function (module) { return module.type === type && (type !== 'flight-piece' || (module.props || {}).shows === 'weather'); }); });
+    return types.some(function (type) { return documentModel.modules.some(function (module) { return module.type === type && (type !== 'flight-piece' || (module.props || {}).shows === 'weather' && module.props.here !== true); }); });
   }
   function placeCode(row) { return row && (String(row[1]).match(/\(([A-Z0-9]{3,4})\)$/) || [])[1] || ''; }
 

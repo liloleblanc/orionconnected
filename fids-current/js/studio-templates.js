@@ -298,9 +298,9 @@
           part('board-date', 'clock', { size: 1.25, showTime: false, halves: 'side', color: '#ffffff' }, [66, 8, 28.8, 2.8], [66, 5, 31, 2.6], { size: 1.9, halves: 'under' })
         ]).concat([
           part('board-flights', 'flight-table', { maxRows: 9, row: boardRow([['logo', 1.1, 3], ['airline', 5, 13.6], ['flight', 20.4, 9], ['weather', 30.4, 8], ['city', 39.2, 16], ['code', 55.6, 4.8], ['gate', 61.4, 5], ['time', 67, 9], ['revised', 76.6, 9], ['status', 86, 12.8]], 14) }, [0, 12.5, 100, 45.5], [0, 9.2, 100, 58], { maxRows: 12, row: boardRow([['logo', 1.4, 6], ['flight', 9, 17], ['city', 27.6, 27.6], ['gate', 56, 7], ['time', 64, 16], ['status', 80.5, 18]], 18) }),
-          part('board-earth', 'earth-map', { route: 'list', radius: 0 }, [0, 58, 100, 38.3], [0, 67.2, 100, 30.3])
+          part('board-earth', 'earth-map', { route: 'list', radius: 0 }, [0, 58, 100, 38.1], [0, 67.2, 100, 30.2])
         ], inSection('boardfoot', [
-          part('board-foot', 'box', { fill: '#262626', radius: 0 }, [0, 96.3, 100, 3.7], [0, 97.5, 100, 2.5]),
+          part('board-foot', 'box', { fill: '#262626', radius: 0 }, [0, 96.1, 100, 3.9], [0, 97.4, 100, 2.6]),
           part('board-gold', 'box', { fill: GOLD, radius: 0 }, [0, 96.1, 100, 0.3], [0, 97.4, 100, 0.2]),
           words('board-moving', 'tickerPickWelcome', { moves: 'normal', size: 1.05, weight: 700, airy: 0.08, color: '#ffffff' }, [0, 96.6, 100, 3.2], [0, 97.7, 100, 2.1], { size: 1.9 })
         ])), looks: [] }
@@ -332,7 +332,7 @@
           words('belt-welcome', 'greetCity', { halves: 'side', size: 2.5, weight: 800, uppercase: false, align: 'left', color: '#ffffff' }, [2.1, 6.8, 46, 5.6], [3.4, 4, 92, 3.3], { size: 3.9 })
         ]).concat(inSection('beltclock', [
           part('belt-card', 'box', { fill: '#fffffff0', radius: 1.1 }, [50, 2.2, 48.3, 10.3], [3.4, 7.8, 93.2, 4.8]),
-          part('belt-clock', 'clock', { size: 3.5, thick: 900, color: DEEP, showDate: false, lineUp: 'left' }, [51.4, 2.4, 16, 5.4], [5, 7.9, 26, 2.8], { size: 4.6 }),
+          part('belt-clock', 'clock', { size: 3.5, thick: 900, color: DEEP, showDate: false, lineUp: 'left' }, [51.4, 2.4, 16, 5.2], [5, 7.9, 26, 2.8], { size: 4.6 }),
           part('belt-date', 'clock', { size: 1.05, thick: 600, color: '#3d4f6b', showTime: false, halves: 'under', lineUp: 'left' }, [51.4, 7.6, 23.6, 4.5], [5, 10.7, 46, 1.7], { size: 1.7, halves: 'side' }),
           part('belt-line', 'box', { fill: '#c3cddb', radius: 0 }, [75.6, 3.4, 0.15, 7.9], [52, 8.4, 0.15, 3.6]),
           part('belt-icon', 'flight-piece', { shows: 'weather', here: true, only: 'icon' }, [76.6, 3.7, 4.1, 7.3], [53.2, 8.4, 6.2, 3.6]),
