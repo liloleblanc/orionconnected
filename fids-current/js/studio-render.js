@@ -103,7 +103,8 @@
   }
   function TU(key, context) {
     const l = langOf(context);
-    return T(key, context).toLocaleUpperCase(Strings ? Strings.META[l].intl : 'en');
+    // (v24335: a title that staff want as it is written)
+    return context.asWritten ? T(key, context) : T(key, context).toLocaleUpperCase(Strings ? Strings.META[l].intl : 'en');
   }
   function TF(key, context, fields) { return Strings ? Strings.fill(T(key, context), fields, true) : ''; }
   // v24237 — Expected, Landed (v24120: down, not yet at the gate) and Early
@@ -823,7 +824,7 @@
     // So does one that has pictures, none of which is on now (v24315): its
     // words are of those pictures, and go with them.
     if (adPictures(module.props).length) return standsHere(context, 'adverts-off');
-    if (module.props.quiet === true && !module.props.headline && !module.props.body) return standsHere(context, 'adverts');
+    if (module.props.quiet === true && !module.props.headline && !module.props.body) return standsHere(context, 'adverts').replace('fx-piece-none', 'fx-piece-none is-over');
     // v23970 — an ad with no copy yet greets in the screen's language; the
     // English sample lines it carried showed on any screen left unedited.
     const headline = module.props.headline ? typed(module, 'headline', context) : escapeHTML(T('greetBoard', context));
@@ -2023,8 +2024,8 @@
     const palette = season ? null : ckPalette(iata);
     return palette ? Colours.band(palette).concat('#ffffff') : CK_BANDS[season || 'plain'].split(' ');
   }
-  function ckBandColours(iata, season) {
-    const at = ckBandStops(iata, season);
+  function ckBandColours(iata, season, own) {
+    const at = own || ckBandStops(iata, season);
     return '--ck-b1:' + at[0] + ';--ck-b2:' + at[1] + ';--ck-b3:' + at[2] + ';--ck-b4:' + at[3] + ';--ck-white:' + at[4] + ';';
   }
   // THE LIGHT OF THE BAND, as the list lays it out (fids-core.js
@@ -2106,7 +2107,7 @@
       // (taken apart, its words stand where they are in every language, and so
       // do its tab and its light: on the side that was kept)
       return '<div' + (props.bare === true ? ' dir="' + (props.tabSide === 'left' ? 'rtl' : 'ltr') + '"' : '') + ' class="ck-head ' + kind + (tall ? ' is-tall' : '') + (props.bare === true ? ' is-bare' : '') + season + (airline ? left : '') + '" style="font-size:' + em.toFixed(4) + 'em;' + ckVars(Object.assign({}, context, { checkin: Object.assign({}, context.checkin, { airline: airline }) })) +
-        (airline ? '' : (ownBand ? '--ck-b1:' + ownBand + ';--ck-b2:' + ownBand + ';--ck-b3:' + ownBand + ';--ck-b4:' + ownBand + ';--ck-white:#ffffff;color:' + paint.bandInk + ';' : ckBandColours(iata, falls ? 'snow' : turns ? 'year' : ckAcadian(context) ? 'acadia' : '')) + dateAt) + (light || '') + '">';
+        (airline ? '' : (ownBand ? '--ck-b1:' + ownBand + ';--ck-b2:' + ownBand + ';--ck-b3:' + ownBand + ';--ck-b4:' + ownBand + ';--ck-white:#ffffff;color:' + paint.bandInk + ';' : ckBandColours(iata, falls ? 'snow' : turns ? 'year' : ckAcadian(context) ? 'acadia' : '', props.four)) + dateAt) + (light || '') + '">';
     };
     if (airline) {
       // the gate sign at the size of this band: 1em is its 10 px (with no tab,
@@ -2815,6 +2816,7 @@
     return { value: weather.temperature != null ? weather.temperature + '°' + (weather.unit || 'C') : '', weather: weather, sub: wxWord(weather, context), label: label };
   }
   function pieceFact(shows, side, context, here) {
+    const large = function (name) { return context.asWritten ? name : name.toLocaleUpperCase(); };
     const row = flightOf(context, side), facts = row && row.facts || {}, board = facts.board || {}, arrivals = side === 'arrivals';
     const place = row && row[2] && row[2] !== '—' ? String(row[2]) : '';
     // (props.here: the weather of the airport itself, with no flight too)
@@ -2855,10 +2857,10 @@
       case 'weather': {
         // the reading of the place this flight goes to, and of no other
         if (context.destinationWeatherOf !== undefined && context.destinationWeatherOf !== facts.code) return null;
-        return weatherFact(context.destinationWeather !== undefined ? context.destinationWeather : context.weather, TU('weather', context) + (city ? ' · ' + city.toLocaleUpperCase() : ''), context);
+        return weatherFact(context.destinationWeather !== undefined ? context.destinationWeather : context.weather, TU('weather', context) + (city ? ' · ' + large(city) : ''), context);
       }
       // the city stands over its time: a time alone does not say whose it is
-      case 'localtime': return { value: city ? pieceTime(flightClock(context), Flight && Flight.zoneOf(facts.code), context) : '', label: city.toLocaleUpperCase() };
+      case 'localtime': return { value: city ? pieceTime(flightClock(context), Flight && Flight.zoneOf(facts.code), context) : '', label: large(city) };
       default: return null;
     }
   }
@@ -2976,7 +2978,7 @@
         if (!disc) continue;
         return plain || Schema.wearsTheirs(its) || Schema.ofAPart(props) || module.wasPart ? { ground: disc.ground, staff: true, ink: disc.ink } : none;
       }
-      const colour = brandBox(other, context), clear = safeNumber(its.opacity, 5, 100, 100) / 100;
+      const colour = Schema.isBand(other.type, its) && !behindNow(other, context) ? airportUnder(other, at, context) : brandBox(other, context), clear = safeNumber(its.opacity, 5, 100, 100) / 100;
       const theirs = behindNow(other, context);
       if (theirs) {
         if (other.type === 'box' && clear < 0.5 || !isDrawn(other, context)) continue;
@@ -3667,7 +3669,9 @@
     // (v24333: in two languages at once, in the first of them what is no word)
     const way = Schema.bothOf('flight-piece', props, context.family), pair = way ? pairLangs(context) : [], screen = context;
     if (pair.length) context = pairIn(screen, pair[0]);
-    const factIn = function (its) { return inCapitals(props, its, its.family === 'checkin' ? null : pieceFact(props.shows, side, its, props.here === true)); };
+    // (v24335: a title by itself is in capitals until staff switch that off)
+    const written = Schema.isTitle(props) && props.uppercase === false;
+    const factIn = function (its) { return inCapitals(props, its, its.family === 'checkin' ? null : pieceFact(props.shows, side, written ? Object.assign({}, its, { asWritten: true }) : its, props.here === true)); };
     const fact = factIn(context), full = Schema.fillsFull('flight-piece', props), more = pair[1] ? factIn(ckIn(screen, pair[1])) : null;
     const halves = function (key) { return ckHalves([fact, more].map(function (its, index) { const said = its && its[key] || ''; return { lang: pair[index], text: said, html: key === 'value' ? whole(said) : escapeHTML(said) }; })); };
     const said2 = function (key, how, size) { if (!more || !fact[key]) return escapeHTML(fact[key]); const two = halves(key); ckFace = ckFaceWidth(context); return pairHTML(two, size ? pairWay(how, two, size, boxOf(module, context).w) : how); };
@@ -4090,10 +4094,29 @@
   // v24332 - the second colour of a Colour box: the first runs into it, from its
   // upper left corner down (the card of the weather has that)
   function runsInto(props) { return props.fill2 && /^#[0-9a-f]{6,8}$/i.test(props.fill2) && props.fill2 !== (props.fill || '#f9c20b') ? props.fill2 : ''; }
+  // v24335 - a box in the colours of the airport, or of staff with a light in its
+  // middle: the band of the flight list without what stands on it
+  // (airlineBrandContent, bare), at the size of the box
+  function bandOf(props, context) {
+    const own = Schema.wearsTheAirport('box', props) ? '' : safeColor(props.fill, '#f9c20b').slice(0, 7), dark = own && ckMix(own, '#000000', 0.35);
+    return own ? Colours.band([dark, own, own, dark]).concat('#ffffff') : ckBandStops(String(context.airport && context.airport.iata || '').toUpperCase(), '');
+  }
+  function airportBox(module, context) {
+    const props = module.props, band = Object.assign({}, module, { type: 'airline-brand', props: { bare: true, four: Schema.wearsTheAirport('box', props) ? null : bandOf(props, context), showTitle: false, showClock: false, showDate: false, showCounters: false } });
+    return '<div class="fx-boxfill is-airports" style="opacity:' + safeNumber(props.opacity, 5, 100, 100) / 100 + ';border-radius:' + boxCorners(props) + '">' +
+      airlineBrandContent(band, Object.assign({}, context, { checkin: Object.assign({}, context.checkin, { airline: null }) })) + '</div>';
+  }
+  // what is under a part that stands on it: the light in its middle (upright: at
+  // its head), else the colour of that side
+  function airportUnder(other, at, context) {
+    const over = other.layout, four = bandOf(other.props, context), x = (at.x + at.w / 2 - over.x) / over.w, shape = context.canvas || { width: 1920, height: 1080 };
+    return over.w * shape.width / (over.h * shape.height) < 4 ? (x < 0.35 ? four[4] : four[3]) : x > 0.38 && x < 0.62 ? four[4] : x < 0.5 ? four[0] : four[3];
+  }
   function boxBlockContent(module, context) {
+    if (Schema.isBand(module.type, module.props) && !behindNow(module, context)) return airportBox(module, context);
     const props = module.props, inked = props.fillFrom === Schema.INK_COLOUR, fill = inked ? 'currentColor' : brandBox(module, context) || safeColor(props.fill, '#f9c20b'), set = behindNow(module, context);
     const card = !set && isDeskCard(module, context), more = runsInto(props);
-    const style = (card ? ckVars(context) : 'background:' + (set ? behindCSS(set, fill) : more && !inked && !brandBox(module, context) ? 'linear-gradient(160deg,' + fill + ',' + more + ' 72%)' : fill) + ';') +
+    const style = (card ? ckVars(context) : 'background:' + (set ? behindCSS(set, fill) : more && !inked ? 'linear-gradient(160deg,' + fill + ',' + more + ' 72%)' : fill) + ';') +
       'opacity:' + (safeNumber(props.opacity, 5, 100, 100) / 100 * (inked ? INK_LINE : 1)) + ';' +
       (inked ? 'color:' + inkOf(module, context, '#ffffff', true) + ';' : '') +
       'border-radius:' + boxCorners(props) + ';' +

@@ -107,12 +107,12 @@ const each = (run) => { for (const template of Templates.LIST) for (const shape 
 
 // ═══ THE LIST ═════════════════════════════════════════════════════════════
 
-test('five templates, each with a name for staff; the set of a gate is three screens', () => {
+test('six templates, each with a name for staff; the set of a gate is three screens', () => {
   const NAMES = maker().TEMPLATE_NAMES, LOOKS = maker().TEMPLATE_LOOKS;
   assert.deepEqual(Object.keys(NAMES), Templates.LIST.map((t) => t.id), 'each has its name');
   for (const template of Templates.LIST) for (const screen of template.screens) for (const look of screen.looks) { assert.ok(LOOKS[look.when], look.when); assert.doesNotMatch(LOOKS[look.when], STAFF); }
   for (const template of Templates.LIST) for (const doc of screensOf(template, 'wide')) for (const scene of doc.scenes) assert.ok(scene.label, template.id);
-  assert.deepEqual(Templates.LIST.map((t) => [t.id, NAMES[t.id], t.family, t.screens.length]), [['gate-set', 'Gate, 3 screens', 'gids', 3], ['gate-one', 'Gate, one screen', 'gids', 1], ['flight-list', 'Flight list', 'fids', 1], ['baggage', 'Baggage', 'bids', 1], ['check-in', 'Check-in', 'checkin', 1]]);
+  assert.deepEqual(Templates.LIST.map((t) => [t.id, NAMES[t.id], t.family, t.screens.length]), [['gate-set', 'Gate, 3 screens', 'gids', 3], ['gate-one', 'Gate, one screen', 'gids', 1], ['gate-board', 'Gate, as on our boards', 'gids', 1], ['flight-list', 'Flight list', 'fids', 1], ['baggage', 'Baggage', 'bids', 1], ['check-in', 'Check-in', 'checkin', 1]]);
   for (const template of Templates.LIST) { assert.doesNotMatch(NAMES[template.id], STAFF); assert.ok(template.screens.length <= Schema.SET_MOST); }
 });
 
@@ -186,7 +186,7 @@ test('the server takes every template as it is, in both shapes and at another ai
     for (const key of ['canvas', 'modules', 'scenes']) assert.deepEqual(plain(live[key]), plain(Schema.normalizeDocument(plain(doc)))[key], name + ': ' + key);
     seen++;
   }
-  assert.equal(seen, 28);
+  assert.equal(seen, 32);
 });
 
 test('the page and the server hold the same lists of what the templates brought', () => {
@@ -330,11 +330,14 @@ test('in both shapes and in every look nothing is out of the picture, and nothin
     for (const scene of doc.scenes.map((s) => s.id)) {
       const all = standing(doc, scene), name = template.id + ' ' + (index + 1) + ' ' + shape + ' ' + scene;
       looks++;
-      for (const m of all) { const edge = m.props.keepSafe === false ? 0 : 1.5, at = m.layout; assert.ok(at.x >= edge && at.y >= edge && at.x + at.w <= 100 - edge + 0.01 && at.y + at.h <= 100 - edge + 0.01, name + ': ' + m.id + ' ' + JSON.stringify(at)); assert.ok(at.w >= 8 && at.h >= 3, name + ': ' + m.id + ' is large enough to read'); }
+      for (const m of all) { const edge = m.props.keepSafe === false ? 0 : 1.5, at = m.layout; assert.ok(at.x >= edge && at.y >= edge && at.x + at.w <= 100 - edge + 0.01 && at.y + at.h <= 100 - edge + 0.01, name + ': ' + m.id + ' ' + JSON.stringify(at)); 
+        // (of the boards in loose pieces every line, strip and sign is a part: there the letters count)
+        assert.ok(template.id === 'gate-board' ? at.w >= Schema.leastSide(m.type) && at.h >= Schema.leastSide(m.type) && !(m.props.size < 1.05) : at.w >= 8 && at.h >= 3, name + ': ' + m.id + ' is large enough to read'); }
       all.forEach((a, i) => all.slice(i + 1).forEach((b) => {
         if (!crosses(a.layout, b.layout)) return;
         // (behind the rest: a photo, or the strip of the top; the adverts stand over the photo of the city, in its place)
-        assert.ok(GROUND.test(a.id), name + ': ' + b.id + ' is on ' + a.id);
+        assert.ok(GROUND.test(a.id) || template.id === 'gate-board' && (a.type === 'box' || b.type === 'advertisement'), name + ': ' + b.id + ' is on ' + a.id);
+        if (template.id === 'gate-board' && b.type === 'advertisement') return;
         assert.ok(within(b.layout, a.layout), name + ': ' + b.id + ' hangs over the edge of ' + a.id);
       }));
     }
@@ -344,6 +347,7 @@ test('in both shapes and in every look nothing is out of the picture, and nothin
 
 test('one left edge, and the same top on the screens of a gate', () => {
   each((doc, template, shape) => {
+    if (template.id === 'gate-board') { assert.ok(doc.modules.every((m) => m.props.keepSafe === false), 'to the edges, as the boards'); return; }
     const left = Math.min(...doc.modules.filter((m) => m.props.keepSafe !== false).map((m) => m.layout.x));
     const starts = doc.modules.filter((m) => m.props.keepSafe !== false && m.layout.x < left + 4);
     for (const m of starts) assert.equal(m.layout.x, left, template.id + ' ' + shape + ': ' + m.id);

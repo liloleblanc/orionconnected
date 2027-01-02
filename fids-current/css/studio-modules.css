@@ -460,6 +460,12 @@
 .fx-later.is-line .fx-later-title{max-width:26%;text-wrap:balance}
 .fx-later.is-line .fx-later-list{flex:1 1 0;min-width:0}
 /* where a piece stands that has nothing to say now: the editor alone */
+/* v24335 - a box in the colours of the airport */
+.fx-boxfill.is-airports{overflow:hidden}
+.fx-boxfill.is-airports>.ck-head.is-airport{height:100%;border-radius:0}
+/* (the place of the adverts, over what is seen while there are none) */
+.fx-piece-none.is-over{place-items:end;padding:.4em;background:none}
+.fx-piece-none.is-over span{padding:.15em .5em;border-radius:.3em;background:rgba(6,16,31,.72);font-size:.8em}
 .fx-piece-none{box-sizing:border-box;height:100%;display:grid;place-items:center;padding:0 .4em;border:calc(2 * var(--dp)) dashed rgba(157,180,207,.7);border-radius:.3em;background:rgba(6,16,31,.35);color:#c7d5e4;font-size:3em;font-weight:700;line-height:1.15;text-align:center;overflow:hidden}
 .fx-boxfill{height:100%}
 .fx-image{height:100%;display:grid;place-items:center;overflow:hidden}

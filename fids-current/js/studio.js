@@ -3703,7 +3703,7 @@
         cloud.who = me.data.displayName || me.data.username || '';
         cloud.role = me.data.role || '';
         cloud.docs = list.data.docs || {};
-        cloud.boardDesigns = siteKept(list.data.boardDesigns);
+        cloud.boardDesigns = siteKept(list.data.boardDesigns); cloud.boardBand = list.data.boardBand || '';
         cloud.canChange = !!list.data.canChange;
         readKit(); readKept();
         // the TVs of the airport, for what plays where
@@ -4322,8 +4322,8 @@
   // airline that flies here. Pressed, a template is a new screen like every
   // other, kept from its first change.
   // (the names staff read: of each template, and of the looks it comes with)
-  const TEMPLATE_NAMES = Object.freeze({ 'gate-set': 'Gate, 3 screens', 'gate-one': 'Gate, one screen', 'gate-board': 'Gate, as on our boards', 'flight-list': 'Flight list', baggage: 'Baggage', 'check-in': 'Check-in' });
-  const TEMPLATE_SECTIONS = Object.freeze({ cardtop: 'The top', cardgate: 'Gate', cardflight: 'Flight', cardcity: 'Destination', cardstatus: 'Status', cardboarding: 'Boarding', cardtime: 'Departure', cardmiddle: 'The middle', cardlater: 'Later at this gate', cardplane: 'Your aircraft' });
+  const TEMPLATE_NAMES = Object.freeze({ 'gate-set': 'Gate, 3 screens', 'gate-one': 'Gate, one screen', 'gate-board': 'Gate, as on our boards', 'flight-list': 'Flight list', 'flight-board': 'Flight list, as on our boards', baggage: 'Baggage', 'check-in': 'Check-in' });
+  const TEMPLATE_SECTIONS = Object.freeze({ cardtop: 'The top', cardgate: 'Gate', cardflight: 'Flight', cardcity: 'Destination', cardstatus: 'Status', cardboarding: 'Boarding', cardtime: 'Departure', cardmiddle: 'The middle', cardlater: 'Later at this gate', cardplane: 'Your aircraft', boardtop: 'The top', boardfoot: 'The moving line' });
   const TEMPLATE_LOOKS = Object.freeze({ 'gate-boarding': 'Boarding', 'gate-final': 'Final call', 'gate-closed': 'Gate closed', 'gate-none': 'No flight', 'gate-delayed': 'Late', 'gate-cancelled': 'Cancelled', 'gate-no-boarding': 'No boarding time', 'gate-last': 'Nothing later' });
   function templateScreens(template, names) {
     const said = function (key) { return readyWords(key, airportContext.iata, window.BoardStrings, window.FIDS_SHARED_CITY); };
@@ -4333,6 +4333,8 @@
       const doc = Schema.newDocument({ airport: airportContext, family: template.family, blank: true, fromEmpty: Schema.hasPieces(template.family), id: newId(), name: names ? names[index] : TEMPLATE_NAMES[template.id] });
       Object.assign(doc.canvas, made.canvas);
       doc.modules = made.modules;
+      // (where the board of the airport has a colour of its own at the top, that)
+      if (cloud.boardBand) doc.modules.forEach(function (part) { if (Schema.wearsTheAirport(part.type, part.props)) { part.props.fill = cloud.boardBand; part.props.lit = true; delete part.props.fillFrom; } });
       doc.scenes = doc.scenes.concat(made.scenes.map(function (look) { return Object.assign({ label: TEMPLATE_LOOKS[look.rule.condition] }, look); }));
       if (made.sections.length) doc.sections = made.sections.map(function (one) { return { id: one.id, name: TEMPLATE_SECTIONS[one.name] }; });
       if (set) doc.set = { id: set, at: index + 1, of: template.screens.length };
@@ -6187,10 +6189,12 @@
   function hasLetters(module) { return Schema.LETTERS.font.indexOf(module.type) !== -1 && !isLogoPiece(module) && !isHeadArt(module) && !isArtPiece(module) && (module.type !== 'advertisement' || !!(module.props.headline || module.props.body)) && (module.type !== 'sign' || Schema.signShows(module.props) === 'code'); }
   function fillsItsBox(module) { return module.type === 'flight-piece' && module.props.fitBox === true || Schema.fillsFull(module.type, module.props); }
   function letterPixels(module) { return Math.round(lettersOf(module) * documentModel.canvas.width / 100); }
+  // (words, and the title of a fact, are in capitals until that is switched off)
+  function inCapitalsAlways(module) { return module.type === 'text' || module.type === 'flight-piece' && Schema.isTitle(module.props); }
   function letterControls(module) {
     const type = module.type, props = module.props, full = fillsItsBox(module), exact = !full && lettersOf(module) > 0;
     return '<h3>Typeface</h3>' + typefaces('font', Schema.fontOf(type, props)) + '<p class="easy-line easy-under">Japanese, Chinese and Arabic keep their own letters.</p>' +
-      (Schema.LETTERS.uppercase.indexOf(type) !== -1 && !isGatePiece(module) && !isStepPiece(module) ? onOff('uppercase', 'Capital letters', type === 'text' ? props.uppercase !== false : props.uppercase === true) : '') +
+      (Schema.LETTERS.uppercase.indexOf(type) !== -1 && !isGatePiece(module) && !isStepPiece(module) ? onOff('uppercase', 'Capital letters', inCapitalsAlways(module) ? props.uppercase !== false : props.uppercase === true) : '') +
       (type === 'text' || type === 'flight-piece' && props.only ? onOff('airy', 'Farther from each other', props.airy >= 0.1) : '') +
       (exact ? '<h3>How high</h3><div class="easy-count"><button type="button" data-letters="-1" aria-label="Smaller">−</button><input type="number" inputmode="numeric" data-letters-size aria-label="How high the letters are" value="' + letterPixels(module) + '"><button type="button" data-letters="1" aria-label="Larger">+</button></div><p class="easy-line easy-under">' + (lettersCut(module.id) ? 'Smaller on the picture now: its box is full.' : 'In pixels of the screen.') + '</p>' : '');
   }
@@ -6271,9 +6275,10 @@
     if (piece && !logo && !sky && (props.shows !== 'status' || !Schema.saysFact(props))) html += '<h3>Colour</h3>' + swatches('color', props.color || (desk ? '#ffffff' : usual(Render.pieceInk(documentModel.canvas, props)))) + inkLine(module);
     if (type === 'text' || type === 'clock') html += '<h3>Colour</h3>' + swatches('color', props.color || (card ? '' : usual(isDateAlone(module) ? '#9db4cf' : '#ffffff'))) + (card ? '' : inkLine(module));
     if (type === 'clock' && !card && props.showDate !== false && props.showTime !== false) html += '<h3>Colour of the date</h3>' + swatches('dateColor', props.dateColor || usual('#9db4cf'));
-    const theirs = type === 'box' && Schema.wearsTheirs(props) && Schema.followsOneFlight(documentModel.family), inked = type === 'box' && props.fillFrom === Schema.INK_COLOUR, carded = type === 'box' && documentModel.family === 'checkin' && props.fillFrom === Schema.CARD_COLOUR;
-    if (type === 'box') html += (behind ? '<p class="easy-line">Take the picture out to see its colour again.</p>' : '<h3>Colour</h3>' + swatches('fill', theirs || inked || carded ? '' : props.fill || '#f9c20b') + airlineChoice('fill', theirs) + (theirs ? choiceRow('fillFrom', [[Schema.AIRLINE_COLOUR, 'Their dark one'], [Schema.AIRLINE_BRIGHT, 'Their bright one']], props.fillFrom) : '') +
-      (theirs || inked || carded || isThin(module) ? '' : onOff('two-colours', 'It runs into a second colour', !!Render.runsInto(props)) + (Render.runsInto(props) ? '<h3>Second colour</h3>' + swatches('fill2', props.fill2) : '')) +
+    const theirs = type === 'box' && Schema.wearsTheirs(props) && Schema.followsOneFlight(documentModel.family), inked = type === 'box' && props.fillFrom === Schema.INK_COLOUR, carded = type === 'box' && documentModel.family === 'checkin' && props.fillFrom === Schema.CARD_COLOUR, ports = Schema.wearsTheAirport(type, props), lit = Schema.isBand(type, props);
+    if (type === 'box') html += (behind ? '<p class="easy-line">Take the picture out to see its colour again.</p>' : '<h3>Colour</h3>' + swatches('fill', theirs || inked || carded || ports ? '' : props.fill || '#f9c20b') + (inked || carded ? '' : onOff('airport-fill', 'The airport’s colours', ports)) + airlineChoice('fill', theirs) + (theirs ? choiceRow('fillFrom', [[Schema.AIRLINE_COLOUR, 'Their dark one'], [Schema.AIRLINE_BRIGHT, 'Their bright one']], props.fillFrom) : '') +
+      (theirs || inked || carded || ports || isThin(module) ? '' : onOff('lit', 'Light in the middle, for a logo', lit)) +
+      (theirs || inked || carded || lit || isThin(module) ? '' : onOff('two-colours', 'It runs into a second colour', !!Render.runsInto(props)) + (Render.runsInto(props) ? '<h3>Second colour</h3>' + swatches('fill2', props.fill2) : '')) +
       (props.lean === undefined ? '' : onOff('lean', 'Slanted edge', props.lean === true)) +
       (documentModel.family === 'checkin' && isThin(module) ? onOff('ink-fill', 'The colour of the words beside it', inked) : documentModel.family === 'checkin' ? onOff('card-fill', 'The same as the other parts', carded) : '')) +
       (isThin(module) ? (behind ? '<div class="easy-row"><button type="button" class="easy-button" data-easy="no-behind">Take the picture out</button></div>' : '') + thickness(module) : '<h3>A picture in it</h3>' + (behind ? pictureLines(module, behind) : '<div class="easy-row"><button type="button" class="easy-button" data-easy="behind-picture">Choose a picture</button></div>'));
@@ -7047,13 +7052,15 @@
       else if (name === 'lean' && module.type === 'box') commitProp(module, name, turned);
       else if (name === 'clock24' || name === 'big' || name === 'white' || name === 'spread' || name === 'fitFull' || name === 'lean') commitChoice(module, name, turned, false);
       else if (name === 'airy') commitChoice(module, name, turned ? 0.12 : 0, 0);
-      else if (name === 'uppercase') commitChoice(module, name, turned, module.type === 'text');
+      else if (name === 'uppercase') commitChoice(module, name, turned, inCapitalsAlways(module));
       else if (name === 'logoAs') commitChoice(module, name, turned ? 'name' : 'sign', 'sign');
       else if (name === 'instead') commitChoice(module, 'instead', turned, false);
       else if (name === 'airline-background') { if (turned) documentModel.canvas.backgroundFrom = Schema.AIRLINE_COLOUR; else delete documentModel.canvas.backgroundFrom; }
       else if (name === 'ink-fill') commitChoice(module, 'fillFrom', turned ? Schema.INK_COLOUR : 'none', 'none');
+      else if (name === 'lit') commitProp(module, 'lit', turned || (overrideTargetScene() ? false : null));
       else if (name === 'two-colours') commitProp(module, 'fill2', turned ? '#0b2545' : overrideTargetScene() && module.props.fill2 ? now().props.fill || '#f9c20b' : null);
       else if (name === 'card-fill') commitChoice(module, 'fillFrom', turned ? Schema.CARD_COLOUR : 'none', 'none');
+      else if (name === 'airport-fill') commitChoice(module, 'fillFrom', turned ? Schema.AIRPORT_COLOURS : 'none', 'none');
       else if (name === 'airline-fill') commitChoice(module, 'fillFrom', turned ? Schema.AIRLINE_COLOUR : 'none', 'none');
       else {
         // of the part itself, in every look

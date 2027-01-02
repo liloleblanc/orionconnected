@@ -364,6 +364,12 @@
   // v24334 - a Colour box can have the bright one of its two colours as well: the
   // tile of the gate and the line under a title, on the signs of a gate
   const AIRLINE_BRIGHT = 'accent';
+  // v24335 - THE COLOURS OF THE AIRPORT (fillFrom of a box, on every screen): the
+  // band of its flight list, with the light in its middle where its logo stands
+  const AIRPORT_COLOURS = 'airport';
+  function wearsTheAirport(type, props) { return type === 'box' && !!props && props.fillFrom === AIRPORT_COLOURS; }
+  // (props.lit: the same band in the colour of staff)
+  function isBand(type, props) { return wearsTheAirport(type, props) || type === 'box' && !!props && props.lit === true && (!props.fillFrom || props.fillFrom === 'none'); }
   function wearsTheirs(props) { return !!props && (props.fillFrom === AIRLINE_COLOUR || props.fillFrom === AIRLINE_BRIGHT); }
   // v24330 - and a thin box in the colour of the words of the header it stands on
   const INK_COLOUR = 'ink';
@@ -651,7 +657,11 @@
     return !!over && !!at && part.id !== list.id && (part.type === 'text' || part.type === 'box') && at.h <= 0.25 * over.h &&
       at.y <= over.y + 1.5 && at.y + at.h > over.y && at.x >= over.x - 1.5 && at.x + at.w <= over.x + over.w + 1.5;
   }
-  function leastSide(type) { return type === 'box' ? 0.15 : type === 'text' || type === 'sign' ? 1.5 : 4; }
+  // v24335 - the title of a fact by itself, 'Gate' or 'Departure'
+  function isTitle(props) { return !!props && props.only === 'title' && GATE_FACTS.indexOf(props.shows) === -1; }
+  // (a title or a date on a strip is one line too)
+  const ONE_LINE = Object.freeze(['text', 'sign', 'flight-piece', 'clock']);
+  function leastSide(type) { return type === 'box' ? 0.15 : ONE_LINE.indexOf(type) !== -1 ? 1.5 : 4; }
   // the parts that have a picture behind them, in any look
   function behindPictures(doc) {
     const has = function (props) { return !!props && !!props.behind && typeof props.behind === 'object' && !!props.behind.picture; };
@@ -1134,6 +1144,10 @@
     frameOf,
     shadeOf,
     leastSide,
+    isTitle: isTitle,
+    AIRPORT_COLOURS: AIRPORT_COLOURS,
+    wearsTheAirport: wearsTheAirport,
+    isBand: isBand,
     titleLine,
     onTitleLine,
     readsOf: readsOf,

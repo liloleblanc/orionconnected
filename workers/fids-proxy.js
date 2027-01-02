@@ -3714,8 +3714,9 @@ const STUDIO_PROP_RULES = {
   // a gate with only the flights after the one on the screen
   // (v24332: the colour a Colour box runs into, and a slant that is not cut at the
   // sides of its place)
-  fill2: { colour: true }, whole: { yes: true },
-  fillFrom: { one: ["", "none", "airline", "accent", "ink", "card"] },
+  // (lit: a light in the middle of a box, for a logo)
+  fill2: { colour: true }, whole: { yes: true }, lit: { yes: true },
+  fillFrom: { one: ["", "none", "airline", "accent", "ink", "card", "airport"] },
   // v24334 - words that move past, and how fast
   moves: { one: ["", "none", "slow", "normal", "fast"] },
   // the same version - the circle a sign stands in, and where the arrow points to
@@ -4161,7 +4162,7 @@ __name(studioCheckinLook, "studioCheckinLook");
 
 // (v24325: a Colour box is a line too, studio-schema.js leastSide)
 function studioLayout(raw, type) {
-  const s = raw && typeof raw === "object" ? raw : {}, least = type === "box" ? 0.15 : type === "text" || type === "sign" ? 1.5 : 4;
+  const s = raw && typeof raw === "object" ? raw : {}, least = type === "box" ? 0.15 : ["text", "sign", "flight-piece", "clock"].indexOf(type) !== -1 ? 1.5 : 4;
   const l = { x: studioNum(s.x, 0, 100 - least, 30), y: studioNum(s.y, 0, 100 - least, 30), w: studioNum(s.w, least, 100, 40), h: studioNum(s.h, least, 100, 30) };
   l.w = Math.min(l.w, 100 - l.x);
   l.h = Math.min(l.h, 100 - l.y);
@@ -5027,7 +5028,11 @@ async function handleStudioList(env, payload, origin, code) {
   // v24283 — and which of them is the board of the airport on the website
   let cfg = null;
   try { cfg = JSON.parse((await env.FIDS_USERS.get("airport:" + ap)) || "null"); } catch (e) { cfg = null; }
-  return jsonResponse({ airport: ap, canChange: canChangeAirport(payload, ap), docs: withoutNames(index.docs), boardDesigns: boardDesignsOf(cfg && cfg.boardDesigns) || {} }, 200, origin);
+  const boards = boardDesignsOf(cfg && cfg.boardDesigns) || {};
+  // v24335 — and the colour its flight list wears at the top, where staff gave it
+  // one: a new screen "as on our boards" starts with it
+  const list = boards.fids ? await studioRead(env, "studio:live:" + ap + ":" + boards.fids) : null, band = list && list.document && list.document.changes && list.document.changes.band;
+  return jsonResponse({ airport: ap, canChange: canChangeAirport(payload, ap), docs: withoutNames(index.docs), boardDesigns: boards, ...typeof band === "string" && /^#[0-9a-f]{6}$/i.test(band) ? { boardBand: band.toLowerCase() } : {} }, 200, origin);
 }
 __name(handleStudioList, "handleStudioList");
 
