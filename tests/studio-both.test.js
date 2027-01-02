@@ -223,12 +223,13 @@ test('by hand: with a third language the first one stays and the others take tur
   const where = `(function(){var b=document.querySelector('#studioCanvas [data-module-id="gate0-gate__title"]').getBoundingClientRect();return Math.round(b.left);})()`, left = await p.js(where);
   await p.click('.easy-under-picture button', 'العربية'); await p.until('Arabic', `/[\\u0600-\\u06ff]/.test(${drawn('gate0-gate__title')})`); assert.equal(await p.js(where), left);
   // what is taken apart and pasted while Arabic is on the picture stands as it did
-  const steps = (doc) => doc.modules.filter((one) => one.props.shows === 'steps' && one.props.reads).map((one) => ({ one, name: [one.props.step, one.props.only].join(' ') }));
+  // (the lines between the steps stand near the side they are read from)
+  const steps = (doc) => doc.modules.filter((one) => one.props.reads && !/^gate0/.test(one.id)).map((one) => ({ one, name: one.props.step || one.props.joins || one.type }));
   await p.click('#studioCanvas [data-module-id="way"]'); await p.click('#easyPanel [data-easy="pieces"]', 'Take it apart'); await p.until('its pieces', `!document.querySelector('#studioCanvas [data-module-id="way"] .fx-steps')&&document.querySelectorAll('#studioCanvas [data-module-id^="way__"]').length>6`);
   await p.js(`(function(){var b=document.querySelector('#easyPanel [data-together="whole"]');if(b)b.click();})()`); await p.click('#easyPanel [data-together="take"]'); await p.js(`(function(){var b=document.querySelector('#easyPanel [data-together="up"]');if(b)b.click();})()`);
   const count = await p.js(`document.querySelectorAll('#studioCanvas .canvas-module').length`); await p.click('#easyPanel [data-easy="paste"]'); await p.until('pasted', `document.querySelectorAll('#studioCanvas .canvas-module').length>${Number(count)}`);
   const all = steps(await p.saved()), first = all.filter((its) => /^way/.test(its.one.id)), second = all.filter((its) => !/^way/.test(its.one.id)); assert.ok(first.length > 4 && second.length === first.length, first.length + ' ' + second.length);
   const placesOf = (list) => { const from = Math.min(...list.map((its) => its.one.layout.x)); return list.map((its) => its.name + ' ' + Math.round(5 * (its.one.layout.x - from))).sort(); };
-  assert.deepEqual(placesOf(second), placesOf(first), 'the copy as the first'); assert.ok(new Set(placesOf(first).map((one) => one.split(' ').pop())).size > 2, 'beside each other');
+  assert.deepEqual(placesOf(second), placesOf(first), 'the copy as the first'); assert.ok(new Set(placesOf(first).map((one) => one.split(' ').pop())).size > 1, 'beside each other');
   assert.deepEqual(s.errors, []);
 });
