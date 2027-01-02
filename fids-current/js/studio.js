@@ -226,7 +226,7 @@
     historySnapshot = documentSnapshot();
     if (!documentModel.scenes.some(function (scene) { return scene.id === selectedScene; })) selectedScene = 'default';
     choosing = null;
-    if (!selectedModule() && !sectionNow()) selectedModuleId = null;
+    if (!selectedModule() && !sectionNow() && !severalNow()) selectedModuleId = null;
     documentModel.updatedAt = new Date().toISOString();
     persistDraft();
     // a step back is a change: the airport keeps it too
@@ -549,7 +549,7 @@
     if (picking && !stay && momentOfRule(picking.rule)) previewMoment = momentOfRule(picking.rule);
     const picked = selectedModule();
     choosing = null;
-    if (picked ? effectiveModuleById(picked.id).enabled === false : !sectionNow()) selectedModuleId = null;
+    if (picked ? effectiveModuleById(picked.id).enabled === false : !sectionNow() && !severalNow()) selectedModuleId = null;
     renderCanvas(); renderEasyPanel(true);
   }
   // One lower in the list: the two change places, and the numbers go on rising.
@@ -1003,6 +1003,8 @@
   // what the picture shows of it: the lines round what is chosen, or the frame
   function marksNow() {
     if (choosing) return { ids: choosing.ids, chosen: true };
+    const many = severalNow();
+    if (many) { const all = rowOf(many); return { ids: many.map(function (part) { return part.id; }), chosen: true, frame: { id: SEVERAL, layout: { x: all.x, y: all.y, w: all.w, h: all.h } } }; }
     const section = sectionNow(), mates = section ? null : sectionAt(selectedModuleId);
     // (v24323: one thing of it is picked: a thin line round the others, so that it is
     // seen what moves with it, and what a part that was taken apart is made of)
@@ -1028,7 +1030,8 @@
   function chooseToo(id) {
     const part = effectiveModuleById(id);
     if (!part) return;
-    if (!mayJoin(part)) { toast('This one always stands in its own place.'); return; }
+    if (!mayJoin(part)) { toast(OWN_PLACE); return; }
+    if (choosing.pick) { choosing.ids = oneMore(choosing.ids, id, false); renderCanvas(); renderEasyPanel(true); return; }
     // one of another section brings the rest of it
     const other = sectionAt(id), all = other && other.id !== choosing.into ? partsOf(other.id).map(function (item) { return item.id; }) : [id];
     const there = all.every(function (one) { return choosing.ids.indexOf(one) !== -1; });
@@ -1042,6 +1045,7 @@
   }
   function doneChoosing() {
     if (!choosing || choosing.ids.length < 2) return;
+    if (choosing.pick) { const picked = choosing.ids; choosing = null; pickSeveral(picked); return; }
     const id = keepTogether(choosing.ids, choosing.into);
     choosing = null;
     selectedModuleId = SECTION_KEY + id;
@@ -1171,8 +1175,9 @@
   }
   // Kept in the look on the picture. In the usual look what is hidden goes
   // along, so that the section is whole again when it is shown.
-  function commitSection(section, change) {
-    partsOf(section.id, !overrideTargetScene()).forEach(function (part) {
+  function commitSection(section, change) { commitAll(partsOf(section.id, !overrideTargetScene()), change); }
+  function commitAll(parts, change) {
+    parts.forEach(function (part) {
       const module = moduleById(part.id), to = carried(part, change);
       commitLayout(module, part.enabled === false ? clampLayout(to.layout, moduleKeepsSafe(module), module) : to.layout);
       if (to.size) commitProp(module, 'size', to.size);
@@ -1207,22 +1212,24 @@
     renderEasyPanel(true);
     saveDraft();
   }
-  function growSection(section, bigger) {
-    const change = sizedBy(partsOf(section.id), bigger ? 1.1 : 1 / 1.1, '');
+  function growSection(section, bigger) { growAll(partsOf(section.id), bigger); }
+  function growAll(parts, bigger) {
+    const change = sizedBy(parts, bigger ? 1.1 : 1 / 1.1, '');
     if (Math.abs(change.by - 1) < 0.004) { toast(bigger ? 'It is as big as it can be.' : 'It is as small as it can be.'); return; }
-    commitSection(section, change);
+    commitAll(withHidden(parts), change);
     renderCanvas(); renderEasyPanel(true);
     saveDraft();
   }
-  function sectionKeys(event, section) {
-    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'd') { event.preventDefault(); copySection(section); return; }
-    if (event.key === 'Delete' || event.key === 'Backspace') { event.preventDefault(); removeSection(section); return; }
+  function sectionKeys(event, section) { allKeys(event, partsOf(section.id), function () { copySection(section); }, function () { removeSection(section); }); }
+  function allKeys(event, parts, copy, remove) {
+    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'd') { event.preventDefault(); copy(); return; }
+    if (event.key === 'Delete' || event.key === 'Backspace') { event.preventDefault(); remove(); return; }
     const step = event.shiftKey ? 2 : 0.5, way = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[event.key];
     if (!way) return;
     event.preventDefault();
-    const change = movedBy(partsOf(section.id), way[0], way[1]);
+    const change = movedBy(parts, way[0], way[1]);
     if (changesNothing(change)) { toast('It is at the edge of the screen already.'); return; }
-    commitSection(section, change);
+    commitAll(withHidden(parts), change);
     renderCanvas(); renderEasyPanel();
     saveDraft();
   }
@@ -1262,9 +1269,10 @@
 
   // the most things a screen holds (the server's number)
   const PARTS_MOST = 60, PICTURES_MOST = 'Eight parts can have a picture. Take one off first.';
-  function roomFor(count) {
+  function roomFor(count, sections) {
     if (documentModel.modules.length + count > PARTS_MOST) { toast('A screen holds ' + PARTS_MOST + ' things at most. Delete some first.'); return false; }
-    if (count > 1 && (documentModel.sections || []).length >= Schema.SECTIONS_MOST) { toast('This screen has ' + Schema.SECTIONS_MOST + ' sections. Let one go first.'); return false; }
+    const more = sections === undefined ? (count > 1 ? 1 : 0) : sections;
+    if (more && (documentModel.sections || []).length + more > Schema.SECTIONS_MOST) { toast('This screen has ' + Schema.SECTIONS_MOST + ' sections. Let one go first.'); return false; }
     return true;
   }
   // (v24322: and the most parts with a picture behind them)
@@ -1284,16 +1292,19 @@
     const to = carried(part, change);
     return Object.assign({}, part, { layout: to.layout, props: Object.assign({}, part.props, to.size ? { size: to.size } : {}, to.radius ? { radius: to.radius } : {}, to.frame ? { frame: to.frame } : {}) });
   }
-  // new parts on the picture, kept together; one alone stands by itself
-  function putTogether(parts, name) {
-    const look = overrideTargetScene(), order = topOrder(), id = parts.length > 1 ? freeSection() : '';
-    const made = parts.map(function (part, index) {
-      const module = Schema.normalizeModule({ type: part.type, enabled: !look, order: order + index, props: JSON.parse(JSON.stringify(part.props)), layout: part.layout, section: id }, documentModel.family, order + index);
+  function putNew(parts, sectionOf) {
+    const look = overrideTargetScene(), order = topOrder();
+    return parts.map(function (part, index) {
+      const module = Schema.normalizeModule({ type: part.type, enabled: !look, order: order + index, props: JSON.parse(JSON.stringify(part.props)), layout: part.layout, section: sectionOf(part) }, documentModel.family, order + index);
       documentModel.modules.push(module);
       // made in another look, it stands in that look only
       if (look) (look.overrides = look.overrides || {})[module.id] = { enabled: true };
       return module;
     });
+  }
+  // new parts on the picture, kept together; one alone stands by itself
+  function putTogether(parts, name) {
+    const id = parts.length > 1 ? freeSection() : '', made = putNew(parts, function () { return id; });
     if (id) { nameSection(id, name); Schema.tidySections(documentModel); }
     selectedModuleId = id ? SECTION_KEY + id : made[0].id;
     renderCanvas(); renderEasyPanel(true);
@@ -1308,19 +1319,22 @@
     return freshName(first, names.concat(first));
   }
   function copySection(section) {
-    let parts = inOrder(partsOf(section.id));
-    if (!roomFor(parts.length) || !roomForPictures(parts)) return;
-    if (makesRoom() && roomGivers(placed()).length) {
-      const room = checkinRoom(placed(), 'image');
-      if (!room) { toast(NO_ROOM); return; }
-      moveAll(room.moves);
-      parts = fittedIn(parts, room.layout);
-    } else {
-      const down = movedBy(parts, 2, 2), change = changesNothing(down) ? movedBy(parts, -2, -2) : down;
-      parts = parts.map(function (part) { return afterChange(part, change); });
-    }
-    putTogether(parts, copyName(section.name));
+    const parts = inOrder(partsOf(section.id)), copies = roomFor(parts.length) && roomForPictures(parts) && besideThem(parts);
+    if (!copies) return;
+    putTogether(copies, copyName(section.name));
     saveDraft('Copied.');
+  }
+  // where copies of them stand: a little lower, or where a check-in screen makes room
+  function besideThem(parts) {
+    if (makesRoom() && roomGivers(placed()).length) return roomMade(parts);
+    const down = movedBy(parts, 2, 2), change = changesNothing(down) ? movedBy(parts, -2, -2) : down;
+    return parts.map(function (part) { return afterChange(part, change); });
+  }
+  function roomMade(parts) {
+    const room = checkinRoom(placed(), 'image');
+    if (!room) { toast(NO_ROOM); return null; }
+    moveAll(room.moves);
+    return fittedIn(parts, room.layout);
   }
   // the rest of a check-in screen takes their place, as for one part (closeUp):
   // the whole of the row they stood in, which they seldom fill
@@ -1344,22 +1358,30 @@
     const top = above.length ? Math.min(gone.y, Math.max.apply(null, above) + 2) : gone.y, bottom = under.length ? Math.max(end, Math.min.apply(null, under) - 2) : end;
     return { x: 2, y: top, w: 96, h: bottom - top };
   }
-  function hideSection(section) {
-    const parts = partsOf(section.id);
-    closeUpAll(parts);
-    parts.forEach(function (part) { commitEnabled(moduleById(part.id), false); });
+  function hideSection(section) { hideAll([partsOf(section.id)]); }
+  // (group by group: on a check-in screen the rest takes the place of each)
+  function hideAll(groups) {
+    groups.forEach(function (group) {
+      closeUpAll(group.map(function (part) { return effectiveModuleById(part.id); }));
+      group.forEach(function (part) { commitEnabled(moduleById(part.id), false); });
+    });
     selectedModuleId = null;
     renderCanvas(); renderEasyPanel(true);
-    saveDraft('Hidden. Show it again under “Not on the picture”.');
+    saveDraft(groups.length > 1 ? 'Hidden. Show them again under “Not on the picture”.' : 'Hidden. Show it again under “Not on the picture”.');
   }
   // In another look what the usual look has goes from that look only, and what
   // was made in that look is deleted, as for one part (removeModule).
-  function removeSection(section) {
-    const look = overrideTargetScene(), parts = partsOf(section.id, !look);
+  function removeSection(section) { removeAll([partsOf(section.id)]); }
+  function removeAll(groups) {
+    const look = overrideTargetScene();
     const stays = function (part) { return !!look && (moduleById(part.id).enabled !== false || inOtherLook(part.id, look)); };
-    const hidden = parts.filter(stays).length;
-    closeUpAll(partsOf(section.id));
-    parts.forEach(function (part) { if (stays(part)) commitEnabled(moduleById(part.id), false); else dropPart(part.id); });
+    let hidden = 0;
+    groups.forEach(function (group) {
+      const parts = withHidden(group);
+      hidden += parts.filter(stays).length;
+      closeUpAll(group.map(function (part) { return effectiveModuleById(part.id); }));
+      parts.forEach(function (part) { if (stays(part)) commitEnabled(moduleById(part.id), false); else dropPart(part.id); });
+    });
     Schema.tidySections(documentModel);
     selectedModuleId = null;
     renderCanvas(); renderEasyPanel(true);
@@ -1380,11 +1402,390 @@
     return true;
   }
 
+  /* ── SEVERAL THINGS AT ONCE (v24326) ───────────────────────────────────
+     Shift and a click, or a frame drawn round them, picks several. They move
+     and grow as one, are lined up with each other, get equal gaps, one size or
+     one colour. Nothing of it is kept in the design: it is only what is in the
+     hand. What is kept together counts as one of them, unless all that is
+     picked is of one section: then its things are lined up inside it. */
+
+  const SEVERAL = 'several:';
+  const OWN_PLACE = 'This one always stands in its own place.';
+  let several = [];
+  function severalNow() {
+    if (selectedModuleId !== SEVERAL) return null;
+    const parts = Render.effectiveModules(documentModel, selectedScene).filter(function (part) { return part.enabled !== false && several.indexOf(part.id) !== -1; });
+    return parts.length > 1 ? parts : null;
+  }
+  // all that is picked, whatever it is
+  function pickedParts() {
+    const section = sectionNow(), one = selectedModule() && effectiveModuleById(selectedModuleId);
+    return severalNow() || (section ? partsOf(section.id) : one && one.enabled !== false ? [one] : []);
+  }
+  function idsOf(parts) { return parts.map(function (part) { return part.id; }); }
+  // are they things of one section, and not the whole of it?
+  function insideOne(ids) {
+    const section = ids.length ? sectionAt(ids[0]) : null, all = section ? idsOf(partsOf(section.id)) : [];
+    return section && ids.length < all.length && ids.every(function (id) { return all.indexOf(id) !== -1; }) ? section : null;
+  }
+  function withTheirs(ids) {
+    const out = [];
+    ids.forEach(function (id) { const section = sectionAt(id); (section ? idsOf(partsOf(section.id)) : [id]).forEach(function (one) { if (out.indexOf(one) === -1) out.push(one); }); });
+    return out;
+  }
+  // One more, or one less. A thing of a section comes with the rest of it, but
+  // for who is picking inside that section (whole: all of it is picked as one).
+  function oneMore(ids, id, whole) {
+    const section = sectionAt(id), its = section ? idsOf(partsOf(section.id)) : [id];
+    const inside = section && !whole && ids.length > 0 && ids.every(function (one) { return its.indexOf(one) !== -1; });
+    const all = inside ? [id] : its, there = all.every(function (one) { return ids.indexOf(one) !== -1; });
+    const left = ids.filter(function (one) { return all.indexOf(one) === -1; });
+    return there ? left : inside ? left.concat(all) : withTheirs(left.concat(all));
+  }
+  function pickSeveral(ids) {
+    const parts = Render.effectiveModules(documentModel, selectedScene).filter(function (part) { return ids.indexOf(part.id) !== -1 && mayJoin(part); }), section = parts.length > 1 ? sectionAt(parts[0].id) : null;
+    const all = section && partsOf(section.id).length === parts.length && parts.every(function (part) { return part.section === section.id; });
+    several = all || parts.length < 2 ? [] : idsOf(parts);
+    selectedModuleId = all ? SECTION_KEY + section.id : parts.length > 1 ? SEVERAL : parts.length ? parts[0].id : null;
+    renderCanvas(); renderEasyPanel(true);
+  }
+  function pickToo(id) {
+    const part = effectiveModuleById(id);
+    if (!part || !mayJoin(part)) { toast(OWN_PLACE); return; }
+    pickSeveral(oneMore(idsOf(pickedParts().filter(mayJoin)), id, !!sectionNow()));
+  }
+  // what fills the screen stays behind: it has no place to go to
+  function fillsAll(part) { return part.layout.w >= 96 && part.layout.h >= 96; }
+  function pickAll() {
+    const parts = onPicture(Render.effectiveModules(documentModel, selectedScene)).filter(function (part) { return mayJoin(part) && !fillsAll(part); });
+    if (parts.length) pickSeveral(idsOf(parts));
+  }
+  // as one change goes: with what is hidden of a whole section among them, in the usual look
+  function withHidden(parts) {
+    if (overrideTargetScene()) return parts;
+    const ids = idsOf(parts), whole = function (id) { return !!id && partsOf(id).every(function (part) { return ids.indexOf(part.id) !== -1; }); };
+    const sections = parts.map(function (part) { return part.section; }).filter(whole);
+    return parts.concat(Render.effectiveModules(documentModel, selectedScene).filter(function (part) { return part.enabled === false && sections.indexOf(part.section) !== -1; }));
+  }
+
+  /* the frame that is drawn round them */
+
+  function pickFrame(event) {
+    const area = ($('#studioCanvas .cm-room') || $('#studioCanvas')).getBoundingClientRect();
+    const at = function (x, y) { return { x: Math.min(100, Math.max(0, (x - area.left) / area.width * 100)), y: Math.min(100, Math.max(0, (y - area.top) / area.height * 100)) }; };
+    const a = at(pointerState.startX, pointerState.startY), b = at(event.clientX, event.clientY);
+    return { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(a.x - b.x), h: Math.abs(a.y - b.y) };
+  }
+  // more than half of it is in the frame: so the words on a band are picked without the band
+  function inFrame(box) {
+    const half = function (part) {
+      const at = part.layout, wide = Math.min(at.x + at.w, box.x + box.w) - Math.max(at.x, box.x), high = Math.min(at.y + at.h, box.y + box.h) - Math.max(at.y, box.y);
+      return wide > 0 && high > 0 && wide * high > at.w * at.h / 2;
+    };
+    const ids = idsOf(onPicture(Render.effectiveModules(documentModel, selectedScene)).filter(function (part) { return mayJoin(part) && !fillsAll(part) && half(part); }));
+    const all = pointerState.add.concat(ids.filter(function (id) { return pointerState.add.indexOf(id) === -1; }));
+    return insideOne(all) ? all : withTheirs(all);
+  }
+  function drawFrame(event) {
+    const room = $('#studioCanvas .cm-room') || $('#studioCanvas'), box = pickFrame(event), ids = inFrame(box);
+    $$('#studioCanvas .cm-pick, #studioCanvas .cm-mark').forEach(function (one) { one.remove(); });
+    const add = function (name, at) {
+      const line = document.createElement('i');
+      line.className = name;
+      Object.assign(line.style, { left: at.x + '%', top: at.y + '%', width: at.w + '%', height: at.h + '%' });
+      room.appendChild(line);
+    };
+    ids.forEach(function (id) { add('cm-mark is-chosen', effectiveModuleById(id).layout); });
+    add('cm-pick', box);
+  }
+
+  /* lined up with each other, equal gaps, one size, one colour */
+
+  // what is moved as one: a part, or all of a section
+  function unitsOf(parts) {
+    const inside = insideOne(idsOf(parts)), out = [];
+    parts.forEach(function (part) {
+      const section = inside ? null : sectionAt(part.id), there = section && out.find(function (unit) { return unit.section === section.id; });
+      if (there) there.parts.push(part); else out.push({ section: section ? section.id : '', parts: [part] });
+    });
+    return out.map(function (unit) { return Object.assign(unit, { box: rowOf(unit.parts), inset: Math.max.apply(null, unit.parts.map(insetOf)) }); });
+  }
+  function groupsOf(parts) { return unitsOf(parts).map(function (unit) { return unit.parts; }); }
+  const LINE_UPS = { left: ['x', 'w', 0], middle: ['x', 'w', 0.5], right: ['x', 'w', 1], top: ['y', 'h', 0], centre: ['y', 'h', 0.5], bottom: ['y', 'h', 1] };
+  function lineUp(where) {
+    const parts = severalNow(), way = LINE_UPS[where], at = way[0], size = way[1], share = way[2], all = rowOf(parts), units = unitsOf(parts);
+    // (where every one of them can go: one may touch the edge of the screen and another not)
+    const low = Math.max.apply(null, units.map(function (unit) { return unit.inset + unit.box[size] * share; })), high = Math.min.apply(null, units.map(function (unit) { return 100 - unit.inset - unit.box[size] * (1 - share); }));
+    const line = Math.min(high, Math.max(low, all[at] + all[size] * share));
+    units.forEach(function (unit) {
+      const go = line - share * unit.box[size] - unit.box[at];
+      commitAll(withHidden(unit.parts), movedBy(unit.parts, at === 'x' ? go : 0, at === 'y' ? go : 0));
+      // (its words in it too, where nothing is seen of its place)
+      if (at === 'x' && unit.parts.length === 1 && wordsLineUp(unit.parts[0])) commitChoice(moduleById(unit.parts[0].id), 'align', ['left', 'center', 'right'][share * 2], alignUsual(unit.parts[0]));
+    });
+  }
+  // how many pairs of them do not touch
+  function lyingApart(parts) {
+    return parts.reduce(function (sum, part, index) { return sum + parts.slice(index + 1).filter(function (other) { return !boxesMeet(part.layout, other.layout); }).length; }, 0);
+  }
+  function alignUsual(part) { return part.type === 'logo' || isGatePiece(part) ? 'center' : 'left'; }
+  function wordsLineUp(part) {
+    const props = part.props, piece = part.type === 'flight-piece';
+    if (part.type !== 'text' && part.type !== 'logo' && !(piece && Schema.pieceOnly(props) !== 'icon' && !isGatePiece(part))) return false;
+    return !Schema.behindOf(part.type, props) && !Schema.frameOf(part.type, props) && [props.surface, props.plate].every(function (ground) { return !ground || ground === 'none'; });
+  }
+  // (at: 'x' side by side, 'y' one above the other)
+  function spaceOut(at) {
+    const size = at === 'x' ? 'w' : 'h', parts = severalNow(), all = rowOf(parts), units = unitsOf(parts).sort(function (a, b) { return a.box[at] - b.box[at] || a.box[size] - b.box[size]; });
+    const gap = (all[size] - units.reduce(function (sum, unit) { return sum + unit.box[size]; }, 0)) / (units.length - 1);
+    if (gap < 0) { toast('There is no room between them. Make them smaller first.'); return; }
+    let next = all[at];
+    units.forEach(function (unit) {
+      const go = next - unit.box[at];
+      commitAll(withHidden(unit.parts), movedBy(unit.parts, at === 'x' ? go : 0, at === 'y' ? go : 0));
+      next += unit.box[size] + gap;
+    });
+  }
+  // as wide as the widest, as high as the highest; a thin line stays thin
+  function sameSize(size) {
+    const parts = severalNow().filter(function (part) { return !(isThin(part) && part.layout[size] < 1.5); });
+    const most = Math.min.apply(null, [Math.max.apply(null, parts.map(function (part) { return part.layout[size]; }))].concat(parts.map(function (part) { return 100 - insetOf(part) * 2; })));
+    const at = size === 'w' ? 'x' : 'y';
+    parts.forEach(function (part) {
+      const to = Object.assign({}, part.layout);
+      to[at] -= (most - to[size]) / 2; to[size] = most;
+      commitLayout(moduleById(part.id), clampLayout(tidyBox(to), moduleKeepsSafe(part), part));
+    });
+  }
+  function takesInk(part) {
+    if (part.type === 'text' || part.type === 'clock') return true;
+    return part.type === 'flight-piece' && part.props.shows !== 'logo' && Schema.pieceOnly(part.props) !== 'icon' && (part.props.shows !== 'status' || !Schema.saysFact(part.props));
+  }
+  function takesFill(part) { return part.type === 'box' && !Schema.behindOf(part.type, part.props); }
+  function oneColour(parts, key, usual) {
+    const first = parts[0].props[key] || usual;
+    return parts.every(function (part) { return (part.props[key] || usual) === first && !(key === 'fill' && part.props.fillFrom === Schema.AIRLINE_COLOUR); }) ? first : '';
+  }
+  function colourAll(name, value) {
+    severalNow().filter(name === 'many-fill' ? takesFill : takesInk).forEach(function (part) {
+      const module = moduleById(part.id);
+      commitProp(module, name === 'many-fill' ? 'fill' : 'color', value);
+      if (name === 'many-fill') commitChoice(module, 'fillFrom', 'none', 'none');
+    });
+  }
+
+  /* their panel, the keys and what the buttons do */
+
+  function severalPanel(parts) {
+    const look = overrideTargetScene(), units = unitsOf(parts), inks = parts.filter(takesInk), fills = parts.filter(takesFill), single = units.every(function (unit) { return !unit.section; });
+    const button = function (what, label, bad) { return '<button type="button" class="easy-button' + (bad ? ' easy-bad' : '') + '" data-many="' + what + '">' + label + '</button>'; };
+    const row = function (items) { return '<div class="easy-row easy-steps' + (items.length > 2 ? ' is-three' : '') + '">' + items.map(function (item) { return button(item[0], item[1]); }).join('') + '</div>'; };
+    return '<button type="button" class="easy-link board-up" data-many="up">← All parts</button><h2>' + parts.length + ' things picked</h2>' +
+      (look ? '<p class="easy-in-look">What you change here is only in “' + escapeHTML(lookName(look)) + '”.</p>' : '') +
+      '<p class="easy-line">Pull one and all of them move. Hold Shift and click to add one.</p>' + partLines(parts, single ? false : true) +
+      '<h3>Line them up</h3>' + row([['left', 'Left'], ['middle', 'Middle'], ['right', 'Right']]) + row([['top', 'Top'], ['centre', 'Centre'], ['bottom', 'Bottom']]) +
+      (units.length > 2 ? '<h3>Equal gaps</h3>' + row([['gaps-x', 'Side by side'], ['gaps-y', 'One above the other']]) : '') +
+      '<h3>Size</h3>' + row([['smaller', 'Smaller'], ['bigger', 'Bigger']]) + (single ? row([['same-w', 'All as wide'], ['same-h', 'All as high']]) : '') +
+      (inks.length ? '<h3>Colour of the words</h3>' + swatches('many-ink', oneColour(inks, 'color', '')) : '') +
+      (fills.length ? '<h3>Colour of the boxes</h3>' + swatches('many-fill', oneColour(fills, 'fill', '#f9c20b')) : '') +
+      // what is in front is the same in every look
+      (!look && documentModel.modules.length > parts.length ? '<h3>Where things overlap</h3><div class="easy-row easy-steps">' + ORDERS.map(function (item) { return button(item[0], item[1]); }).join('') + '</div>' : '') +
+      '<div class="easy-row">' + button('together', 'Keep together') + button('take', 'Copy to another screen') + '</div>' +
+      '<div class="easy-row easy-part-foot">' + button('copy', 'Copy') + button('hide', 'Hide') + button('delete', 'Delete', true) + '</div>';
+  }
+  function copySeveral(parts) {
+    const from = inOrder(parts), names = sectionNames(from), copies = roomFor(from.length, Object.keys(names).length) && roomForPictures(from) && besideThem(from);
+    if (!copies) return;
+    putSeveral(copies, names);
+    saveDraft('Copied.');
+  }
+  // the sections that are whole among them, by their id
+  function sectionNames(parts) {
+    const ids = idsOf(parts), out = {};
+    if (insideOne(ids)) return out;
+    parts.forEach(function (part) { const section = sectionAt(part.id); if (section) out[section.id] = section.name; });
+    return out;
+  }
+  // put on the picture as they are, what was kept together in a section of its own
+  function putSeveral(parts, names) {
+    const fresh = {};
+    Object.keys(names).forEach(function (old) {
+      if (parts.filter(function (part) { return part.section === old; }).length < 2) return;
+      fresh[old] = freeSection();
+      nameSection(fresh[old], copyName(names[old]));
+    });
+    const made = putNew(parts, function (part) { return fresh[part.section] || ''; });
+    Schema.tidySections(documentModel);
+    pickSeveral(idsOf(made));
+  }
+  function severalKeys(event) { allKeys(event, severalNow(), function () { copySeveral(severalNow()); }, function () { removeAll(groupsOf(severalNow())); }); }
+  function many(what) {
+    const parts = severalNow();
+    if (!parts) return;
+    if (what === 'up') { selectedModuleId = null; renderCanvas(); renderEasyPanel(); return; }
+    if (what === 'copy') { copySeveral(parts); return; }
+    if (what === 'take') { takeAlong(parts); return; }
+    if (what === 'hide') { hideAll(groupsOf(parts)); return; }
+    if (what === 'delete') { removeAll(groupsOf(parts)); return; }
+    if (what === 'together') {
+      if ((documentModel.sections || []).length >= Schema.SECTIONS_MOST) { toast('This screen has ' + Schema.SECTIONS_MOST + ' sections. Let one go first.'); return; }
+      selectedModuleId = SECTION_KEY + keepTogether(idsOf(parts), '');
+      renderCanvas(); renderEasyPanel(true); saveDraft('Kept together.');
+      return;
+    }
+    if (what === 'smaller' || what === 'bigger') growAll(parts, what === 'bigger');
+    else if (isOrder(what)) putOver(withHidden(parts), what);
+    else {
+      const apart = lyingApart(parts);
+      if (LINE_UPS[what]) lineUp(what); else if (what === 'same-w' || what === 'same-h') sameSize(what.slice(5)); else spaceOut(what.slice(5));
+      renderCanvas(); renderEasyPanel(true);
+      saveDraft(lyingApart(severalNow()) < apart ? 'Some lie on each other now. Undo takes it back.' : '');
+    }
+    // drawn anew, the button that was pressed keeps the cursor
+    const again = $('#easyPanel [data-many="' + what + '"]');
+    if (again) again.focus();
+  }
+
+  /* copied here, pasted on another screen: kept in this browser, so that the
+     Studio in another tab has it too */
+
+  const COPIED_KEY = 'orion_studio_copied:v1';
+  let copiedHere = null;
+  function takeAlong(parts) {
+    const canvas = documentModel.canvas, from = inOrder(parts);
+    if (!from.length) return;
+    if (pastedPicture({ modules: from })) { toast('One picture in it cannot be copied. Pick that picture again.'); return; }
+    copiedHere = { at: Date.now(), from: documentModel.id, family: documentModel.family, canvas: { width: canvas.width, height: canvas.height }, names: sectionNames(from), modules: JSON.parse(JSON.stringify(from)) };
+    copiedHere.marked = markCopied();
+    try { localStorage.setItem(COPIED_KEY, JSON.stringify(copiedHere)); } catch (error) {}
+    toast('Copied. Open the other screen and paste it there.');
+  }
+  // What the computer itself has copied is a word of ours from now on, so that
+  // the keys for Paste know what was copied last: these things, or a picture or
+  // words from somewhere else.
+  const COPIED_WORDS = 'Things of a screen of the Studio';
+  let marking = false;
+  function markCopied() {
+    marking = true;
+    try { return document.execCommand('copy') && !marking; } catch (error) { return false; } finally { marking = false; }
+  }
+  function onCopied(event) {
+    if (!marking || !event.clipboardData) return;
+    event.preventDefault();
+    event.clipboardData.setData('text/plain', COPIED_WORDS);
+    marking = false;
+  }
+  function onPasted(event) {
+    if (!mayDrop() || rowNow() || pointerState.mode || isField(event.target) || !event.clipboardData) return;
+    event.preventDefault();
+    const words = event.clipboardData.getData('text/plain'), pictures = Array.from(event.clipboardData.files || []).filter(function (file) { return /^image\//.test(file.type); }), kept = copiedNow();
+    if (pictures.length && words !== COPIED_WORDS) { sendToScreen(pictures, { kind: '', module: null, at: null }); return; }
+    if (words && words !== COPIED_WORDS && !(kept && kept.marked === false)) { toast('Add “Words” first, then paste your words there.'); return; }
+    pasteHere(null);
+  }
+  // what was copied last, here or in another tab
+  function copiedNow() {
+    let kept = null;
+    try { kept = JSON.parse(localStorage.getItem(COPIED_KEY)); } catch (error) {}
+    if (!kept || !Array.isArray(kept.modules) || !kept.modules.length || !kept.canvas || !(kept.canvas.width > 0 && kept.canvas.height > 0)) kept = null;
+    return copiedHere && (!kept || !(kept.at >= copiedHere.at)) ? copiedHere : kept;
+  }
+  // (spot: where it was asked for, with the right button)
+  function pasteHere(spot) {
+    const kept = copiedNow();
+    if (!kept) { toast('Nothing is copied yet.'); return; }
+    const here = keptHere(kept), names = {};
+    if (!here.parts.length) { toast('None of it can stand on this screen.'); return; }
+    Object.keys(kept.names || {}).forEach(function (id) { if (here.parts.filter(function (part) { return part.section === id; }).length > 1) names[id] = String(kept.names[id] || ''); });
+    if (!roomFor(here.parts.length, Object.keys(names).length) || !roomForPictures(here.parts)) return;
+    const parts = makesRoom() && roomGivers(placed()).length ? roomMade(here.parts) : whereItStood(here, spot);
+    if (!parts) return;
+    putSeveral(parts, names);
+    saveDraft(here.left.length ? 'Not for this kind of screen, so left out: ' + here.left.join(', ') + '.' : 'Pasted.');
+  }
+  // In the place it had, made smaller when this screen has no room for it
+  // there; a little lower each time, where the very same stands already.
+  function whereItStood(here, spot) {
+    const was = rowOf(here.parts), edge = here.same ? 0 : SAFE_INSET, most = 100 - edge * 2, by = Math.min(1, most / was.w, most / was.h), w = was.w * by, h = was.h * by;
+    const fit = function (at, size) { return Math.min(100 - edge - size, Math.max(edge, at)); };
+    const there = placed(), taken = function (box) {
+      return fittedIn(here.parts, box).every(function (part) { return there.some(function (other) { return other.type === part.type && Math.abs(other.layout.x - part.layout.x) + Math.abs(other.layout.y - part.layout.y) < 0.1; }); });
+    };
+    let box = { x: fit(spot ? spot.x - w / 2 : was.x, w), y: fit(spot ? spot.y - h / 2 : was.y, h), w: w, h: h };
+    for (let times = 0; times < 20 && taken(box); times += 1) box = { x: fit(box.x + 2, w), y: fit(box.y + 2, h), w: w, h: h };
+    return fittedIn(here.parts, box);
+  }
+
+  /* the right button of the mouse: the same choices, where it is pressed */
+
+  function choicesHere() {
+    const parts = pickedParts(), one = selectedModule(), fixed = one && STAYS_PUT.indexOf(one.type) !== -1, out = [];
+    if (parts.length && !fixed) out.push(['copy', 'Copy'], ['take', 'Copy to another screen']);
+    if (copiedNow()) out.push(['paste', 'Paste here']);
+    if (!parts.length) { out.push(['all', 'Pick everything']); return out; }
+    if (!overrideTargetScene() && !fixed && documentModel.modules.length > parts.length) ORDERS.forEach(function (item) { out.push(item); });
+    if (severalNow()) out.push(['together', 'Keep together']);
+    out.push(['hide', 'Hide']);
+    if (!one || !overrideTargetScene() || one.enabled === false) out.push(['delete', 'Delete']);
+    return out;
+  }
+  function doHere(what, spot) {
+    const one = selectedModule();
+    if (what === 'paste') pasteHere(spot);
+    else if (what === 'all') pickAll();
+    else if (what === 'take') takeAlong(pickedParts());
+    else if (severalNow()) many(what);
+    else if (sectionNow()) together(what);
+    else if (!one) return;
+    else if (what === 'copy') duplicateModule(one);
+    else if (what === 'hide') hideModule(one);
+    else if (what === 'delete') removeModule(one);
+    else if (isOrder(what)) putOver([one], what);
+  }
+  function hideModule(module) {
+    closeUp(module); commitEnabled(module, false); selectedModuleId = null;
+    renderCanvas(); renderEasyPanel(true); saveDraft('Hidden. Show it again under “Not on the picture”.');
+  }
+  function onCanvasMenu(event) {
+    if (view !== 'simple' || onBoard() || rowNow()) return;
+    event.preventDefault();
+    // (a finger that rests while it pulls asks for it too)
+    if (choosing || pointerState.mode && pointerState.moved) return;
+    pointerState.mode = null;
+    const element = event.target.closest('.canvas-module, .cm-frame'), id = element ? element.dataset.moduleId || '' : '', area = ($('#studioCanvas .cm-room') || $('#studioCanvas')).getBoundingClientRect();
+    const spot = { x: (event.clientX - area.left) / area.width * 100, y: (event.clientY - area.top) / area.height * 100 };
+    if (!element) { if (selectedModuleId) { selectedModuleId = null; renderCanvas(); renderEasyPanel(); } }
+    else if (id && idsOf(pickedParts()).indexOf(id) === -1) { const first = selectedModule(), section = sectionAt(id); selectModule(section && !(first && first.section === section.id) ? SECTION_KEY + section.id : id); }
+    openHere(event.clientX, event.clientY, spot);
+  }
+  function openHere(x, y, spot) {
+    closeMenu();
+    let place = $('#easyHere');
+    if (!place) { place = document.createElement('div'); place.id = 'easyHere'; place.className = 'easy-menu-at easy-here'; document.body.appendChild(place); }
+    const menu = document.createElement('div');
+    menu.className = 'easy-menu';
+    menu.innerHTML = choicesHere().map(function (item) { return '<button type="button" data-here="' + item[0] + '"' + (item[0] === 'delete' ? ' class="easy-bad"' : '') + '>' + item[1] + '</button>'; }).join('');
+    place.appendChild(menu);
+    // (all of it in the window)
+    place.style.left = Math.max(6, Math.min(x, window.innerWidth - menu.offsetWidth - 6)) + 'px';
+    place.style.top = Math.max(6, Math.min(y, window.innerHeight - menu.offsetHeight - 6)) + 'px';
+    const buttons = $$('button', menu);
+    buttons.forEach(function (button, index) {
+      button.addEventListener('click', function () { closeMenu(); doHere(button.dataset.here, spot); });
+      button.addEventListener('keydown', function (event) {
+        const way = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+        if (way) { event.preventDefault(); event.stopPropagation(); buttons[(index + way + buttons.length) % buttons.length].focus(); }
+      });
+    });
+    buttons[0].focus({ preventScroll: true });
+  }
+
   /* its panel, and the panel while things are chosen */
 
   function choosingPanel() {
     const parts = choosing.ids.map(effectiveModuleById).filter(Boolean);
-    return '<h2>Keep together</h2><p class="easy-lead">Click the things on the picture that go together. Click one again to leave it out.</p>' +
+    return (choosing.pick ? '<h2>Pick several</h2><p class="easy-lead">Click the things on the picture. Click one again to leave it out.</p>'
+      : '<h2>Keep together</h2><p class="easy-lead">Click the things on the picture that go together. Click one again to leave it out.</p>') +
       '<h3>Chosen so far</h3>' + (parts.length ? '<ul class="easy-chosen">' + parts.map(function (part) { return '<li>' + escapeHTML(partName(part)) + '</li>'; }).join('') + '</ul>' : '<p class="easy-line">Nothing yet.</p>');
   }
   function sectionPanel(section) {
@@ -1398,20 +1799,21 @@
       // what is in front is the same in every look
       (!look && more ? '<h3>Where things overlap</h3><div class="easy-row easy-steps">' + ORDERS.map(function (item) { return button(item[0], item[1]); }).join('') + '</div>' : '') +
       '<h3>What is in it</h3><div class="easy-row">' + button('change', 'Add or leave out') + button('apart', 'Stop keeping together') + '</div>' +
-      '<h3>Other screens</h3>' + (cloud.canChange ? '<div class="easy-row">' + button('keep', 'Keep this section for other screens') + '</div>'
+      '<h3>Other screens</h3>' + (cloud.canChange ? '<div class="easy-row">' + button('keep', 'Keep this section for other screens') + button('take', 'Copy to another screen') + '</div>'
         : '<p class="easy-line">' + (cloud.signedIn ? 'Only an Admin or a Manager of ' + iata + ' can keep it for other screens.' : 'Sign in to keep it for other screens.') + '</p>') +
       '<div class="easy-row easy-part-foot">' + button('copy', 'Copy') + button('hide', 'Hide') + button('delete', 'Delete', true) + '</div>';
   }
   // on the panel of one part: the way into a section, or back to the whole of it
   function togetherLine(module) {
     const section = sectionAt(module.id);
-    if (section) return '<p class="easy-line easy-together">In “' + escapeHTML(section.name) + '”. <button type="button" class="easy-link" data-together="whole">Back to the whole section</button></p>';
+    if (section) return '<p class="easy-line easy-together">In “' + escapeHTML(section.name) + '”. <button type="button" class="easy-link" data-together="whole">Back to the whole section</button> <button type="button" class="easy-link" data-together="more">Pick more</button></p>';
     const others = Render.effectiveModules(documentModel, selectedScene).filter(mayJoin);
-    return others.length > 1 && others.some(function (part) { return part.id === module.id; }) ? '<p class="easy-line easy-together"><button type="button" class="easy-link" data-together="start">Keep together with others</button></p>' : '';
+    return others.length > 1 && others.some(function (part) { return part.id === module.id; }) ? '<p class="easy-line easy-together"><button type="button" class="easy-link" data-together="start">Keep together with others</button> <button type="button" class="easy-link" data-together="more">Pick more</button></p>' : '';
   }
   function together(what, module) {
     const section = module ? sectionAt(module.id) : sectionNow();
     if (what === 'start') { chooseWith(module); return; }
+    if (what === 'more') { choosing = { ids: [module.id], into: '', from: module.id, pick: true }; selectedModuleId = null; renderCanvas(); renderEasyPanel(true); return; }
     if (what === 'up') { selectedModuleId = null; renderCanvas(); renderEasyPanel(); return; }
     if (!section) return;
     if (what === 'whole') { selectedModuleId = SECTION_KEY + section.id; renderCanvas(); renderEasyPanel(); }
@@ -1422,6 +1824,7 @@
     else if (what === 'apart') takeApart(section);
     else if (what === 'keep') keepSection(section);
     else if (what === 'copy') copySection(section);
+    else if (what === 'take') takeAlong(partsOf(section.id));
     else if (what === 'hide') hideSection(section);
     else if (what === 'delete') removeSection(section);
     // drawn anew, the button that was pressed keeps the cursor
@@ -1433,7 +1836,8 @@
 
   // (parts: those of the section that is moved; inside: the one of them the
   // press was on, picked alone when nothing moved)
-  const pointerState = { mode: null, moduleId: null, handle: '', startX: 0, startY: 0, origin: null, moved: false, parts: null, inside: '', over: '' };
+  function onMac() { return typeof navigator !== 'undefined' && /Mac|iP(hone|ad|od)/.test(navigator.platform || ''); }
+  const pointerState = { mode: null, moduleId: null, handle: '', startX: 0, startY: 0, origin: null, moved: false, parts: null, inside: '', over: '', whole: false, add: [] };
   const doublePress = { id: null, time: 0, x: 0, y: 0 };
   // v24324 - what was picked in the list can lie under another: pulled on the
   // picture it is what moves, and a press alone picks what is on top. Only while
@@ -1557,28 +1961,35 @@
   }
 
   function onCanvasPointerDown(event) {
-    if (event.button !== 0) return;
-    const handle = event.target.closest('.cm-handle');
-    const moduleElement = event.target.closest('.canvas-module, .cm-frame');
+    // (on a Mac the key Control and a press is the right button)
+    if (event.button !== 0 || onMac() && event.ctrlKey) return;
+    const handle = event.target.closest('.cm-handle'), more = event.shiftKey || (onMac() ? event.metaKey : event.ctrlKey);
+    let moduleElement = event.target.closest('.canvas-module, .cm-frame');
     if (choosing) {
       event.preventDefault();
       if (moduleElement && moduleElement.dataset.moduleId) chooseToo(moduleElement.dataset.moduleId);
       return;
     }
     if (rowDown(event)) return;
+    // (with Shift, what fills the screen is no more than the ground of the frame)
+    if (more && !handle && moduleElement && moduleElement.dataset.moduleId && fillsAll(effectiveModuleById(moduleElement.dataset.moduleId))) moduleElement = null;
     if (!moduleElement) {
-      if (selectedModuleId) { selectedModuleId = null; renderCanvas(); renderEasyPanel(); }
+      // from here a frame can be drawn round things
+      const had = more ? idsOf(pickedParts().filter(mayJoin)) : [];
+      if (selectedModuleId && !more) { selectedModuleId = null; renderCanvas(); renderEasyPanel(); }
+      Object.assign(pointerState, { mode: 'pending', moduleId: null, handle: '', startX: event.clientX, startY: event.clientY, origin: null, moved: false, parts: null, inside: '', over: '', whole: true, add: had });
+      $('#studioCanvas').setPointerCapture(event.pointerId);
+      event.preventDefault();
       return;
     }
     const top = moduleElement.dataset.moduleId || moduleElement.dataset.frame, spot = handle ? null : spotIn(moduleElement, event);
     if (spot) pressedAt = spot;
-    const id = !event.shiftKey && pulledFromUnder(top, spot) || top;
-    // Shift and a second thing: the two are kept together, and more can come
-    const first = selectedModule(), whole = sectionNow(), pressed = moduleById(id), start = whole ? partsOf(whole.id)[0] : first;
-    if (event.shiftKey && !handle && pressed && start && start.id !== id && !(start.section && start.section === pressed.section) && mayJoin(effectiveModuleById(start.id))) {
+    const id = !more && pulledFromUnder(top, spot) || top;
+    // v24326 - Shift and a second thing: both are picked, and more can come
+    const first = selectedModule(), whole = sectionNow(), group = severalNow();
+    if (more && !handle && moduleById(id) && selectedModuleId) {
       event.preventDefault();
-      chooseWith(start);
-      if (choosing) chooseToo(id);
+      pickToo(id);
       return;
     }
     const now = Date.now();
@@ -1594,16 +2005,19 @@
       return;
     }
     // one of a section: the whole of it, unless one of its things is picked alone
-    const section = id === selectedModuleId ? whole : sectionAt(id);
+    const many = group && (id === SEVERAL || several.indexOf(id) !== -1) ? group : null;
+    const section = many ? null : id === selectedModuleId ? whole : sectionAt(id);
     const together = section && !(first && first.section === section.id) ? section : null;
-    const key = together ? SECTION_KEY + together.id : id, again = key === selectedModuleId;
+    const key = many ? SEVERAL : together ? SECTION_KEY + together.id : id, again = key === selectedModuleId;
     if (!again) selectModule(key);
     const module = moduleById(id);
-    if (!module && !together) return;
-    pointerState.parts = together ? partsOf(together.id) : null;
-    pointerState.inside = together && again && module && !handle && id === top ? id : '';
+    if (!module && !together && !many) return;
+    pointerState.parts = many || (together ? partsOf(together.id) : null);
+    pointerState.inside = pointerState.parts && again && module && !handle && id === top ? id : '';
     pointerState.over = id === top ? '' : top;
-    const effective = together ? { layout: rowOf(pointerState.parts) } : effectiveModuleById(id) || module;
+    const effective = pointerState.parts ? { layout: rowOf(pointerState.parts) } : effectiveModuleById(id) || module;
+    // (what fills the screen cannot be moved: pulled on it, the frame is drawn)
+    pointerState.whole = !handle && !pointerState.parts && fillsAll(effective); pointerState.add = [];
     pointerState.mode = handle ? 'resize' : 'pending';
     pointerState.handle = handle ? handle.dataset.handle : '';
     pointerState.moduleId = key;
@@ -1620,9 +2034,10 @@
     if (!pointerState.mode) return;
     if (pointerState.mode === 'pending') {
       if (Math.abs(event.clientX - pointerState.startX) + Math.abs(event.clientY - pointerState.startY) < 4) return;
-      pointerState.mode = 'drag';
+      pointerState.mode = pointerState.whole ? 'pick' : 'drag';
     }
     pointerState.moved = true;
+    if (pointerState.mode === 'pick') { drawFrame(event); return; }
     if (pointerState.parts) drawSection(sectionPointer(event)); else applyPointerLayout(pointerLayout(event));
     showGuides(pointerState.guides);
   }
@@ -1631,12 +2046,22 @@
     if (rowPress) { rowUp(event); return; }
     if (!pointerState.mode) return;
     // (one that the system took back tells no place: nothing is moved)
-    const back = event.type === 'pointercancel', module = back ? null : moduleById(pointerState.moduleId), section = !back && pointerState.parts && sectionNow();
+    const back = event.type === 'pointercancel', module = back ? null : moduleById(pointerState.moduleId), parts = !back && pointerState.parts && (severalNow() || sectionNow() && pickedParts());
     if (back) pointerState.over = '';
-    if (section && pointerState.moved) {
-      commitSection(section, sectionPointer(event));
+    if (pointerState.mode === 'pick' || !pointerState.moduleId) {
+      const ids = !back && pointerState.mode === 'pick' ? inFrame(pickFrame(event)) : [];
+      pointerState.mode = null;
+      if (ids.length) pickSeveral(ids); else renderCanvas();
+      return;
+    }
+    if (parts && pointerState.moved) {
+      commitAll(withHidden(parts), sectionPointer(event));
       saveDraft();
-    } else if (section && pointerState.inside) selectedModuleId = pointerState.inside;
+    } else if (parts && pointerState.inside) {
+      // (of several: that one alone, or the section it came with)
+      const its = severalNow() && !insideOne(several) ? sectionAt(pointerState.inside) : null;
+      selectedModuleId = its ? SECTION_KEY + its.id : pointerState.inside;
+    }
     else if (pointerState.over && !pointerState.moved) { const its = module && module.section === (moduleById(pointerState.over) || {}).section ? null : sectionAt(pointerState.over); selectedModuleId = its ? SECTION_KEY + its.id : pointerState.over; }
     if (module && pointerState.moved) {
       commitLayout(module, pointerLayout(event));
@@ -1662,6 +2087,14 @@
     }
     if (onBoard()) { boardEditor.key(event); return; }
     if (rowNow()) { rowKeys(event); return; }
+    if (choosing || pointerState.mode) return;
+    if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey) {
+      const letter = event.key.toLowerCase();
+      if (letter === 'a') { event.preventDefault(); pickAll(); return; }
+      // (words of the page that are marked are copied as anywhere)
+      if (letter === 'c') { if (!String(window.getSelection())) takeAlong(pickedParts()); return; }
+    }
+    if (severalNow()) { severalKeys(event); return; }
     if (sectionNow()) { sectionKeys(event, sectionNow()); return; }
     const module = selectedModule();
     if (!module) return;
@@ -5300,10 +5733,10 @@
     const box = $('#easyPanel');
     if (view !== 'simple' || !box) return;
     if (onBoard()) { boardEditor.panel(always); return; }
-    const module = selectedModule(), section = choosing || module ? null : sectionNow(), picked = module || section || choosing;
+    const module = selectedModule(), section = choosing || module ? null : sectionNow(), many = choosing ? null : severalNow(), picked = module || section || many || choosing;
     const line = choosing ? null : rowNow();
     if (listed !== selectedModuleId) listed = '';
-    const key = (choosing ? 'choosing' : picked ? selectedModuleId : '') + (line ? ':row-' + rowOpen.part : '') + '|' + selectedScene;
+    const key = (choosing ? 'choosing' : picked ? selectedModuleId : '') + (many ? several.join(',') : '') + (line ? ':row-' + rowOpen.part : '') + '|' + selectedScene;
     // someone is typing in it: what they type is on the picture already
     if (!always && box.dataset.module === key && box.contains(document.activeElement) && isField(document.activeElement)) return;
     // drawn again, the number being changed keeps the hand
@@ -5313,7 +5746,7 @@
     box.dataset.turn = (Number(box.dataset.turn) || 0) + 1;
     box.dataset.pair = !picked && documentModel.family === 'checkin' ? checkinPair(documentModel).join() : '';
     const hidden = picked ? [] : hiddenParts();
-    box.innerHTML = '<div class="easy-panel-main">' + (choosing ? choosingPanel() : line ? rowPanel(line) : module ? partPanel(module) : section ? sectionPanel(section) : screenPanel(hidden)) + '</div>';
+    box.innerHTML = '<div class="easy-panel-main">' + (choosing ? choosingPanel() : line ? rowPanel(line) : module ? partPanel(module) : section ? sectionPanel(section) : many ? severalPanel(many) : screenPanel(hidden)) + '</div>';
     if (!picked) $$('.easy-cut .scene-thumb', box).forEach(function (thumb) { Render.fitText(thumb); });
     bindEasyPanel(module, hidden);
     const held = hand && $(hand, box);
@@ -5357,6 +5790,7 @@
       '<div data-apart>' + apartLine(now) + '</div>' + togetherLine(module) +
       partControls(now) +
       // (v24287: the header and the counters can be hidden too; their room goes to the rest)
+      (fixed ? '' : '<div class="easy-row">' + button('take', 'Copy to another screen') + '</div>') +
       '<div class="easy-row easy-part-foot">' + (fixed ? '' : button('copy', 'Copy')) + button('hide', 'Hide') + (!look || born ? button('delete', 'Delete', true) : '') + '</div>';
   }
 
@@ -5408,15 +5842,19 @@
     });
   }
 
+  function pasteLine() {
+    const kept = copiedNow();
+    return kept ? '<div class="easy-row"><button type="button" class="easy-button" data-easy="paste">Paste ' + (kept.modules.length > 1 ? 'the ' + kept.modules.length + ' things you copied' : 'the thing you copied') + '</button></div>' : '';
+  }
   // the whole screen: nothing is picked
   function screenPanel(hidden) {
     const canvas = documentModel.canvas, look = overrideTargetScene(), desk = documentModel.family === 'checkin';
     const theirs = canvas.backgroundFrom === Schema.AIRLINE_COLOUR && Schema.followsOneFlight(documentModel.family);
     return (look ? '<p class="easy-in-look">You are changing “' + escapeHTML(lookName(look)) + '”. ' + escapeHTML(lookWhen(look)) + '. The usual look stays as it is.</p>' : '') +
-      '<p class="easy-lead">Click anything on the picture to change it.</p>' + everything() +
+      '<p class="easy-lead">Click anything on the picture to change it.</p>' + (documentModel.modules.length > 2 ? '<p class="easy-line">Draw a frame round things to pick several.</p>' : '') + everything() +
       (desk ? checkinList() + (look ? '' : pairControls() + checkinLookControls()) : '') + (look ? '' : turnsControl()) +
       (!look && documentModel.family === 'gids' && Schema.madeFromEmpty(documentModel) && !documentModel.modules.length ? '<h3>Start</h3><p class="easy-line">The usual things of a gate, each in its place. Then change what you want.</p><div class="easy-row"><button type="button" class="easy-button" data-easy="gate-start">Put them on</button></div>' : '') +
-      '<h3>Add</h3>' + addList() + keptList() +
+      '<h3>Add</h3>' + pasteLine() + addList() + keptList() +
       (Render.saysAlways(documentModel) ? '<p class="easy-line">A final call, a cancelled flight and a gate change always show.</p>' : '') +
       (hidden.length ? '<h3>Not on the picture</h3><div class="easy-hidden">' + hidden.map(function (part, index) { return '<div><span>' + escapeHTML(part.name) + '</span><button type="button" class="easy-link" data-show-part="' + index + '">Show</button></div>'; }).join('') + '</div>' : '') +
       // one background, one logo and the same languages in every look
@@ -5485,6 +5923,7 @@
     const now = function () { return effectiveModuleById(module.id) || module; };
     on('details[data-fold]', 'toggle', function (node) { foldsOpen[node.dataset.fold] = node.open; if (node.open) $$('.easy-cut .scene-thumb', node).forEach(function (thumb) { Render.fitText(thumb); }); });
     on('[data-together]', 'click', function (button) { together(button.dataset.together, module); });
+    on('[data-many]', 'click', function (button) { many(button.dataset.many); });
     on('[data-line]', 'click', function (button) { pointTo(''); listed = button.dataset.line; selectModule(listed); });
     ['pointerenter', 'focus'].forEach(function (what) { on('[data-line]', what, function (button) { pointTo(button.dataset.line); }); });
     ['pointerleave', 'blur'].forEach(function (what) { on('[data-line]', what, function () { pointTo(''); }); });
@@ -5536,12 +5975,13 @@
       if (name === 'background') { documentModel.canvas.background = value; delete documentModel.canvas.backgroundFrom; }
       else if (name.indexOf('paint-') === 0) setPaint(name.slice(6), value);
       else if (name.indexOf('row-') === 0) rowChoice(name.slice(4), value);
+      else if (name.indexOf('many-') === 0) colourAll(name, value);
       else {
         if (name === 'behind') keepBehind(module, { colour: value.toLowerCase() }); else if (name === 'frame-line') keepFrame(module, { colour: value.toLowerCase() }); else commitProp(module, name, value);
         if (name === 'fill') commitChoice(module, 'fillFrom', 'none', 'none');
       }
     };
-    on('[data-swatch]', 'click', function (button) { colour(button.dataset.swatch, button.dataset.colour); shown(); again('[data-colour="' + button.dataset.colour + '"]'); });
+    on('[data-swatch]', 'click', function (button) { colour(button.dataset.swatch, button.dataset.colour); shown(); again('[data-swatch="' + button.dataset.swatch + '"][data-colour="' + button.dataset.colour + '"]'); });
     on('[data-any-colour]', 'input', function (input) { colour(input.dataset.anyColour, input.value); renderCanvas(); });
     on('[data-any-colour]', 'change', function (input) { colour(input.dataset.anyColour, input.value); shown(); });
     on('[data-choice]', 'click', function (button) {
@@ -5691,7 +6131,9 @@
       if (what === 'delete') { removeModule(module); return; }
       if (what === 'smaller' || what === 'bigger') { growPart(now(), what === 'bigger'); again('[data-easy="' + what + '"]'); return; }
       if (isOrder(what)) { putOver([module], what); again('[data-easy="' + what + '"]'); return; }
-      if (what === 'hide') { closeUp(module); commitEnabled(module, false); selectedModuleId = null; shown('Hidden. Show it again under “Not on the picture”.'); return; }
+      if (what === 'hide') { hideModule(module); return; }
+      if (what === 'take') { takeAlong([now()]); return; }
+      if (what === 'paste') { pasteHere(null); return; }
       if (what === 'picture') { openAssetPicker(function (path) { commitProp(module, 'src', path); shown(); }); return; }
       if (what === 'ad-picture') { openAssetPicker(function (path) { if (adPlaces(module).indexOf(path) === -1) keepAdTime(module, { src: path }); commitProp(module, 'images', Render.adPictures(now().props).concat([path]).slice(0, 8)); shown(); }); return; }
       if (what === 'own-logo') { chooseOwnLogo(); return; }
@@ -6033,7 +6475,7 @@
       // (a small one still finds room where a medium one would break the rows,
       // or stand on another)
       const less = built && type === 'flight-piece' ? pieceBox(shows, 'small') : null;
-      let free = given ? { x: given.at.x - sized.w / 2, y: given.at.y - sized.h / 2 } : null;
+      let free = given && given.at ? { x: given.at.x - sized.w / 2, y: given.at.y - sized.h / 2 } : null;
       if (built && !free) [true, false].forEach(function (inRows) {
         free = free || tidyPlace(placed(), sized.w, sized.h, inRows);
         if (free || !less) return;
@@ -6226,7 +6668,7 @@
       if (letters && Math.abs(wide - 1) > 0.001) props.size = Math.min(Schema.lettersMost(props), Math.max(1, Math.round(letters * wide * 100) / 100));
       const frame = Math.abs(wide - 1) > 0.001 && frameTimes({ type: module.type, props: props }, wide);
       if (frame) props.frame = frame;
-      out.parts.push({ id: module.id, type: module.type, order: module.order, props: props, layout: { x: at.x * wide, y: at.y * high, w: at.w * wide, h: at.h * high } });
+      out.parts.push({ id: module.id, type: module.type, order: module.order, section: module.section || '', props: props, layout: { x: at.x * wide, y: at.y * high, w: at.w * wide, h: at.h * high } });
     });
     out.parts = inOrder(out.parts);
     return out;
@@ -7130,7 +7572,11 @@
     event.preventDefault();
     const over = mayDrop() && event.target.closest && event.target.closest('#studioCanvas'), place = over ? dropPlace(event) : null, files = event.dataTransfer.files, file = files[0];
     sayDrop(null);
-    if (!place || !file) return;
+    if (place && file) sendToScreen(files, place);
+  }
+  // (at: null where it was pasted: it stands where there is room)
+  function sendToScreen(files, place) {
+    const file = files[0];
     if (!place.module && !roomFor(1)) return;
     if (!place.module && noRoomFor('image')) { toast(NO_ROOM); return; }
     if (place.kind === 'box' && !roomBehind(place.module)) return;
@@ -7188,6 +7634,9 @@
   document.addEventListener('compositionend', function () { makingLetter = false; panelIfWaiting(); });
 
   const canvasElement = $('#studioCanvas');
+  document.addEventListener('copy', onCopied);
+  document.addEventListener('paste', onPasted);
+  canvasElement.addEventListener('contextmenu', onCanvasMenu);
   document.addEventListener('dragover', onDragOver);
   document.addEventListener('drop', onDropped);
   document.addEventListener('dragleave', function (event) { if (!event.relatedTarget) sayDrop(null); });

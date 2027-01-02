@@ -121,6 +121,11 @@ button,input,select,textarea{font:inherit}
 .easy-menu{position:absolute;right:0;bottom:calc(100% + 6px);z-index:20;display:grid;width:max-content;min-width:130px;padding:6px;border:1px solid var(--line-strong);border-radius:10px;background:var(--panel);box-shadow:0 14px 34px rgba(23,35,58,.22)}
 .easy-menu button{max-width:230px;overflow-wrap:anywhere;min-height:38px;padding:6px 12px;border:0;border-radius:6px;background:transparent;color:var(--text);font-size:14px;font-weight:650;text-align:left;cursor:pointer}
 .easy-menu button:hover,.easy-menu button:focus-visible{outline:none;background:#e8f1fd}
+/* v24326: the choices of the right button, where it was pressed */
+.easy-here{position:fixed;z-index:400;margin:0}
+.easy-here:empty{display:none}
+.easy-here .easy-menu{position:static;max-height:calc(100vh - 12px);overflow:auto}
+.easy-here .easy-menu .easy-bad{color:#b42318}
 
 /* one bar, the picture, one panel */
 .easy-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-height:60px;padding:8px 16px;background:var(--panel);border-bottom:1px solid var(--line)}
@@ -411,6 +416,9 @@ button,input,select,textarea{font:inherit}
 .easy-lines .is-inside strong{font-weight:500}
 .easy-lines i{flex:none;width:20px;height:20px;border:1px solid var(--line-strong);border-radius:5px}
 .easy-steps{display:grid;grid-template-columns:1fr 1fr}
+.easy-steps.is-three{grid-template-columns:1fr 1fr 1fr}
+.easy-steps+.easy-steps{margin-top:8px}
+.easy-steps .easy-button{padding-left:8px;padding-right:8px}
 /* while a picture is held over the screen */
 .canvas-area{position:relative}
 .easy-drop{position:absolute;z-index:300;left:50%;bottom:24px;margin:0;padding:10px 18px;border-radius:10px;background:#1b2740;color:#fff;font-size:15px;font-weight:650;transform:translateX(-50%);pointer-events:none}
