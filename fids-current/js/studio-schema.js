@@ -248,6 +248,14 @@
   // box is a card, fitBox)
   function fillsFull(type, props) { return !!props && props.fitFull === true && LETTERS.fitFull.indexOf(type) !== -1 && (type !== 'flight-piece' || !!pieceOnly(props)); }
   function lettersMost() { return LETTERS.most; }
+  // v24329 - THE LOGOS AN AIRPORT GAVE ITS SCREENS: one for itself on every
+  // screen of the Studio, the white one that goes with a logo, and another logo
+  // for an airline (its square, its name, its name in white). The server keeps
+  // them beside the designs (STUDIO_KIT). And how an advert shows several of its
+  // pictures at once (props.together), and a logo as a name (props.logoAs).
+  const KIT = Object.freeze({ whites: 40, airlines: 60, cuts: Object.freeze(['square', 'name', 'nameWhite']) });
+  const TOGETHER = Object.freeze([2, 3, 4, 6]);
+  function togetherOf(props) { const many = Number(props && props.together); return TOGETHER.indexOf(many) !== -1 ? many : 0; }
   // whether a piece says its fact (and not what stands over or under it)
   function saysFact(props) { return ['title', 'under', 'icon'].indexOf(pieceOnly(props)) === -1; }
   // (v24310: which of them stands in the place of the minutes to boarding while
@@ -921,6 +929,9 @@
     pieceOnly,
     lettersMost,
     LETTERS,
+    KIT,
+    TOGETHER,
+    togetherOf,
     fontOf,
     fillsFull,
     saysFact,

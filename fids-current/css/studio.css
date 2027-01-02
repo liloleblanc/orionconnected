@@ -459,6 +459,18 @@ button,input,select,textarea{font:inherit}
 .board-note.is-calm{background:var(--panel-2);color:var(--muted)}
 .board-letters,.board-cuts,.board-ticks{display:grid;gap:6px}
 .board-letters+.easy-line{margin-top:10px}
+/* v24329 - the logos of the airlines: what shows now, on the ground it is for */
+.easy-airline-logo{display:grid;grid-template-columns:150px 1fr;gap:14px;align-items:center;margin:12px 0}
+.easy-airline-logo>span{display:flex;align-items:center;justify-content:center;height:92px;border-radius:10px;padding:10px;box-sizing:border-box}
+.easy-airline-logo img{max-width:100%;max-height:100%;object-fit:contain}
+.easy-airline-logo small{display:block;color:#9db4cf;margin:2px 0 6px}
+.easy-airline-logo .is-dark,.easy-logo-sample.is-dark{background:#0b2545;color:#fff}
+.easy-airline-logo .is-light,.easy-logo-sample.is-light{background:#f5f8fc;color:#0b2545}
+.easy-logo-sample{display:grid;justify-items:center;gap:10px;border-radius:10px;padding:16px;margin:10px 0}
+.easy-logo-sample>img{max-width:70%;height:96px;object-fit:contain}
+.easy-logo-sample>span{display:flex;align-items:center;gap:10px;font-weight:700}
+.easy-logo-sample>span img{width:34px;height:34px;object-fit:contain;border-radius:6px}
+.easy-logo-sample small{opacity:.75}
 .board-more{display:grid;gap:8px;margin-top:16px}
 .board-panel .board-first{margin:0 0 14px}
 .board-panel .board-first .easy-button{flex:1 1 100%;min-height:44px;font-size:15px}

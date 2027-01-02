@@ -669,6 +669,8 @@
       // the code alone, as a TV prints it (studio-player.js nextLanguageLabel)
       nextLanguage: turns.length > 1 ? turns[(at + 1) % turns.length][0].toUpperCase() : '',
       brandLogo: documentModel.brand && documentModel.brand.logo || '',
+      // v24329 - the other logos the airport gave its screens
+      kit: cloud.kit,
       nowMs: Date.now(),
       // the examples leave around ten past ten: so is it for their pieces
       flightNowMs: exampleClock(),
@@ -2714,7 +2716,7 @@
   // as it was, asked away in between, was refused and stayed at the airport)
   // (boardDesigns, v24283: the design of each kind of board that is the board
   // of the airport on the website, by id, as the list of designs says)
-  const cloud = { signedIn: false, who: '', role: '', canChange: false, loaded: false, failed: '', ended: false, docs: {}, boardDesigns: {}, saving: 0, error: '', refused: {}, screens: null, kit: { logo: '', pictures: [], colours: [] }, sections: [], templates: [] };
+  const cloud = { signedIn: false, who: '', role: '', canChange: false, loaded: false, failed: '', ended: false, docs: {}, boardDesigns: {}, saving: 0, error: '', refused: {}, screens: null, kit: { logo: '', pictures: [], colours: [], airport: '', whites: {}, airlines: {} }, sections: [], templates: [] };
   const SAVE_AGAIN_MS = 20000;
   const createdHere = {};
   let cloudTimer = null;
@@ -2927,6 +2929,7 @@
     return api('GET', '/api/studio/kit/' + encodeURIComponent(iata)).then(function (answer) {
       if (answer.status !== 200 || iata !== documentModel.airport.iata) return;
       cloud.kit = { logo: Render.safePicture(answer.data.logo) ? answer.data.logo : '', pictures: Array.isArray(answer.data.pictures) ? answer.data.pictures.filter(function (item) { return item && PICTURE_FILE.test(item.url || ''); }) : [], colours: hexes(answer.data.colours) };
+      takeLogos(answer.data);
       if (view !== 'start' && !pointerState.mode) { renderCanvas(); renderEasyPanel(); }
     });
   }
@@ -2947,6 +2950,143 @@
   }
   // Another logo for the company. One that is there already is on screens that
   // passengers look at: the change is asked first.
+  // v24329 - THE OTHER LOGOS OF AN AIRPORT, kept with that of the company: one of
+  // its own for every screen that is made here, the white one that goes with a
+  // logo, and another logo for an airline. Each change is sent alone, and what
+  // the server answers is what is kept.
+  function takeLogos(data) { Object.assign(cloud.kit, Render.kitOf(data && data.kit)); }
+  function keepLogos(sent, said, then) {
+    const iata = documentModel.airport.iata;
+    easyClose();
+    api('PUT', '/api/studio/kit/' + encodeURIComponent(iata), sent).then(function (answer) {
+      if (answer.status !== 200) { toast(cloudRefusal(answer, 'The logo was not kept')); return; }
+      if (iata !== documentModel.airport.iata) return;
+      cloud.kit.logo = Render.safePicture(answer.data.logo) ? answer.data.logo : '';
+      takeLogos(answer.data);
+      if (then) then();
+      renderCanvas(); panelAgain();
+      if (said) toast(said);
+    });
+  }
+  function logoOfAirport() { return Render.airportLogo({ airport: airportContext, brandLogo: documentModel.brand && documentModel.brand.logo || cloud.kit.airport }); }
+  // the logo that stands here in its colours, and the white one that goes with it
+  function colourLogo(module) { return Render.safePicture(module.props.src) ? module.props.src : isOwnLogo(module) ? cloud.kit.logo : module.props.logoAs === 'name' ? '' : logoOfAirport() || ''; }
+  function whiteHere(module) { return Render.whiteFor(colourLogo(module), { kit: cloud.kit }, isOwnLogo(module) || !!module.props.src); }
+  // This one on every screen of the airport, or that of the boards again: both
+  // are seen by passengers at once, so both are asked first.
+  // It is seen on something light and on something dark first: a dark logo is lost
+  // on most screens, and its white version can be chosen right there.
+  function logoEverywhere(module) {
+    const iata = documentModel.airport.iata, src = module.props.src, of = documentModel.id;
+    lookOfPicture(src).then(function (look) {
+      if (documentModel.id !== of) return;
+      const white = Render.whiteFor(src, { kit: cloud.kit }, true), lost = look.onDark && !white;
+      const sample = function (ground, picture, label) { return '<div class="easy-logo-sample is-' + ground + '"><img src="' + escapeHTML(picture) + '" alt=""><small>' + label + '</small></div>'; };
+      const line = look.boxed ? 'It has a white box round it. One with a clear background is better.' : lost ? 'It is hard to see on something dark, and most screens are dark.' : look.onLight ? 'It is hard to see on something light.' : '';
+      easyWindow('Use it on every screen of ' + iata + '?', '<p>Every screen made here shows it in place of the airport logo, the TVs too. The flight boards keep theirs. So does a screen with a logo of its own.</p>' +
+        sample('dark', white || src, white ? 'On something dark, its white version' : 'On something dark') + sample('light', src, 'On something light') + (line ? '<p class="easy-error" role="alert">' + line + '</p>' : ''),
+      [['Cancel', easyClose]].concat(lost ? [['Choose its white version', function () { chooseWhite(module, function () { logoEverywhere(module); }); }]] : [], [['Use it', function () {
+        keepLogos({ airport: src }, 'Every screen of ' + iata + ' made here has it now.', function () {
+          // (this screen too: what it had of its own in that place goes)
+          const now = moduleById(module.id);
+          if (now && now.props.src === src) { commitProp(now, 'src', null); if (now.props.logoAs === 'name') commitProp(now, 'logoAs', null); }
+          if (documentModel.brand && documentModel.brand.logo) documentModel.brand.logo = '';
+          saveDraft();
+        });
+      }, 'go']]));
+    });
+  }
+  function logoNowhere(own) {
+    const iata = escapeHTML(documentModel.airport.iata);
+    easyWindow('Take it off every screen?', '<p>' + (own ? 'No screen of ' + iata + ' shows your logo then, until you choose one again.' : 'Every screen of ' + iata + ' shows the logo of the boards again, the TVs too.') + '</p>', [['Cancel', easyClose], ['Take it off', function () {
+      keepLogos(own ? { logo: '' } : { airport: '' }, own ? 'Your logo is off every screen.' : 'The logo of the boards is back.');
+    }, 'bad']]);
+  }
+  function chooseWhite(module, then) {
+    const src = colourLogo(module);
+    openAssetPicker(function (path) {
+      keepLogos({ white: { src: src, white: path } }, 'Its white version is kept for ' + documentModel.airport.iata + '.', function () { const now = moduleById(module.id); if (now) { commitChoice(now, 'white', true, false); saveDraft(); } if (then) then(); });
+    }, '', null, { logo: true, title: 'Choose its white version', line: 'It shows wherever this logo stands on something dark.' });
+  }
+
+  // ANOTHER LOGO FOR AN AIRLINE, on every screen made here: its square, its name,
+  // and its name in white. Seen large and in a row before it is used; one with a
+  // white box round it is turned down here, where it would stand in every row.
+  const AIRLINE_CUTS = [['square', 'Its sign', 'A square picture, for the lists and the gates.'], ['name', 'Its name', 'Its lettering, for something light.'], ['nameWhite', 'Its name in white', 'The same lettering, for something dark.']];
+  function airlineSaid(code) { return (window.FIDS_SHARED_AIRLINE || {})[code] || code; }
+  function airlineLogoNow(code, cut) {
+    const own = (cloud.kit.airlines[code] || {})[cut];
+    if (own) return own;
+    return Render.airlineLogoOf(code, cut, cloud.kit);
+  }
+  function airlineLogos(given) {
+    const code = given || airlineHere(), own = cloud.kit.airlines[code] || {}, name = airlineSaid(code);
+    const line = function (item) {
+      const now = airlineLogoNow(code, item[0]);
+      return '<div class="easy-airline-logo"><span class="is-' + (item[0] === 'name' ? 'light' : 'dark') + '">' + (now ? '<img src="' + escapeHTML(now) + '" alt="">' : '<small>None yet</small>') + '</span><div><strong>' + item[1] + '</strong><small>' + item[2] + '</small>' +
+        '<div class="easy-row"><button type="button" class="easy-button" data-logo-cut="' + item[0] + '">Choose another</button>' + (own[item[0]] ? '<button type="button" class="easy-button" data-logo-back="' + item[0] + '">Ours again</button>' : '') + '</div></div></div>';
+    };
+    easyWindow('Logos of the airlines', '<p>Every screen of ' + escapeHTML(documentModel.airport.iata) + ' made here shows them, the TVs too. The flight boards keep theirs.</p>' +
+      '<div class="easy-field"><label for="easyLogoAirline">Which airline?</label><select id="easyLogoAirline" data-first>' + airlineOptions(code).replace('<option value="">All airlines</option>', '') + '</select></div>' + AIRLINE_CUTS.map(line).join(''), [['Done', easyClose, 'go']]);
+    $('#easyLogoAirline').addEventListener('change', function () { airlineLogos(this.value); });
+    $$('#easyDialogBody [data-logo-cut]').forEach(function (button) { button.addEventListener('click', function () { pickAirlineLogo(code, button.dataset.logoCut, name); }); });
+    $$('#easyDialogBody [data-logo-back]').forEach(function (button) {
+      button.addEventListener('click', function () { keepLogos({ airline: cutOf(code, button.dataset.logoBack, '') }, name + ' has our logo again.', function () { airlineLogos(code); }); });
+    });
+  }
+  function cutOf(code, cut, path) { const out = { code: code }; out[cut] = path; return out; }
+  // the airline of the flight on the picture, or the one of the check-in screen
+  function airlineHere() {
+    const picked = airlineNow(), choices = Object.keys(window.FIDS_SHARED_AIRLINE || {}), row = baseRows(documentModel.family === 'bids' ? 'arrivals' : 'departures')[0];
+    const code = picked ? choices.indexOf(picked) !== -1 ? picked : choices.find(function (one) { return airlineKey(one) === airlineKey(picked); }) : row && String(row[0]).slice(0, 2);
+    return choices.indexOf(code) !== -1 ? code : choices[0] || '';
+  }
+  function pickAirlineLogo(code, cut, name) {
+    easyClose();
+    openAssetPicker(function (path) {
+      lookOfPicture(path).then(function (look) {
+        const boxed = look.boxed, lost = cut === 'name' ? look.onLight && 'light' : look.onDark && 'dark', light = cut === 'name', sample = function (ground, label) { return '<div class="easy-logo-sample is-' + ground + '"><img src="' + escapeHTML(path) + '" alt="">' + (cut === 'square' ? '<span><img src="' + escapeHTML(path) + '" alt="">' + escapeHTML(name) + '</span>' : '') + '<small>' + label + '</small></div>'; };
+        easyWindow('Use it for ' + name + '?', '<p>Every screen of ' + escapeHTML(documentModel.airport.iata) + ' made here shows it for the flights of ' + escapeHTML(name) + '.</p>' + (light ? sample('light', 'On something light') : sample('dark', 'On something dark')) + (cut === 'square' ? sample('light', 'On something light') : '') +
+          (boxed ? '<p class="easy-error" role="alert">This logo has a white box round it. Choose one with a clear background.</p>' : lost ? '<p class="easy-error" role="alert">It is hard to see on something ' + lost + '.' + (lost === 'dark' ? ' Most lists are dark.' : '') + '</p>' : cut === 'square' && look.wide ? '<p class="easy-error" role="alert">It is wide, so it is very small in a list. A square one is better.</p>' : ''), [['Back', function () { airlineLogos(code); }], ['Use it', function () {
+          keepLogos({ airline: cutOf(code, cut, path) }, name + ' has its new logo.', function () { airlineLogos(code); });
+        }, 'go', boxed]]);
+      });
+    }, code, null, { logo: true, title: 'Choose a logo for ' + name, line: 'Every screen of ' + documentModel.airport.iata + ' made here shows it.' });
+  }
+  // (the dots of a picture, four numbers each, `side` of them in a row)
+  function looksLike(dots, side) {
+    const at = function (x, y) { const i = (y * side + x) * 4; return [dots[i], dots[i + 1], dots[i + 2], dots[i + 3]]; };
+    const boxed = [[1, 1], [side - 2, 1], [1, side - 2], [side - 2, side - 2]].every(function (place) { const dot = at(place[0], place[1]); return dot[3] > 240 && Math.min(dot[0], dot[1], dot[2]) > 235; });
+    let all = 0, dark = 0, light = 0;
+    for (let y = 0; y < side; y += 1) for (let x = 0; x < side; x += 1) {
+      const dot = at(x, y), shine = (0.299 * dot[0] + 0.587 * dot[1] + 0.114 * dot[2]) / 255;
+      if (dot[3] < 100) continue;
+      all += 1; if (shine < 0.3) dark += 1; if (shine > 0.85) light += 1;
+    }
+    return { boxed: boxed, onDark: all > 0 && all < side * side * 0.97 && dark / all > 0.8, onLight: all > 0 && all < side * side * 0.97 && light / all > 0.8 };
+  }
+  // has the picture a white box round it, and is most of it lost on something
+  // dark (onDark) or light (onLight)? All false where nobody can tell (a picture
+  // of another site that does not let itself be read)
+  function lookOfPicture(address) {
+    const nothing = { boxed: false, onDark: false, onLight: false };
+    return new Promise(function (done) {
+      if (!address || typeof Image !== 'function') { done(nothing); return; }
+      const picture = new Image(), late = setTimeout(function () { done(nothing); }, 3000), side = 24;
+      picture.crossOrigin = 'anonymous';
+      picture.onerror = function () { clearTimeout(late); done(nothing); };
+      picture.onload = function () {
+        clearTimeout(late);
+        try {
+          const canvas = document.createElement('canvas'), draw = canvas.getContext('2d', { willReadFrequently: true });
+          canvas.width = canvas.height = side;
+          draw.drawImage(picture, 0, 0, side, side);
+          done(Object.assign(looksLike(draw.getImageData(0, 0, side, side).data, side), { wide: picture.naturalWidth > picture.naturalHeight * 1.8 }));
+        } catch (error) { done(nothing); }
+      };
+      picture.src = address;
+    });
+  }
   function chooseOwnLogo(then) {
     const iata = documentModel.airport.iata;
     openAssetPicker(function (path) {
@@ -2956,6 +3096,7 @@
           if (answer.status !== 200) { toast(cloudRefusal(answer, 'The logo was not kept')); return; }
           if (iata !== documentModel.airport.iata) return;
           cloud.kit.logo = Render.safePicture(answer.data.logo) ? answer.data.logo : '';
+          takeLogos(answer.data);
           renderCanvas(); renderEasyPanel(true);
           toast('Your logo is kept for ' + iata + '.');
           if (then) then();
@@ -2975,6 +3116,7 @@
   function wearLogo(module, path) {
     commitProp(module, 'src', path);
     renderCanvas(); renderEasyPanel(true); saveDraft();
+    if (path && path !== 'none') lookOfPicture(path).then(function (look) { if (look.boxed) toast('This logo has a white box round it. One with a clear background looks better.'); });
   }
   // the one it has of its own in this look, or in the usual one
   function logoHere(module) {
@@ -3198,7 +3340,7 @@
   function refreshCloud() {
     cloud.signedIn = !!(Sign && Sign.token);
     if (!cloud.signedIn) {
-      cloud.kit = { logo: '', pictures: [], colours: [] }; cloud.sections = []; cloud.templates = [];
+      cloud.kit = { logo: '', pictures: [], colours: [], airport: '', whites: {}, airlines: {} }; cloud.sections = []; cloud.templates = [];
       cloud.loaded = true; cloud.canChange = false; cloud.docs = {}; cloud.boardDesigns = {}; cloud.refused = {}; cloud.who = ''; cloud.role = ''; cloud.screens = null;
       updateSaveState(); renderAccount(); renderAlarm();
       return Promise.resolve();
@@ -5166,7 +5308,7 @@
         '<p class="easy-line easy-under">Leave empty what does not matter. The hours are those of the airport.' + (overrideTargetScene() ? ' They are the same in every look.' : '') + '</p>' +
         '<div class="easy-row"><button type="button" class="easy-button" data-ad-do="always"' + (Object.keys(time).length > 1 ? '' : ' hidden') + '>Always show it</button><button type="button" class="easy-button" data-ad-do="done">Done</button></div></div>' : '') +
       '<div class="easy-row"><button type="button" class="easy-button" data-easy="ad-picture"' + (pictures.length >= 8 ? ' disabled' : '') + '>Add a picture</button></div>' +
-      (pictures.length > 1 ? '<label class="easy-field easy-seconds"><span>Seconds for each picture</span><input type="number" inputmode="numeric" min="3" max="120" data-ad-seconds value="' + (Number(props.seconds) || 8) + '"></label>' : '');
+      (pictures.length > Math.max(1, Schema.togetherOf(props)) ? '<label class="easy-field easy-seconds"><span>Seconds for each picture</span><input type="number" inputmode="numeric" min="3" max="120" data-ad-seconds value="' + (Number(props.seconds) || 8) + '"></label>' : '');
   }
   // What the panel says of the times, said again where it stands. The panel is
   // not drawn again for it: a field drawn again under a hand that types starts
@@ -5629,8 +5771,9 @@
     if (type === 'advertisement') {
       const pictures = Render.adPictures(props);
       if (!pictures.length && props.quiet === true) html += '<p class="easy-line">With no picture yet, the TV shows what is behind it.</p>';
-      html += advertPictures(module, pictures) + (!pictures.length || props.spread === true && spreadControl(props) ? '' : '<h3>In its place</h3>' + choiceRow('showAll', [['all', 'Show all of it'], ['fill', 'Fill the place']], props.showAll === true ? 'all' : 'fill') + (props.showAll === true ? '' : focusRow('focus', keptFocus(props.focus)))) +
-        (pictures.length ? spreadControl(props) : '');
+      const many = pictures.length > 1 ? Schema.togetherOf(props) : 0;
+      html += advertPictures(module, pictures) + (pictures.length > 1 ? '<h3>Show together</h3>' + choiceRow('together', [['1', 'One']].concat(Schema.TOGETHER.map(function (count) { return [String(count), String(count)]; })), String(many || 1)) + (many ? '<p class="easy-line easy-under">Side by side, each one whole.</p>' : '') : '') + (!pictures.length || many || props.spread === true && spreadControl(props) ? '' : '<h3>In its place</h3>' + choiceRow('showAll', [['all', 'Show all of it'], ['fill', 'Fill the place']], props.showAll === true ? 'all' : 'fill') + (props.showAll === true ? '' : focusRow('focus', keptFocus(props.focus)))) +
+        (pictures.length && !many ? spreadControl(props) : '');
     }
     if (type === 'image') html += '<div class="easy-row"><button type="button" class="easy-button" data-easy="picture">Choose another picture</button></div>' + (props.spread === true && spreadControl(props) ? '' : '<h3>In its place</h3>' + choiceRow('fit', [['contain', 'Show all of it'], ['cover', 'Fill the place']], props.fit === 'cover' ? 'cover' : 'contain') + (props.fit === 'cover' ? focusRow('focus', keptFocus(props.focus)) : '')) +
       (props.fit === 'cover' || props.spread === true && spreadControl(props) ? darkerRow('shade', DARKER, Schema.shadeOf(props.shade)) : '') + spreadControl(props);
@@ -5664,7 +5807,9 @@
     // itself (an older one can have a ground of words: another choice clears it)
     if (logo) html += groundChoices('plate', piece ? behindChoices([['none', 'Nothing'], ['white', 'White'], ['dark', 'Dark']]) : [['none', 'Nothing'], ['white', 'White'], ['dark', 'Dark']], behind ? behind.picture ? 'picture' : 'colour' : props.plate === 'white' || props.plate === 'dark' || piece && props.plate && behindNow(props.plate) === props.plate ? props.plate : props.surface === 'glass' || props.surface === 'solid' ? '' : 'none', groundLines(module));
     // v24310 - in white, on a dark ground: where the airport has such a logo
-    if (type === 'logo' && !props.src && !isOwnLogo(module) && Render.whiteLogo(Render.airportLogo({ airport: airportContext, brandLogo: documentModel.brand && documentModel.brand.logo }))) html += onOff('white', 'In white, on a dark colour', props.white === true);
+    if (type === 'logo' && (props.logoAs !== 'name' || props.src)) html += whiteLines(module);
+    if (piece && logo) html += '<h3>Show</h3>' + choiceRow('logoAs', [['sign', 'Its sign'], ['name', 'Its name']], props.logoAs || ($('#studioCanvas [data-module-id="' + module.id + '"] .fx-piece-lettering') ? 'name' : 'sign'));
+    if (airlineLogosHere(module)) html += '<div class="easy-row"><button type="button" class="easy-button" data-easy="airline-logos">Logos of the airlines</button></div>';
     // what is in front is the same in every look
     if (!look && documentModel.modules.length > 1 && STAYS_PUT.indexOf(type) === -1) {
       html += '<h3>Where things overlap</h3><div class="easy-row easy-steps">' + ORDERS.map(function (item) { return '<button type="button" class="easy-button" data-easy="' + item[0] + '">' + item[1] + '</button>'; }).join('') + '</div>';
@@ -5697,6 +5842,18 @@
   // Whose logo it is, and where it is changed. That of the company is one for
   // the whole airport: whoever changes it is told so (chooseOwnLogo).
   const PHOTO_SIZES = [['small', 'Small'], ['medium', 'Medium'], ['whole', 'Whole screen']];
+  // v24329 - its white version, which takes its place on something dark: there is
+  // one for some, and for any other whoever may change the airport brings it
+  function whiteLines(module) {
+    const white = whiteHere(module), own = (cloud.kit.whites || {})[colourLogo(module)], may = cloud.canChange && !!colourLogo(module) && !overrideTargetScene();
+    const button = function (what, label) { return '<button type="button" class="easy-button" data-easy="' + what + '">' + label + '</button>'; };
+    return (white ? onOff('white', 'In white, on a dark colour', module.props.white === true) : '') +
+      (may ? '<div class="easy-row">' + button('white-logo', white ? 'Another white version' : 'Add a white version') + (own ? button('no-white', 'Take it out') : '') + '</div>' : '');
+  }
+  function airlineLogosHere(module) {
+    const type = module.type;
+    return cloud.canChange && !overrideTargetScene() && (type === 'flight-piece' && module.props.shows === 'logo' || ['flight-table', 'claim-table', 'airline-brand', 'flight-assignment'].indexOf(type) !== -1);
+  }
   function logoLines(module) {
     const iata = escapeHTML(documentModel.airport.iata);
     // v24322 - another one, in this place only (wearLogo)
@@ -5704,11 +5861,15 @@
     const back = (chosen && overrideTargetScene() ? button('first-logo', own ? 'Your logo' : 'The airport logo') : '') +
       (logoHere(module) ? button('usual-logo', overrideTargetScene() ? 'As in the usual look' : own ? 'Back to your logo' : 'Back to the airport logo') : '');
     const other = '<div class="easy-row"><button type="button" class="easy-button" data-easy="other-logo">Choose another logo</button>' + back + '</div>';
-    if (chosen) return '<p class="easy-line">A logo you chose, for this place only.</p>' + other;
-    if (!isOwnLogo(module)) return '<p class="easy-line">The logo ' + iata + ' has on the boards. It fills in by itself.</p>' + other;
+    const everywhere = function (what, label) { return cloud.canChange && !overrideTargetScene() ? '<div class="easy-row">' + button(what, label) + '</div>' : ''; };
+    if (chosen) return '<p class="easy-line">A logo you chose, for this place only.</p>' + other + (own ? '' : everywhere('logo-everywhere', 'Use it on every screen of ' + iata));
+    const named = onOff('logoAs', 'Its name in place of the logo', module.props.logoAs === 'name');
+    if (!isOwnLogo(module) && documentModel.brand && documentModel.brand.logo) return '<p class="easy-line">The logo you chose for this screen.</p>' + other + (overrideTargetScene() ? '' : '<div class="easy-row">' + button('no-logo', 'Back to the airport logo') + '</div>') + named;
+    if (!isOwnLogo(module)) return cloud.kit.airport ? '<p class="easy-line">The logo you chose for every screen of ' + iata + ' made here.</p>' + other + everywhere('logo-nowhere', 'Take it off every screen') + named
+      : '<p class="easy-line">The logo ' + iata + ' has on the boards. It fills in by itself.</p>' + other + named;
     const said = '<p class="easy-line">The logo of your company. Every screen of ' + iata + ' that has it shows the same one.</p>';
     if (!cloud.signedIn) return said + '<p class="easy-line">Sign in to choose it.</p>';
-    return said + (cloud.canChange ? '<div class="easy-row"><button type="button" class="easy-button" data-easy="own-logo">' + (cloud.kit.logo ? 'Change your logo' : 'Choose your logo') + '</button></div>'
+    return said + (cloud.canChange ? '<div class="easy-row"><button type="button" class="easy-button" data-easy="own-logo">' + (cloud.kit.logo ? 'Change your logo' : 'Choose your logo') + '</button>' + (cloud.kit.logo ? button('own-nowhere', 'Take it off every screen') : '') + '</div>'
       : '<p class="easy-line">Only an Admin or a Manager of ' + iata + ' can change it.</p>');
   }
   // v24310 - the steps of check-in: which ones, and from when the first. A
@@ -6187,6 +6348,8 @@
       else if (name === 'frame-round') { if (Schema.FRAME.rounded.indexOf(module.type) !== -1) { commitChoice(module, 'radius', Number(value), 0); if (now().props.foot) commitChoice(module, 'foot', false, false); } else keepFrame(module, { round: Number(value) }); }
       else if (name === 'thick') thicken(module, Number(value));
       else if (name === 'showAll') commitChoice(module, 'showAll', value === 'all', false);
+      else if (name === 'together') commitChoice(module, 'together', Number(value), 1);
+      else if (name === 'logoAs') commitChoice(module, 'logoAs', value, '');
       else if (name === 'back-focus') { if (value === 'c') delete documentModel.canvas.backgroundFocus; else documentModel.canvas.backgroundFocus = value; }
       else if (name === 'back-shade') { if (value === '0') delete documentModel.canvas.backgroundShade; else documentModel.canvas.backgroundShade = Number(value); }
       // (of a picture itself, and not of one behind a part)
@@ -6239,6 +6402,7 @@
       else if (name.indexOf('col-') === 0) setColumn(module, name.slice(4), turned);
       else if (name === 'clock24' || name === 'big' || name === 'white' || name === 'spread' || name === 'fitFull') commitChoice(module, name, turned, false);
       else if (name === 'uppercase') commitChoice(module, name, turned, module.type === 'text');
+      else if (name === 'logoAs') commitChoice(module, name, turned ? 'name' : 'sign', 'sign');
       else if (name === 'instead') commitChoice(module, 'instead', turned, false);
       else if (name === 'airline-background') { if (turned) documentModel.canvas.backgroundFrom = Schema.AIRLINE_COLOUR; else delete documentModel.canvas.backgroundFrom; }
       else if (name === 'airline-fill') commitChoice(module, 'fillFrom', turned ? Schema.AIRLINE_COLOUR : 'none', 'none');
@@ -6339,6 +6503,11 @@
       if (what === 'picture') { openAssetPicker(function (path) { commitProp(module, 'src', path); shown(); }); return; }
       if (what === 'ad-picture') { openAssetPicker(function (path) { if (adPlaces(module).indexOf(path) === -1) keepAdTime(module, { src: path }); commitProp(module, 'images', Render.adPictures(now().props).concat([path]).slice(0, 8)); shown(); }); return; }
       if (what === 'own-logo') { chooseOwnLogo(); return; }
+      if (what === 'logo-everywhere') { logoEverywhere(now()); return; }
+      if (what === 'logo-nowhere' || what === 'own-nowhere') { logoNowhere(what === 'own-nowhere'); return; }
+      if (what === 'white-logo') { chooseWhite(now()); return; }
+      if (what === 'no-white') { keepLogos({ white: { src: colourLogo(now()), white: '' } }, 'Its white version is out.'); return; }
+      if (what === 'airline-logos') { airlineLogos(); return; }
       if (what === 'other-logo') { chooseLogoHere(module); return; }
       if (what === 'usual-logo') { wearLogo(module, null); return; }
       if (what === 'first-logo') { wearLogo(module, 'none'); return; }
@@ -6703,7 +6872,7 @@
     }
     if (type === 'logo') {
       const own = shows === 'own', here = documentModel, add = function () {
-        shapeOf(own ? cloud.kit.logo : Render.airportLogo({ airport: here.airport, brandLogo: here.brand && here.brand.logo })).then(function (shape) { if (view === 'simple' && documentModel === here) place(own ? { whose: 'own' } : {}, logoBox(shape, 'medium')); });
+        shapeOf(own ? cloud.kit.logo : logoOfAirport()).then(function (shape) { if (view === 'simple' && documentModel === here) place(own ? { whose: 'own' } : {}, logoBox(shape, 'medium')); });
       };
       // the company has no logo here yet: it is picked first, by who may
       if (own && !cloud.kit.logo && cloud.signedIn && cloud.canChange) { chooseOwnLogo(add); return; }
