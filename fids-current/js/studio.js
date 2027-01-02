@@ -12,6 +12,7 @@
   const Render = window.OrionStudioRender;
   const Hours = window.OrionScreenHours;
   const Templates = window.OrionStudioTemplates;
+  const Apart = window.OrionStudioApart;
   if (!Schema || !Boards || !Airports || !StudioData || !Render || !Templates) throw new Error('Airport Display Studio dependencies did not load.');
   // v24042 — the Studio's canvas is a preview, an example of a screen: its
   // clock reads 10:10 (BoardStrings.clockNow, the watch-advert convention).
@@ -673,7 +674,7 @@
   // from a template; the others keep the one example they had)
   function weatherThere(row) {
     const code = row && row.facts && row.facts.code;
-    return code && weatherNow && documentModel.modules.some(function (part) { return !!Templates.partOf(part.id); }) ? StudioData.exampleWeather(code, documentModel.airport.timezone) : undefined;
+    return code && weatherNow && documentModel.modules.some(function (part) { return !!(Templates.partOf(part.id) || Templates.cameFrom(part.id)); }) ? StudioData.exampleWeather(code, documentModel.airport.timezone) : undefined;
   }
   function exampleClock() { return StudioData.exampleNow((window.OrionStudioFlight || {}).AIRPORT_ZONES && window.OrionStudioFlight.zoneOf(airportContext.iata) || 'UTC'); }
 
@@ -980,7 +981,7 @@
 
   function mayJoin(part) { return part.enabled !== false && STAYS_PUT.indexOf(part.type) === -1; }
   function startChoosing(ids, into) {
-    if (!into && (documentModel.sections || []).length >= Schema.SECTIONS_MOST) { toast('This screen has ' + Schema.SECTIONS_MOST + ' sections. Take one apart first.'); return; }
+    if (!into && (documentModel.sections || []).length >= Schema.SECTIONS_MOST) { toast('This screen has ' + Schema.SECTIONS_MOST + ' sections. Let one go first.'); return; }
     choosing = { ids: ids, into: into || '', from: selectedModuleId };
     selectedModuleId = null;
     renderCanvas(); renderEasyPanel(true);
@@ -1039,8 +1040,34 @@
     Schema.tidySections(documentModel);
     selectedModuleId = null;
     renderCanvas(); renderEasyPanel(true);
-    saveDraft('Taken apart. Everything stays where it is.');
+    saveDraft('They no longer move together. Everything stays where it is.');
   }
+  // v24323 - ONE PART INTO ITS PIECES (studio-apart.js): each becomes a part of
+  // its own and stays where it was, in every look of the screen. They move
+  // together until staff let them go. One undo makes them one part again.
+  function intoPieces(module) {
+    if (overrideTargetScene()) { toast('Go to the usual look first.'); return; }
+    const waiting = function () {
+      return documentModel.family === 'gids' ? { rows: { departures: StudioData.exampleMoment(airportContext.iata, 'waiting'), arrivals: baseRows('arrivals') } } : {};
+    };
+    const made = Apart.plan(documentModel, module.id, function (scene) { return [renderContext({ scene: scene }), renderContext(Object.assign({ scene: scene }, waiting()))]; }, document);
+    if (!made) { toast('This is one piece already.'); return; }
+    if (documentModel.modules.length + made.pieces.length - 1 > PARTS_MOST) { toast('A screen holds ' + PARTS_MOST + ' things at most. Delete some first.'); return; }
+    const name = partName(module), ids = Apart.put(documentModel, module.id, made), all = Object.keys(ids).map(function (role) { return ids[role]; });
+    const room = !module.section && (documentModel.sections || []).length < Schema.SECTIONS_MOST;
+    if (room) {
+      const id = freeSection();
+      documentModel.modules.forEach(function (part) { if (all.indexOf(part.id) !== -1) part.section = id; });
+      nameSection(id, name);
+    }
+    Schema.tidySections(documentModel);
+    selectedModuleId = ids.value || ids.time || ids.words || ids.picture || all[all.length - 1];
+    renderCanvas(); renderEasyPanel();
+    saveDraft(room || module.section ? 'Each piece is now its own part. They still move together.' : 'Each piece is now its own part.');
+  }
+  // what a part is of the one it was taken from, where it is not the main thing of it
+  function pieceOfIt(props) { return { title: 'title', under: 'small words', icon: 'picture' }[Schema.pieceOnly(props)] || ''; }
+  function isDateAlone(module) { return module.type === 'clock' && module.props.showTime === false && documentModel.family !== 'checkin'; }
 
   /* moving and sizing it: one change for all its things, { by, x, y, dx, dy }:
      `by` times as big seen from the point x, y, then moved by dx, dy */
@@ -1057,7 +1084,7 @@
     const at = part.layout, by = change.by, out = { id: part.id, layout: tidyBox({ x: change.x + (at.x - change.x) * by + change.dx, y: change.y + (at.y - change.y) * by + change.dy, w: at.w * by, h: at.h * by }) };
     if (by === 1) return out;
     const letters = lettersOf(part), round = Number(part.props.radius) || 0;
-    if (letters) out.size = Math.round(Math.min(12, Math.max(1, letters * by)) * 100) / 100;
+    if (letters) out.size = Math.round(Math.min(Schema.lettersMost(part.props), Math.max(1, letters * by)) * 100) / 100;
     if (round) out.radius = Math.round(Math.min(20, round * by) * 100) / 100;
     return out;
   }
@@ -1080,7 +1107,7 @@
     parts.forEach(function (part) {
       const at = part.layout, inset = insetOf(part), letters = lettersOf(part);
       least = Math.max(least, 4 / at.w, 4 / at.h, letters ? 1 / letters : 0);
-      if (letters) most = Math.min(most, 12 / letters);
+      if (letters) most = Math.min(most, Schema.lettersMost(part.props) / letters);
       if (handle) [[x, at.x], [x, at.x + at.w], [y, at.y], [y, at.y + at.h]].forEach(function (pair) {
         const from = pair[0], far = pair[1] - from;
         if (Math.abs(far) > 0.01) most = Math.min(most, far > 0 ? (100 - inset - from) / far : (from - inset) / -far);
@@ -1165,7 +1192,7 @@
   const PARTS_MOST = 60;
   function roomFor(count) {
     if (documentModel.modules.length + count > PARTS_MOST) { toast('A screen holds ' + PARTS_MOST + ' things at most. Delete some first.'); return false; }
-    if (count > 1 && (documentModel.sections || []).length >= Schema.SECTIONS_MOST) { toast('This screen has ' + Schema.SECTIONS_MOST + ' sections. Take one apart first.'); return false; }
+    if (count > 1 && (documentModel.sections || []).length >= Schema.SECTIONS_MOST) { toast('This screen has ' + Schema.SECTIONS_MOST + ' sections. Let one go first.'); return false; }
     return true;
   }
   // things made smaller, in proportion, until they stand in a place
@@ -1291,7 +1318,7 @@
       '<h3>Size</h3><div class="easy-row">' + button('smaller', 'Smaller') + button('bigger', 'Bigger') + '</div>' +
       // what is in front is the same in every look
       (!look && more ? '<h3>Where things overlap</h3><div class="easy-row">' + button('front', 'Put in front') + button('behind', 'Put behind') + '</div>' : '') +
-      '<h3>What is in it</h3><div class="easy-row">' + button('change', 'Add or leave out') + button('apart', 'Take apart') + '</div>' +
+      '<h3>What is in it</h3><div class="easy-row">' + button('change', 'Add or leave out') + button('apart', 'Stop keeping together') + '</div>' +
       '<h3>Other screens</h3>' + (cloud.canChange ? '<div class="easy-row">' + button('keep', 'Keep this section for other screens') + '</div>'
         : '<p class="easy-line">' + (cloud.signedIn ? 'Only an Admin or a Manager of ' + iata + ' can keep it for other screens.' : 'Sign in to keep it for other screens.') + '</p>') +
       '<div class="easy-row easy-part-foot">' + button('copy', 'Copy') + button('hide', 'Hide') + button('delete', 'Delete', true) + '</div>';
@@ -2753,7 +2780,8 @@
   function isLater(module) { return documentModel.family === 'gids' && module.type === 'flight-table' && module.props.later === true; }
   // the pieces that make their words as big as their box
   function isGatePiece(module) { return module.type === 'flight-piece' && Schema.GATE_FACTS.indexOf(module.props.shows) !== -1; }
-  function partName(module) { return module.type === 'logo' && module.props.src ? 'Logo' : isOwnLogo(module) ? STANDS_FOR['own-logo'] : isLater(module) ? LATER : module.type === 'flight-piece' && module.props.shows === 'weather' && module.props.here === true ? 'Weather here' : module.type === 'flight-piece' ? PIECE_NAMES[module.props.shows] || PLAIN_NAMES[module.type] : PLAIN_NAMES[module.type] || moduleDefinition(module).label; }
+  function partName(module) { const piece = module.type === 'flight-piece' ? pieceOfIt(module.props) : ''; return wholeName(module) + (piece ? ', ' + piece : ''); }
+  function wholeName(module) { return isDateAlone(module) ? 'Date' : module.type === 'logo' && module.props.src ? 'Logo' : isOwnLogo(module) ? STANDS_FOR['own-logo'] : isLater(module) ? LATER : module.type === 'flight-piece' && module.props.shows === 'weather' && module.props.here === true ? 'Weather here' : module.type === 'flight-piece' ? PIECE_NAMES[module.props.shows] || PLAIN_NAMES[module.type] : PLAIN_NAMES[module.type] || moduleDefinition(module).label; }
   const WORD_LABELS = {
     text: 'Words', headline: 'Big words', title: 'Title', brandName: 'Airport name', ticker: 'Message', counters: 'Words for the counters', body: 'Message'
   };
@@ -4464,13 +4492,16 @@
   function nearestSize(sizes, value) {
     return Object.keys(sizes).reduce(function (best, key) { return Math.abs(sizes[key] - value) < Math.abs(sizes[best] - value) ? key : best; }, 'medium');
   }
+  // the sizes of the letters of a part: a title, small words or a date taken from
+  // a piece are words, and no longer the number of it
+  function wordSizes(module) { return WORD_SIZES[isDateAlone(module) || module.type === 'flight-piece' && ['title', 'under'].indexOf(Schema.pieceOnly(module.props)) !== -1 ? 'text' : module.type]; }
   function sizeNow(module) {
     if (isLogoPiece(module)) return nearestSize({ small: 9, medium: 14, large: 24 }, module.layout.w);
     if (isGatePiece(module)) { const wide = function (size) { return pieceBox(module.props.shows, size).w; }; return nearestSize({ small: wide('small'), medium: wide('medium'), large: wide('large') }, module.layout.w); }
-    if (module.type === 'flight-piece' && module.props.fitBox === true) return 'box';
+    if (module.type === 'flight-piece' && module.props.fitBox === true && !Schema.pieceOnly(module.props)) return 'box';
     if (module.type === 'logo') return nearestSize(LOGO_SIZES, sizeOfLogo(module.layout));
     if (module.type === 'city-photo' || module.type === 'earth-map') return module.layout.w > 97 && module.layout.h > 97 ? 'whole' : nearestSize({ small: 30, medium: 48 }, module.layout.w);
-    const sizes = WORD_SIZES[module.type];
+    const sizes = wordSizes(module);
     return sizes ? nearestSize(sizes, Number(module.props.size) || (module.type === 'clock' ? 3.2 : 2)) : nearestSize(BOX_SIZES, module.layout.w);
   }
 
@@ -4805,11 +4836,11 @@
     if (type === 'airport-header' && !look) html += logoControl();
     // a clock on a check-in screen is as big as its place, in the ink of the other cards
     const card = type === 'clock' && documentModel.family === 'checkin';
-    if (type === 'clock') html += onOff('showDate', 'Show the date', props.showDate !== false) + onOff('clock24', '24-hour clock in every language', props.clock24 === true);
+    if (type === 'clock' && !isDateAlone(module)) html += onOff('showDate', 'Show the date', props.showDate !== false) + onOff('clock24', '24-hour clock in every language', props.clock24 === true);
     const piece = type === 'flight-piece', logo = piece && props.shows === 'logo' || type === 'logo';
     const behind = Schema.behindOf(type, props), usual = function (ink) { return behind && !card ? Render.inkBehind(module, '#ffffff') : ink; };
-    if (piece && !logo && props.shows !== 'status') html += '<h3>Colour</h3>' + swatches('color', props.color || usual(Render.pieceInk(documentModel.canvas, props))) + inkLine(module);
-    if (type === 'text' || type === 'clock') html += '<h3>Colour</h3>' + swatches('color', props.color || (card ? '' : usual('#ffffff'))) + (card ? '' : inkLine(module));
+    if (piece && !logo && (props.shows !== 'status' || !Schema.saysFact(props))) html += '<h3>Colour</h3>' + swatches('color', props.color || usual(Render.pieceInk(documentModel.canvas, props))) + inkLine(module);
+    if (type === 'text' || type === 'clock') html += '<h3>Colour</h3>' + swatches('color', props.color || (card ? '' : usual(isDateAlone(module) ? '#9db4cf' : '#ffffff'))) + (card ? '' : inkLine(module));
     const theirs = type === 'box' && props.fillFrom === Schema.AIRLINE_COLOUR && Schema.followsOneFlight(documentModel.family);
     if (type === 'box') html += '<h3>Colour</h3>' + swatches('fill', theirs ? '' : props.fill || '#f9c20b') + airlineChoice('fill', theirs) +
       '<h3>A picture in it</h3>' + (behind ? pictureLines(module, behind) : '<div class="easy-row"><button type="button" class="easy-button" data-easy="behind-picture">Choose a picture</button></div>');
@@ -4817,7 +4848,7 @@
     const filled = isGatePiece(module);
     if ((piece && !logo || type === 'text' || type === 'clock') && !card) html += behindControl(module);
     if (['text', 'clock', 'box', 'image', 'flight-piece', 'logo', 'city-photo', 'earth-map'].indexOf(type) !== -1 && !card) {
-      html += '<h3>Size</h3>' + choiceRow('size', type === 'city-photo' || type === 'earth-map' ? PHOTO_SIZES : piece && !logo && !filled ? SIZES.concat([['box', 'Fill its box']]) : SIZES, sizeNow(module));
+      html += '<h3>Size</h3>' + choiceRow('size', type === 'city-photo' || type === 'earth-map' ? PHOTO_SIZES : piece && !logo && !filled && !Schema.pieceOnly(props) ? SIZES.concat([['box', 'Fill its box']]) : SIZES, sizeNow(module));
     }
     if (type === 'text' || piece && (!filled || props.shows === 'todo') || logo) html += (logo || filled ? '' : '<h3>Thickness</h3>' + choiceRow('weight', [['400', 'Thin'], ['700', 'Normal'], ['900', 'Bold']], nearest([400, 700, 900], Number(props.weight) || 700))) +
       '<h3>Line up</h3>' + choiceRow('align', [['left', 'Left'], ['center', 'Middle'], ['right', 'Right']], props.align === 'center' || props.align === 'right' || props.align === 'left' ? props.align : type === 'logo' || filled ? 'center' : 'left');
@@ -4906,6 +4937,8 @@
     // v24310 - the weather of the airport itself, where a screen is not about
     // one flight; and the place of the minutes, when there are none to count
     const here = shows === 'weather' && props.here === true, instead = shows === 'countdown' && documentModel.family === 'gids';
+    // (one thing of it: which flight and which place are those of the piece it was)
+    if (Schema.pieceOnly(props)) return here ? '' : '<p class="easy-line">' + flight + '</p>';
     if (here) return whichWeather(true) + onOff('showLabel', title, Render.pieceLabelled(props));
     const plane = shows === 'aircraft' && documentModel.family === 'gids';
     const notes = (both ? [] : [flight]).concat(instead && props.instead === true ? 'It counts the last 99 minutes.' : plane && props.instead === true ? 'A plane we have no picture of shows its name alone.' : PIECE_NOTES[shows] || []);
@@ -5079,6 +5112,7 @@
   }
 
   // one part that is picked
+  function drawnPart(id) { return $$('#studioCanvas [data-module-id]').find(function (node) { return node.dataset.moduleId === id; }) || null; }
   function partPanel(module) {
     const look = overrideTargetScene(), now = look ? effectiveModuleById(module.id) || module : module;
     const fixed = STAYS_PUT.indexOf(module.type) !== -1, born = look && module.enabled === false;
@@ -5086,6 +5120,7 @@
     return '<button type="button" class="easy-link board-up" data-easy="up">← All parts</button><h2>' + escapeHTML(partName(module)) + '</h2>' +
       (look ? '<p class="easy-in-look">What you change here is only in “' + escapeHTML(lookName(look)) + '”.' + (!born && moduleOverride(module.id) ? ' <button type="button" class="easy-link" data-easy="as-usual">Same as the usual look</button>' : '') + '</p>' : '') + togetherLine(module) +
       partControls(now) +
+      (Apart.can(now, documentModel.family, drawnPart(module.id)) ? '<h3>What it is made of</h3><div class="easy-row">' + button('pieces', 'Take it apart') + '</div><p class="easy-line easy-under">Each piece becomes its own part, where it is now.</p>' : '') +
       // (v24287: the header and the counters can be hidden too; their room goes to the rest)
       '<div class="easy-row easy-part-foot">' + (fixed ? '' : button('copy', 'Copy')) + button('hide', 'Hide') + (!look || born ? button('delete', 'Delete', true) : '') + '</div>';
   }
@@ -5252,9 +5287,9 @@
         if (name === 'entrance') commitChoice(module, 'entrance', value, 'none'); else commitChoice(module, 'entranceMs', Number(value), 800);
         delete partsOn[module.id];   // it comes on again, to be seen
       } else {
-        const sizes = isLogoPiece(module) || isGatePiece(module) ? null : WORD_SIZES[module.type], at = now().layout, fills = value === 'box';
+        const sizes = isLogoPiece(module) || isGatePiece(module) ? null : wordSizes(module), at = now().layout, fills = value === 'box';
         // (a card keeps its place, and the size it would have without it)
-        if (module.type === 'flight-piece') commitChoice(module, 'fitBox', fills, false);
+        if (module.type === 'flight-piece' && !Schema.pieceOnly(module.props)) commitChoice(module, 'fitBox', fills, false);
         if (sizes && !fills) commitProp(module, 'size', sizes[value]);
         if (fills) { shown(); again('[data-choice="size"][data-value="box"]'); return; }
         if (module.type === 'logo' || module.type === 'city-photo' || module.type === 'earth-map') {
@@ -5266,6 +5301,10 @@
             // (the Earth over a photo that is all over the screen, or it was never seen)
             if (module.type === 'earth-map') putInOrder(documentModel.modules.filter(Render.isWholePhoto), false);
           }
+        } else if (Schema.pieceOnly(module.props) || isDateAlone(module)) {
+          // (one line, round the same middle; as wide as it was)
+          const high = Math.max(4, sizes[value] * documentModel.canvas.width / documentModel.canvas.height * 1.5);
+          commitLayout(module, clampLayout({ x: at.x, y: at.y + (at.h - high) / 2, w: at.w, h: high }, moduleKeepsSafe(module)));
         } else
         commitLayout(module, clampLayout(module.type === 'flight-piece' ? pieceBox(now().props.shows, value, now().layout) : sizedLayout(module.type, now().layout, value, documentModel.canvas.width / documentModel.canvas.height), moduleKeepsSafe(module)));
       }
@@ -5346,6 +5385,7 @@
       if (what === 'gate-start') { startGate(); shown('There they are. Click one to change it.'); return; }
       if (what === 'usual-pair') { setCheckinPair('', ''); shown(); return; }
       if (what === 'as-usual') { clearOverride(module.id); shown('As in the usual look again.'); return; }
+      if (what === 'pieces') { intoPieces(module); return; }
       if (what === 'copy') { duplicateModule(module); return; }
       if (what === 'delete') { removeModule(module); return; }
       if (what === 'front' || what === 'behind') { putInOrder(module, what === 'front'); shown(); again('[data-easy="' + what + '"]'); return; }
@@ -5819,7 +5859,7 @@
         return;
       }
       const letters = lettersOf({ type: module.type, props: props });
-      if (letters && Math.abs(wide - 1) > 0.001) props.size = Math.min(12, Math.max(1, Math.round(letters * wide * 100) / 100));
+      if (letters && Math.abs(wide - 1) > 0.001) props.size = Math.min(Schema.lettersMost(props), Math.max(1, Math.round(letters * wide * 100) / 100));
       out.parts.push({ id: module.id, type: module.type, order: module.order, props: props, layout: { x: at.x * wide, y: at.y * high, w: at.w * wide, h: at.h * high } });
     });
     out.parts = inOrder(out.parts);

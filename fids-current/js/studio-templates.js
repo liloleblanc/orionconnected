@@ -244,6 +244,22 @@
     return null;
   }
 
+  // v24323 - THE PIECES OF A PART THAT WAS TAKEN APART (studio-apart.js) carry its
+  // name, and what they are of it. Turned, they stand in the place the part has
+  // in that shape as they stood in its place before, with letters to match.
+  function cameFrom(id) { const end = String(id).indexOf('__'); return end > 0 ? partOf(String(id).slice(0, end)) : null; }
+  function carryOver(module, its, was, shape) {
+    const from = box(its.part[was]), to = box(its.part[shape]), at = module.layout, before = SIZES[was], after = SIZES[shape];
+    const by = Math.min(to.w * after.width / (from.w * before.width), to.h * after.height / (from.h * before.height));
+    const line = function (start, size, old, now) {
+      const long = Math.min(100, Math.max(4, size / old[1] * now[1])), middle = now[0] + (start + size / 2 - old[0]) / old[1] * now[1];
+      return [Math.round(Math.min(100 - long, Math.max(0, middle - long / 2)) * 100) / 100, Math.round(long * 100) / 100];
+    };
+    const x = line(at.x, at.w, [from.x, from.w], [to.x, to.w]), y = line(at.y, at.h, [from.y, from.h], [to.y, to.h]);
+    module.layout = { x: x[0], y: y[0], w: x[1], h: y[1] };
+    if (Number(module.props.size)) module.props.size = Math.round(Math.min(module.props.only ? 60 : 12, Math.max(1, module.props.size * by * before.width / after.width)) * 100) / 100;
+  }
+
   function shapeOf(canvas) { return canvas && Number(canvas.height) > Number(canvas.width) ? 'tall' : 'wide'; }
 
   // THE SCREEN TURNED, for a tall TV or back. A part of a template goes to the
@@ -251,9 +267,11 @@
   // everything else keeps its share of the picture, so what stood side by side
   // still does.
   function turn(doc, shape) {
+    const was = shapeOf(doc.canvas);
     Object.assign(doc.canvas, SIZES[shape]);
     doc.modules.forEach(function (module) {
-      const its = partOf(module.id);
+      const its = partOf(module.id), of = its ? null : cameFrom(module.id);
+      if (of && was !== shape) carryOver(module, of, was, shape);
       if (!its || its.part.type !== module.type) return;
       module.layout = box(its.part[shape]);
       const props = propsIn(its.part, shape);
@@ -340,5 +358,5 @@
     return row;
   }
 
-  return { LIST: LIST, ROWS: ROWS, readyRow: readyRow, SIZES: SIZES, find: find, make: make, partOf: partOf, shapeOf: shapeOf, turn: turn, places: places, putBack: putBack };
+  return { LIST: LIST, ROWS: ROWS, readyRow: readyRow, SIZES: SIZES, find: find, make: make, partOf: partOf, cameFrom: cameFrom, shapeOf: shapeOf, turn: turn, places: places, putBack: putBack };
 });

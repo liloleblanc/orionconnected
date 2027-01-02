@@ -2920,24 +2920,39 @@
     const lettered = fact && props.shows === 'logo' ? airlineLettering(module, context, align) : '';
     if (lettered) return lettered;
     if (!fact || !(fact.art || fact.value)) {
-      return standsHere(context, props.shows);
+      // (of a piece taken apart its number says what stands here, and that is enough)
+      return Schema.saysFact(props) ? standsHere(context, props.shows) : '';
     }
     // (a square with the corners it has in the rows of the lists: a tile, and
     // not a picture stuck on, where its colour is not that of the screen)
     if (fact.art) return '<div class="fx-piece-logo' + plateClass(props, set) + '" dir="ltr" style="' + plateStyle(set) + 'justify-content:' + ({ left: 'flex-start', center: 'center', right: 'flex-end' })[align] + '"><img src="' + escapeHTML(fact.art) + '" alt="' + escapeHTML(airlineFromFlight(flightOf(context, side)[0]).name) + '" onerror="this.style.visibility=\'hidden\'"></div>';
     const whole = function (word) { return escapeHTML(word).replace(/\S*-\S*/g, function (part) { return '<span class="fx-whole">' + part + '</span>'; }); };
     const under = brandUnder(module, context), ink = under ? inkOf(module, context, safeColor(props.color, '#ffffff')) : safeColor(props.color, pieceInk(context.screenGround, props));
-    const pale = under ? darkInk(ink) : pieceInk(context.screenGround, props) !== '#ffffff';
-    const title = fact.label && pieceLabelled(props) ? escapeHTML(fact.label) : '';
+    // (a part taken from a piece stands on a box that was its ground: how dark it
+    // is under it, its own letters say)
+    const pale = under || Schema.pieceOnly(props) ? darkInk(ink) : pieceInk(context.screenGround, props) !== '#ffffff';
+    const only = Schema.pieceOnly(props), title = fact.label && (only ? only === 'title' : pieceLabelled(props)) ? escapeHTML(fact.label) : '';
     const words = props.shows === 'city' || props.shows === 'airline' || props.shows === 'status';
     const tint = fact.tint && under ? ' style="color:' + tintOn(fact.tint, under, ink) + '"' : '';
     const value = '<span class="fx-piece-value' + (fact.tint ? ' ' + fact.tint : '') + '"';
     // (a card strikes the time that holds no more)
     const off = fact.off === true && props.fitBox === true, said = words ? whole(fact.value) : '<bdi>' + escapeHTML(fact.value) + '</bdi>', old = off ? '' : fact.old;
-    const print = (fact.weather ? wxIconHTML(fact.weather) : '') + (old ? '<s>' + escapeHTML(old) + '</s> ' : '') +
-      (off ? '<s class="is-off">' + said + '</s>' : said) + (fact.unit ? ' <small>' + escapeHTML(fact.unit) + '</small>' : '') + '</span>';
+    const icon = fact.weather && only !== 'bare' ? wxIconHTML(fact.weather) : '', beside = fact.unit && only !== 'bare' ? ' <small>' + escapeHTML(fact.unit) + '</small>' : '';
+    const print = icon + (old ? '<s>' + escapeHTML(old) + '</s> ' : '') +
+      (off ? '<s class="is-off">' + said + '</s>' : said) + beside + '</span>';
     const face = 'font-family:' + escapeHTML(ckFont(context)) + ';', look = 'font-weight:' + safeNumber(props.weight, 300, 900, 700) + ';color:' + ink + ';text-align:' + align + ';';
     const classes = 'fx-piece' + (words ? '' : ' is-whole') + (pale ? ' is-on-pale' : '') + (under ? ' is-on-brand' : '');
+    // v24323 - ONE THING OF IT, a part of its own: in its own size, on the line
+    // it had in the piece
+    if (only) {
+      const small = only === 'under' ? fact.sub || fact.unit : '';
+      const inner = only === 'title' ? title && '<small class="fx-piece-label">' + title + '</small>' :
+        only === 'under' ? small && '<small class="fx-piece-sub">' + escapeHTML(small) + '</small>' :
+        only === 'icon' ? icon && '<span class="fx-piece-value is-icon">' + icon + '</span>' :
+        value + tint + '>' + print + (only === 'value' && fact.sub ? '<small class="fx-piece-sub">' + escapeHTML(fact.sub) + '</small>' : '');
+      if (!inner) return only === 'value' || only === 'bare' ? standsHere(context, props.shows) : '';
+      return '<div class="' + classes + ' is-only is-only-' + only + '" dir="' + (context.direction === 'rtl' ? 'rtl' : 'ltr') + '" data-fact="' + escapeHTML(props.shows) + '" data-fit data-fit-floor="0.2" style="' + face + 'font-size:' + safeNumber(props.size, 1, Schema.lettersMost(props), 4) + 'cqw;' + look + '">' + inner + '</div>';
+    }
     // v24310 - A CARD ("Fill its box"): the small word and the fact take their
     // sizes from the box and not from each other, so that two boxes of one size
     // are two cards alike, whatever they show. A size is a share of the height,
@@ -2988,7 +3003,7 @@
   // now all the time, or the others would change places with it)
   function partShows(module) {
     const props = module.props || {};
-    return module.type !== 'flight-piece' ? '' : props.shows === 'countdown' && props.instead === true ? Schema.NO_MINUTES : props.shows;
+    return module.type !== 'flight-piece' || !Schema.saysFact(props) ? '' : props.shows === 'countdown' && props.instead === true ? Schema.NO_MINUTES : props.shows;
   }
   // (beside a Status, What to do now has more to say than the word of the moment)
   function hasToSay(shows, context, beside) {
@@ -3260,6 +3275,8 @@
     if (context.family === 'checkin') return ckClockCard(module, context);
     const props = module.props;
     const size = safeNumber(props.size, 1, 12, 3.2);
+    // v24323 - the date alone, a part of its own: in its own size and colour
+    if (props.showTime === false) return '<div class="fx-clockblock" style="' + (context.ownOnly ? 'font-family:' + escapeHTML(ckFont(context)) + ';' : '') + 'color:' + inkOf(module, context, safeColor(props.color, '#9db4cf')) + '"><small data-fit style="margin:0;color:inherit;font-size:' + size + 'cqw">' + escapeHTML(context.clock.date) + '</small></div>';
     const date = props.showDate === false ? '' : '<small>' + escapeHTML(context.clock.date) + '</small>';
     // v24238 — a 24-hour clock on any language when staff choose it (the
     // retired Template Designer's 12/24 choice); otherwise the language on
@@ -3594,7 +3611,7 @@
       const props = module.props || {};
       // (v24310: What to do now says all of them, in words)
       if (module.type === 'flight-piece' && props.shows === 'todo') { if (!isGatePiece(props, context) || (todoNow(context) || {}).name !== name) return false; }
-      else if (module.type === 'flight-piece') { if (name === 'moved' || props.shows !== 'status' || Schema.flightSide(context.family, props) !== 'departures' || !(pieceFact('status', 'departures', context) || {}).value) return false; }
+      else if (module.type === 'flight-piece') { if (name === 'moved' || !Schema.saysFact(props) || props.shows !== 'status' || Schema.flightSide(context.family, props) !== 'departures' || !(pieceFact('status', 'departures', context) || {}).value) return false; }
       else if (['gate-flight', 'boarding-state'].indexOf(module.type) === -1 || word !== name) return false;
       const at = box(module);
       return !shown.some(function (other, place) {
@@ -3710,7 +3727,8 @@
     // nothing: the parts of the screen stand closer together above it, each
     // with its share of the height that is left, and take their place again
     // when it goes
-    const always = alwaysHTML(documentModel, context);
+    // (v24323: not on the copy a part is measured on, studio-apart.js)
+    const always = context.measuring ? '' : alwaysHTML(documentModel, context);
     if (always) context.roomShare = 1 - bandShape(documentModel.canvas).part / 100;
     const picked = context.editing && visible.find(function (module) { return module.id === context.selectedId; });
     let html = visible.map(function (module) { return moduleHTML(module, context); }).join('') + (picked ? frameHTML(picked) : '') + (context.editing ? marksHTML(visible, context.marks) : '');
