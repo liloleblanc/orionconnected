@@ -510,7 +510,10 @@ test('on a TV: a published design plays, follows a new version without a reload,
   const measured = async () => { await w.js('_fidsBannerBand();1'); return w.still(); };
   const settled = () => w.till('the board at rest', async () => { const a = await measured(), b = await measured(); return differ(a, b) === 0 && b; }, 20000);
   const where = (a, b) => { const r = { l: a.w, t: -1, r: 0, b: 0 }; for (let y = 0; y < a.h; y++) if (differ(a, b, { x: 0, y, w: a.w, h: 1 })) { if (r.t < 0) r.t = y; r.b = y; for (let x = 0; x < a.w; x++) if (differ(a, b, { x, y, w: 1, h: 1 })) { r.l = Math.min(r.l, x); r.r = Math.max(r.r, x); } } return differ(a, b) + ' pixels changed, from ' + r.l + ',' + r.t + ' to ' + r.r + ',' + r.b; };
-  const asUsual = async (what) => { let now = null; await w.till(what, async () => { now = await w.grab(); return differ(usual, now) === 0; }, 20000).catch(() => { w.keep('tv-after', now); assert.fail(what + ': ' + where(usual, now)); }); };
+  // (an airline's logo is drawn by the browser anew each time the page opens, and a few
+  // pixels at the edge of its letters can come out a shade apart, as on a gate (studio,
+  // above); a part of a design that stays is hundreds)
+  const asUsual = async (what) => { let now = null; await w.till(what, async () => { now = await w.grab(); return differ(usual, now) <= 24; }, 20000).catch(() => { w.keep('tv-after', now); assert.fail(what + ': ' + where(usual, now)); }); };
   const shown = () => w.js("JSON.stringify([getComputedStyle(document.body).getPropertyValue('--fids-band-1').trim(),document.querySelectorAll('#ocDesignFoot').length,document.body.getAttribute('data-fids-theme')])");
   await go(''); const usual = w.keep('tv-usual', await settled());
   // no design behind the id: the board of every day, pixel for pixel
@@ -850,7 +853,10 @@ pref:h.getAttribute('data-fids-floor-pref'),earth:h.getAttribute('data-fids-floo
   assert.equal(s.videos, 1, 'one video on the page'); assert.deepEqual(s.size, [320, 180]);
   assert.equal(s.sides.length, 1); assert.ok(s.sides[0][0] <= 64 && s.sides[0][1] <= 64, 'the sides are a small canvas, not a second video: ' + s.sides[0]);
   assert.equal(s.quiet, true, 'muted, again and again, in the page, by itself');
-  assert.ok(s.box.y >= s.rows - 1 && s.box.h >= 60, 'the rows stop above it: ' + JSON.stringify([s.rows, s.box]));
+  // (the video goes along with the rows at the next frame of the page: a slow computer
+  // can be asked between the two)
+  const above = (n) => !!n.box && n.box.y >= n.rows - 1 && n.box.h >= 60;
+  s = await w.till('the rows stop above it', async () => { const n = await state(); return above(n) && n; }, 10000);
   const sized = { '1920x1080': s.box };
   // the picture: whole, as high as the place, in the middle; dim at the sides
   const p = w.keep('video-bottom', await w.still()), b = s.box, wide = b.h * 16 / 9, left = b.x + (b.w - wide) / 2, mid = b.y + b.h / 2;
