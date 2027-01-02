@@ -3046,7 +3046,7 @@
     if (isGatePiece(props, context)) return props.shows === 'aircraft' ? !!aircraftOfRow(flightOf(context, 'departures'), context).name : hasToSay(props.shows, context);
     const fact = context.family === 'checkin' ? null : pieceFact(props.shows, Schema.flightSide(context.family, props), context, props.here === true);
     const only = Schema.pieceOnly(props);
-    return !!fact && !!(fact.art || (only === 'title' ? fact.label : only === 'under' ? fact.sub || fact.unit : only === 'icon' ? fact.weather : fact.value));
+    return !!fact && !!(fact.art || fact.value && (only === 'title' ? fact.label : only === 'under' ? fact.sub || fact.unit : only === 'icon' ? fact.weather : true));
   }
   function wearsAirline(parts, canvas) {
     return !!canvas && canvas.backgroundFrom === Schema.AIRLINE_COLOUR || parts.some(function (part) { const props = part.props || {}; return [props.fillFrom, props.surface, props.plate].indexOf(Schema.AIRLINE_COLOUR) !== -1; });

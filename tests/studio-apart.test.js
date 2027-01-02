@@ -84,6 +84,18 @@ test('the title of a status does not say the status: a final call is still said 
   // and a title that has no word to show covers nothing, whatever its ground
   const over = (props) => Render.alwaysSaid(Object.assign(screen({}), { modules: [part({ shows: 'status' }), part(Object.assign({ surface: 'solid' }, props), { id: 'over', order: 2 })] }), context({ rows: { departures: gate('Final call'), arrivals: [] } })).map((one) => one.name);
   assert.deepEqual([over({ shows: 'gate', only: 'title' }), over({ shows: 'flight', only: 'under' }), over({ shows: 'flight', only: 'icon' })], [['final'], [], []]);
+  // what covers is what is drawn: for every fact and every piece of it, with all its words and with hardly any
+  const bare = { rows: { departures: [['', '', '', '', 'Final call']], arrivals: [] } };
+  const odd = []; let drawn = 0, empty = 0;
+  for (const more of [{ rows: { departures: gate('Final call'), arrivals: [] } }, bare]) for (const shows of Schema.FLIGHT_FACTS) for (const only of [undefined].concat(Schema.PIECE_ONLY)) {
+    const props = Object.assign({ shows, surface: 'solid' }, only ? { only } : {}), now = Object.assign({}, context(more));
+    // (a status is the message itself, and "What to do now" says it too; an airline logo has a plate, no ground)
+    if (['status', 'todo', 'logo'].indexOf(shows) !== -1) continue;
+    const inside = Render.moduleHTML(part(props), now).replace(/^<div[^]*?>/, ''), seen = inside !== '</div>' && inside.indexOf('fx-piece-none') === -1, covers = Render.alwaysSaid(Object.assign(screen({}), { modules: [part({ shows: 'status' }), part(props, { id: 'over', order: 2 })] }), now).length > 0;
+    if (seen) drawn += 1; else empty += 1;
+    if (seen !== covers) odd.push([shows, only || 'all', seen, covers, more === bare]);
+  }
+  assert.deepEqual(odd, []); assert.ok(drawn > 10 && empty > 10, drawn + ' drawn, ' + empty + ' empty');
 });
 
 test('its colours follow the letters it has: on a dark box the bright ones, on a pale screen the dark ones', () => {
