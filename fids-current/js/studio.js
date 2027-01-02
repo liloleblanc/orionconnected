@@ -207,7 +207,7 @@
     const copy = JSON.parse(JSON.stringify(doc));
     copy.updatedAt = '';
     // (looked at in a language that is read the other way it is the same design)
-    Schema.turnReading(copy, 'ltr');
+    Schema.turnReading(copy, 'ltr'); Schema.asUsual(copy);
     return JSON.stringify(copy);
   }
 
@@ -2031,6 +2031,8 @@
     if (!kept) { toast('Nothing is copied yet.'); return; }
     const here = keptHere(kept), names = {};
     if (!here.parts.length) { toast('None of it can stand on this screen.'); return; }
+    // (as they are read on the picture now, or a free place is looked for with others)
+    here.parts = Schema.readRound(here.parts, renderContext({}).direction === 'rtl' ? 'rtl' : 'ltr', documentModel.family);
     Object.keys(kept.names || {}).forEach(function (id) { if (here.parts.filter(function (part) { return part.section === id; }).length > 1) names[id] = String(kept.names[id] || ''); });
     if (!roomFor(here.parts.length, Object.keys(names).length) || !roomForPictures(here.parts)) return;
     // (a header comes to the place of one, where the screen has none: that is free)
@@ -2554,6 +2556,13 @@
     documentModel.scenes.forEach(function (scene) { const own = ((scene.overrides || {})[id] || {}).props; if (own && own.row && own.row.heads === 'apart') { own.row = Object.assign({}, own.row); delete own.row.heads; } });
     Schema.tidySections(documentModel);
     return its.length > 0;
+  }
+  // (and in a look that is as the usual one again they are there again)
+  function titlesBack(id) {
+    const list = effectiveModuleById(id);
+    if (!overrideTargetScene() || !list || !list.props.row || list.props.row.heads !== 'apart') return;
+    const its = placed().filter(function (part) { return moduleById(part.id).enabled !== false && madeWith(list, part) && Schema.onTitleLine(list, part); });
+    if (its.every(function (part) { return part.enabled === false; })) its.forEach(function (part) { commitEnabled(moduleById(part.id), true); });
   }
   function readyRow(name, module) {
     const columns = module.props.columns || {}, always = Schema.rowAlways(module.type);
@@ -4966,7 +4975,7 @@
   // (what is kept together is for whoever moves the parts: a TV draws the same)
   function asDrawn(doc) {
     const drawn = wordsToMaps(Schema.normalizeDocument(JSON.parse(JSON.stringify(doc))));
-    delete drawn.sections; delete drawn.set; Schema.turnReading(drawn, 'ltr');
+    delete drawn.sections; delete drawn.set; Schema.turnReading(drawn, 'ltr'); Schema.asUsual(drawn);
     drawn.modules.forEach(function (module) { delete module.section; });
     return JSON.stringify(Object.assign(drawn, { updatedAt: '', status: '', name: '' }));
   }
@@ -6458,13 +6467,18 @@
     if (value === 'flights-top') delete canvas.arrange; else canvas.arrange = value;
     const put = {}, made = {}, extra = {}, has = function (types) { return documentModel.modules.some(function (module) { return types.indexOf(module.type) !== -1; }); };
     // (v24331: the message at the foot of the screen, taken apart, stays there)
-    const foot = documentModel.modules.filter(function (module) { const at = module.layout; return module.type === 'box' && module.props.fillFrom === Schema.CARD_COLOUR && ['queue-guidance', 'passenger-message'].some(function (type) { const spot = Schema.checkinSpot(value, type); return at.x > spot.x - 1.5 && at.y > spot.y - 1.5 && at.x + at.w < spot.x + spot.w + 1.5 && at.y + at.h < spot.y + spot.h + 1.5; }); });
+    // (however wide and high it is there: what stands over it ends above it)
+    const foot = documentModel.modules.filter(function (module) { const at = module.layout; return module.type === 'box' && module.enabled !== false && module.props.fillFrom === Schema.CARD_COLOUR && at.y > 66 && at.y + at.h / 2 > 80; });
+    const above = function (spot) {
+      foot.forEach(function (card) { const room = card.layout.y - 2 - spot.y; if (spot.y < 66 && room >= 12 && spot.y + spot.h > card.layout.y - 1.95 && spot.x < card.layout.x + card.layout.w && card.layout.x < spot.x + spot.w) spot.h = Math.round(room * 100) / 100; });
+      return spot;
+    };
     const stays = foot.length ? documentModel.modules.filter(function (module) { return foot.some(function (card) { return card === module || madeWith(card, module) && boxesMeet(card.layout, module.layout); }); }) : [];
     // v24310 - on a screen with no counters the steps of check-in have their
     // place, down to the foot where no message stands there
     const spotOf = function (type) {
-      if (type !== 'checkin-steps' || has(['counter-status'])) return Schema.checkinSpot(value, type);
-      const spot = Schema.checkinSpot(value, 'counter-status');
+      if (type !== 'checkin-steps' || has(['counter-status'])) { const own = Schema.checkinSpot(value, type); return own && above(own); }
+      const spot = above(Schema.checkinSpot(value, 'counter-status'));
       if (spot.w >= 85 && spot.y > 50 && !foot.length && !has(['queue-guidance', 'passenger-message'])) spot.h = 97 - spot.y;
       return spot;
     };
@@ -6518,11 +6532,14 @@
     ['only', 'size', 'weight', 'stand', 'color', 'reads'].forEach(function (key) { delete props[key]; });
     keys.forEach(function (key) { props[key] = desk.some(function (part) { return own(part) === key; }); });
     const whole = { id: 'steps-again', type: 'checkin-steps', enabled: true, order: 0, props: props, layout: to };
-    const plan = Apart.plan(Object.assign({}, documentModel, { scenes: [], modules: documentModel.modules.filter(function (part) { return its.indexOf(part) === -1; }).concat(whole) }), whole.id, function () { return [Object.assign(renderContext({ scene: 'default' }), { forPieces: true })]; }, document);
+    const planIn = function (place) { const one = Object.assign({}, whole, { layout: place }); return Apart.plan(Object.assign({}, documentModel, { scenes: [], modules: documentModel.modules.filter(function (part) { return its.indexOf(part) === -1; }).concat(one) }), one.id, function () { return [Object.assign(renderContext({ scene: 'default' }), { forPieces: true })]; }, document); };
+    const plan = planIn(to);
     if (!plan) return false;
+    // (an arrow that is hidden where the steps would have one: staff did that)
+    const arrow = function (part) { return Schema.pieceOnly(part.props) === 'line'; }, was = its.some(function (part) { return arrow(part) && part.enabled === false; }) ? planIn((its.find(function (part) { return part.type === 'box'; }) || { layout: rowOf(its) }).layout) : null;
     its.forEach(function (part) {
       const only = Schema.pieceOnly(part.props), now = laidPiece(plan, part.type === 'box' ? 'box' : DESK_ROLES[own(part)] + DESK_ENDS[only], 'default'), ways = now ? ['size', 'stand'].filter(function (key) { return now.props[key] !== undefined; }) : [];
-      if (only === 'line') part.enabled = !!now;
+      if (only === 'line') part.enabled = !!now && !(part.enabled === false && was && laidPiece(was, DESK_ROLES[own(part)] + DESK_ENDS.line, 'default'));
       if (!now) return;
       part.layout = now.layout;
       ways.forEach(function (key) { part.props[key] = now.props[key]; });
@@ -7049,7 +7066,7 @@
       if (what === 'up') { selectedModuleId = null; renderCanvas(); renderEasyPanel(); return; }
       if (what === 'gate-start') { startGate(); shown('There they are. Click one to change it.'); return; }
       if (what === 'usual-pair') { asOneHead(function () { setCheckinPair('', ''); }); shown(); return; }
-      if (what === 'as-usual') { clearOverride(module.id); shown('As in the usual look again.'); return; }
+      if (what === 'as-usual') { const own = ((moduleOverride(module.id) || {}).props || {}).row; clearOverride(module.id); if (own && own.heads !== 'apart') titlesBack(module.id); shown('As in the usual look again.'); return; }
       if (what === 'pieces') { intoPieces(module); return; }
       if (what === 'split') { splitCounters(module); return; }
       if (what === 'usual-colour') { commitProp(module, 'color', null); shown(); return; }

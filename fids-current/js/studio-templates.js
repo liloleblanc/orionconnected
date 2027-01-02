@@ -311,6 +311,9 @@
         const entry = overrides[module.id], own = entry && entry.layout, size = Number(module.props.size), now = usual[module.id];
         if (!entry || !own && !(entry.props && entry.props.size)) return;
         const its = pieceFrom(module), look = its && its.looks.find(function (one) { return one.id === scene.id; }), place = look && look.parts[its.part.id];
+        // (the list of pieces that staff moved there goes where they go)
+        const whole = !its && own && partOf(module.id), set = whole && (whole.looks.find(function (one) { return one.id === scene.id; }) || { parts: {} }).parts[module.id];
+        if (whole && !(set && set[shape]) && whole.part.type === module.type && doc.modules.some(function (one) { const from = pieceFrom(one); return !!from && from.part === whole.part; })) mine[module.id] = { layout: carryOver(module, box(whole.part[was]), box(whole.part[shape]), was, shape).layout };
         if (own && its) mine[module.id] = carryOver(module, box(place && place[was] || its.part[was]), box(place && place[shape] || its.part[shape]), was, shape);
         else if (!own && now && now.size) mine[module.id] = { size: lettersIn(size, now.size / Number(doc.modules.find(function (one) { return one.id === module.id; }).props.size), module) };
       });
