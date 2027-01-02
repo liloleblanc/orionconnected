@@ -28,6 +28,8 @@ const ORIGIN = 'http://studio.test', API = 'https://fids-proxy.n-leblanc1984.wor
 const R2 = 'https://pub-e392224bda1a4096843ed05df504ca91.r2.dev/media-library/';
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.woff2': 'font/woff2', '.json': 'application/json', '.mp4': 'video/mp4' };
 const RECORD = { iata: 'YQM', updatedAt: 1, langs: ['en', 'fr'], theme: 'midnight', logoSize: 'medium' };
+// open(t, { langs: ['en', 'ar'] }): the languages of the airport
+const recordOf = (given) => Object.assign({}, RECORD, given && given.langs ? { langs: given.langs } : {});
 const SCREENS = { HALL22: { name: 'Departures hall', airport: 'YQM', board: 'fids', gate: '' }, GATE44: { name: 'Gate 4', airport: 'YQM', board: 'gids', gate: '4' }, DESK24: { name: 'Porter desk', airport: 'YQM', board: 'checkin', gate: '' } };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const picture = (colour) => '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 270"><rect width="480" height="270" fill="' + colour + '"/><circle cx="360" cy="80" r="40" fill="#ffffff"/></svg>';
@@ -63,7 +65,7 @@ async function server(given) {
   m.set('user:staff', JSON.stringify({ password: { alg: 'pbkdf2-sha256', salt: salt.toString('base64'), iterations: 1000, hash: crypto.pbkdf2Sync(pass, salt, 1000, 32, 'sha256').toString('base64') }, role: 'admin', displayName: 'Staff', createdAt: '2026-01-01T00:00:00.000Z' }));
   m.set('media-library', JSON.stringify({ items: [['sea', 'Harbour'], ['hills', 'Hills']].map(([id, label]) => ({ id, type: 'image', category: 'background', source: 'upload', label, url: R2 + id + '.svg', uploadedAt: 1 })), updatedAt: 1 }));
   m.set('screens', JSON.stringify({ v: 1, screens: SCREENS }));
-  m.set('airport:YQM', JSON.stringify(RECORD));
+  m.set('airport:YQM', JSON.stringify(recordOf(given)));
   const call = async (method, p, body, token, type) => {
     const headers = { 'Content-Type': type || 'application/json', 'CF-Connecting-IP': '203.0.113.9' };
     if (token) headers.Authorization = token;
@@ -156,7 +158,7 @@ async function open(t, options) {
     if (u.origin === API) {
       if (request.method === 'OPTIONS') return json(200, {});
       if (/^\/(api\/(studio|screens|screen-hours|screen-wall|emergency|media-library|me)|auth)\b/.test(p) || given.brain && p.startsWith('/brain/')) { const upload = p === '/api/media-library/upload', a = await w.call(request.method, p + u.search, upload ? Buffer.concat((request.postDataEntries || []).map((part) => Buffer.from(part.bytes || '', 'base64'))) : request.postData, request.headers.Authorization || request.headers.authorization, upload ? request.headers['Content-Type'] || request.headers['content-type'] : ''); return json(a.status, a.json); }
-      if (p === '/api/airport-config/YQM') return json(200, RECORD);
+      if (p === '/api/airport-config/YQM') return json(200, recordOf(given));
       if (p.startsWith('/api/dry-dock')) return json(200, { v: 1, docked: [] });
       if (p === '/api/media-assignments') return json(200, { airlines: {}, updatedAt: 1 });
     }

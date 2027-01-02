@@ -236,7 +236,21 @@
   //   bare    its number or its word alone: no picture, no unit, no small words
   //   under   the small words under it, or the unit that stands there
   //   icon    the picture of the weather
-  const PIECE_ONLY = Object.freeze(['title', 'value', 'bare', 'under', 'icon']);
+  // v24331 - and of what only a gate shows: of What to do now its sign (icon),
+  // its words (value) or, of those, the word of the moment (title) and what to do
+  // (under); of the aeroplane its picture, the words over it, its name and where it
+  // comes from; of the steps one step (props.step), and of that one its sign, its
+  // name, its small line, its time and
+  //   light   the light behind it, while the flight is at that step
+  // Of the steps of check-in a picture, its words (value), from when (under), and
+  //   line    the arrow to the next one
+  const PIECE_ONLY = Object.freeze(['title', 'value', 'bare', 'under', 'icon', 'light', 'line']);
+  const FLIGHT_STEPS = Object.freeze(['aircraft', 'boarding', 'closes', 'departure', 'arrival']);
+  function stepOf(props) { return props && props.shows === 'steps' && FLIGHT_STEPS.indexOf(props.step) !== -1 ? props.step : ''; }
+  // (beside its words or over them: props.stand)
+  const STANDS = Object.freeze(['over', 'beside']);
+  // whether a part shows one of the things of another
+  function ofAPart(props) { return !!(pieceOnly(props) || stepOf(props)); }
   function pieceOnly(props) { return props && PIECE_ONLY.indexOf(props.only) !== -1 ? props.only : ''; }
   // the largest letters of a part, in hundredths of the width of the screen: the
   // number of a card fills its box, and is as large when it is a part of its own
@@ -268,7 +282,7 @@
   const TOGETHER = Object.freeze([2, 3, 4, 6]);
   function togetherOf(props) { const many = Number(props && props.together); return TOGETHER.indexOf(many) !== -1 ? many : 0; }
   // whether a piece says its fact (and not what stands over or under it)
-  function saysFact(props) { return ['title', 'under', 'icon'].indexOf(pieceOnly(props)) === -1; }
+  function saysFact(props) { return ['title', 'under', 'icon', 'light', 'line'].indexOf(pieceOnly(props)) === -1; }
   // (v24310: which of them stands in the place of the minutes to boarding while
   // there is nothing to count, where staff chose it: props.instead)
   const NO_MINUTES = 'todo';
@@ -298,6 +312,8 @@
   const AIRLINE_COLOUR = 'airline';
   // v24330 - and a thin box in the colour of the words of the header it stands on
   const INK_COLOUR = 'ink';
+  // v24331 - and a box on a check-in screen that looks as the cards of that screen do
+  const CARD_COLOUR = 'card';
   function followsOneFlight(family) { return family === 'gids' || family === 'bids'; }
   const EARTH_ROUTES = Object.freeze(['list', 'one', 'none']);
   function earthRoute(family, props, under) { const own = props && props.route; return EARTH_ROUTES.indexOf(own) !== -1 ? own : under ? 'none' : followsOneFlight(family) ? 'one' : 'list'; }
@@ -381,7 +397,8 @@
     });
     if (rowAlways(type).some(function (fact) { return there.indexOf(fact) === -1; })) return null;
     const row = { parts: parts };
-    if (value.heads === false) row.heads = false;
+    // ('apart': the titles are parts of their own, and their line is kept free)
+    if (value.heads === false || value.heads === 'apart') row.heads = value.heads;
     if (value.caps === false) row.caps = false;
     ROW_COLOURS.forEach(function (key) { if (typeof value[key] === 'string' && ROW_COLOUR.test(value[key])) row[key] = value[key].toLowerCase(); });
     ['gap', 'round'].forEach(function (key) { if (ROW_CHOICES[key].indexOf(value[key]) !== -1) row[key] = value[key]; });
@@ -455,9 +472,128 @@
   }
   // how dark a picture, a photo or the background is made (0: as it is)
   function shadeOf(value) { return typeof value === 'number' && Number.isFinite(value) ? Math.round(Math.min(BEHIND.shade, Math.max(0, value))) : 0; }
+  // v24331 - WHICH WAY THE PIECES OF ONE PART STAND (props.reads, 'ltr:g3'): as
+  // they did in a language that is read that way; g3 are the things that were one
+  // part. In a language read the other way the whole part has its things the other
+  // way round, and so have its pieces, within the room all of them take. What a
+  // kind of part turns round by itself (words, clocks, lists) stays as it is.
+  const READS = /^(ltr|rtl):(g[1-9]\d{0,3})$/;
+  function readsOf(part) { const its = READS.exec(part && part.props && part.props.reads || ''); return its ? { way: its[1], group: its[2] } : null; }
+  // (a piece of the flight that staff lined up at one side stays there)
+  function turnsRound(module) { return module.type !== 'flight-piece' || GATE_FACTS.indexOf((module.props || {}).shows) !== -1 || ['left', 'right'].indexOf((module.props || {}).align) === -1; }
+  function otherSide(type, family, props) {
+    const out = {};
+    if (type === 'box') { if (Number(props.skew)) out.skew = -Number(props.skew); } else if ((type !== 'text' || family === 'checkin') && type !== 'clock' && (props.align === 'left' || props.align === 'right')) out.align = props.align === 'left' ? 'right' : 'left';
+    return out;
+  }
+  // the room the pieces of one part take: that of its ground, its list or its
+  // picture; without one, that of the largest of them and of what stands near. A
+  // piece that staff took away from there is not in it: it stays where they put it.
+  function readRoom(all) {
+    const first = all.slice().sort(function (a, b) { return b.layout.w * b.layout.h - a.layout.w * a.layout.h; })[0], room = Object.assign({}, first.layout), ground = ['flight-piece', 'text', 'clock', 'logo', 'head-piece', 'checkin-steps'].indexOf(first.type) === -1;
+    if (ground) return { from: room.x, to: room.x + room.w, own: all.filter(function (part) { return part === first || onGround(part, first, all); }) };
+    const wide = Math.max(3, room.w), high = Math.max(3, room.h), own = [first];
+    for (let found = true; found;) {
+      found = false;
+      all.forEach(function (part) {
+        const at = part.layout;
+        if (own.indexOf(part) !== -1) return;
+        if (at.x > room.x + room.w + wide + 0.05 || at.x + at.w < room.x - wide - 0.05 || at.y > room.y + room.h + high + 0.05 || at.y + at.h < room.y - high - 0.05) return;
+        own.push(part); found = true;
+        const right = Math.max(room.x + room.w, at.x + at.w), foot = Math.max(room.y + room.h, at.y + at.h);
+        room.x = Math.min(room.x, at.x); room.y = Math.min(room.y, at.y); room.w = right - room.x; room.h = foot - room.y;
+      });
+    }
+    return { from: room.x, to: room.x + room.w, own: own };
+  }
+  // (the ground or the list was pulled a little from under them: they are over it
+  // still, and so is the line of titles of a list however far it stands from it)
+  function onGround(part, ground, all) {
+    const room = ground.layout, at = part.layout, middle = function (one) { return one.layout.y + one.layout.h / 2; }, x = at.x + at.w / 2, y = middle(part);
+    const out = Math.max(room.x - x, x - room.x - room.w), off = Math.max(room.y - y, y - room.y - room.h), there = 2 * room.x + room.w - at.x - at.w;
+    if (out > 1.5 && (out > 6 || there < -0.01 || there + at.w > 100.01)) return false;
+    return off <= 14 || ['flight-table', 'claim-table', 'flight-assignment'].indexOf(ground.type) !== -1 && part.type === 'text' && all.filter(function (one) { return one.type === 'text' && Math.abs(middle(one) - y) < 1; }).length > 2;
+  }
+  // those parts as they stand in a language that is read this way; the same list
+  // where nothing turns
+  function readRound(parts, way, family) {
+    const groups = {}, rooms = {};
+    parts.forEach(function (part) { const its = readsOf(part); if (its && its.way !== way && part.layout) (groups[its.group] = groups[its.group] || []).push(part); });
+    if (!Object.keys(groups).length) return parts;
+    Object.keys(groups).forEach(function (name) { rooms[name] = readRoom(groups[name]); });
+    return parts.map(function (part) {
+      const its = readsOf(part), at = part.layout;
+      if (!its || its.way === way || !at) return part;
+      if (rooms[its.group].own.indexOf(part) === -1) return Object.assign({}, part, { props: Object.assign({}, part.props, { reads: way + ':' + its.group }) });
+      return Object.assign({}, part, { layout: Object.assign({}, at, { x: hundredths(rooms[its.group].from + rooms[its.group].to - at.x - at.w) }), props: Object.assign({}, part.props, otherSide(part.type, family, part.props), { reads: way + ':' + its.group }) });
+    });
+  }
+  function hundredths(number) { return Math.round(number * 100) / 100; }
+  // The same for the design itself, in every look: in the editor things are moved
+  // where they are seen. It is the same design, said the other way round.
+  function turnReading(doc, way) {
+    if (!(doc.modules || []).some(function (part) { const its = readsOf(part); return !!its && its.way !== way; })) return false;
+    const usual = readRound(doc.modules, way, doc.family);
+    const looks = (doc.scenes || []).map(function (scene) {
+      const own = scene.overrides || {}, there = doc.modules.map(function (part) { const its = own[part.id] || {}; return Object.assign({}, part, { layout: Object.assign({}, part.layout, its.layout), props: Object.assign({}, part.props, its.props) }); });
+      return readRound(there, way, doc.family);
+    });
+    (doc.scenes || []).forEach(function (scene, index) {
+      doc.modules.forEach(function (part, at) {
+        if (!readsOf(part)) return;
+        const entry = (scene.overrides || {})[part.id], now = looks[index][at];
+        const own = Object.assign({}, entry), props = Object.assign({}, own.props);
+        if (own.layout || Math.abs(now.layout.x - usual[at].layout.x) > 0.02) own.layout = now.layout;
+        // (one that stands by itself in this look is lined up there as it was)
+        ['align', 'skew'].forEach(function (key) { if (key in props || now.props[key] !== usual[at].props[key]) props[key] = now.props[key]; });
+        if (Object.keys(props).length) own.props = props;
+        if (Object.keys(own).length) { scene.overrides = scene.overrides || {}; scene.overrides[part.id] = own; }
+      });
+    });
+    doc.modules.forEach(function (part, at) { if (readsOf(part)) { part.layout = usual[at].layout; part.props = usual[at].props; } });
+    asUsual(doc);
+    return true;
+  }
+  // (a piece that stands in a look where it stands in the usual one has no place of
+  // its own there: it goes along when the usual look changes. Only looking at the
+  // screen in Arabic leaves nothing behind)
+  function asUsual(doc) {
+    (doc.scenes || []).forEach(function (scene) {
+      (doc.modules || []).forEach(function (part) {
+        const entry = scene.overrides && scene.overrides[part.id];
+        if (!entry || !readsOf(part)) return;
+        if (entry.layout && ['x', 'y', 'w', 'h'].every(function (key) { return Math.abs(entry.layout[key] - part.layout[key]) <= 0.02; })) delete entry.layout;
+        if (entry.props) { ['align', 'skew'].forEach(function (key) { if (key in entry.props && entry.props[key] === part.props[key]) delete entry.props[key]; }); if (!Object.keys(entry.props).length) delete entry.props; }
+        if (!Object.keys(entry).length) delete scene.overrides[part.id];
+      });
+    });
+  }
+  // things that come as new ones (a copy, another screen): one of their own each
+  function readsFresh(parts, doc) {
+    const used = (doc.modules || []).map(function (part) { return (readsOf(part) || {}).group; }), names = {};
+    const free = function () { let number = 1; while (used.indexOf('g' + number) !== -1) number += 1; used.push('g' + number); return 'g' + number; };
+    return parts.map(function (part) {
+      const its = readsOf(part);
+      if (!its) return part;
+      names[its.group] = names[its.group] || free();
+      return Object.assign({}, part, { props: Object.assign({}, part.props, { reads: its.way + ':' + names[its.group] }) });
+    });
+  }
   // v24325 - how narrow and low a part can be, in hundredths of the screen: a
-  // Colour box is a line too
-  function leastSide(type) { return type === 'box' ? 0.15 : 4; }
+  // Colour box is a line too; v24331: words are as low as one line of the smallest
+  // letters of a list, its titles can be parts of their own
+  // v24331 - THE LINE OF TITLES OF A LIST IN A ROW OF ITS OWN, in hundredths of the
+  // width of the screen: of a list this high and this wide.
+  function titleLine(high, wide) { return Math.min(0.075 * high, 0.05 * wide, 3.4); }
+  // ... and what stands on that line where the titles are parts of their own
+  // (row.heads 'apart'): words and boxes that begin at the top of the list, are
+  // no wider than it and much lower. Its rows begin under them.
+  function onTitleLine(list, part) {
+    const over = list.layout, at = part.layout;
+    return !!over && !!at && part.id !== list.id && (part.type === 'text' || part.type === 'box') && at.h <= 0.25 * over.h &&
+      at.y <= over.y + 1.5 && at.y + at.h > over.y && at.x >= over.x - 1.5 && at.x + at.w <= over.x + over.w + 1.5;
+  }
+  function leastSide(type) { return type === 'box' ? 0.15 : type === 'text' ? 1.5 : 4; }
   // the parts that have a picture behind them, in any look
   function behindPictures(doc) {
     const has = function (props) { return !!props && !!props.behind && typeof props.behind === 'object' && !!props.behind.picture; };
@@ -940,9 +1076,21 @@
     frameOf,
     shadeOf,
     leastSide,
+    titleLine,
+    onTitleLine,
+    readsOf: readsOf,
+    turnsRound: turnsRound,
+    readRound: readRound,
+    turnReading: turnReading,
+    asUsual: asUsual,
+    readsFresh: readsFresh,
     behindPictures,
     GATE_FACTS,
     PIECE_ONLY,
+    FLIGHT_STEPS,
+    STANDS,
+    stepOf,
+    ofAPart,
     pieceOnly,
     lettersMost,
     LETTERS,
@@ -955,6 +1103,7 @@
     NO_MINUTES,
     AIRLINE_COLOUR,
     INK_COLOUR,
+    CARD_COLOUR,
     followsOneFlight,
     EARTH_ROUTES,
     earthRoute,

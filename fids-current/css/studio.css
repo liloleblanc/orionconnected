@@ -479,6 +479,7 @@ button,input,select,textarea{font:inherit}
 .board-cuts{grid-template-columns:repeat(3,minmax(0,1fr))}
 .board-letters button,.board-cuts button,.board-ticks button{min-height:42px;padding:6px 12px;border:2px solid var(--line);border-radius:9px;background:var(--panel);color:var(--text);font-size:19px;text-align:left;cursor:pointer}
 .board-cuts button{padding:6px 4px;font-size:15px;text-align:center}
+.board-cuts + .easy-line{margin-top:10px}
 .board-letters button:hover,.board-cuts button:hover,.board-ticks button:hover{border-color:var(--line-strong)}
 .board-letters button[aria-pressed="true"],.board-cuts button[aria-pressed="true"]{border-color:#1668c4;background:#eef5fe}
 .board-ticks button{display:flex;align-items:center;gap:10px;min-height:40px;font-size:14px;font-weight:600;line-height:1.25}

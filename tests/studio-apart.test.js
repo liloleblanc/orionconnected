@@ -68,7 +68,7 @@ test('each piece says its one thing, in the words of the whole', () => {
   // with nothing to say: nothing on a TV; in the editor the number alone names the place
   const none = { rows: { departures: [], arrivals: [] }, pieceNames: { city: 'City' } };
   for (const only of Schema.PIECE_ONLY) assert.equal(says({ shows: 'city', only }, none), '', only);
-  assert.deepEqual(Schema.PIECE_ONLY.map((only) => says({ shows: 'city', only }, Object.assign({ editing: true }, none))), ['', 'City', 'City', '', '']);
+  assert.deepEqual(Schema.PIECE_ONLY.map((only) => says({ shows: 'city', only }, Object.assign({ editing: true }, none))), ['', 'City', 'City', '', '', '', '']);
   // a clock that is the date alone
   const clock = (props) => words(Render.moduleHTML(part(props, { type: 'clock' }), context()));
   assert.deepEqual([clock({}), clock({ showDate: false }), clock({ showTime: false })], ['1:00pm Friday, January 1', '1:00pm', 'Friday, January 1']);
@@ -179,7 +179,8 @@ test('what can be taken apart has the button, and what is one thing has none', (
   assert.equal(can('flight-piece', { shows: 'gate', showLabel: false, surface: 'glass' }), true, 'what it stands on comes off');
   assert.equal(can('flight-piece', { shows: 'gate', only: 'title' }), false);
   assert.equal(can('flight-piece', { shows: 'gate', only: 'title', behind: { colour: '#123456' } }), true);
-  assert.deepEqual(['logo', 'todo', 'steps', 'aircraft'].map((shows) => can('flight-piece', { shows, surface: 'solid' })), [false, false, false, false]);
+  // what only a gate shows, each step of it and the card of its aeroplane (tests/studio-rest.test.js)
+  assert.deepEqual(['logo', 'todo', 'steps', 'aircraft'].map((shows) => can('flight-piece', { shows, surface: 'solid' })), [false, true, true, true]);
   assert.deepEqual([can('clock', {}), can('clock', { showDate: false }), can('clock', { showTime: false }), can('clock', { showDate: false, surface: 'solid' }), can('clock', {}, 'checkin')], [true, false, false, true, false]);
   assert.deepEqual([can('text', { text: 'Hello' }), can('text', { text: 'Hello', surface: 'airline' }), can('box', { behind: { picture: '/logos/cities/YOW.jpg' } })], [false, true, false]);
   const pictures = { images: ['/assets/ads/sea.jpg'] };
@@ -251,8 +252,9 @@ test('every part of every ready template, taken apart alone: nothing moves and n
           ['en', 'fr', 'ja', 'ar'].forEach(function (language) {
             var whole = designOf(template, index, shape), context = ctx(template.family, language), before = draw(whole, context);
             whole.modules.forEach(function (part) {
-              // (one that is hidden in the usual look cannot be picked there)
-              if (part.enabled === false || !A.can(part, template.family, null)) return;
+              // (one that is hidden in the usual look cannot be picked there; the lists,
+              // the steps and the aeroplane: tests/studio-rest.test.js)
+              if (part.enabled === false || /table/.test(part.type) || !A.can(part, template.family, null)) return;
               var doc = JSON.parse(JSON.stringify(whole)), its = apart(doc, part.id, context);
               if (!its) { out.wrong.push([part.id, shape, language, 'is one thing']); return; }
               if (doc.modules.map(function (one) { return one.order; }).sort(function (a, b) { return a - b; }).some(function (order, at) { return order !== at; })) out.wrong.push([part.id, 'the order of what is in front']);
@@ -561,7 +563,7 @@ test('a screen that is full stays as it was, and with no room for one more group
     for (let i = 0; i < sections; i++) { doc.sections.push({ id: 's' + (i + 1), name: 'Group ' + i }); ['a', 'b'].forEach((one) => doc.modules.push({ id: 'in-' + i + one, type: 'text', order: 100 + i, enabled: true, section: 's' + (i + 1), props: {}, layout: { x: 50, y: 50, w: 10, h: 10 } })); }
     const before = JSON.stringify(doc), plan = () => ({ pieces: ['value', 'title'].map((role) => ({ role, type: 'flight-piece', props: { shows: 'gate', only: role }, layout: { x: 5, y: 5, w: 20, h: 10 } })), looks: {} });
     const box = Object.assign({ documentModel: doc, Schema, StudioData: { exampleMoment: () => [] }, airportContext: { iata: 'YQM' }, baseRows: () => [], renderContext: (c) => c, document: {}, Apart: Object.assign({}, Apart, { plan }), PARTS_MOST: Number(/PARTS_MOST = (\d+)/.exec(STUDIO)[1]),
-      overrideTargetScene: () => null, toast: (word) => said.push(word), saveDraft: (word) => said.push('saved: ' + word), partName: () => 'Gate', freeSection: () => 's99', nameSection: (id, name) => doc.sections.push({ id, name }), selectedModuleId: 'card', renderCanvas() {}, renderEasyPanel() {} }, more);
+      overrideTargetScene: () => null, toast: (word) => said.push(word), saveDraft: (word) => said.push('saved: ' + word), partName: () => 'Gate', freeSection: () => 's99', nameSection: (id, name) => doc.sections.push({ id, name }), selectedModuleId: 'card', isGateFact: () => false, mayOwnRow: () => false, renderCanvas() {}, renderEasyPanel() {} }, more);
     vm.createContext(box); vm.runInContext(lift('intoPieces'), box); box.intoPieces(doc.modules[0]);
     return { said: said.join(' | '), kept: JSON.stringify(doc) === before, doc };
   };

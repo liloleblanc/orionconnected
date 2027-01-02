@@ -83,8 +83,8 @@ test('which part of a picture shows, how dark it is and an advert shown whole: k
   for (const bad of [{ focus: 'middle' }, { shade: '50' }]) assert.equal(typeof kept('image', bad), 'string', JSON.stringify(bad)); assert.equal(typeof kept('advertisement', { showAll: 'yes' }), 'string');
 });
 
-test('a Colour box can be as thin as a line, in the design and in its looks; every other part is as it was', () => {
-  const thin = { x: 99.8, y: 50, w: 0.15, h: 0.15 }, least = { box: 0.15, text: 4, image: 4, 'flight-piece': 4 };
+test('a Colour box can be as thin as a line and words as low as one line of a list, in the design and in its looks; every other part is as it was', () => {
+  const thin = { x: 99.8, y: 50, w: 0.15, h: 0.15 }, least = { box: 0.15, text: 1.5, image: 4, 'flight-piece': 4 };
   for (const type of Object.keys(least)) {
     const made = Schema.normalizeDocument({ id: 'd', family: 'gids', airport: AIR, modules: [part(type, {}, { layout: thin })], scenes: [{ id: 'default', overrides: {} }, { id: 'night', label: 'Night', overrides: { ['p-' + type]: { layout: thin } } }] });
     const here = made.modules[0].layout, look = made.scenes.find((s) => s.id === 'night').overrides['p-' + type].layout, there = plain(server.studioLayout(thin, type));

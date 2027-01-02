@@ -3672,6 +3672,8 @@ const STUDIO_GATE_FACTS = ["todo", "steps", "aircraft"];
 const STUDIO_AIRLINE_COLOUR = "airline";
 const STUDIO_ONE_FLIGHT = ["gids", "bids"];
 const STUDIO_PROP_RULES = {
+  // v24331 - which way the pieces of one part stand (studio-schema.js READS)
+  reads: { like: /^(ltr|rtl):g[1-9]\d{0,3}$/ },
   color: { colour: true }, fill: { colour: true }, bg: { colour: true }, accent: { colour: true },
   // (v24328: to 60 for every part, studio-schema.js LETTERS)
   size: { min: 1, max: 60 }, weight: { min: 300, max: 900 }, opacity: { min: 5, max: 100 },
@@ -3706,14 +3708,17 @@ const STUDIO_PROP_RULES = {
   // v24310 — a Colour box in the colour of the airline of the flight ("none": a
   // look that takes it off), a piece whose words fill its box, and the list of
   // a gate with only the flights after the one on the screen
-  fillFrom: { one: ["", "none", "airline", "ink"] }, fitBox: { yes: true }, later: { yes: true },
+  fillFrom: { one: ["", "none", "airline", "ink", "card"] }, fitBox: { yes: true }, later: { yes: true },
   // the same version — the weather or the photo of the city of the airport
   // itself and not of the flight, what the place of the minutes to boarding says
   // when nothing is counted, and a place for adverts that is clear until it has one
   here: { yes: true }, instead: { yes: true }, quiet: { yes: true },
   // v24323 - a piece taken apart: the one thing of it that a part shows
   // (studio-schema.js PIECE_ONLY), and a clock that is the date alone
-  only: { one: ["", "title", "value", "bare", "under", "icon"] }, showTime: { yes: true }, card: { yes: true }, foot: { yes: true },
+  // (v24331: and of What to do now, the steps and the aeroplane; one step of them;
+  // whether its picture is over its words; and a line that is there while that step
+  // and the one after it are, studio-schema.js FLIGHT_STEPS and STANDS)
+  only: { one: ["", "title", "value", "bare", "under", "icon", "light", "line"] }, step: { one: ["aircraft", "boarding", "closes", "departure", "arrival"] }, stand: { one: ["over", "beside"] }, joins: { one: ["aircraft boarding", "aircraft closes", "aircraft departure", "aircraft arrival", "boarding closes", "boarding departure", "boarding arrival", "closes departure", "closes arrival", "departure arrival"] }, showTime: { yes: true }, card: { yes: true }, foot: { yes: true },
   // the white logo of the airport on a dark ground, and a list in large letters
   white: { yes: true }, big: { yes: true }, oneBelt: { yes: true }, spread: { yes: true },
   // v24329 - several pictures of an advert at once, and a logo as a name
@@ -3874,7 +3879,7 @@ function studioRow(v, type, where) {
   const gone = STUDIO_ROW.lists[type].find((fact) => !parts.some((p) => p.shows === fact));
   if (gone) studioRefuse(where + ": the row must always show the " + gone);
   const out = { parts };
-  if (v.heads === false) out.heads = false;
+  if (v.heads === false || v.heads === "apart") out.heads = v.heads;
   if (v.caps === false) out.caps = false;
   for (const key of Object.keys(STUDIO_ROW.colours)) if (v[key] !== undefined && v[key] !== null && v[key] !== "") out[key] = colour(v[key], STUDIO_ROW.colours[key]);
   pick(v, out, "gap");
@@ -4054,6 +4059,8 @@ function studioProps(raw, type, where, family, look) {
     // header with nothing written on it
     if (type === "head-piece" && k === "shows") { if (STUDIO_HEAD_FACTS.indexOf(v) === -1) studioRefuse(at + " is not a piece of the header the Studio has"); out.shows = v; continue; }
     if (k === "bare") { if (type === "airline-brand" && v === true) out.bare = true; continue; }
+    // v24331 - the slanted edge of the number of a page
+    if (k === "lean") { if (type === "text" && typeof v === "boolean") out.lean = v; continue; }
     if (k === "laid") { if (type === "airline-brand" && v) out.laid = studioLaid(v, at); continue; }
     // (every airline, in a look of a screen that has one)
     if (k === "airline" && v === "" && look) { out.airline = ""; continue; }
@@ -4064,6 +4071,7 @@ function studioProps(raw, type, where, family, look) {
     if (rule.colour) out[k] = studioColour(v, at);
     else if (rule.min !== undefined) out[k] = studioNum(v, rule.min, rule.max, rule.min);
     else if (rule.one) { if (rule.one.indexOf(v) === -1) studioRefuse(rule.said ? where + ": " + String(v).slice(0, 20) + " " + rule.said : at + " cannot be " + String(v).slice(0, 20)); out[k] = v; }
+    else if (rule.like) { if (typeof v === "string" && rule.like.test(v)) out[k] = v; }
     else if (rule.yes) { if (typeof v !== "boolean") studioRefuse(at + " must be true or false"); out[k] = v; }
     else if (rule.columns) {
       if (typeof v !== "object" || Array.isArray(v)) studioRefuse(at + " must be an object");
@@ -4135,7 +4143,7 @@ __name(studioCheckinLook, "studioCheckinLook");
 
 // (v24325: a Colour box is a line too, studio-schema.js leastSide)
 function studioLayout(raw, type) {
-  const s = raw && typeof raw === "object" ? raw : {}, least = type === "box" ? 0.15 : 4;
+  const s = raw && typeof raw === "object" ? raw : {}, least = type === "box" ? 0.15 : type === "text" ? 1.5 : 4;
   const l = { x: studioNum(s.x, 0, 100 - least, 30), y: studioNum(s.y, 0, 100 - least, 30), w: studioNum(s.w, least, 100, 40), h: studioNum(s.h, least, 100, 30) };
   l.w = Math.min(l.w, 100 - l.x);
   l.h = Math.min(l.h, 100 - l.y);

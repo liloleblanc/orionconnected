@@ -180,7 +180,7 @@ test('words are read on every colour of a row, of every other row and of a colum
         assert.ok(contrast(rgb(colour), rgb(box || ground)) >= 4.5, name + ': the ' + fact);
         if (fact !== 'status') { assert.equal(box, undefined); continue; }
         // late, cancelled, a final call: in their own colour, or in a box
-        const wrong = ['Final call', 'Cancelled', 'Delayed'].includes(FLIGHTS[index][4]), own = ['#f9c20b', '#8a5a00', '#ff6b6e', '#b3202a'].includes(colour);
+        const wrong = ['Final call', 'Cancelled', 'Delayed'].includes(FLIGHTS[index][4]), own = ['#f9c20b', '#8a5a00', '#ff6b6e', '#b3202a'].concat(FLIGHTS[index][4] === 'Final call' ? ['#39d98f', '#0f7a45'] : []).includes(colour);
         assert.equal(!!box, wrong && !own, name); if (box) assert.ok(contrast(rgb(box), rgb(ground)) >= 1.25, name + ': the box is seen');
         // and as large as the others
         const sizes = rowsOf(drawn(list({ row }))).map((other) => /font-size:([\d.]+)cqw/.exec(cellOf(other, 'status'))[1]); assert.equal(new Set(sizes).size, 1);

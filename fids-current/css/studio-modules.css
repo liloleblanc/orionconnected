@@ -106,7 +106,7 @@
 .fx-table.is-big .fx-cols{flex:0 0 var(--fx-head);position:relative}
 .fx-table.is-big .fx-cols>span{font-size:calc(.56 * var(--fx-head))}
 .fx-table.is-big .fx-cols.has-page>span:nth-last-child(2){padding-inline-end:calc(3.2 * var(--fx-head))}
-.fx-table.is-big .fx-cols .fx-page{font-size:calc(.46 * var(--fx-head));color:#101820;letter-spacing:.06em;padding:0 1em 0 1.5em;inset-block:0;display:flex;align-items:center;white-space:nowrap;border-start-end-radius:.3em;border-end-end-radius:.3em}
+.fx-table.is-big .fx-cols .fx-page{font-size:calc(.46 * var(--fx-head));color:#101820;letter-spacing:.06em;padding:0;padding-inline:1.5em 1em;inset-block:0;display:flex;align-items:center;white-space:nowrap;border-start-end-radius:.3em;border-end-end-radius:.3em}
 .fx-table.is-big .fx-row{font-size:var(--fx-row)}
 .fx-table.is-big .fx-row>span,.fx-table.is-big .fx-cols>span{line-height:1.25}
 .fx-table.is-big .fx-logo{width:var(--fx-mark);height:var(--fx-mark);border-radius:14%}
@@ -126,7 +126,7 @@
 .fx-table.is-own .fx-cols .fx-part>span{font-size:calc(.56 * var(--fx-head));font-weight:800;letter-spacing:.04em;text-transform:uppercase;white-space:nowrap}
 .fx-table.is-own .fx-part.is-logo{grid-template-rows:minmax(0,1fr)}
 .fx-table.is-own .fx-logo{width:auto;height:100%;max-width:100%;min-height:0;aspect-ratio:1;justify-self:center;grid-template-rows:minmax(0,1fr);border-radius:14%}
-.fx-table.is-own .fx-cols .fx-page{inset-block:0;display:flex;align-items:center;font-size:calc(.46 * var(--fx-head));letter-spacing:.06em;text-transform:uppercase;line-height:1.05;padding:0 1em 0 1.5em;white-space:nowrap}
+.fx-table.is-own .fx-cols .fx-page{inset-block:0;display:flex;align-items:center;font-size:calc(.46 * var(--fx-head));letter-spacing:.06em;text-transform:uppercase;line-height:1.05;padding:0;padding-inline:1.5em 1em;white-space:nowrap}
 .fx-table.is-own .fx-empty{background:#0e2236;letter-spacing:0;font-size:var(--fx-none)}
 .fx-table.is-own .fx-col{position:absolute;inset-block:0}
 /* v24327: a colour or a picture behind a list (studio-render.js rowGrounds): it
@@ -253,6 +253,33 @@
 /* v24323 - one thing of a piece, a part of its own: the size is that of the part */
 .fx-piece.is-only .fx-piece-label,.fx-piece.is-only-under .fx-piece-sub{font-size:1em;font-weight:inherit}
 .fx-piece.is-only-icon .wx-icon{display:block;flex:1;min-height:0;width:100%;height:100%;object-fit:contain;object-position:var(--to,center)}
+/* v24331: one thing of What to do now, of the aeroplane or of a step */
+.fx-piece.is-gate{line-height:1.14}
+.fx-piece.is-gate>.fx-symbol,.fx-piece-plane{display:block;flex:1;min-height:0;width:100%;height:100%;object-fit:contain;object-position:var(--to,center);-webkit-mask-position:var(--to,center);mask-position:var(--to,center)}
+.fx-piece-plane{filter:drop-shadow(0 .15em .3em rgba(4,10,20,.35))}
+.fx-piece-light{display:block;height:100%;border-radius:.45em;background:rgba(255,255,255,.15)}
+.is-on-pale>.fx-piece-light{background:rgba(11,37,69,.1)}
+.is-on-brand>.fx-piece-light{background:none;box-shadow:inset 0 0 0 .1em currentColor}
+.fx-piece.is-gate b{font-weight:700}
+.fx-piece-says{display:block;text-wrap:balance}
+.fx-piece.is-gate.is-past:not(.is-on-brand){opacity:.72}
+.fx-piece.is-only-title.is-of-aircraft:not(.is-on-brand){opacity:.88}
+.fx-piece-says .fx-clause{display:inline-block}
+.fx-piece-who{display:block;font-size:.8em}
+.is-only-value.is-of-steps .fx-piece-says{display:grid;gap:.076em;line-height:1.05;white-space:nowrap;font-variant-numeric:tabular-nums}
+.is-only-value.is-of-steps .fx-piece-says>s,.is-only-value.is-of-steps .fx-piece-says>small{font-size:.545em;font-weight:600;line-height:1.2}
+.is-only-value.is-of-steps .fx-piece-says>s{opacity:.75;text-decoration-thickness:.1em}
+.is-only-under.is-of-aircraft .fx-piece-says{display:grid;justify-items:var(--to,center)}
+.fx-piece-says>.fx-craft-from{max-width:100%}
+/* v24331 - the number of a page by itself, with the slanted edge it has in a list */
+.canvas-module.is-leaned{isolation:isolate;background:none;border-radius:0}
+/* (its words stand in the middle of what the slant leaves) */
+.canvas-module.is-leaned>.fx-text{letter-spacing:.06em;padding-inline-start:.5em}
+.canvas-module.is-leaned::before{content:"";position:absolute;inset:0;z-index:-1;background:var(--ground);clip-path:polygon(calc(18 * var(--dp)) 0,100% 0,100% 100%,0 100%)}
+[data-direction="rtl"] .canvas-module.is-leaned::before{clip-path:polygon(0 0,calc(100% - 18 * var(--dp)) 0,100% 100%,0 100%)}
+.fx-steps.is-one-step .fx-step.is-now:only-child{background:rgba(255,255,255,.15)}
+.fx-steps.is-one-step.is-on-pale .fx-step.is-now:only-child{background:rgba(11,37,69,.1)}
+.fx-steps.is-one-step.is-on-brand .fx-step.is-now:only-child{background:none;box-shadow:inset 0 0 0 .1em currentColor}
 .fx-piece-value s.is-off{font-size:1em;font-weight:inherit;text-decoration-thickness:.06em}
 .fx-piece.is-card .fx-piece-label{flex:none}
 .fx-piece.is-card .fx-piece-value{margin:auto 0}
@@ -289,9 +316,18 @@
 .fx-desk-when{font-weight:600}
 .fx-desk-words .is-second{color:var(--soft)}
 .fx-desk .fx-clause{display:inline-block}
-.fx-desk-next{flex:none;align-self:flex-start;width:var(--gap);height:var(--art);background:linear-gradient(#68bbf3,#68bbf3) center/74% .13em no-repeat;position:relative}
-.fx-desk-next::after{content:"";position:absolute;top:50%;left:82%;width:.62em;height:.62em;border:solid #68bbf3;border-width:.13em .13em 0 0;transform:translate(-50%,-50%) rotate(45deg)}
+.fx-desk-next{flex:none;align-self:flex-start;width:var(--gap);height:var(--art);background:linear-gradient(var(--next,#68bbf3),var(--next,#68bbf3)) center/74% .13em no-repeat;position:relative}
+.fx-desk-next::after{content:"";position:absolute;top:50%;left:82%;width:.62em;height:.62em;border:solid var(--next,#68bbf3);border-width:.13em .13em 0 0;transform:translate(-50%,-50%) rotate(45deg)}
 [dir="rtl"]>.fx-desk-next{transform:scaleX(-1)}
+/* v24331: one thing of a step by itself */
+.fx-desk-alone{height:100%;--mark:#8fd14f;--soft:#9fd3f7;color:#fff}
+.fx-desk-alone svg{display:block;width:100%;height:100%}
+.fx-desk-alone .fx-desk-next{display:block;width:100%;height:100%}
+.fx-desk-alone:is(.is-value,.is-under){display:grid;align-content:center;gap:.1em;overflow:hidden}
+.fx-desk-alone>span{display:block;line-height:1.16;text-wrap:balance}
+.fx-desk-alone>span:lang(ja){word-break:auto-phrase}
+.fx-desk-alone>.is-second{color:var(--soft)}
+.fx-desk-alone .fx-clause{display:inline-block}
 .fx-desk:not(.is-across)>.fx-desk-next{display:none}
 .fx-art-line,.fx-art-in,.fx-art-mark,.fx-art-dots,.fx-art-hold{fill:none;stroke:currentColor;stroke-width:9;stroke-linecap:round;stroke-linejoin:round}
 .fx-art-full{fill:var(--mark)}
@@ -449,10 +485,10 @@
    that is still too long. The typeface is the airport's (css/font.css, at the
    top of this file), the paint in --ck-... is the airline's or the airport's. */
 .ck-ground{position:absolute;inset:0;z-index:0;pointer-events:none;background-image:url("/textures/ac-back-lines.jpg?v=22911");background-size:calc(960 * var(--dp)) auto;background-blend-mode:screen}
-.ck-head .bs-sep,.ck-cols .bs-sep,.ck-counter .bs-sep,.ck-line .bs-sep,.ck-label .bs-sep{margin:0 .18em;font-weight:400;opacity:.6}
+.ck-head .bs-sep,.ck-cols .bs-sep,.ck-counter .bs-sep,.ck-line .bs-sep,.fx-text .ck-half+.bs-sep,.ck-label .bs-sep{margin:0 .18em;font-weight:400;opacity:.6}
 .ck-line-half{display:block}
 /* the plate of a card of the gate sign: its picture, its edge, its shade */
-.ck-card,.ck-line,.ck-counter.is-open,.ck-flights.is-none{background:var(--ck-plate) center/cover no-repeat var(--ck-base);background-blend-mode:var(--ck-blend);box-shadow:0 calc(4 * var(--dp)) calc(14 * var(--dp)) rgba(3,8,18,.55),inset 0 0 0 calc(1.5 * var(--dp)) rgba(255,255,255,.2);color:var(--ck-ink)}
+.ck-card,.fx-boxfill.ck-desk-card,.ck-line,.ck-counter.is-open,.ck-flights.is-none{background:var(--ck-plate) center/cover no-repeat var(--ck-base);background-blend-mode:var(--ck-blend);box-shadow:0 calc(4 * var(--dp)) calc(14 * var(--dp)) rgba(3,8,18,.55),inset 0 0 0 calc(1.5 * var(--dp)) rgba(255,255,255,.2);color:var(--ck-ink)}
 .ck-ico{display:inline-block;flex:none;width:1em;height:1em;background:currentColor;-webkit-mask:var(--ck-ico) center/contain no-repeat;mask:var(--ck-ico) center/contain no-repeat}
 .ck-ico-away{--ck-ico:url("/logos/icons/takeoff.svg")}
 .ck-ico-pass{--ck-ico:url("/logos/icons/boarding-pass.svg")}
@@ -770,8 +806,8 @@
 /* a line of words at the foot */
 .ck-line{height:100%;display:flex;align-items:center;justify-content:center;padding:0 .9em;border-radius:calc(14 * var(--dp) * var(--ck-round,1));font-weight:700;line-height:1.16;text-align:center;overflow:hidden}
 .ck-line.ck-example,.ck-ask{border:calc(2 * var(--dp)) dashed #7C8CA0;background:rgba(6,16,31,.35);box-shadow:none;color:#B9C6D6}
-.ck-line.is-wrapped{text-wrap:balance}
-.ck-line.is-wrapped .ck-line-half+.ck-line-half{margin-top:.2em}
+.ck-line.is-wrapped,.fx-text>.ck-wrapped{text-wrap:balance}
+.ck-line.is-wrapped .ck-line-half+.ck-line-half,.fx-text>.ck-wrapped .ck-line-half+.ck-line-half{margin-top:.2em}
 .ck-time{gap:.5em;line-height:1}
 .ck-time.is-over{flex-direction:column;gap:.1em}
 .ck-time b{font-weight:800;white-space:nowrap}

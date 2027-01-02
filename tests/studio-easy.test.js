@@ -468,7 +468,7 @@ test('Esc: a window nobody typed in closes at the first; typed in, it says so fi
 const panelBox = (doc) => studio(
   ['renderEasyPanel', 'partControls', 'wordControl', 'languageLine', 'wordsLine', 'languageNames', 'languagesLeft', 'wordIn', 'logoControl', 'swatches', 'choiceRow', 'sizeNow', 'nearestSize', 'countersOf', 'counterRange', 'counterControls', 'airlineOptions', 'airlinesOf', 'airlineKey', 'noFlightsLine', 'airlineChoices', 'airlineNow', 'mainLanguage', 'languageOf', 'hiddenParts'],
   ['PLAIN_NAMES', 'WORD_LABELS', 'PART_LABELS', 'COLOURS', 'SIZES', 'WORD_SIZES', 'BOX_SIZES', 'COUNTERS_MOST', 'MAIN_CODES'],
-  { documentModel: doc, escapeHTML: Render.escapeHTML, previewLanguage: 'en', window: SHARED, cloud: {}, $: () => null }
+  { documentModel: doc, escapeHTML: Render.escapeHTML, previewLanguage: 'en', window: Object.assign({ BoardStrings: Strings }, SHARED), cloud: {}, $: () => null }
 );
 
 test('the simple panel speaks plainly: no pixels, percentages, tokens or Studio words', () => {
@@ -1854,7 +1854,7 @@ test('the exact place and size: pixels of the screen, the finish, and the edge, 
 
 test('something live goes into the words where the cursor is, and stands in nine languages by itself', () => {
   const groups = (family) => { const doc = design(family, 'A', 'a'); return [...studio(['liveList'], [], { documentModel: doc, foldsOpen: {} }).liveList('text').matchAll(/<p>([^<]+)<\/p>|data-live="([^"]+)"/g)].map((m) => m[1] || m[2]); };
-  assert.deepEqual(groups('fids'), ['The next flight out', '{flight.flight}', '{flight.airline}', '{flight.city}', '{gate}', '{flight.time}', '{flight.status}', 'The airport', '{airport.name}', '{date}', '{time}', '{weather.condition}', '{weather.temp}']);
+  assert.deepEqual(groups('fids'), ['The next flight out', '{flight.flight}', '{flight.airline}', '{flight.city}', '{gate}', '{flight.time}', '{flight.status}', 'The list beside it', '{list.page}', 'The airport', '{airport.name}', '{date}', '{time}', '{weather.condition}', '{weather.temp}']);
   assert.equal(groups('gids')[0], 'The next flight at the gate');
   assert.deepEqual(groups('bids').slice(0, 6), ['The next flight in', '{arrival.flight}', '{arrival.city}', '{arrival.belt}', '{arrival.time}', '{arrival.status}']);
   assert.deepEqual(groups('checkin').slice(0, 2), ['The airport', '{airport.name}']);

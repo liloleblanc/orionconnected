@@ -54,6 +54,9 @@ test('the server keeps the places of a header, and only numbers and words it kno
   assert.deepEqual(keeps('airline-brand', { bare: true, laid }), { bare: true, laid });
   // every piece a header can have, the logo of the airport and the line
   assert.deepEqual(plain(server.laid).sort(), plain(server.facts).concat(['airport', 'line']).sort());
+  // (and where a header stands that staff moved, with a tab that was switched off)
+  const apart = { at: [0, 0, 100, 18], to: [0, 2, 100, 18], on: [0, 2, 100, 20], side: 'right', less: ['title'], pieces: { time: { at: [60, 2, 20, 6], size: 3 } } };
+  assert.deepEqual(keeps('airline-brand', { laid: apart }), { laid: apart });
   const more = plain(laid); more.words = '<b>'; more.side = 'up'; more.less = ['all']; more.pieces.ground = { at: [0, 0, 1, 1] }; more.pieces.time.color = 'red'; more.pieces.time.align = 'top'; more.pieces.time.size = 5000;
   const kept = keeps('airline-brand', { laid: more }).laid;
   assert.deepEqual([Object.keys(kept).sort(), kept.side, Object.keys(kept.pieces).sort(), kept.pieces.time], [['at', 'pieces', 'side', 'turned'], 'right', ['airline', 'time', 'title'], { at: [45.91, 1.96, 21.43, 10.44], size: 60 }]);
