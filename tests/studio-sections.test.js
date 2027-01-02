@@ -241,9 +241,9 @@ test('things are chosen on the picture and kept together: Done from two on, one 
   desk.box.startChoosing([desk.doc.modules.find((m) => m.type === 'flight-assignment').id]); desk.box.chooseToo(brand.id); assert.equal(desk.box.choosing.ids.length, 1); assert.match(desk.said.pop(), /own place/);
 });
 
-test('the presses on the picture: the whole first, then the one thing; Shift on a second thing starts choosing', () => {
+test('the presses on the picture: the whole first, then the one thing; Shift on a second thing picks both', () => {
   const doc = gate('gate-one', true), timers = [], e = editor(doc, { snapped: 0, doublePress: { id: null, time: 0, x: 0, y: 0 }, setTimeout: (f) => timers.push(f), snap: (v) => v,
-    pointerState: { mode: null, moduleId: null, handle: '', startX: 0, startY: 0, origin: null, moved: false, parts: null, inside: '' }, showGuides() {}, $: () => ({ setPointerCapture() {}, getBoundingClientRect: () => ({ width: 1000, height: 1000 }) } ), moduleDoubleClick: (m) => { e.box.selectedModuleId = m.id; } }, ['onCanvasPointerDown', 'onCanvasPointerMove', 'onCanvasPointerUp']);
+    pointerState: { mode: null, moduleId: null, handle: '', startX: 0, startY: 0, origin: null, moved: false, parts: null, inside: '' }, showGuides() {}, handsFree() {}, $: () => ({ setPointerCapture() {}, getBoundingClientRect: () => ({ width: 1000, height: 1000 }) } ), moduleDoubleClick: (m) => { e.box.selectedModuleId = m.id; } }, ['onCanvasPointerDown', 'onCanvasPointerMove', 'onCanvasPointerUp']);
   const box = e.box;
   let x = 0;
   const at = (id, more) => Object.assign({ button: 0, pointerId: 1, clientX: x += 20, clientY: 5, shiftKey: false, preventDefault() {}, target: { closest: (sel) => sel === '.cm-handle' ? null : id ? { dataset: { moduleId: id }, getBoundingClientRect: () => ({ left: 0, top: 0, width: 1000, height: 1000 }) } : null } }, more);
@@ -259,11 +259,15 @@ test('the presses on the picture: the whole first, then the one thing; Shift on 
   assert.deepEqual([boxes(doc).logo, boxes(doc).words, boxes(doc).clock, boxes(doc).city], [[14, 24, 10, 16], [26, 26, 30, 12], [60, 26, 20, 12], [4, 50, 60, 20]]);
   assert.deepEqual([box.selectedModuleId, e.steps()], ['section:s1', 1]);
   // Shift
-  press('city'); press('gate', { shiftKey: true }); assert.deepEqual(plain(box.choosing.ids), ['city', 'gate']);
-  press(''); assert.equal(box.choosing.ids.length, 2, 'a press beside them loses nothing'); box.stopChoosing();
-  box.selectedModuleId = 'section:s1'; press('city', { shiftKey: true }); assert.deepEqual([plain(box.choosing.ids), box.choosing.into], [['logo', 'words', 'clock', 'city'], 's1']); box.stopChoosing();
-  box.selectedModuleId = 'words'; press('city', { shiftKey: true }); assert.equal(box.choosing.ids.length, 4, 'from one of a section: with the rest of it'); box.stopChoosing();
-  box.selectedModuleId = 'section:s1'; press('clock', { shiftKey: true }); assert.equal(box.choosing, null);
+  const picked = () => box.selectedModuleId === 'several:' ? plain(box.several).sort() : box.selectedModuleId;
+  press('city'); press('gate', { shiftKey: true }); assert.deepEqual(picked(), ['city', 'gate']);
+  press('gate', { shiftKey: true }); assert.equal(picked(), 'city', 'pressed again it is left out');
+  box.selectedModuleId = 'section:s1'; press('city', { shiftKey: true }); assert.deepEqual(picked(), ['city', 'clock', 'logo', 'words']);
+  press('clock', { shiftKey: true }); assert.equal(picked(), 'city', 'a section comes and goes as one');
+  box.selectedModuleId = 'words'; press('city', { shiftKey: true }); assert.deepEqual(picked(), ['city', 'clock', 'logo', 'words'], 'from one of a section: with the rest of it');
+  box.selectedModuleId = 'words'; press('clock', { shiftKey: true }); assert.deepEqual(picked(), ['clock', 'words'], 'but two things of the same one are picked inside it');
+  press('logo', { shiftKey: true }); assert.equal(picked(), 'section:s1', 'all of them are the section');
+  assert.equal(e.steps(), 0, 'to pick is no change');
   // twice quickly: that thing, ready to change
   box.selectedModuleId = null; const twice = at('words'); box.onCanvasPointerDown(twice); box.onCanvasPointerUp(twice); box.onCanvasPointerDown(twice); timers.splice(0).forEach((f) => f()); assert.equal(box.selectedModuleId, 'words');
 });

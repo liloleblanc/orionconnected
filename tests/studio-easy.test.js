@@ -427,7 +427,7 @@ test('Esc closes what is on top, one thing at a time, then goes one page back', 
     $: (q) => q === '.studio-preview-overlay' ? (state.overlay ? { closePreview() { state.overlay = false; calls.push('preview'); } } : null) : { hidden: true },
     closeMenu() { if (!state.menu) return false; state.menu = false; calls.push('menu'); return true; },
     leaveStudio: () => calls.push('leave'), goStart() { box.view = 'start'; calls.push('start'); },
-    view: 'simple', selectedModuleId: 'm', renderCanvas() {}, renderEasyPanel() { calls.push('let go'); }
+    view: 'simple', selectedModuleId: 'm', renderCanvas() {}, renderEasyPanel() { calls.push('let go'); }, pointerState: { mode: null }
   });
   for (let i = 0; i < 5; i++) box.stepBack();
   assert.deepEqual(calls, ['preview', 'menu', 'let go', 'start', 'leave']);
@@ -485,7 +485,7 @@ test('the simple panel speaks plainly: no pixels, percentages, tokens or Studio 
   assert.match(CSS, /\.studio-workspace\{[^}]*grid-template-columns:minmax\(0,1fr\) 320px/);
   assert.match(lift(STUDIO, 'screenPanel'), /Click anything on the picture to change it\./);
   for (const word of ['Words', 'Picture', 'Clock', 'Colour box']) assert.ok(lift(STUDIO, 'addList').includes("'" + word + "'"), word);
-  assert.match(lift(STUDIO, 'screenPanel'), /<h3>Add<\/h3>' \+ addList\(\)/);
+  assert.match(lift(STUDIO, 'screenPanel'), /<h3>Add<\/h3>' \+ pasteLine\(\) \+ addList\(\)/);
   assert.match(lift(STUDIO, 'screenPanel'), /<h3>Background<\/h3>/);
 });
 
@@ -1472,6 +1472,13 @@ function saver(doc, given) {
   return Object.assign(p, { box, said, sent, local, store });
 }
 
+test('a change that waits its moment is not called saved: it says so from the change until the server has it', async () => {
+  const doc = design('gids', 'Gate', 'a'), s = saver(doc); s.box.cloud.docs.a = { id: 'a', name: 'Gate', updatedAt: 1 };
+  s.box.updateSaveState(); assert.equal(s.$('#easySaved').textContent, 'Saved');
+  doc.canvas.background = '#123456'; s.box.saveDraft(); assert.equal(s.$('#easySaved').textContent, 'Saving…'); assert.deepEqual(s.sent, [], 'nothing has gone yet');
+  await s.box.sendWaitingSave(); assert.equal(s.$('#easySaved').textContent, 'Saved'); assert.equal(s.sent.length, 1);
+});
+
 test('two saves on their way at once: nothing is called saved, and nothing is cleared away, before the second is answered', async () => {
   const doc = design('fids', 'Hall left', 'a'), waits = [], asked = [];
   const s = saver(doc, { view: 'start', dropUnchanged() { asked.push(s.box.cloud.saving); } });
@@ -1551,7 +1558,7 @@ test('not saved says why and what happens to the work, under the bar; what anoth
   s.box.scheduleCloudSave();
   assert.ok(s.box.later, 'a refused design waits for its next try');
   s.box.answer = () => ({ status: 200, data: { updatedAt: 9 } });
-  await s.box.cloudSave();
+  await s.box.sendWaitingSave();
   assert.deepEqual([s.$('#easyProblem').hidden, s.$('#easySaved').textContent, plain(s.box.cloud.refused)], [true, 'Saved', {}]);
   // the second in line, refused while another is open, says it on its card
   s.box.answer = () => ({ status: 400, data: { error: 'The name has markup or a script in it.' } });
