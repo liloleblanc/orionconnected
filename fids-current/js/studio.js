@@ -668,6 +668,7 @@
       clock: clockNow(language.code),
       weather: weatherNow,
       destinationWeather: weatherThere(departures[0]),
+      weatherOf: function (code) { return StudioData.exampleWeather(code, documentModel.airport.timezone); },
       rows: { departures: departures, arrivals: baseRows('arrivals') },
       // the code alone, as a TV prints it (studio-player.js nextLanguageLabel)
       nextLanguage: turns.length > 1 ? turns[(at + 1) % turns.length][0].toUpperCase() : '',
@@ -2516,10 +2517,10 @@
   // the list whose row is laid out, and the thing in it that is picked
   let rowOpen = null;
   let rowPress = null;
-  const ROW_NAMES = { logo: 'Airline logo', airline: 'Airline', city: 'City', flight: 'Flight number', gate: 'Gate', time: 'Time', status: 'Status' };
+  const ROW_NAMES = { logo: 'Airline logo', airline: 'Airline', city: 'City', code: 'Airport code', flight: 'Flight number', weather: 'Weather there', gate: 'Gate', time: 'Time', revised: 'New time', status: 'Status' };
   const READY_ROWS = { line: 'One line', two: 'Two lines', time: 'Time first', signs: 'Signs' };
   // how wide and high a thing is that comes into the row, the first that finds room
-  const ROW_ROOM = { logo: [6, 64], airline: [20, 32], gate: [8, 56], time: [13, 48] };
+  const ROW_ROOM = { logo: [6, 64], airline: [20, 32], gate: [8, 56], time: [13, 48], code: [7, 48], weather: [10, 48], revised: [12, 48] };
   function rowSide(module) { return module.props.direction || (documentModel.family === 'bids' ? 'arrivals' : 'departures'); }
   function rowName(fact, module) { return fact === 'gate' && rowSide(module) === 'arrivals' ? 'Belt' : ROW_NAMES[fact]; }
   function mayOwnRow(module) { return Schema.rowAlways(module.type).length > 0 && !isLater(module) && (Schema.madeFromEmpty(documentModel) || module.type === 'flight-assignment' || !!Schema.rowOf(module.type, module.props.row)); }
@@ -2617,7 +2618,7 @@
   function rowChoice(name, value) {
     const at = rowNow();
     if (!at) return;
-    const row = JSON.parse(JSON.stringify(at.row)), on = ['align', 'weight', 'color', 'sign', 'word', 'column'].indexOf(name) !== -1 ? row.parts.find(function (part) { return part.shows === rowOpen.part; }) : row;
+    const row = JSON.parse(JSON.stringify(at.row)), on = ['align', 'weight', 'color', 'sign', 'word', 'art', 'column'].indexOf(name) !== -1 ? row.parts.find(function (part) { return part.shows === rowOpen.part; }) : row;
     if (!on) return;
     // (a switch for a colour: a first one, and none)
     if (value === true && ROW_TINTS[name]) value = ROW_TINTS[name];
@@ -2627,7 +2628,7 @@
       const beside = Schema.rowColumns(row).find(function (column) { return column.shows.indexOf(rowOpen.part) !== -1; }).shows;
       row.parts.forEach(function (part) { if (beside.indexOf(part.shows) !== -1) delete part.column; });
     }
-    const usual = { align: 'left', weight: 700, sign: false, word: false, heads: true, caps: true, gap: 'usual', round: 'usual' };
+    const usual = { align: 'left', weight: 700, sign: false, word: false, art: false, states: false, heads: true, caps: true, gap: 'usual', round: 'usual' };
     if (value === usual[name]) delete on[name]; else on[name] = value;
     if (name === 'heads') titlesHome(rowOpen.id);
     keepRow(row);
@@ -2859,6 +2860,7 @@
         (words ? '<h3>Line up</h3>' + choiceRow('row-align', [['left', 'Left'], ['center', 'Middle'], ['right', 'Right']], part.align || 'left') +
           '<h3>Thickness</h3>' + choiceRow('row-weight', [['400', 'Thin'], ['700', 'Normal'], ['900', 'Bold']], String(part.weight || 700)) : '') +
         (name === 'gate' ? onOff('row-word', 'The word “' + rowName(name, module) + '” before it', part.word === true) : '') +
+        (name === 'airline' ? onOff('row-art', 'As its own logo', part.art === true) : '') +
         (Schema.ROW_SIGNS.indexOf(name) !== -1 ? onOff('row-sign', 'In a coloured box', part.sign === true) : '') +
         (name === 'status' ? '<p class="easy-line">Its colour follows what it says.</p>' : words || part.sign ? '<h3>' + (part.sign ? 'Colour of the box' : 'Colour') + '</h3>' + swatches('row-color', part.color || (part.sign ? name === 'gate' ? '#f9c20b' : '' : name === 'gate' ? '' : row.ink || '#ffffff')) : '') +
         onOff('row-column', 'Colour the whole column', !!tint) + (tint ? swatches('row-column', tint) : '') +
@@ -2882,6 +2884,7 @@
       '<h3>Corners</h3>' + choiceRow('row-round', [['none', 'Square'], ['usual', 'Soft'], ['pill', 'Round']], row.round || 'usual') +
       '<h3>Between the rows</h3>' + choiceRow('row-gap', [['none', 'Nothing'], ['usual', 'A little'], ['wide', 'More']], row.gap || 'usual') +
       onOff('row-heads', 'Titles above the list', row.heads !== false && row.heads !== 'apart') + (row.heads === 'apart' ? '<p class="easy-line easy-under">The titles are parts of their own now.</p>' : '') + onOff('row-caps', 'Capital letters', row.caps !== false) +
+      onOff('row-states', 'Late, final call and cancelled: the whole row in a colour', row.states === true) +
       '<div class="easy-row easy-part-foot">' + button('usual', 'The usual list again') + '</div>';
   }
 
@@ -4322,9 +4325,9 @@
   // airline that flies here. Pressed, a template is a new screen like every
   // other, kept from its first change.
   // (the names staff read: of each template, and of the looks it comes with)
-  const TEMPLATE_NAMES = Object.freeze({ 'gate-set': 'Gate, 3 screens', 'gate-one': 'Gate, one screen', 'gate-board': 'Gate, as on our boards', 'flight-list': 'Flight list', 'flight-board': 'Flight list, as on our boards', baggage: 'Baggage', 'check-in': 'Check-in' });
-  const TEMPLATE_SECTIONS = Object.freeze({ cardtop: 'The top', cardgate: 'Gate', cardflight: 'Flight', cardcity: 'Destination', cardstatus: 'Status', cardboarding: 'Boarding', cardtime: 'Departure', cardmiddle: 'The middle', cardlater: 'Later at this gate', cardplane: 'Your aircraft', boardtop: 'The top', boardfoot: 'The moving line' });
-  const TEMPLATE_LOOKS = Object.freeze({ 'gate-boarding': 'Boarding', 'gate-final': 'Final call', 'gate-closed': 'Gate closed', 'gate-none': 'No flight', 'gate-delayed': 'Late', 'gate-cancelled': 'Cancelled', 'gate-no-boarding': 'No boarding time', 'gate-last': 'Nothing later' });
+  const TEMPLATE_NAMES = Object.freeze({ 'gate-set': 'Gate, 3 screens', 'gate-one': 'Gate, one screen', 'gate-board': 'Gate, as on our boards', 'flight-list': 'Flight list', 'flight-board': 'Flight list, as on our boards', baggage: 'Baggage', 'baggage-board': 'Baggage, as on our boards', 'check-in': 'Check-in' });
+  const TEMPLATE_SECTIONS = Object.freeze({ cardtop: 'The top', cardgate: 'Gate', cardflight: 'Flight', cardcity: 'Destination', cardstatus: 'Status', cardboarding: 'Boarding', cardtime: 'Departure', cardmiddle: 'The middle', cardlater: 'Later at this gate', cardplane: 'Your aircraft', boardtop: 'The top', boardfoot: 'The moving line', belttop: 'The top', beltclock: 'Clock and weather', beltflight: 'The flight of this belt' });
+  const TEMPLATE_LOOKS = Object.freeze({ 'gate-boarding': 'Boarding', 'gate-final': 'Final call', 'gate-closed': 'Gate closed', 'gate-none': 'No flight', 'gate-delayed': 'Late', 'gate-cancelled': 'Cancelled', 'gate-no-boarding': 'No boarding time', 'gate-last': 'Nothing later', 'belt-none': 'No flight' });
   function templateScreens(template, names) {
     const said = function (key) { return readyWords(key, airportContext.iata, window.BoardStrings, window.FIDS_SHARED_CITY); };
     const set = template.screens.length > 1 ? newId().replace('doc', 'set') : '', airline = template.family === 'checkin' ? airlinesOf(airportContext.iata)[0] || '' : '';
@@ -5357,12 +5360,14 @@
   // a ready message as a map of the nine languages, or null when one of them
   // is missing (or the welcome, where the city has no name in the table)
   function readyWords(key, iata, strings, cities) {
-    const map = {};
+    const map = {}, english = String(strings.bs(key, 'en') || '');
+    // (v24335: in words that are not in capitals the city is not either)
+    const quiet = /\{CITY\}/.test(english) && english.replace('{CITY}', '') !== english.replace('{CITY}', '').toUpperCase();
     const whole = NINE.every(function (lang) {
       const city = lang === 'fr' && CITY_IN_FRENCH[iata] || cities && cities[iata] || '';
       const words = strings.bs(key, lang);
       if (!words || /\{CITY\}/.test(words) && !city) return false;
-      map[lang] = strings.fill(words, { CITY: city }, true);
+      map[lang] = strings.fill(words, { CITY: quiet ? StudioData.asName(city) : city }, true);
       return !/\{/.test(map[lang]);
     });
     return whole ? map : null;
@@ -5447,6 +5452,8 @@
       documentModel.modules.forEach(function (other) {
         const text = other.type === 'text' && other.props.text;
         if (now && old && text && typeof text === 'object' && NINE.every(function (code) { return text[code] === old[code]; })) other.props.text = now;
+        // (and the aeroplane beside it lands)
+        if (other.type === 'sign' && Schema.signShows(other.props) === (value === 'arrivals' ? 'takeoff' : 'landing')) other.props.shows = value === 'arrivals' ? 'landing' : 'takeoff';
       });
     }
     const bar = documentModel.modules.find(function (other) { return other.type === 'airport-header'; });
@@ -6420,7 +6427,7 @@
     return type !== 'flight-piece' || props.shows === 'status' || isGateWord(props) || only === 'title' || only === 'under' || !only && (Render.pieceLabelled(props) || props.shows === 'weather');
   }
   // (the titles over the columns of a list take turns as its rows do, taken apart too)
-  function isColumnTitle(module) { return module.type === 'text' && /__(?:col[a-z]+|gateword)\d*$/.test(module.id || ''); }
+  function isColumnTitle(module) { return module.type === 'text' && /__(?:col[a-z]+|gateword|weather)\d*$/.test(module.id || ''); }
   function isGateWord(props) { return Schema.GATE_FACTS.indexOf(props.shows) !== -1; }
   // The same for the whole screen in one press: every part that can, in every look.
   // (Of a status the words stand under each other, as on the boards, and so do long

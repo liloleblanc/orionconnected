@@ -65,6 +65,8 @@
   function ofAirline(one) { return Object.assign(one, { ofAirline: true }); }
   // (there, and hidden until a look turns it on)
   function hidden(one) { return Object.assign(one, { off: true }); }
+  // the logo of the airline with its name in letters
+  function lettered(side) { return { logoAs: Schema.LETTERED, align: side }; }
   // a fact in a card of its own: its words are as large as the card allows
   function card(ground, more) { return Object.assign({ fitBox: true, align: 'center', surface: ground }, more); }
 
@@ -117,8 +119,18 @@
   // a row of the flight list as it hangs now: its facts with [from the left, width],
   // in two blues, the status at the end of the line
   function boardRow(facts, over) {
-    return { caps: false, gap: 'none', round: 'none', ground: '#00274f', ground2: '#003d6e', ink: '#ffffff', headGround: '#020f24', headInk: '#5fb0ee',
-      parts: facts.map(function (one) { return Object.assign({ shows: one[0], x: one[1], y: over, w: one[2], h: 100 - 2 * over }, one[0] === 'status' ? { align: 'right' } : one[0] === 'gate' ? { color: '#5fb0ee' } : {}); }) };
+    return { caps: false, states: true, gap: 'none', round: 'none', ground: '#00274f', ground2: '#003d6e', ink: '#ffffff', headGround: '#020f24', headInk: '#5fb0ee',
+      parts: facts.map(function (one) { return Object.assign({ shows: one[0], x: one[1], y: over, w: one[2], h: 100 - 2 * over }, one[0] === 'status' ? { align: 'right' } : one[0] === 'gate' || one[0] === 'code' ? { color: '#5fb0ee' } : one[0] === 'airline' ? { art: true } : {}); }) };
+  }
+
+  // a row of the baggage board: the airline over the city, the belt in a blue box
+  const DEEP = '#0c2340', BLUE = '#2460cf', OVER = ['airline', 'flight'], UNDER = ['city'];
+  function beltRow(facts) {
+    return { caps: false, gap: 'wide', ground: '#ffffff', ink: DEEP, headGround: '#0f2f57', headInk: '#ffffff',
+      parts: facts.map(function (one) {
+        const fact = one[0] === 'belt' ? 'gate' : one[0], over = OVER.indexOf(fact) !== -1, at = { shows: fact, x: one[1], y: over ? 14 : UNDER.indexOf(fact) !== -1 ? 50 : fact === 'gate' ? 14 : 22, w: one[2], h: over || UNDER.indexOf(fact) !== -1 ? 36 : fact === 'gate' ? 72 : 56 };
+        return Object.assign(at, { gate: { align: 'center', sign: true, color: BLUE, weight: 900 }, airline: { art: true }, city: { weight: 900 }, flight: { color: '#5a6b85' } }[fact] || {});
+      }) };
   }
 
   const LIST = [
@@ -211,11 +223,11 @@
         parts: inSection('cardtop', [
           part('cardtop-ground', 'box', { fill: CREAM, radius: 0 }, [0, 0, 77, 10.5], [0, 0, 68, 6]),
           part('cardtop-strip', 'box', { fill: BLACK, radius: 0 }, [0, 10.5, 77, 2.5], [0, 6, 68, 2]),
-          part('cardtop-logo', 'flight-piece', { shows: 'logo', logoAs: 'name', align: 'left' }, [1.8, 1, 24, 8.5], [3, 0.6, 30, 4.8]),
+          piece('cardtop-logo', lettered('left'), [1.8, 1, 24, 8.5], [3, 0.6, 30, 4.8]),
           part('cardtop-airport', 'logo', { align: 'right' }, [51, 1.2, 9, 8.1], [36, 0.8, 11, 4.4]),
           part('cardtop-line', 'box', { fill: '#a49d90', radius: 0 }, [60.6, 2.2, 0.15, 6.1], [48, 1.2, 0.3, 3.6]),
-          part('cardtop-clock', 'clock', { size: 3.3, weight: 900, color: INK, showDate: false, align: 'right' }, [61.2, 1.2, 14.8, 8.1], [48.6, 0.8, 18.6, 4.4], { size: 4 }),
-          part('cardtop-date', 'clock', { size: 1.15, showTime: false, halves: 'side', align: 'right', color: '#ffffff' }, [36, 10.5, 40, 2.5], [4, 6, 63.2, 2], { size: 2 })
+          part('cardtop-clock', 'clock', { size: 3.3, thick: 900, color: INK, showDate: false }, [61.2, 1.2, 14.8, 8.1], [48.6, 0.8, 18.6, 4.4], { size: 4 }),
+          part('cardtop-date', 'clock', { size: 1.15, showTime: false, halves: 'side', color: '#ffffff' }, [36, 10.5, 40, 2.5], [4, 6, 63.2, 2], { size: 2 })
         ]).concat(inSection('cardgate', [
           part('cardgate-ground', 'box', { fill: '#d64545', fillFrom: 'accent', radius: 0 }, [77, 0, 23, 13], [68, 0, 32, 8]),
           part('cardgate-title', 'flight-piece', { shows: 'gate', only: 'title', halves: 'under', align: 'right', size: 3.1, weight: 900, uppercase: false }, [77.6, 0.8, 11.4, 11.4], [69, 1, 16, 6], { size: 4 }),
@@ -230,10 +242,10 @@
             part('cardmiddle-ground', 'box', { fill: '#123a66', fillFrom: 'accent', fill2: BLACK, radius: 0 }, [23, 13, 54, 87], [0, 41.8, 100, 40.6]),
             part('cardmiddle-rim', 'box', { fill: '#ffffff33', radius: 0.9, frame: { line: 0.15, colour: '#d9dde4' } }, [23.9, 14.4, 52.2, 69.6], [2, 42.8, 96, 28.6]),
             part('cardmiddle-card', 'box', { fill: '#131c2c', radius: 0.6 }, [25, 16.2, 50, 66], [4, 43.9, 92, 26.4]),
-            part('cardmiddle-logo', 'flight-piece', { shows: 'logo', logoAs: 'name', align: 'center' }, [29, 22, 42, 27], [14, 45.2, 72, 11.6]),
+            piece('cardmiddle-logo', lettered('center'), [29, 22, 42, 27], [14, 45.2, 72, 11.6]),
             words('cardmiddle-welcome', 'welcomeAboard', { halves: 'under', size: 4.2, weight: 900, uppercase: false, align: 'center' }, [27, 52, 46, 26], [8, 58, 84, 11], { size: 7 }),
             part('cardmiddle-adverts', 'advertisement', { quiet: true }, [25, 16.2, 50, 66], [4, 43.9, 92, 26.4]),
-            hidden(part('cardmiddle-todo', 'flight-piece', { shows: 'todo', halves: 'under' }, [25, 16.2, 50, 66], [4, 43.9, 92, 26.4]))
+            hidden(piece('cardmiddle-todo', { halves: 'under' }, [25, 16.2, 50, 66], [4, 43.9, 92, 26.4]))
           ]),
           inSection('cardlater', [
             part('cardlater-box', 'box', { fill: '#5d6470', radius: 0.9, frame: { line: 0.15, colour: '#8d94a0' } }, [23.9, 86, 52.2, 12.6], [2, 72.6, 96, 8.6]),
@@ -282,10 +294,10 @@
           part('board-sign', 'sign', { shows: 'takeoff', round: 'none', color: '#ffffff', lockAspect: true }, [7, 3.2, 3.6, 6.4], [3, 2.9, 5.6, 3.15]),
           words('board-title', 'appDep', { halves: 'under', size: 2.5, weight: 800, uppercase: false, align: 'left', color: '#ffffff' }, [11.8, 1.6, 23, 9.2], [9.6, 1.9, 25, 5.2], { size: 3.3 }),
           part('board-airport', 'logo', { align: 'center' }, [40.5, 1.2, 19, 9.8], [37, 1, 26, 7]),
-          part('board-clock', 'clock', { size: 4, weight: 900, color: '#ffffff', showDate: false, align: 'right' }, [72, 1.4, 22.8, 6.6], [66, 1.6, 31, 3.4], { size: 5 }),
-          part('board-date', 'clock', { size: 1.25, showTime: false, halves: 'side', align: 'right', color: '#ffffff' }, [66, 8, 28.8, 2.8], [66, 5, 31, 2.6], { size: 1.9, halves: 'under' })
+          part('board-clock', 'clock', { size: 4, thick: 900, color: '#ffffff', showDate: false }, [72, 1.4, 22.8, 6.6], [66, 1.6, 31, 3.4], { size: 5 }),
+          part('board-date', 'clock', { size: 1.25, showTime: false, halves: 'side', color: '#ffffff' }, [66, 8, 28.8, 2.8], [66, 5, 31, 2.6], { size: 1.9, halves: 'under' })
         ]).concat([
-          part('board-flights', 'flight-table', { maxRows: 9, row: boardRow([['logo', 1.2, 2.8], ['airline', 5, 17], ['flight', 23.6, 9.4], ['city', 33.4, 21], ['gate', 55, 6], ['time', 62, 15], ['status', 78, 20.6]], 14) }, [0, 12.5, 100, 45.5], [0, 9.2, 100, 58], { maxRows: 16, row: boardRow([['logo', 1.4, 6], ['flight', 9, 17], ['city', 27.6, 27.6], ['gate', 56, 7], ['time', 64, 16], ['status', 80.5, 18]], 18) }),
+          part('board-flights', 'flight-table', { maxRows: 9, row: boardRow([['logo', 1.1, 3], ['airline', 5, 13.6], ['flight', 20.4, 9], ['weather', 30.4, 8], ['city', 39.2, 16], ['code', 55.6, 4.8], ['gate', 61.4, 5], ['time', 67, 9], ['revised', 76.6, 9], ['status', 86, 12.8]], 14) }, [0, 12.5, 100, 45.5], [0, 9.2, 100, 58], { maxRows: 12, row: boardRow([['logo', 1.4, 6], ['flight', 9, 17], ['city', 27.6, 27.6], ['gate', 56, 7], ['time', 64, 16], ['status', 80.5, 18]], 18) }),
           part('board-earth', 'earth-map', { route: 'list', radius: 0 }, [0, 58, 100, 38.3], [0, 67.2, 100, 30.3])
         ], inSection('boardfoot', [
           part('board-foot', 'box', { fill: '#262626', radius: 0 }, [0, 96.3, 100, 3.7], [0, 97.5, 100, 2.5]),
@@ -304,6 +316,42 @@
           piece('bags-belt', card('solid', { weight: 900, color: AMBER }), [2.5, 17, 33, 78.6], [4, 15.6, 92, 40]),
           part('bags-flights', 'claim-table', { maxRows: 3, big: true, oneBelt: true, sort: 'manual', columns: { airline: false, gate: false, time: false } }, [37.5, 17, 60, 78.6], [4, 57.2, 92, 40.2])
         ], looks: [] }
+    ] },
+
+    // v24335 - THE BAGGAGE BOARD AS IT HANGS NOW: the photo of the city with the
+    // welcome and a white card for the clock and the weather, the flights on white
+    // rows with the belt in a blue box, where they come from, and the next flight of
+    // the belt of this TV with its number in a circle
+    { id: 'baggage-board', family: 'bids', screens: [
+      { canvas: { background: '#dce4ed' }, edges: true, sections: ['belttop', 'beltclock', 'beltflight'],
+        parts: inSection('belttop', [
+          part('belt-photo', 'city-photo', { here: true }, [0, 0, 100, 14.6], [0, 0, 100, 13.4]),
+          part('belt-shade', 'box', { fill: '#101c33e6', fill2: '#101c3300', radius: 0 }, [0, 0, 100, 14.6], [0, 0, 100, 13.4]),
+          part('belt-sign', 'sign', { shows: 'bags', round: 'none', color: '#ffffff', lockAspect: true }, [2.1, 2.6, 2.1, 3.73], [3.4, 1.2, 4.6, 2.59]),
+          words('belt-title', 'greetBags', { halves: 'side', size: 1.5, weight: 500, uppercase: false, align: 'left', color: '#ffffff' }, [4.7, 2.6, 40, 3.7], [9, 1.2, 60, 2.6], { size: 2.6 }),
+          words('belt-welcome', 'greetCity', { halves: 'side', size: 2.5, weight: 800, uppercase: false, align: 'left', color: '#ffffff' }, [2.1, 6.8, 46, 5.6], [3.4, 4, 92, 3.3], { size: 3.9 })
+        ]).concat(inSection('beltclock', [
+          part('belt-card', 'box', { fill: '#fffffff0', radius: 1.1 }, [50, 2.2, 48.3, 10.3], [3.4, 7.8, 93.2, 4.8]),
+          part('belt-clock', 'clock', { size: 3.5, thick: 900, color: DEEP, showDate: false, lineUp: 'left' }, [51.4, 2.4, 16, 5.4], [5, 7.9, 26, 2.8], { size: 4.6 }),
+          part('belt-date', 'clock', { size: 1.05, thick: 600, color: '#3d4f6b', showTime: false, halves: 'under', lineUp: 'left' }, [51.4, 7.6, 23.6, 4.5], [5, 10.7, 46, 1.7], { size: 1.7, halves: 'side' }),
+          part('belt-line', 'box', { fill: '#c3cddb', radius: 0 }, [75.6, 3.4, 0.15, 7.9], [52, 8.4, 0.15, 3.6]),
+          part('belt-icon', 'flight-piece', { shows: 'weather', here: true, only: 'icon' }, [76.6, 3.7, 4.1, 7.3], [53.2, 8.4, 6.2, 3.6]),
+          part('belt-weather', 'flight-piece', { shows: 'weather', here: true, only: 'bare', align: 'left', size: 2.3, weight: 500, color: DEEP }, [81.2, 2.9, 7.6, 8.9], [60.4, 8.1, 13.4, 4.2], { size: 3.6 }),
+          part('belt-sky', 'flight-piece', { shows: 'weather', here: true, only: 'under', halves: 'under', align: 'right', size: 1.2, weight: 700, uppercase: false, color: DEEP }, [88.9, 2.9, 8.4, 8.9], [74, 8.1, 21.4, 4.2], { size: 2 })
+        ])).concat([
+          part('belt-flights', 'claim-table', { maxRows: 6, sort: 'manual', row: beltRow([['logo', 1.5, 4.5], ['airline', 7, 23], ['flight', 31, 11], ['city', 7, 23], ['time', 43.5, 12], ['revised', 56.5, 12], ['status', 69.5, 17], ['belt', 88, 9.5]]) }, [1.3, 16, 58.4, 82.4], [3.4, 15, 93.2, 50], { maxRows: 6, row: beltRow([['logo', 1.5, 6], ['airline', 9, 24], ['flight', 34, 12], ['city', 9, 24], ['time', 47, 12], ['revised', 59.5, 12], ['status', 72, 15.5], ['belt', 88.5, 9.5]]) }),
+          part('belt-earth', 'earth-map', { route: 'list', direction: 'arrivals', radius: 1 }, [60.5, 16, 38.2, 57.8], [3.4, 66, 93.2, 20.6])
+        ], inSection('beltflight', [
+          part('belt-box', 'box', { fill: '#ffffff', radius: 0.9 }, [60.5, 75, 38.2, 23.4], [3.4, 87.6, 93.2, 11]),
+          part('belt-round', 'sign', { shows: 'circle', round: 'plain', fill: BLUE, lockAspect: true }, [62, 79.4, 8.2, 14.58], [6, 89.4, 13, 7.31]),
+          part('belt-number', 'flight-piece', { shows: 'belt', only: 'value', align: 'center', size: 4.2, weight: 900, color: '#ffffff' }, [62.4, 81.7, 7.4, 10], [6.5, 90.5, 12, 5.1], { size: 6.5 }),
+          part('belt-next', 'flight-piece', { shows: 'flight', only: 'value', align: 'left', size: 2.3, weight: 900, color: DEEP }, [72, 76.2, 25, 6], [22, 88.1, 72, 3.1], { size: 4 }),
+          part('belt-from', 'flight-piece', { shows: 'city', only: 'value', align: 'left', size: 1.9, weight: 700, uppercase: false, color: '#3d4f6b' }, [72, 82.4, 25, 8.2], [22, 91.3, 72, 3.9], { size: 3.3 }),
+          part('belt-state', 'flight-piece', { shows: 'status', only: 'value', align: 'left', size: 1.9, weight: 800, uppercase: false }, [72, 91, 25, 6], [22, 95.3, 72, 3], { size: 3.3 }),
+          hidden(words('belt-idle', 'beltIdle', { halves: 'under', size: 1.9, weight: 700, uppercase: false, align: 'left', color: '#3d4f6b' }, [72, 80, 25, 13.4], [22, 89.6, 72, 7], { size: 3.3 }))
+        ])), looks: [
+          { id: 'belt-none', when: 'belt-none', parts: Object.assign(off(['belt-next', 'belt-from', 'belt-state']), { 'belt-round': { props: { fill: '#b4bfd0' } }, 'belt-idle': { on: true } }) }
+        ] }
     ] },
 
     { id: 'check-in', family: 'checkin', screens: [

@@ -678,6 +678,9 @@
   function pieces(documentModel, id, scene, contexts, page, usual) {
     const canvas = documentModel.canvas, module = Render.effectiveModules(documentModel, scene).find(function (part) { return part.id === id; });
     if (!module || !RECIPES[module.type]) return null;
+    // (v24335: a part that only other looks show is read as if it stood in the usual
+    // one: its pieces are away there, and come where it came)
+    const whole = module.enabled === false && scene === 'default' ? Object.assign({}, documentModel, { modules: documentModel.modules.map(function (part) { return part.id === id ? Object.assign({}, part, { enabled: true }) : part; }) }) : documentModel;
     const ground = groundOf(module.type, module.props, canvas), host = page.createElement('div'), inked = !!ground || !!usual && usual.some(function (piece) { return piece.role === 'box'; });
     host.className = 'display-canvas';
     host.setAttribute('aria-hidden', 'true');
@@ -687,7 +690,7 @@
     const draw = function (given) {
       const context = Object.assign({}, given, { scene: scene, editing: false, selectedId: null, marks: null, since: null, measuring: true });
       host.dataset.direction = context.direction;
-      host.innerHTML = Render.canvasHTML(documentModel, context);
+      host.innerHTML = Render.canvasHTML(whole, context);
       const all = Array.prototype.slice.call(host.querySelectorAll('[data-module-id]')), drawn = all.find(function (node) { return node.getAttribute('data-module-id') === id; });
       if (!drawn) return null;
       // (the cards of a flight share the size of their letters: they stay)

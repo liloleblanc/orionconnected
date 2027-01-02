@@ -417,6 +417,13 @@
     placeAsked = code;
     refreshWeather().then(drawFrame);
   }
+  // (and a flight that came into the list has its weather too)
+  let placesKnown = '';
+  function followPlaces() {
+    const now = rowPlaces().join();
+    if (now === placesKnown) return;
+    placesKnown = now; readPlaces();
+  }
   function renderFrame() {
     if (!documentModel) return;
     if (readyRed()) documentModel = redDocument();   // (the languages of the airport, once its record is in)
@@ -465,6 +472,7 @@
       // on a TV, the weather where its next flight goes (destination-weather)
       destinationWeather: underSky(destinationWeather),
       destinationWeatherOf: destinationWeatherOf,
+      weatherOf: weatherOf,
       gate: ownPlace('gids', 'gate'),
       belt: ownPlace('bids', 'belt'),
       flightNowMs: seen.flightNowMs,
@@ -492,6 +500,7 @@
     fitFrame(frame);
     followYear();
     followPlace(rows);
+    followPlaces();
     askAircraft(rows);
     // what it is and which version, for staff who look at it; never on a TV
     const badge = $('#playerBadge');
@@ -785,8 +794,31 @@
     return Object.assign({}, reading, { night: StudioData.sunDown(reading.place[0], reading.place[1], Date.now()) });
   }
 
+  // v24335 - the weather of each place in a list whose rows show it, as far as it
+  // has been read (weatherAt)
+  function weatherOf(code) { const its = Object.prototype.hasOwnProperty.call(weatherAt, code) ? weatherAt[code] : null; return underSky(its && its.reading || null); }
+  function rowPlaces() {
+    const shows = function (type, row) { const its = Schema.rowOf(type, row); return !!its && its.parts.some(function (part) { return part.shows === 'weather'; }); }, out = [];
+    documentModel.modules.forEach(function (module) {
+      const rows = [(module.props || {}).row].concat((documentModel.scenes || []).map(function (scene) { return (((scene.overrides || {})[module.id] || {}).props || {}).row; }));
+      if (!rows.some(function (row) { return shows(module.type, row); })) return;
+      const side = module.type === 'claim-table' ? 'arrivals' : module.type === 'flight-table' ? module.props.direction || (documentModel.family === 'bids' ? 'arrivals' : 'departures') : 'departures';
+      baseRows(side).forEach(function (row) { const code = placeCode(row); if (code && out.indexOf(code) === -1) out.push(code); });
+    });
+    return out.slice(0, 80);
+  }
+  // (four at a time, and only what is not known or has become old)
+  let placesAsked = null;
+  function readPlaces() {
+    const due = placesAsked ? [] : rowPlaces().filter(function (code) { return !weatherAt[code] || Date.now() >= weatherAt[code].next; });
+    if (!due.length) return;
+    const next = function () { const code = due.shift(); return code ? weatherFor(code).then(next) : null; };
+    placesAsked = Promise.all([1, 2, 3, 4].map(next)).then(function () { placesAsked = null; drawFrame(); });
+  }
+
   async function refreshWeather() {
     if (!documentModel) return;
+    readPlaces();
     // the airport's own: the weather strip, and {weather.temp} in any words
     weatherNow = await weatherFor(airport.iata);
     if (wantsPlace(['destination-weather', 'flight-piece'])) {

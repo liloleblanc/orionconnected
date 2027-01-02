@@ -3849,16 +3849,16 @@ __name(studioWords, "studioWords");
 // keeps them equal. What tells a passenger of a final call, a new time or a cancelled
 // flight is always in it, and nothing stands on anything else.
 const STUDIO_ROW = {
-  facts: ["logo", "airline", "city", "flight", "gate", "time", "status"],
+  facts: ["logo", "airline", "city", "code", "flight", "weather", "gate", "time", "revised", "status"],
   lists: { "flight-table": ["city", "flight", "time", "status"], "claim-table": ["city", "flight", "status"], "flight-assignment": ["city", "flight", "time", "status"] },
-  signs: ["logo", "airline", "city", "flight", "gate", "time", "status"],
+  signs: ["logo", "airline", "city", "code", "flight", "weather", "gate", "time", "revised", "status"],
   // (v24327: every other row, and the line of titles)
   colours: { ground: "the colour of the rows", ground2: "the colour of every other row", ink: "the colour of the words", headGround: "the colour behind the titles", headInk: "the colour of the titles" },
   choices: { align: ["center", "right"], weight: [400, 900], gap: ["none", "wide"], round: ["none", "pill"] },
   // (v24327: how high a thing is at least for its letters to be read depends on
   // how many flights the list has: the page sees to it, studio-schema.js rowSeen)
   least: { w: 3, h: 5 },
-  need: { city: { w: 12, h: 5 }, flight: { w: 8, h: 5 }, time: { w: 8, h: 5 }, status: { w: 12, h: 5 } }
+  need: { city: { w: 12, h: 5 }, flight: { w: 8, h: 5 }, time: { w: 8, h: 5 }, revised: { w: 8, h: 5 }, status: { w: 12, h: 5 } }
 };
 const STUDIO_ROW_COLOUR_RE = /^#[0-9a-fA-F]{6}$/;
 function studioRow(v, type, where) {
@@ -3886,6 +3886,7 @@ function studioRow(v, type, where) {
     if (p.column !== undefined && p.column !== null && p.column !== "") one.column = colour(p.column, "the colour of the column of the " + p.shows);
     if (p.sign === true && STUDIO_ROW.signs.indexOf(p.shows) !== -1) one.sign = true;
     if (p.word === true && p.shows === "gate") one.word = true;
+    if (p.art === true && p.shows === "airline") one.art = true;
     const on = parts.find((o) => Math.min(o.x + o.w, one.x + one.w) - Math.max(o.x, one.x) > 0.3 && Math.min(o.y + o.h, one.y + one.h) - Math.max(o.y, one.y) > 1.5);
     if (on) studioRefuse(where + ": in the row, the " + one.shows + " stands on the " + on.shows);
     parts.push(one);
@@ -3895,6 +3896,7 @@ function studioRow(v, type, where) {
   const out = { parts };
   if (v.heads === false || v.heads === "apart") out.heads = v.heads;
   if (v.caps === false) out.caps = false;
+  if (v.states === true) out.states = true;
   for (const key of Object.keys(STUDIO_ROW.colours)) if (v[key] !== undefined && v[key] !== null && v[key] !== "") out[key] = colour(v[key], STUDIO_ROW.colours[key]);
   pick(v, out, "gap");
   pick(v, out, "round");
