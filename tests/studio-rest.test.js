@@ -272,6 +272,27 @@ test('the lists, the steps of a flight, what to do now and the aeroplane, whole 
   assert.deepEqual(s.errors, []);
 });
 
+test('a list taken apart while it has one page: a title that ends in the corner keeps it, and the number of the page stands beside it once there are more', { timeout: 120000 }, async (t) => {
+  const s = await open(t);
+  if (!s) return;
+  const p = s.studio;
+  await p.goto('/studio/?ap=YQM'); await p.start(); await p.js(IN_THE_PAGE); await p.js('document.fonts.ready.then(function(){return true;})');
+  const found = await p.js(`(function () {
+    var S = window.OrionStudioSchema, T = window.OrionStudioTemplates, out = [];
+    ['en', 'fr', 'ar'].forEach(function (language) { ['right', 'left'].forEach(function (align) {
+      var doc = designOf(T.LIST.find(function (one) { return one.id === 'flight-list'; }), 0, 'wide'), list = doc.modules.find(function (one) { return one.type === 'flight-table'; }), context = (window.TWO = false, ctx('fids', language));
+      list.props.maxRows = 12; list.props.row = { parts: [{ shows: 'flight', x: 2, y: 20, w: 16, h: 60 }, { shows: 'city', x: 22, y: 20, w: 30, h: 60 }, { shows: 'time', x: 53, y: 20, w: 12, h: 60 }, { shows: 'status', x: 66, y: 20, w: 33, h: 60, align: align }] };
+      var its = apart(doc, list.id, context); if (!its) { out.push({ language: language, align: align, whole: true }); return; }
+      window.TWO = true; list.props.maxRows = 3; doc.modules.forEach(function (one) { if (one.id === list.id) one.props.maxRows = 3; }); var seen = draw(doc, ctx('fids', language)), of = function (role) { return seen.find(function (one) { return one.id === its.ids[role] && one.letters && one.w; }); }, title = of('colstatus'), page = of('page');
+      out.push({ language: language, align: align, gap: title && page ? Math.round(Math.max(page.x - title.x - title.w, title.x - page.x - page.w)) : null, letters: title && title.letters });
+    }); });
+    return out;
+  })()`);
+  assert.equal(found.length, 6);
+  found.forEach((one) => { assert.ok(one.gap !== null && one.gap >= 2, 'they lie on each other: ' + JSON.stringify(one)); assert.ok(one.letters >= 15, 'and the title is read: ' + JSON.stringify(one)); });
+  assert.deepEqual(s.errors, []);
+});
+
 test('the steps of check-in, whole and apart: nothing moves and nothing changes', { timeout: 300000 }, async (t) => {
   const s = await open(t);
   if (!s) return;
