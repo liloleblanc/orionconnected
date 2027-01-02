@@ -237,7 +237,7 @@
     font: Object.freeze(['text', 'clock', 'flight-piece', 'flight-table', 'claim-table', 'advertisement', 'checkin-steps']),
     fitFull: Object.freeze(['text', 'clock', 'flight-piece']),
     uppercase: Object.freeze(['text', 'flight-piece']),
-    clock: Object.freeze(['lineUp', 'thick', 'dateColor']),
+    clock: Object.freeze(['lineUp', 'thick', 'dateColor', 'dateShare']),
     least: 1, most: 60
   });
   function fontOf(type, props) {

@@ -3712,11 +3712,13 @@ const STUDIO_PROP_RULES = {
 const STUDIO_LETTERS = {
   font: ["text", "clock", "flight-piece", "flight-table", "claim-table", "advertisement", "checkin-steps"],
   fitFull: ["text", "clock", "flight-piece"],
-  lineUp: ["clock"], thick: ["clock"], dateColor: ["clock"]
+  lineUp: ["clock"], thick: ["clock"], dateColor: ["clock"], dateShare: ["clock"]
 };
 function studioLetter(key, value, at) {
   if (key === "dateColor") return studioColour(value, at);
   if (key === "thick") return studioNum(value, 300, 900, 800);
+  // (how high the date is, as a part of the height of the time)
+  if (key === "dateShare") return studioNum(value, 0.1, 1, 0.36);
   if (key === "fitFull") { if (typeof value !== "boolean") studioRefuse(at + " must be true or false"); return value; }
   if (key === "lineUp") { if (["left", "center", "right"].indexOf(value) === -1) studioRefuse(at + " can only be left, center or right"); return value; }
   if (value !== "airport" && (typeof value !== "string" || !BULK_FONT_KEYS.has(value))) studioRefuse(at + ": the boards do not have that typeface");
@@ -4602,6 +4604,7 @@ __name(studioIndex, "studioIndex");
 // (a key somebody else writes too is read again first: boardDesignsChange)
 let STUDIO_KV_RETRY_MS = 1100;
 const studioTooSoon = /* @__PURE__ */ __name((e) => /429|too many|rate limit/i.test(String(e && e.message || e)), "studioTooSoon");
+const STUDIO_KIT_LOOK_MS = 300;
 const studioPause = /* @__PURE__ */ __name(() => new Promise((r) => setTimeout(r, STUDIO_KV_RETRY_MS)), "studioPause");
 async function studioPut(env, key, value) {
   try { await env.FIDS_USERS.put(key, value); }
@@ -4652,12 +4655,10 @@ __name(studioKitLogo, "studioKitLogo");
 // v24328 - THE COLOURS OF THE AIRPORT, beside the usual ones in the Studio:
 // eight at most, each once. (strict: what staff send; else what is kept)
 const STUDIO_KIT_COLOURS = 8;
-function studioKitColours(list, strict) {
+function studioKitColours(list) {
   const out = [];
-  if (strict && (!Array.isArray(list) || list.length > STUDIO_KIT_COLOURS)) studioRefuse("The colours must be a list of " + STUDIO_KIT_COLOURS + " at most");
   (Array.isArray(list) ? list : []).forEach((one) => {
     const colour = typeof one === "string" && /^#[0-9a-f]{6}$/i.test(one) ? one.toLowerCase() : "";
-    if (strict && !colour) studioRefuse("A colour must be written like #1a2b3c");
     if (colour && out.indexOf(colour) === -1 && out.length < STUDIO_KIT_COLOURS) out.push(colour);
   });
   return out;
@@ -4680,23 +4681,55 @@ async function handleStudioKit(env, payload, origin, code) {
 }
 __name(handleStudioKit, "handleStudioKit");
 
-// PUT /api/studio/kit/{AP} { logo } or { colours } — the address of a picture of
-// ours, or "" for none; its colours: whoever may change the designs of the
-// airport. What is not sent stays as it is, and so does what this build does
-// not know.
+// A change of the record an airport keeps (studio:kit:<AP>), made on what is there
+// now. Two people can change it at the same moment, and the store cannot check
+// and change in one step: so it is read again a moment later, and a change that
+// another one wrote over is made once more, on theirs.
+// change(record): the record with it, the same when it is there already.
+async function studioKitChange(env, ap, payload, change) {
+  const key = "studio:kit:" + ap, whole = (v) => Object.assign({ logo: "" }, v && typeof v === "object" && !Array.isArray(v) ? v : {});
+  let kit = change(whole(await studioRead(env, key)));
+  for (let turn = 0; turn < 3; turn++) {
+    kit = Object.assign(kit, { v: 1, updatedAt: Date.now(), updatedBy: payload.sub || "" });
+    await studioPut(env, key, JSON.stringify(kit));
+    await new Promise((r) => setTimeout(r, STUDIO_KIT_LOOK_MS));
+    let now = null, again = null;
+    // (it is kept: what goes wrong from here on does not make it undone)
+    try { now = await studioRead(env, key); again = now && change(whole(now)); } catch (e) { return kit; }
+    if (!now || JSON.stringify(again) === JSON.stringify(whole(now))) return now ? whole(now) : kit;
+    kit = again;
+  }
+  return kit;
+}
+__name(studioKitChange, "studioKitChange");
+
+// PUT /api/studio/kit/{AP} { logo } — the address of a picture of ours, or "" for
+// none — or { colour, keep }: one colour more in its list, or one less (never the
+// whole list, which another may have changed since). Whoever may change the
+// designs of the airport. What is not sent stays as it is, and so does what this
+// build does not know.
 async function handleStudioKitSave(request, env, payload, origin, code) {
   const ap = studioAp(code);
   if (!ap) return jsonResponse({ error: "Bad airport code" }, 400, origin);
   if (!canChangeAirport(payload, ap)) return airportRefused(origin);
   const body = await readJsonBody(request);
-  if (!body || body.logo === undefined && body.colours === undefined) return jsonResponse({ error: "Send the logo as { logo }, the colours as { colours }" }, 400, origin);
-  const sent = {};
+  if (!body || body.logo === undefined && body.colour === undefined) return jsonResponse({ error: "Send the logo as { logo }, a colour as { colour, keep }" }, 400, origin);
+  let kit;
   try {
-    if (body.logo !== undefined) sent.logo = studioPicture(body.logo, "The logo");
-    if (body.colours !== undefined) sent.colours = studioKitColours(body.colours, true);
+    const logo = body.logo === undefined ? null : studioPicture(body.logo, "The logo"), colour = body.colour === undefined ? "" : studioKitColours([body.colour])[0];
+    if (body.colour !== undefined && !colour) studioRefuse("A colour must be written like #1a2b3c");
+    if (colour && typeof body.keep !== "boolean") studioRefuse("Say whether the colour is kept");
+    kit = await studioKitChange(env, ap, payload, (was) => {
+      const now = Object.assign({}, was);
+      if (logo !== null) now.logo = logo;
+      if (colour) {
+        const list = studioKitColours(was.colours), there = list.indexOf(colour) !== -1;
+        if (body.keep && !there && list.length >= STUDIO_KIT_COLOURS) studioRefuse("There is room for eight. Take one out first");
+        now.colours = !body.keep ? list.filter((one) => one !== colour) : there ? list : list.concat(colour);
+      }
+      return now;
+    });
   } catch (e) { if (e instanceof StudioRefused) return jsonResponse({ error: e.message }, 400, origin); throw e; }
-  const was = await studioRead(env, "studio:kit:" + ap), kit = Object.assign({ logo: "" }, was && typeof was === "object" && !Array.isArray(was) ? was : {}, sent, { v: 1, updatedAt: Date.now(), updatedBy: payload.sub || "" });
-  await studioPut(env, "studio:kit:" + ap, JSON.stringify(kit));
   return jsonResponse({ success: true, airport: ap, logo: kit.logo, colours: studioKitColours(kit.colours) }, 200, origin);
 }
 __name(handleStudioKitSave, "handleStudioKitSave");
