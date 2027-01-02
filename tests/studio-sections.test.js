@@ -222,6 +222,9 @@ test('things are chosen on the picture and kept together: Done from two on, one 
   assert.deepEqual([marks(doc), plain(doc.sections), box.selectedModuleId, e.steps()], [{ logo: 's1', words: 's1', clock: 's1' }, [{ id: 's1', name: 'Section 1' }], 'section:s1', 1]);
   // the frame is round all of it
   assert.deepEqual(plain(box.marksNow().frame), { id: 'section:s1', layout: { x: 4, y: 4, w: 66, h: 16 } });
+  // one thing of it picked: a line round the others, and no frame
+  const whole = box.selectedModuleId, all = plain(box.marksNow().ids); box.selectedModuleId = all[0];
+  assert.deepEqual(plain(box.marksNow()), { ids: all.slice(1) }); box.selectedModuleId = whole;
   // a second one, and then one thing of the first: all of the first comes along
   box.startChoosing(['city']); box.chooseToo('gate'); box.doneChoosing(); assert.deepEqual(plain(doc.sections.map((s) => s.id)), ['s1', 's2']);
   box.startChoosing(['city', 'gate'], 's2'); box.chooseToo('words'); assert.equal(box.choosing.ids.length, 5); box.doneChoosing();

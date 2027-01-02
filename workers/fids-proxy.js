@@ -3657,7 +3657,9 @@ const STUDIO_AIRLINE_COLOUR = "airline";
 const STUDIO_ONE_FLIGHT = ["gids", "bids"];
 const STUDIO_PROP_RULES = {
   color: { colour: true }, fill: { colour: true }, bg: { colour: true }, accent: { colour: true },
-  size: { min: 1, max: 12 }, weight: { min: 300, max: 900 }, opacity: { min: 5, max: 100 },
+  // (v24323: to 60 for a piece taken apart, studio-schema.js lettersMost; the
+  // renderer holds every other part to 12)
+  size: { min: 1, max: 60 }, weight: { min: 300, max: 900 }, opacity: { min: 5, max: 100 },
   radius: { min: 0, max: 20 }, skew: { min: -45, max: 45 }, maxRows: { min: 3, max: 12 },
   pageSeconds: { min: 3, max: 60 },
   // v24238 — what the Studio took over from the retired Template Designer:
@@ -3694,6 +3696,9 @@ const STUDIO_PROP_RULES = {
   // itself and not of the flight, what the place of the minutes to boarding says
   // when nothing is counted, and a place for adverts that is clear until it has one
   here: { yes: true }, instead: { yes: true }, quiet: { yes: true },
+  // v24323 - a piece taken apart: the one thing of it that a part shows
+  // (studio-schema.js PIECE_ONLY), and a clock that is the date alone
+  only: { one: ["", "title", "value", "bare", "under", "icon"] }, showTime: { yes: true }, card: { yes: true },
   // the white logo of the airport on a dark ground, and a list in large letters
   white: { yes: true }, big: { yes: true }, oneBelt: { yes: true }, spread: { yes: true },
   // the steps of check-in that are shown, and whether the first says from when
@@ -4358,7 +4363,7 @@ function studioCleanDocument(raw, ap, id) {
   if (onBoard && Array.isArray(raw.scenes) && raw.scenes.length) studioRefuse("A design on the real board has no states of its own: the board follows the flights");
   if (raw.modules !== undefined && !Array.isArray(raw.modules)) studioRefuse("The modules must be a list");
   const rawModules = Array.isArray(raw.modules) && !onBoard ? raw.modules : [];
-  if (rawModules.length > 60) studioRefuse("A design can have 60 modules at most");
+  if (rawModules.length > 60) studioRefuse("A screen holds 60 things at most. Delete some first.");
   const named = studioSections(raw.sections);
   if (onBoard && named.length) studioRefuse("A design on the real board has no sections: its parts have their own places");
   const set = studioSet(raw.set);
@@ -4413,6 +4418,9 @@ function studioCleanDocument(raw, ap, id) {
     const sceneName = studioText(sc.label, 60, "State " + (i + 1) + " name") || sid;
     return { id: sid, label: sceneName, priority: Math.round(studioNum(sc.priority, 0, 1000, 50)), rule, overrides };
   });
+  // v24323 - letters over 12 are for one piece of a fact that stands alone, in
+  // the design and in its looks; any other part is drawn with 12 at most
+  for (const m of modules) if (!m.props.only) for (const p of [m.props, ...scenes.map((s) => (s.overrides[m.id] || {}).props)]) if (p && p.size > 12) p.size = 12;
   const pictured = (p) => !!p && !!p.behind && typeof p.behind === "object" && !!p.behind.picture;
   if (modules.filter((m) => pictured(m.props) || scenes.some((s) => s.overrides[m.id] && pictured(s.overrides[m.id].props))).length > STUDIO_BEHIND.pictures) studioRefuse("Eight parts can have a picture behind them. Take one off first");
   // the editor's own test flights: kept for the editor, never shown on a TV

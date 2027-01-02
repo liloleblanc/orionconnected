@@ -98,6 +98,8 @@ const PASSENGER_SCRIPTS = [
   // the same version - the ready templates of the Studio: pieces and places. What
   // they say on a screen is keys of the store
   'fids-current/js/studio-templates.js',
+  // v24323 - a part taken apart into its pieces: places, and no words
+  'fids-current/js/studio-apart.js',
   'fids-current/js/studio-player.js',
   'fids-current/js/heritage-board.js',
   'fids-current/js/heritage-index.js',

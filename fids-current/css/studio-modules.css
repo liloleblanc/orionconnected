@@ -238,6 +238,9 @@
    flightPieceContent). The small word is at the top and the fact in the middle
    of what is left, so that the words of cards side by side are on one line */
 .fx-piece.is-card{line-height:1.1}
+/* v24323 - one thing of a piece, a part of its own: the size is that of the part */
+.fx-piece.is-only .fx-piece-label,.fx-piece.is-only-under .fx-piece-sub{font-size:1em;font-weight:inherit}
+.fx-piece.is-only-icon .wx-icon{display:block;flex:1;min-height:0;width:100%;height:100%;object-fit:contain;object-position:var(--to,center)}
 .fx-piece-value s.is-off{font-size:1em;font-weight:inherit;text-decoration-thickness:.06em}
 .fx-piece.is-card .fx-piece-label{flex:none}
 .fx-piece.is-card .fx-piece-value{margin:auto 0}

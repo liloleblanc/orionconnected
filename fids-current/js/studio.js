@@ -12,6 +12,7 @@
   const Render = window.OrionStudioRender;
   const Hours = window.OrionScreenHours;
   const Templates = window.OrionStudioTemplates;
+  const Apart = window.OrionStudioApart;
   if (!Schema || !Boards || !Airports || !StudioData || !Render || !Templates) throw new Error('Airport Display Studio dependencies did not load.');
   // v24042 — the Studio's canvas is a preview, an example of a screen: its
   // clock reads 10:10 (BoardStrings.clockNow, the watch-advert convention).
@@ -673,7 +674,7 @@
   // from a template; the others keep the one example they had)
   function weatherThere(row) {
     const code = row && row.facts && row.facts.code;
-    return code && weatherNow && documentModel.modules.some(function (part) { return !!Templates.partOf(part.id); }) ? StudioData.exampleWeather(code, documentModel.airport.timezone) : undefined;
+    return code && weatherNow && documentModel.modules.some(function (part) { return !!(Templates.partOf(part.id) || Templates.cameFrom(part.id)); }) ? StudioData.exampleWeather(code, documentModel.airport.timezone) : undefined;
   }
   function exampleClock() { return StudioData.exampleNow((window.OrionStudioFlight || {}).AIRPORT_ZONES && window.OrionStudioFlight.zoneOf(airportContext.iata) || 'UTC'); }
 
@@ -987,7 +988,10 @@
   // what the picture shows of it: the lines round what is chosen, or the frame
   function marksNow() {
     if (choosing) return { ids: choosing.ids, chosen: true };
-    const section = sectionNow();
+    const section = sectionNow(), mates = section ? null : sectionAt(selectedModuleId);
+    // (v24323: one thing of it is picked: a thin line round the others, so that it is
+    // seen what moves with it, and what a part that was taken apart is made of)
+    if (mates) return { ids: partsOf(mates.id).filter(function (part) { return part.id !== selectedModuleId; }).map(function (part) { return part.id; }) };
     if (!section) return null;
     const parts = partsOf(section.id), box = rowOf(parts);
     return { ids: parts.map(function (part) { return part.id; }), frame: { id: SECTION_KEY + section.id, layout: { x: box.x, y: box.y, w: box.w, h: box.h } } };
@@ -997,7 +1001,7 @@
 
   function mayJoin(part) { return part.enabled !== false && STAYS_PUT.indexOf(part.type) === -1; }
   function startChoosing(ids, into) {
-    if (!into && (documentModel.sections || []).length >= Schema.SECTIONS_MOST) { toast('This screen has ' + Schema.SECTIONS_MOST + ' sections. Take one apart first.'); return; }
+    if (!into && (documentModel.sections || []).length >= Schema.SECTIONS_MOST) { toast('This screen has ' + Schema.SECTIONS_MOST + ' sections. Let one go first.'); return; }
     choosing = { ids: ids, into: into || '', from: selectedModuleId };
     selectedModuleId = null;
     renderCanvas(); renderEasyPanel(true);
@@ -1056,8 +1060,34 @@
     Schema.tidySections(documentModel);
     selectedModuleId = null;
     renderCanvas(); renderEasyPanel(true);
-    saveDraft('Taken apart. Everything stays where it is.');
+    saveDraft('They no longer move together. Everything stays where it is.');
   }
+  // v24323 - ONE PART INTO ITS PIECES (studio-apart.js): each becomes a part of
+  // its own and stays where it was, in every look of the screen. They move
+  // together until staff let them go. One undo makes them one part again.
+  function intoPieces(module) {
+    if (overrideTargetScene()) { toast('Go to the usual look first.'); return; }
+    // (read while the flight waits, whatever moment is on the picture: then every
+    // part has its number, and none is smaller for a while)
+    const calm = function (scene) { const was = previewMoment; previewMoment = ''; try { return renderContext({ scene: scene }); } finally { previewMoment = was; } };
+    const made = Apart.plan(documentModel, module.id, function (scene) { return [calm(scene), renderContext({ scene: scene })]; }, document);
+    if (!made) { toast('This is one piece already.'); return; }
+    if (documentModel.modules.length + made.pieces.length - 1 > PARTS_MOST) { toast('A screen holds ' + PARTS_MOST + ' things at most. Delete some first.'); return; }
+    const name = partName(module), ids = Apart.put(documentModel, module.id, made), all = Object.keys(ids).map(function (role) { return ids[role]; });
+    const room = !module.section && (documentModel.sections || []).length < Schema.SECTIONS_MOST;
+    if (room) {
+      const id = freeSection();
+      documentModel.modules.forEach(function (part) { if (all.indexOf(part.id) !== -1) part.section = id; });
+      nameSection(id, name);
+    }
+    Schema.tidySections(documentModel);
+    selectedModuleId = ids.value || ids.time || ids.words || ids.picture || all[all.length - 1];
+    renderCanvas(); renderEasyPanel();
+    saveDraft(room || module.section ? 'Each piece is now its own part. They still move together.' : 'Each piece is now its own part.');
+  }
+  // what a part is of the one it was taken from, where it is not the main thing of it
+  function pieceOfIt(props) { return { title: 'Title', under: 'Small words', icon: 'Picture' }[Schema.pieceOnly(props)] || ''; }
+  function isDateAlone(module) { return module.type === 'clock' && module.props.showTime === false && documentModel.family !== 'checkin'; }
 
   /* moving and sizing it: one change for all its things, { by, x, y, dx, dy }:
      `by` times as big seen from the point x, y, then moved by dx, dy */
@@ -1066,15 +1096,19 @@
   // on a check-in screen that has none is as big as its place)
   function lettersOf(part) {
     const usual = { text: 2, clock: documentModel.family === 'checkin' ? 0 : 3.2, 'flight-piece': 4 }[part.type];
-    return usual === undefined || isLogoPiece(part) || isGatePiece(part) ? 0 : Number(part.props.size) || usual;
+    return usual === undefined || isLogoPiece(part) || isGatePiece(part) || Schema.pieceOnly(part.props) === 'icon' ? 0 : Number(part.props.size) || usual;
   }
   function insetOf(part) { return moduleKeepsSafe(part) && documentModel.canvas.safeArea ? SAFE_INSET : 0; }
   // a part after such a change: its place, and its letters and round corners in proportion
   function carried(part, change) {
-    const at = part.layout, by = change.by, out = { id: part.id, layout: tidyBox({ x: change.x + (at.x - change.x) * by + change.dx, y: change.y + (at.y - change.y) * by + change.dy, w: at.w * by, h: at.h * by }) };
+    const at = part.layout, by = change.by, to = { x: change.x + (at.x - change.x) * by + change.dx, y: change.y + (at.y - change.y) * by + change.dy, w: at.w * by, h: at.h * by }, letters = by === 1 ? 0 : lettersOf(part);
+    // (the place of a line of words is never lower than a part can be: its words
+    // go on getting smaller in the middle of it)
+    if (letters) [['x', 'w'], ['y', 'h']].forEach(function (way) { if (to[way[1]] < 4) { to[way[0]] -= (4 - to[way[1]]) / 2; to[way[1]] = 4; } });
+    const out = { id: part.id, layout: tidyBox(to) };
     if (by === 1) return out;
-    const letters = lettersOf(part), round = Number(part.props.radius) || 0;
-    if (letters) out.size = Math.round(Math.min(12, Math.max(1, letters * by)) * 100) / 100;
+    const round = Number(part.props.radius) || 0;
+    if (letters) out.size = Math.round(Math.min(Schema.lettersMost(part.props), Math.max(1, letters * by)) * 100) / 100;
     if (round) out.radius = Math.round(Math.min(20, round * by) * 100) / 100;
     return out;
   }
@@ -1096,22 +1130,21 @@
     let least = 0, most = handle ? Infinity : Math.min((100 - edge * 2) / box.w, (100 - edge * 2) / box.h);
     parts.forEach(function (part) {
       const at = part.layout, inset = insetOf(part), letters = lettersOf(part);
-      least = Math.max(least, 4 / at.w, 4 / at.h, letters ? 1 / letters : 0);
-      if (letters) most = Math.min(most, 12 / letters);
+      least = letters ? Math.max(least, 1 / letters) : Math.max(least, 4 / at.w, 4 / at.h);
+      if (letters) most = Math.min(most, Schema.lettersMost(part.props) / letters);
       if (handle) [[x, at.x], [x, at.x + at.w], [y, at.y], [y, at.y + at.h]].forEach(function (pair) {
         const from = pair[0], far = pair[1] - from;
         if (Math.abs(far) > 0.01) most = Math.min(most, far > 0 ? (100 - inset - from) / far : (from - inset) / -far);
       });
     });
     const change = { by: Math.min(Math.max(1, most), Math.max(Math.min(1, least), times)), x: x, y: y, dx: 0, dy: 0 };
-    if (!handle) {
-      const now = parts.map(function (part) { return Object.assign({ inset: insetOf(part) }, carried(part, change).layout); });
-      const back = function (at, size) {
-        const low = Math.max.apply(null, now.map(function (box) { return box.inset - box[at]; })), high = Math.max.apply(null, now.map(function (box) { return box[at] + box[size] - 100 + box.inset; }));
-        return low > 0 ? low : high > 0 ? -high : 0;
-      };
-      change.dx = back('x', 'w'); change.dy = back('y', 'h');
-    }
+    // (pulled by a corner too: the place of a small line of words stays 4 high)
+    const now = parts.map(function (part) { return Object.assign({ inset: insetOf(part) }, carried(part, change).layout); });
+    const back = function (at, size) {
+      const low = Math.max.apply(null, now.map(function (box) { return box.inset - box[at]; })), high = Math.max.apply(null, now.map(function (box) { return box[at] + box[size] - 100 + box.inset; }));
+      return low > 0.005 ? low : high > 0.005 ? -high : 0;
+    };
+    change.dx = back('x', 'w'); change.dy = back('y', 'h');
     return change;
   }
   // Kept in the look on the picture. In the usual look what is hidden goes
@@ -1125,6 +1158,32 @@
     });
   }
   function changesNothing(change) { return Math.abs(change.by - 1) < 0.004 && Math.abs(change.dx) < 0.005 && Math.abs(change.dy) < 0.005; }
+  // v24323 - A PART TAKEN FROM ANOTHER has letters of any size: a step bigger or
+  // smaller each time, on the same line, from the side it is lined up on
+  // a part as it stands in the look on the picture, to put it back so
+  function asItStands(module) {
+    const look = overrideTargetScene(), entry = look && (look.overrides || {})[module.id], of = look ? entry : module;
+    const was = of && Object.assign({}, of, of.props ? { props: Object.assign({}, of.props) } : {});
+    return function () {
+      if (!look) { module.layout = was.layout; module.props = was.props; } else if (was) look.overrides[module.id] = was; else delete look.overrides[module.id];
+    };
+  }
+  function lettersSeen(id) { const words = $('#studioCanvas .canvas-module[data-module-id="' + id + '"] [data-fit]'); return words ? parseFloat(getComputedStyle(words).fontSize) || 0 : 0; }
+  function growPart(part, bigger) {
+    const module = moduleById(part.id), at = part.layout, room = 100 - 2 * insetOf(part), letters = lettersOf(part), align = part.props.align;
+    const putBack = asItStands(module), seen = lettersSeen(part.id), no = function () { toast(bigger ? 'It is as big as it can be.' : 'It is as small as it can be.'); };
+    const by = Math.max(1 / letters, Math.min(bigger ? 1.1 : 1 / 1.1, Schema.lettersMost(part.props) / letters));
+    if (Math.abs(by - 1) < 0.004) { no(); return; }
+    const w = Math.max(4, Math.min(Math.max(room, at.w), at.w * by)), h = Math.max(4, Math.min(Math.max(room, at.h), at.h * by));
+    commitLayout(module, clampLayout(tidyBox({ x: at.x + (at.w - w) * (align === 'center' ? 0.5 : align === 'right' ? 1 : 0), y: at.y + (at.h - h) / 2, w: w, h: h }), moduleKeepsSafe(module)));
+    commitProp(module, 'size', Math.round(letters * by * 100) / 100);
+    renderCanvas();
+    // (its place ends at the edge of the screen, and the words fill it: seen on
+    // the picture, for how wide they are nobody else knows)
+    if (bigger && seen && (at.w * by > w + 0.01 || at.h * by > h + 0.01) && lettersSeen(part.id) < seen * 1.03) { putBack(); renderCanvas(); no(); return; }
+    renderEasyPanel(true);
+    saveDraft();
+  }
   function growSection(section, bigger) {
     const change = sizedBy(partsOf(section.id), bigger ? 1.1 : 1 / 1.1, '');
     if (Math.abs(change.by - 1) < 0.004) { toast(bigger ? 'It is as big as it can be.' : 'It is as small as it can be.'); return; }
@@ -1182,7 +1241,7 @@
   const PARTS_MOST = 60, PICTURES_MOST = 'Eight parts can have a picture. Take one off first.';
   function roomFor(count) {
     if (documentModel.modules.length + count > PARTS_MOST) { toast('A screen holds ' + PARTS_MOST + ' things at most. Delete some first.'); return false; }
-    if (count > 1 && (documentModel.sections || []).length >= Schema.SECTIONS_MOST) { toast('This screen has ' + Schema.SECTIONS_MOST + ' sections. Take one apart first.'); return false; }
+    if (count > 1 && (documentModel.sections || []).length >= Schema.SECTIONS_MOST) { toast('This screen has ' + Schema.SECTIONS_MOST + ' sections. Let one go first.'); return false; }
     return true;
   }
   // (v24322: and the most parts with a picture behind them)
@@ -1315,7 +1374,7 @@
       '<h3>Size</h3><div class="easy-row">' + button('smaller', 'Smaller') + button('bigger', 'Bigger') + '</div>' +
       // what is in front is the same in every look
       (!look && more ? '<h3>Where things overlap</h3><div class="easy-row">' + button('front', 'Put in front') + button('behind', 'Put behind') + '</div>' : '') +
-      '<h3>What is in it</h3><div class="easy-row">' + button('change', 'Add or leave out') + button('apart', 'Take apart') + '</div>' +
+      '<h3>What is in it</h3><div class="easy-row">' + button('change', 'Add or leave out') + button('apart', 'Stop keeping together') + '</div>' +
       '<h3>Other screens</h3>' + (cloud.canChange ? '<div class="easy-row">' + button('keep', 'Keep this section for other screens') + '</div>'
         : '<p class="easy-line">' + (cloud.signedIn ? 'Only an Admin or a Manager of ' + iata + ' can keep it for other screens.' : 'Sign in to keep it for other screens.') + '</p>') +
       '<div class="easy-row easy-part-foot">' + button('copy', 'Copy') + button('hide', 'Hide') + button('delete', 'Delete', true) + '</div>';
@@ -2768,7 +2827,8 @@
   function isLater(module) { return documentModel.family === 'gids' && module.type === 'flight-table' && module.props.later === true; }
   // the pieces that make their words as big as their box
   function isGatePiece(module) { return module.type === 'flight-piece' && Schema.GATE_FACTS.indexOf(module.props.shows) !== -1; }
-  function partName(module) { return module.type === 'logo' && Render.safePicture(module.props.src) ? 'Logo' : isOwnLogo(module) ? STANDS_FOR['own-logo'] : isLater(module) ? LATER : module.type === 'flight-piece' && module.props.shows === 'weather' && module.props.here === true ? 'Weather here' : module.type === 'flight-piece' ? PIECE_NAMES[module.props.shows] || PLAIN_NAMES[module.type] : PLAIN_NAMES[module.type] || moduleDefinition(module).label; }
+  function partName(module) { const piece = module.type === 'flight-piece' ? pieceOfIt(module.props) : ''; return piece ? piece + ' of ' + wholeName(module) : wholeName(module); }
+  function wholeName(module) { return isDateAlone(module) ? 'Date' : module.type === 'logo' && Render.safePicture(module.props.src) ? 'Logo' : isOwnLogo(module) ? STANDS_FOR['own-logo'] : isLater(module) ? LATER : module.type === 'flight-piece' && module.props.shows === 'weather' && module.props.here === true ? 'Weather here' : module.type === 'flight-piece' ? PIECE_NAMES[module.props.shows] || PLAIN_NAMES[module.type] : PLAIN_NAMES[module.type] || moduleDefinition(module).label; }
   const WORD_LABELS = {
     text: 'Words', headline: 'Big words', title: 'Title', brandName: 'Airport name', ticker: 'Message', counters: 'Words for the counters', body: 'Message'
   };
@@ -4479,13 +4539,15 @@
   function nearestSize(sizes, value) {
     return Object.keys(sizes).reduce(function (best, key) { return Math.abs(sizes[key] - value) < Math.abs(sizes[best] - value) ? key : best; }, 'medium');
   }
+  // the sizes of the letters of a part: a date alone is words, and no longer a clock
+  function wordSizes(module) { return WORD_SIZES[isDateAlone(module) ? 'text' : module.type]; }
   function sizeNow(module) {
     if (isLogoPiece(module)) return nearestSize({ small: 9, medium: 14, large: 24 }, module.layout.w);
     if (isGatePiece(module)) { const wide = function (size) { return pieceBox(module.props.shows, size).w; }; return nearestSize({ small: wide('small'), medium: wide('medium'), large: wide('large') }, module.layout.w); }
     if (module.type === 'flight-piece' && module.props.fitBox === true) return 'box';
     if (module.type === 'logo') return nearestSize(LOGO_SIZES, sizeOfLogo(module.layout));
     if (module.type === 'city-photo' || module.type === 'earth-map') return module.layout.w > 97 && module.layout.h > 97 ? 'whole' : nearestSize({ small: 30, medium: 48 }, module.layout.w);
-    const sizes = WORD_SIZES[module.type];
+    const sizes = wordSizes(module);
     return sizes ? nearestSize(sizes, Number(module.props.size) || (module.type === 'clock' ? 3.2 : 2)) : nearestSize(BOX_SIZES, module.layout.w);
   }
 
@@ -4820,21 +4882,22 @@
     if (type === 'airport-header' && !look) html += logoControl();
     // a clock on a check-in screen is as big as its place, in the ink of the other cards
     const card = type === 'clock' && documentModel.family === 'checkin';
-    if (type === 'clock') html += onOff('showDate', 'Show the date', props.showDate !== false) + onOff('clock24', '24-hour clock in every language', props.clock24 === true);
-    const piece = type === 'flight-piece', logo = piece && props.shows === 'logo' || type === 'logo';
+    if (type === 'clock' && !isDateAlone(module)) html += onOff('showDate', 'Show the date', props.showDate !== false) + onOff('clock24', '24-hour clock in every language', props.clock24 === true);
+    const piece = type === 'flight-piece', logo = piece && props.shows === 'logo' || type === 'logo', sky = piece && Schema.pieceOnly(props) === 'icon';
     const behind = Schema.behindOf(type, props), usual = function (ink) { return behind && !card ? Render.inkBehind(module, '#ffffff') : ink; };
-    if (piece && !logo && props.shows !== 'status') html += '<h3>Colour</h3>' + swatches('color', props.color || usual(Render.pieceInk(documentModel.canvas, props))) + inkLine(module);
-    if (type === 'text' || type === 'clock') html += '<h3>Colour</h3>' + swatches('color', props.color || (card ? '' : usual('#ffffff'))) + (card ? '' : inkLine(module));
+    if (piece && !logo && !sky && (props.shows !== 'status' || !Schema.saysFact(props))) html += '<h3>Colour</h3>' + swatches('color', props.color || usual(Render.pieceInk(documentModel.canvas, props))) + inkLine(module);
+    if (type === 'text' || type === 'clock') html += '<h3>Colour</h3>' + swatches('color', props.color || (card ? '' : usual(isDateAlone(module) ? '#9db4cf' : '#ffffff'))) + (card ? '' : inkLine(module));
     const theirs = type === 'box' && props.fillFrom === Schema.AIRLINE_COLOUR && Schema.followsOneFlight(documentModel.family);
     if (type === 'box') html += (behind ? '<p class="easy-line">Take the picture out to see its colour again.</p>' : '<h3>Colour</h3>' + swatches('fill', theirs ? '' : props.fill || '#f9c20b') + airlineChoice('fill', theirs)) +
       '<h3>A picture in it</h3>' + (behind ? pictureLines(module, behind) : '<div class="easy-row"><button type="button" class="easy-button" data-easy="behind-picture">Choose a picture</button></div>');
     // (those that are as big as their box, however big it is)
     const filled = isGatePiece(module);
     if ((piece && !logo || type === 'text' || type === 'clock') && !card) html += behindControl(module);
-    if (['text', 'clock', 'box', 'image', 'flight-piece', 'logo', 'city-photo', 'earth-map'].indexOf(type) !== -1 && !card) {
-      html += '<h3>Size</h3>' + choiceRow('size', type === 'city-photo' || type === 'earth-map' ? PHOTO_SIZES : piece && !logo && !filled ? SIZES.concat([['box', 'Fill its box']]) : SIZES, sizeNow(module));
+    if (['text', 'clock', 'box', 'image', 'flight-piece', 'logo', 'city-photo', 'earth-map'].indexOf(type) !== -1 && !card && !sky) {
+      if (piece && Schema.pieceOnly(props)) html += '<h3>Size</h3><div class="easy-row"><button type="button" class="easy-button" data-easy="smaller">Smaller</button><button type="button" class="easy-button" data-easy="bigger">Bigger</button></div>';
+      else html += '<h3>Size</h3>' + choiceRow('size', type === 'city-photo' || type === 'earth-map' ? PHOTO_SIZES : piece && !logo && !filled ? SIZES.concat([['box', 'Fill its box']]) : SIZES, sizeNow(module));
     }
-    if (type === 'text' || piece && (!filled || props.shows === 'todo') || logo) html += (logo || filled ? '' : '<h3>Thickness</h3>' + choiceRow('weight', [['400', 'Thin'], ['700', 'Normal'], ['900', 'Bold']], nearest([400, 700, 900], Number(props.weight) || 700))) +
+    if (type === 'text' || piece && (!filled || props.shows === 'todo') || logo) html += (logo || filled || sky ? '' : '<h3>Thickness</h3>' + choiceRow('weight', [['400', 'Thin'], ['700', 'Normal'], ['900', 'Bold']], nearest([400, 700, 900], Number(props.weight) || 700))) +
       '<h3>Line up</h3>' + choiceRow('align', [['left', 'Left'], ['center', 'Middle'], ['right', 'Right']], props.align === 'center' || props.align === 'right' || props.align === 'left' ? props.align : type === 'logo' || filled ? 'center' : 'left');
     // a logo that cannot be read on the background: a plate behind it, never by
     // itself (an older one can have a ground of words: another choice clears it)
@@ -4923,6 +4986,8 @@
     // v24310 - the weather of the airport itself, where a screen is not about
     // one flight; and the place of the minutes, when there are none to count
     const here = shows === 'weather' && props.here === true, instead = shows === 'countdown' && documentModel.family === 'gids';
+    // (one thing of it: which flight and which place are those of the piece it was)
+    if (Schema.pieceOnly(props)) return here ? '' : '<p class="easy-line">' + flight + '</p>';
     if (here) return whichWeather(true) + onOff('showLabel', title, Render.pieceLabelled(props));
     const plane = shows === 'aircraft' && documentModel.family === 'gids';
     const notes = (both ? [] : [flight]).concat(instead && props.instead === true ? 'It counts the last 99 minutes.' : plane && props.instead === true ? 'A plane we have no picture of shows its name alone.' : PIECE_NOTES[shows] || []);
@@ -5096,12 +5161,16 @@
   }
 
   // one part that is picked
+  function drawnPart(id) { return $$('#studioCanvas [data-module-id]').find(function (node) { return node.dataset.moduleId === id; }) || null; }
+  function apartLine(now) { return Apart.can(now, documentModel.family, drawnPart(now.id)) ? '<div class="easy-row easy-apart"><button type="button" class="easy-button" data-easy="pieces">Take it apart</button><span class="easy-line">Each piece becomes its own part, where it is now.</span></div>' : ''; }
   function partPanel(module) {
     const look = overrideTargetScene(), now = look ? effectiveModuleById(module.id) || module : module;
     const fixed = STAYS_PUT.indexOf(module.type) !== -1, born = look && module.enabled === false;
     const button = function (what, label, bad) { return '<button type="button" class="easy-button' + (bad ? ' easy-bad' : '') + '" data-easy="' + what + '">' + label + '</button>'; };
     return '<button type="button" class="easy-link board-up" data-easy="up">← All parts</button><h2>' + escapeHTML(partName(now)) + '</h2>' +
-      (look ? '<p class="easy-in-look">What you change here is only in “' + escapeHTML(lookName(look)) + '”.' + (!born && moduleOverride(module.id) ? ' <button type="button" class="easy-link" data-easy="as-usual">Same as the usual look</button>' : '') + '</p>' : '') + togetherLine(module) +
+      (look ? '<p class="easy-in-look">What you change here is only in “' + escapeHTML(lookName(look)) + '”.' + (!born && moduleOverride(module.id) ? ' <button type="button" class="easy-link" data-easy="as-usual">Same as the usual look</button>' : '') + '</p>' : '') +
+      // (v24323: at the top, where it is seen: staff look here for what is inside a part)
+      '<div data-apart>' + apartLine(now) + '</div>' + togetherLine(module) +
       partControls(now) +
       // (v24287: the header and the counters can be hidden too; their room goes to the rest)
       '<div class="easy-row easy-part-foot">' + (fixed ? '' : button('copy', 'Copy')) + button('hide', 'Hide') + (!look || born ? button('delete', 'Delete', true) : '') + '</div>';
@@ -5196,6 +5265,12 @@
         line.classList.toggle('is-short', !!at.props[word] && languagesLeft(at.props[word]).length > 0);
       });
       $('[data-easy-nine="' + key + '"]', box).hidden = !at.props[key];
+      // (with its first words an advert can be taken apart)
+      const apart = $('[data-apart]', box), line = apartLine(at);
+      if (apart && !line !== !apart.innerHTML) {
+        apart.innerHTML = line;
+        if (line) $('button', apart).addEventListener('click', function () { intoPieces(module); });
+      }
       keepSoon();
     };
     on('[data-easy-word]', 'input', function (field) {
@@ -5269,7 +5344,7 @@
         if (name === 'entrance') commitChoice(module, 'entrance', value, 'none'); else commitChoice(module, 'entranceMs', Number(value), 800);
         delete partsOn[module.id];   // it comes on again, to be seen
       } else {
-        const sizes = isLogoPiece(module) || isGatePiece(module) ? null : WORD_SIZES[module.type], at = now().layout, fills = value === 'box';
+        const sizes = isLogoPiece(module) || isGatePiece(module) ? null : wordSizes(module), at = now().layout, fills = value === 'box';
         // (a card keeps its place, and the size it would have without it)
         if (module.type === 'flight-piece') commitChoice(module, 'fitBox', fills, false);
         if (sizes && !fills) commitProp(module, 'size', sizes[value]);
@@ -5283,6 +5358,10 @@
             // (the Earth over a photo that is all over the screen, or it was never seen)
             if (module.type === 'earth-map') putInOrder(documentModel.modules.filter(Render.isWholePhoto), false);
           }
+        } else if (isDateAlone(module)) {
+          // (one line, round the same middle; as wide as it was)
+          const high = Math.max(4, sizes[value] * documentModel.canvas.width / documentModel.canvas.height * 1.5);
+          commitLayout(module, clampLayout({ x: at.x, y: at.y + (at.h - high) / 2, w: at.w, h: high }, moduleKeepsSafe(module)));
         } else
         commitLayout(module, clampLayout(module.type === 'flight-piece' ? pieceBox(now().props.shows, value, now().layout) : sizedLayout(module.type, now().layout, value, documentModel.canvas.width / documentModel.canvas.height), moduleKeepsSafe(module)));
       }
@@ -5363,9 +5442,11 @@
       if (what === 'gate-start') { startGate(); shown('There they are. Click one to change it.'); return; }
       if (what === 'usual-pair') { setCheckinPair('', ''); shown(); return; }
       if (what === 'as-usual') { clearOverride(module.id); shown('As in the usual look again.'); return; }
+      if (what === 'pieces') { intoPieces(module); return; }
       if (what === 'copy') { duplicateModule(module); return; }
       if (what === 'delete') { removeModule(module); return; }
-      if (what === 'front' || what === 'behind') { putInOrder(module, what === 'front'); shown(); again('[data-easy="' + what + '"]'); return; }
+      if (what === 'smaller' || what === 'bigger') { growPart(now(), what === 'bigger'); again('[data-easy="' + what + '"]'); return; }
+      if (what === 'front' || what === 'behind') { if (what === 'front') putInOrder(module, true); else putBehind(module); shown(); again('[data-easy="' + what + '"]'); return; }
       if (what === 'hide') { closeUp(module); commitEnabled(module, false); selectedModuleId = null; shown('Hidden. Show it again under “Not on the picture”.'); return; }
       if (what === 'picture') { openAssetPicker(function (path) { commitProp(module, 'src', path); shown(); }); return; }
       if (what === 'ad-picture') { openAssetPicker(function (path) { if (adPlaces(module).indexOf(path) === -1) keepAdTime(module, { src: path }); commitProp(module, 'images', Render.adPictures(now().props).concat([path]).slice(0, 8)); shown(); }); return; }
@@ -5402,6 +5483,15 @@
 
   // in front of, or behind, everything else on the picture (one part, or those
   // of a section, which stay in their own order)
+  // v24323 - BEHIND: first behind what it is kept together with, and from there
+  // behind everything. The ground of a card goes back under its own number, and
+  // not under the photo of the screen.
+  function putBehind(module) {
+    const all = inOrder(documentModel.modules), low = all.find(function (other) { return other !== module && !!module.section && other.section === module.section; });
+    if (!low || all.indexOf(low) > all.indexOf(module)) { putInOrder(module, false); return; }
+    all.splice(all.indexOf(module), 1); all.splice(all.indexOf(low), 0, module);
+    all.forEach(function (other, index) { other.order = index; });
+  }
   function putInOrder(which, front) {
     const moved = [].concat(which), rest = inOrder(documentModel.modules.filter(function (other) { return moved.indexOf(other) === -1; }));
     (front ? rest.concat(inOrder(moved)) : inOrder(moved).concat(rest)).forEach(function (other, index) { other.order = index; });
@@ -5627,6 +5717,7 @@
   function laterBox() { return documentModel.canvas.width < documentModel.canvas.height ? { w: 92, h: 12 } : { w: 50, h: 18 }; }
   const LIST_BOX = { 'flight-table': { w: 62, h: 60 }, 'claim-table': { w: 62, h: 60 }, advertisement: { w: 30, h: 50 }, 'checkin-steps': { w: 92, h: 44 } };
   function easyAdd(type, shows) {
+    if (!roomFor(1)) return;
     const look = overrideTargetScene();
     // on a check-in screen words are one more message, in the look of the one at its foot
     const kind = type === 'text' && makesRoom() ? 'passenger-message' : type;
@@ -5837,7 +5928,7 @@
         return;
       }
       const letters = lettersOf({ type: module.type, props: props });
-      if (letters && Math.abs(wide - 1) > 0.001) props.size = Math.min(12, Math.max(1, Math.round(letters * wide * 100) / 100));
+      if (letters && Math.abs(wide - 1) > 0.001) props.size = Math.min(Schema.lettersMost(props), Math.max(1, Math.round(letters * wide * 100) / 100));
       out.parts.push({ id: module.id, type: module.type, order: module.order, props: props, layout: { x: at.x * wide, y: at.y * high, w: at.w * wide, h: at.h * high } });
     });
     out.parts = inOrder(out.parts);

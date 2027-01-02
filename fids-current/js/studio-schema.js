@@ -218,6 +218,20 @@
   // the size of its box: todo is what a passenger does now, steps the way of
   // the flight one under the other, aircraft the aeroplane it goes with.
   const GATE_FACTS = Object.freeze(['todo', 'steps', 'aircraft']);
+  // v24323 - A PIECE TAKEN APART (studio-apart.js): a part that shows one of the
+  // things a piece of the flight is made of (props.only), still of its flight:
+  //   title   the words over it
+  //   value   all but its title
+  //   bare    its number or its word alone: no picture, no unit, no small words
+  //   under   the small words under it, or the unit that stands there
+  //   icon    the picture of the weather
+  const PIECE_ONLY = Object.freeze(['title', 'value', 'bare', 'under', 'icon']);
+  function pieceOnly(props) { return props && PIECE_ONLY.indexOf(props.only) !== -1 ? props.only : ''; }
+  // the largest letters of a part, in hundredths of the width of the screen: the
+  // number of a card fills its box, and is as large when it is a part of its own
+  function lettersMost(props) { return pieceOnly(props) ? 60 : 12; }
+  // whether a piece says its fact (and not what stands over or under it)
+  function saysFact(props) { return ['title', 'under', 'icon'].indexOf(pieceOnly(props)) === -1; }
   // (v24310: which of them stands in the place of the minutes to boarding while
   // there is nothing to count, where staff chose it: props.instead)
   const NO_MINUTES = 'todo';
@@ -804,6 +818,10 @@
     behindOf,
     behindPictures,
     GATE_FACTS,
+    PIECE_ONLY,
+    pieceOnly,
+    lettersMost,
+    saysFact,
     NO_MINUTES,
     AIRLINE_COLOUR,
     followsOneFlight,
