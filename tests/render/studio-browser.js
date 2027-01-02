@@ -191,12 +191,13 @@ async function open(t, options) {
     one.value = (selector) => one.js(`(document.querySelector(${pageText(selector)})||{}).value`);
     one.size = (w2, h2) => S('Emulation.setDeviceMetricsOverride', { width: w2, height: h2, deviceScaleFactor: 1, mobile: false });
     // the middle of what is seen of it; what lies over it is said, never pressed through
-    one.at = (selector, words) => { let last = null; return till((words ? '“' + words + '” in ' : '') + selector + ' can be pressed', async () => {
-      const spot = await one.js(`(function(){var t=${pageText(words || '')},say=function(n){return n.textContent.trim().replace(/\\s+/g,' ');};
+    const spotOf = (selector, words) => one.js(`(function(){var t=${pageText(words || '')},say=function(n){return n.textContent.trim().replace(/\\s+/g,' ');};
 var all=[].filter.call(document.querySelectorAll(${pageText(selector)}),function(n){return n.getClientRects().length&&!n.disabled;});
 var n=!t?all[0]:all.filter(function(x){return say(x)===t;})[0]||all.filter(function(x){return x.getAttribute('aria-label')===t;})[0]||all.filter(function(x){return say(x).indexOf(t)!==-1;})[0];
 if(!n)return 'not there';n.scrollIntoView({block:'nearest',inline:'nearest'});var r=n.getBoundingClientRect(),x=(Math.max(0,r.left)+Math.min(innerWidth,r.right))/2,y=(Math.max(0,r.top)+Math.min(innerHeight,r.bottom))/2,top=document.elementFromPoint(x,y);
 return top&&(n===top||n.contains(top)||(top.closest('label')&&top.closest('label').contains(n)))?[x,y]:'under '+(top?top.tagName+'.'+top.className:'nothing');})()`);
+    one.at = (selector, words) => { let last = null; return till((words ? '“' + words + '” in ' : '') + selector + ' can be pressed', async () => {
+      const spot = await spotOf(selector, words);
       if (typeof spot === 'string') throw new Error(spot);
       // a list that is still being drawn moves under the mouse: pressed when it stands
       if (last && Math.abs(last[0] - spot[0]) + Math.abs(last[1] - spot[1]) < 1) return spot;
@@ -204,8 +205,12 @@ return top&&(n===top||n.contains(top)||(top.closest('label')&&top.closest('label
     }); };
     const mouse = (type, x, y, down) => S('Input.dispatchMouseEvent', { type, x, y, button: type === 'mouseMoved' && !down ? 'none' : 'left', buttons: down ? 1 : 0, clickCount: type === 'mouseMoved' ? 0 : 1 });
     one.press = async (x, y) => { await mouse('mouseMoved', x, y); await mouse('mousePressed', x, y, true); await mouse('mouseReleased', x, y); };
-    one.click = async (selector, words) => { const [x, y] = await one.at(selector, words); await one.press(x, y); };
-    one.drag = async (selector, dx, dy) => { const [x, y] = await one.at(selector); await mouse('mouseMoved', x, y); await mouse('mousePressed', x, y, true); for (let i = 1; i <= 8; i++) await mouse('mouseMoved', x + dx * i / 8, y + dy * i / 8, true); await mouse('mouseReleased', x + dx, y + dy); };
+    // The mouse goes there, and the place is measured again before the button goes
+    // down: a page behind another tab is drawn only when the mouse moves over it,
+    // and a list that had become shorter scrolls back in that moment.
+    const over = async (selector, words) => { let [x, y] = await one.at(selector, words); for (let turn = 0; turn < 5; turn++) { await mouse('mouseMoved', x, y); const now = await spotOf(selector, words); if (typeof now !== 'string' && Math.abs(now[0] - x) + Math.abs(now[1] - y) < 1) break; [x, y] = await one.at(selector, words); } return [x, y]; };
+    one.click = async (selector, words) => { const [x, y] = await over(selector, words); await mouse('mousePressed', x, y, true); await mouse('mouseReleased', x, y); };
+    one.drag = async (selector, dx, dy) => { const [x, y] = await over(selector); await mouse('mousePressed', x, y, true); for (let i = 1; i <= 8; i++) await mouse('mouseMoved', x + dx * i / 8, y + dy * i / 8, true); await mouse('mouseReleased', x + dx, y + dy); };
     const CODES = { Escape: 27, Enter: 13, Backspace: 8, Tab: 9, Delete: 46, ArrowLeft: 37, ArrowRight: 39, ArrowUp: 38, ArrowDown: 40 };
     // (modifiers: 1 Alt, 2 Control, 4 Command, 8 Shift)
     one.key = async (name, modifiers) => {
