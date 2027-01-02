@@ -66,6 +66,8 @@
   let flightsDown = false;
   let destinationWeather = null;
   let ownLogo = '';
+  // v24329 - and the other logos the airport gave its screens (Render.kitOf)
+  let airportKit = null;
   let destinationWeatherOf = '', placeAsked = '';   // the place that reading is of, and the last one asked for
   const weatherAt = {};
   // the TV's line as its address carries it (the board, its gate or belt):
@@ -479,6 +481,7 @@
       // the airport, loadLiveDesign), and what flightContext reads for the photo
       // of the city and the band of a gate
       ownLogo: ownLogo,
+      kit: airportKit,
       darkAt: seen.darkAt,
       gateMoves: seen.gateMoves,
       nowMs: nowMs,
@@ -670,9 +673,10 @@
       // same version too: it is not in the design, so a new one has no new
       // version. An answer without it (the server could not read it) says
       // nothing, and the TV keeps the one it has.
-      const wore = ownLogo;
+      const wore = ownLogo + JSON.stringify(airportKit);
       if (typeof answer.logo === 'string') ownLogo = Render.safePicture(answer.logo) ? answer.logo : '';
-      if (answer.same && documentModel && answer.version === documentVersion) return ownLogo !== wore;
+      if (answer.kit && typeof answer.kit === 'object') airportKit = Render.kitOf(answer.kit);
+      if (answer.same && documentModel && answer.version === documentVersion) return ownLogo + JSON.stringify(airportKit) !== wore;
       setupWhy = answer.missing || !answer.document ? 'missing' : Schema.isRetired(answer.document.family) ? 'retired' : '';
       if (answer.missing || !answer.document) { if (tvMode && !emergencyOn()) toBoard(tvLine, true); return false; }
       // v24278: a design made on a real board is played by that board, and

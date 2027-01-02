@@ -2531,7 +2531,7 @@ async function handleDeleteLibraryItem(env, payload, origin, itemId) {
   const item = lib.items[idx];
   const inUse = await studioUsesOf(env, item);
   if (inUse.failed) return jsonResponse({ error: "Not deleted: a design could not be read just now, so it is not known whether a screen has this picture. Try again in a minute" }, 503, origin);
-  if (inUse.logos.length) return jsonResponse({ error: "It is the company logo on the screens of " + inUse.logos.join(", ") + ". Choose another one in the Studio first" }, 409, origin);
+  if (inUse.logos.length) return jsonResponse({ error: "It is a logo on the screens of " + inUse.logos.join(", ") + ". Choose another one in the Studio first" }, 409, origin);
   if (inUse.screens.length) return jsonResponse({ error: "A screen of " + inUse.screens.join(", ") + " has this picture, or can go back to it. Take it off there first" }, 409, origin);
   if (inUse.kept.length) return jsonResponse({ error: "A template or a kept section of " + inUse.kept.join(", ") + " has this picture. Delete that one first" }, 409, origin);
   const uses = await logoUsesOf(env, item);
@@ -3483,7 +3483,7 @@ __name(handleDeleteScreen, "handleDeleteScreen");
 //   studio:doc:{AP}:{id}   the design as last saved (the working copy)
 //   studio:live:{AP}:{id}  { version, publishedAt, document }: what TVs play
 //   studio:hist:{AP}:{id}  { versions: [ the last 5 published ] }
-//   studio:kit:{AP}        { v, logo, colours }: the logo of the company that runs the
+//   studio:kit:{AP}        { v, logo, colours, airport, whites, airlines }: the logo of the company that runs the
 //                          screens, the same on every screen (v24308)
 //   studio:sections:{AP}   { v, items: { id: { id, name, family, canvas,
 //                          modules } } }: things kept together, to put on
@@ -3700,6 +3700,8 @@ const STUDIO_PROP_RULES = {
   only: { one: ["", "title", "value", "bare", "under", "icon"] }, showTime: { yes: true }, card: { yes: true }, foot: { yes: true },
   // the white logo of the airport on a dark ground, and a list in large letters
   white: { yes: true }, big: { yes: true }, oneBelt: { yes: true }, spread: { yes: true },
+  // v24329 - several pictures of an advert at once, and a logo as a name
+  together: { one: [2, 3, 4, 6] }, logoAs: { one: ["", "name", "sign"] },
   // the steps of check-in that are shown, and whether the first says from when
   stepOnline: { yes: true }, stepBags: { yes: true }, stepSecurity: { yes: true }, sayHours: { one: ["auto", "yes", "no"] },
   // v24278 — how a part comes on, and in how long (the Motion tab)
@@ -4636,18 +4638,35 @@ __name(studioRead, "studioRead");
 // Chosen once for an airport, the same on every screen that has the piece
 // (a `logo` whose "own"): kept in a record of its own, studio:kit:<AP>, and
 // never in a design, so that changing it changes them all, on the TVs too.
-function studioHasOwnLogo(doc) {
-  return !!doc && (Array.isArray(doc.modules) ? doc.modules : []).some((m) => m && m.type === "logo" && m.props && m.props.whose === "own");
+// v24329 - beside it the other logos an airport gave its screens: its own one
+// for every screen (airport), the white one that goes with a logo (whites) and
+// another logo for an airline (airlines). A design with a logo in it, that of an
+// airline too, is played with them.
+const STUDIO_KIT = { whites: 40, airlines: 60, cuts: ["square", "name", "nameWhite"] };
+const STUDIO_KIT_TYPES = ["logo", "flight-piece", "flight-table", "claim-table", "airport-header", "airline-brand", "flight-assignment"];
+function studioWearsKit(doc) {
+  return !!doc && (Array.isArray(doc.modules) ? doc.modules : []).some((m) => m && STUDIO_KIT_TYPES.indexOf(m.type) !== -1);
 }
-__name(studioHasOwnLogo, "studioHasOwnLogo");
-/** Its address, "" when none is chosen, null when that could not be read. */
-async function studioKitLogo(env, ap) {
-  let raw;
+__name(studioWearsKit, "studioWearsKit");
+/** What is kept, address by address: { logo, airport, whites, airlines }, and
+ *  what cannot be drawn left out. null when it could not be read. */
+async function studioKitRead(env, ap) {
+  let raw, kit = null;
   try { raw = await env.FIDS_USERS.get("studio:kit:" + ap); } catch (e) { return null; }
-  if (!raw) return "";
-  try { return studioPicture(JSON.parse(raw).logo, "The logo"); } catch (e) { return ""; }
+  try { kit = raw ? JSON.parse(raw) : null; } catch (e) {}
+  const its = kit && typeof kit === "object" && !Array.isArray(kit) ? kit : {}, out = { logo: "", airport: "", whites: {}, airlines: {} };
+  const good = (v) => { try { return typeof v === "string" ? studioPicture(v, "The logo") : ""; } catch (e) { return ""; } };
+  const list = (v) => v && typeof v === "object" && !Array.isArray(v) ? Object.entries(v) : [];
+  out.logo = good(its.logo); out.airport = good(its.airport);
+  for (const [src, white] of list(its.whites).slice(0, STUDIO_KIT.whites)) if (good(src) === src && src && good(white)) out.whites[src] = good(white);
+  for (const [code, given] of list(its.airlines).slice(0, STUDIO_KIT.airlines)) {
+    const kept = {};
+    for (const cut of STUDIO_KIT.cuts) if (given && good(given[cut])) kept[cut] = good(given[cut]);
+    if (/^[A-Z0-9]{2,3}$/.test(code) && Object.keys(kept).length) out.airlines[code] = kept;
+  }
+  return out;
 }
-__name(studioKitLogo, "studioKitLogo");
+__name(studioKitRead, "studioKitRead");
 
 // v24328 - THE COLOURS OF THE AIRPORT, beside the usual ones in the Studio:
 // eight at most, each once. (strict: what staff send; else what is kept)
@@ -4670,34 +4689,81 @@ __name(studioKitColours, "studioKitColours");
 async function handleStudioKit(env, payload, origin, code) {
   const ap = studioAp(code);
   if (!ap) return jsonResponse({ error: "Bad airport code" }, 400, origin);
-  const logo = await studioKitLogo(env, ap);
-  if (logo === null) return jsonResponse({ error: "The logo could not be read just now" }, 503, origin);
+  const logos = await studioKitRead(env, ap);
+  if (logos === null) return jsonResponse({ error: "The logo could not be read just now" }, 503, origin);
   const kit = await studioRead(env, "studio:kit:" + ap);
   const canChange = canChangeAirport(payload, ap);
   const lib = canChange ? await studioRead(env, "media-library") : null;
   const pictures = (lib && Array.isArray(lib.items) ? lib.items : []).filter((i) => i && i.airport === ap && i.type === "image");
-  return jsonResponse({ airport: ap, canChange, logo, colours: studioKitColours(kit && kit.colours), pictures: withoutNames(pictures) }, 200, origin);
+  return jsonResponse({ airport: ap, canChange, logo: logos.logo, kit: { airport: logos.airport, whites: logos.whites, airlines: logos.airlines }, colours: studioKitColours(kit && kit.colours), pictures: withoutNames(pictures) }, 200, origin);
 }
 __name(handleStudioKit, "handleStudioKit");
 
-// PUT /api/studio/kit/{AP} { logo } or { colours } — the address of a picture of
-// ours, or "" for none; its colours: whoever may change the designs of the
+// v24329 - which of these pictures of the media library are not there, or were
+// brought for another airport. null when the library could not be read. (Those
+// of our own site are files of the build.)
+async function studioNotOurs(env, ap, pics) {
+  const brought = pics.filter((p) => STUDIO_R2_RE.test(p));
+  if (!brought.length) return [];
+  let lib;
+  try { const raw = await env.FIDS_USERS.get("media-library"); lib = raw ? JSON.parse(raw) : { items: [] }; } catch (e) { return null; }
+  const items = lib && Array.isArray(lib.items) ? lib.items : [];
+  return brought.filter((p) => !items.some((i) => i && i.type === "image" && i.url === p && (!i.airport || i.airport === ap)));
+}
+__name(studioNotOurs, "studioNotOurs");
+
+// PUT /api/studio/kit/{AP} { logo }, { colours }, { airport }, { white: { src,
+// white } } or { airline: { code, square, name, nameWhite } } — the address of a
+// picture of ours, or "" for none: whoever may change the designs of the
 // airport. What is not sent stays as it is, and so does what this build does
-// not know.
+// not know; of an airline one cut can be sent alone. A picture from the media
+// library must be there, and be one of this airport or of all.
 async function handleStudioKitSave(request, env, payload, origin, code) {
   const ap = studioAp(code);
   if (!ap) return jsonResponse({ error: "Bad airport code" }, 400, origin);
   if (!canChangeAirport(payload, ap)) return airportRefused(origin);
   const body = await readJsonBody(request);
-  if (!body || body.logo === undefined && body.colours === undefined) return jsonResponse({ error: "Send the logo as { logo }, the colours as { colours }" }, 400, origin);
-  const sent = {};
+  if (!body || ["logo", "colours", "airport", "white", "airline"].every((key) => body[key] === undefined)) return jsonResponse({ error: "Send the logo as { logo }, the colours as { colours }" }, 400, origin);
+  const sent = {}, pics = [], record = (v) => v && typeof v === "object" && !Array.isArray(v) ? v : {};
+  const picture = (v, where) => { const src = studioPicture(v, where); if (src) pics.push(src); return src; };
+  let pair = null, line = null;
   try {
     if (body.logo !== undefined) sent.logo = studioPicture(body.logo, "The logo");
     if (body.colours !== undefined) sent.colours = studioKitColours(body.colours, true);
+    if (body.airport !== undefined) sent.airport = picture(body.airport, "The logo of the airport");
+    if (body.white !== undefined) {
+      pair = { src: picture(record(body.white).src, "The logo"), white: picture(record(body.white).white, "The white logo") };
+      if (!pair.src) studioRefuse("Say which logo the white one goes with");
+    }
+    if (body.airline !== undefined) {
+      const given = record(body.airline);
+      if (typeof given.code !== "string" || !/^[A-Z0-9]{2,3}$/.test(given.code)) studioRefuse("An airline is written with its code, like PD");
+      line = { code: given.code, cuts: {} };
+      for (const cut of STUDIO_KIT.cuts) if (given[cut] !== undefined) line.cuts[cut] = picture(given[cut], "The logo of the airline");
+      if (!Object.keys(line.cuts).length) studioRefuse("Say which logo of the airline");
+    }
   } catch (e) { if (e instanceof StudioRefused) return jsonResponse({ error: e.message }, 400, origin); throw e; }
-  const was = await studioRead(env, "studio:kit:" + ap), kit = Object.assign({ logo: "" }, was && typeof was === "object" && !Array.isArray(was) ? was : {}, sent, { v: 1, updatedAt: Date.now(), updatedBy: payload.sub || "" });
+  const missing = pics.length ? await studioNotOurs(env, ap, pics) : [];
+  if (missing === null) return jsonResponse({ error: "The library could not be read: nothing was changed" }, 503, origin);
+  if (missing.length) return jsonResponse({ error: "That picture is not in the library" }, 400, origin);
+  const was = await studioRead(env, "studio:kit:" + ap), kit = Object.assign({ logo: "" }, record(was), sent, { v: 1, updatedAt: Date.now(), updatedBy: payload.sub || "" });
+  if (pair) {
+    const whites = Object.assign({}, record(kit.whites));
+    delete whites[pair.src];
+    if (pair.white) whites[pair.src] = pair.white;
+    if (Object.keys(whites).length > STUDIO_KIT.whites) return jsonResponse({ error: "There is room for " + STUDIO_KIT.whites + " white logos. Take one off first" }, 400, origin);
+    kit.whites = whites;
+  }
+  if (line) {
+    const airlines = Object.assign({}, record(kit.airlines)), its = Object.assign({}, record(airlines[line.code]), line.cuts);
+    for (const cut of Object.keys(its)) if (!its[cut]) delete its[cut];
+    delete airlines[line.code];
+    if (Object.keys(its).length) airlines[line.code] = its;
+    if (Object.keys(airlines).length > STUDIO_KIT.airlines) return jsonResponse({ error: "There is room for " + STUDIO_KIT.airlines + " airlines. Take one off first" }, 400, origin);
+    kit.airlines = airlines;
+  }
   await studioPut(env, "studio:kit:" + ap, JSON.stringify(kit));
-  return jsonResponse({ success: true, airport: ap, logo: kit.logo, colours: studioKitColours(kit.colours) }, 200, origin);
+  return jsonResponse({ success: true, airport: ap, logo: kit.logo, kit: { airport: kit.airport || "", whites: record(kit.whites), airlines: record(kit.airlines) }, colours: studioKitColours(kit.colours) }, 200, origin);
 }
 __name(handleStudioKitSave, "handleStudioKitSave");
 
@@ -4818,8 +4884,9 @@ async function handleStudioLive(env, origin, code, id, have) {
   if (!ap || !STUDIO_ID_RE.test(id)) return jsonResponse({ error: "Bad design address" }, 400, origin);
   const live = await studioRead(env, "studio:live:" + ap + ":" + id);
   if (!live || !live.document) return jsonResponse({ error: "No published design here" }, 404, origin);
-  const logo = studioHasOwnLogo(live.document) ? await studioKitLogo(env, ap) : null;
-  const kit = logo === null ? {} : { logo };
+  // (v24329: and with every other logo in it, the other logos of the airport)
+  const logos = studioWearsKit(live.document) ? await studioKitRead(env, ap) : null;
+  const kit = logos === null ? {} : { logo: logos.logo, kit: { airport: logos.airport, whites: logos.whites, airlines: logos.airlines } };
   if (have && /^\d{1,9}$/.test(have) && Number(have) === live.version) return jsonResponse({ id, airport: ap, version: live.version, same: true, ...kit }, 200, origin);
   // a design published before its airport's zone was kept (UTC) runs in it all the same
   const doc = live.document;

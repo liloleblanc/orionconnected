@@ -169,7 +169,46 @@
     return { code: code, name: typeof name === 'string' ? name.trim() : '' };
   }
 
+  // v24329 - ANOTHER LOGO FOR AN AIRLINE, given by the airport for all of its
+  // screens (context.kit): `worn` is that of the picture that is being drawn, set
+  // as its drawing begins (wearing), so that no two places of one screen have two
+  // logos of one airline. And what of a kit can be drawn.
+  let worn = null;
+  function kitOf(raw) {
+    const its = raw && typeof raw === 'object' ? raw : {}, out = { airport: safePicture(its.airport) ? its.airport : '', whites: {}, airlines: {} };
+    Object.keys(its.whites || {}).slice(0, Schema.KIT.whites).forEach(function (src) { if (safePicture(src) && safePicture(its.whites[src])) out.whites[src] = its.whites[src]; });
+    Object.keys(its.airlines || {}).slice(0, Schema.KIT.airlines).forEach(function (code) {
+      const given = its.airlines[code] || {}, kept = {};
+      Schema.KIT.cuts.forEach(function (cut) { if (safePicture(given[cut])) kept[cut] = given[cut]; });
+      if (/^[A-Z0-9]{2,3}$/.test(code) && Object.keys(kept).length) out.airlines[code] = kept;
+    });
+    return out;
+  }
+  function wearing(context) {
+    const kit = context && context.kit;
+    worn = kit && kit.airlines || null;
+    return kit && kit.airport && !context.brandLogo ? Object.assign({}, context, { brandLogo: kit.airport }) : context;
+  }
+  function wornBy(code) { return worn && ownValue(worn, code) || {}; }
+  // the two cuts of its lettering, [dark, white], and its sign: with a lettering
+  // of its own the sign we have would be that of the logo before
+  function wordmarkOf(code) {
+    const own = wornBy(code), word = page && ownValue(page.FIDS_SHARED_WORDMARK, code);
+    return own.name || own.nameWhite ? [own.name || null, own.nameWhite || null] : Array.isArray(word) ? word : null;
+  }
+  function emblemOf(code) {
+    const own = wornBy(code);
+    if (own.square || own.name || own.nameWhite) return own.square || '';
+    return page && ownValue(page.FIDS_SHARED_EMBLEM, code) || '';
+  }
+  // (for the window of these logos: the one we have, or the one the airport gave)
+  function airlineLogoOf(code, cut, kit) {
+    const before = worn;
+    worn = kit && kit.airlines || null;
+    try { return cut === 'square' ? airlineArt(code) : (wordmarkOf(code) || [])[cut === 'name' ? 0 : 1] || ''; } finally { worn = before; }
+  }
   function airlineArt(code) {
+    if (code && wornBy(code).square) return wornBy(code).square;
     if (!code || !page) return '';
     const tile = ownValue(page.FIDS_SHARED_TILE, code);
     if (typeof tile === 'string' && tile) return tile;
@@ -179,10 +218,16 @@
 
   // A carrier with no art leaves its square empty, and art that does not
   // load hides itself: the name beside it says whose flight it is.
+  // a picture the airport gave that does not come gives way to ours, and only
+  // then to nothing: who flies is never lost for a picture
+  function orOurs(code, cut) {
+    const ours = wornBy(code)[cut] ? airlineLogoOf(code, cut, null) : '';
+    return (ours ? ' data-ours="' + escapeHTML(ours) + '"' : '') + ' onerror="' + (ours ? 'if(this.dataset.ours){this.src=this.dataset.ours;delete this.dataset.ours}else ' : '') + 'this.style.visibility=\'hidden\'"';
+  }
   function airlineLogoHTML(code) {
     const art = airlineArt(code);
     if (!art) return '<span class="fx-logo"></span>';
-    return '<span class="fx-logo"><img src="' + escapeHTML(art) + '" alt="" onerror="this.style.visibility=\'hidden\'"></span>';
+    return '<span class="fx-logo"><img src="' + escapeHTML(art) + '" alt=""' + orOurs(code, 'square') + '></span>';
   }
 
   function escapeHTML(value) {
@@ -618,6 +663,25 @@
     const now = dayThere(context);
     return pictures.filter(function (src) { return Schema.advertState(times.find(function (time) { return time.src === src; }), now) === 'on'; });
   }
+  // v24329 - several of them at once, whole, side by side (props.together): the
+  // ones of this turn. As many as were asked for stand there as long as there
+  // are; the rest has its turn after them
+  function adsTogether(module, context) {
+    const props = module.props || {}, many = Schema.togetherOf(props), pictures = adPicturesNow(module, context);
+    if (!many || pictures.length < 2) return [];
+    const turn = turnAt(Math.ceil(pictures.length / many), adSeconds(props), context);
+    return pictures.slice(turn * many, turn * many + many);
+  }
+  // in the rows that make the pictures largest, for logos about twice as wide as
+  // they are high
+  function adColumns(count, wide, high) {
+    let best = 1, most = 0;
+    for (let columns = 1; columns <= count; columns += 1) {
+      const cell = Math.min(wide / columns / 2, high / Math.ceil(count / columns));
+      if (cell > most + 0.01) { most = cell; best = columns; }
+    }
+    return best;
+  }
   function adPictureNow(module, context) {
     const pictures = adPicturesNow(module, context);
     if (!pictures.length) return '';
@@ -645,7 +709,7 @@
     if (module.type === 'flight-piece') return pieceTurn(shownNow(module, context).props || props, context);
     if (module.type === 'advertisement') {
       // (a picture whose time has come or is over changes what is drawn too)
-      const now = adPicturesNow(module, context), count = now.length, turn = count > 1 ? String(turnAt(count, adSeconds(props), context)) : '';
+      const now = adPicturesNow(module, context), count = adsTogether(module, context).length ? Math.ceil(now.length / Schema.togetherOf(props)) : now.length, turn = count > 1 ? String(turnAt(count, adSeconds(props), context)) : '';
       return (props.adTimes ? turn + now.join(' ') : turn) + spreadOf(props, context);
     }
     if (module.type === 'image') return spreadOf(props, context);
@@ -671,12 +735,20 @@
   // (a line of the screen: a box so thin that it has no inside)
   function thinBox(module) { return module.type === 'box' && !!module.layout && Math.min(module.layout.w, module.layout.h) < 1.5; }
   function advertisementContent(module, context) {
+    const group = adsTogether(module, context), captions = function () {
+      return (module.props.headline ? '<b>' + typed(module, 'headline', context) + '</b>' : '') + (module.props.body ? '<span>' + typed(module, 'body', context) + '</span>' : '');
+    };
+    if (group.length) {
+      const room = boxOf(module, context), words = captions(), columns = adColumns(Math.min(Schema.togetherOf(module.props), adPicturesNow(module, context).length), room.w, room.h);
+      return '<div class="fx-ads" style="--columns:' + columns + ';--lines:' + Math.ceil(Math.min(Schema.togetherOf(module.props), adPicturesNow(module, context).length) / columns) + '">' + group.map(function (src) {
+        return '<span><img src="' + escapeHTML(src) + '" alt="" onerror="this.style.visibility=\'hidden\'">' + photoCredit(src, context, false, true) + '</span>';
+      }).join('') + '</div>' + (words ? '<div class="mod-band fx-ads-words">' + words + '</div>' : '');
+    }
     const picture = adPictureNow(module, context);
     if (picture) {
       // the picture fills the zone; words typed for it sit on it, in the
       // language on screen (no greeting over a picture nobody captioned)
-      const words = (module.props.headline ? '<b>' + typed(module, 'headline', context) + '</b>' : '') +
-        (module.props.body ? '<span>' + typed(module, 'body', context) + '</span>' : '');
+      const words = captions();
       return '<div class="fx-image fx-ad-picture" style="position:relative">' +
         '<img src="' + escapeHTML(picture) + '" alt="" style="object-fit:' + (spreadOf(module.props, context) || module.props.showAll !== true ? 'cover' : 'contain') + placeIn(module.props, context) + spreadOf(module.props, context) + '">' +
         (words ? '<div class="mod-band" style="position:absolute;left:0;right:0;bottom:0;height:auto;padding:.7em 3%;border-radius:0;background:rgba(6,16,31,.84)">' + words + '</div>' : '') + photoCredit(picture, context, !!words) + '</div>';
@@ -1259,7 +1331,7 @@
     return {
       plate: '/textures/' + (plate[0] || 'ac-lines-plate.jpg?v=22904'), base: plate[1] || ckMix(accent, '#0B0E14', 0.66), blend: plate[0] ? 'normal' : 'screen',
       ink: plate[2] && plate[2] !== '.' ? plate[2] : '#FFFFFF', good: plate[3] || '#34D399', warn: plate[4] || '#FBBF24', bad: plate[5] || '#F87171',
-      disc: at(1, accent), discInk: at(2, '#FFFFFF'), how: how, white: how === 'is-ink' || how === 'is-full-ink', art: how && typeof shared === 'string' ? shared : '',
+      disc: at(1, accent), discInk: at(2, '#FFFFFF'), how: wornBy(code).square ? 'is-full' : how, white: !wornBy(code).square && (how === 'is-ink' || how === 'is-full-ink'), art: wornBy(code).square || (how && typeof shared === 'string' ? shared : ''),
       label: label[0] || lane, labelEnd: label[1] || lane, labelInk: label[2] || '#FFFFFF', line: label[3] || at(4, lane)
     };
   }
@@ -1748,10 +1820,11 @@
     const name = '<b class="ck-name' + (ems * 5.4 > 42 ? ' is-long' : '') + '" style="font-size:' + (ems * 5.4 > 42 ? Math.max(2.4, Math.min(4.4, 68 / ems)) : 5.4).toFixed(2) + 'em">' + escapeHTML(airline.name) + '</b>';
     if (!code) return '<div class="ck-art no-art">' + name + '</div>';
     const img = function (cls, src) { return '<img class="' + cls + '" src="' + escapeHTML(src) + '" alt=""' + CK_NO_ART + '>'; };
-    if (!white && CK_LOCKUPS.split(' ').indexOf(code) !== -1) return '<div class="ck-art is-lockup">' + img('ck-letters', '/logos/airlines/star-lockups/' + code + '.svg') + name + '</div>';
-    if (!white && ownValue(CK_LIGHT_ART, code)) return '<div class="ck-art">' + img('ck-letters', CK_LIGHT_ART[code]) + name + '</div>';
-    const word = page && ownValue(page.FIDS_SHARED_WORDMARK, code);
-    const emblem = page && (ownValue(page.FIDS_SHARED_EMBLEM, code) || ownValue(page.FIDS_SHARED_TILE, code));
+    const ours = !Object.keys(wornBy(code)).length;
+    if (ours && !white && CK_LOCKUPS.split(' ').indexOf(code) !== -1) return '<div class="ck-art is-lockup">' + img('ck-letters', '/logos/airlines/star-lockups/' + code + '.svg') + name + '</div>';
+    if (ours && !white && ownValue(CK_LIGHT_ART, code)) return '<div class="ck-art">' + img('ck-letters', CK_LIGHT_ART[code]) + name + '</div>';
+    const word = wordmarkOf(code);
+    const emblem = emblemOf(code) || (ours ? page && ownValue(page.FIDS_SHARED_TILE, code) : '');
     const lettering = Array.isArray(word) && typeof word[white ? 1 : 0] === 'string' ? word[white ? 1 : 0] : '';
     const mark = typeof emblem === 'string' && emblem && !(lettering && CK_LETTERING_ALONE.split(' ').indexOf(code) !== -1) ? '<img class="ck-mark" src="' + escapeHTML(emblem) + '" alt="" onerror="this.style.display=\'none\'">' : '';
     return '<div class="ck-art' + (lettering ? '' : ' no-letters') + '">' + mark + (lettering ? img('ck-letters', lettering) : '') + name + '</div>';
@@ -1966,8 +2039,7 @@
     const key = Object.prototype.hasOwnProperty.call(STATUS_KEYS, row[4]) ? STATUS_KEYS[row[4]] : '';
     const status = key ? ckWord(key, context) : context.strictWords || !row[4] ? [] : [{ lang: 'en', text: String(row[4]), html: escapeHTML(row[4]) }];
     const airline = airlineFromFlight(raw);
-    const word = page && ownValue(page.FIDS_SHARED_WORDMARK, code);
-    const lettering = all && Array.isArray(word) ? word : null;
+    const lettering = all ? wordmarkOf(code) : null;
     return {
       code: code, art: airlineArt(code), lettering: lettering, name: all && !lettering ? airline.name : '',
       // beside the lettering of its airline a number has no code, as on the list
@@ -1977,7 +2049,7 @@
     };
   }
   function ckTile(flight) {
-    return '<span class="ck-tile">' + (flight.art ? '<img src="' + escapeHTML(flight.art) + '" alt="" onerror="this.style.visibility=\'hidden\'">' : '') + '</span>';
+    return '<span class="ck-tile">' + (flight.art ? '<img src="' + escapeHTML(flight.art) + '" alt=""' + orOurs(flight.code, 'square') + '>' : '') + '</span>';
   }
   function ckWho(flight, group, light) {
     // the dark cut on the yellow and the orange row and on a light one, the
@@ -2623,20 +2695,27 @@
   // square of the lists.
   function letteringOf(module, context) {
     const under = underOf(module, context), ground = under.staff ? '' : under.ground, row = flightOf(context, Schema.flightSide(context.family, module.props));
-    if (!ground || !row || !page) return null;
-    const airline = airlineFromFlight(row[0]), word = ownValue(page.FIDS_SHARED_WORDMARK, airline.code), dark = WHITE_ON_OWN.split(' ').indexOf(airline.code) === -1 && darkInk(inkOn(ground, '#ffffff'));
+    // v24329 - its name in place of its square (props.logoAs), on any ground: in
+    // the cut that is read there; or its square on its own colour too
+    if (module.props.logoAs === 'sign') return null;
+    const named = module.props.logoAs === 'name', plate = named && !under.staff ? plateOf(module.props) : '', screen = context.screenGround || {};
+    const there = ground || !named ? ground : plate ? plate === 'white' ? '#ffffff' : DARK_GROUND : under.picture ? DARK_GROUND : under.ground || (ckRgb(screen.background) ? screen.background : DARK_GROUND);
+    if (!there || !row || !page) return null;
+    const airline = airlineFromFlight(row[0]), word = wordmarkOf(airline.code), dark = (there !== context.airlineGround || WHITE_ON_OWN.split(' ').indexOf(airline.code) === -1) && darkInk(inkOn(there, '#ffffff'));
     const letters = Array.isArray(word) && typeof word[dark ? 0 : 1] === 'string' ? word[dark ? 0 : 1] : '';
-    return letters ? { airline: airline, letters: letters, ground: ground } : null;
+    return letters ? { airline: airline, letters: letters, ground: ground, named: named } : null;
   }
   function airlineLettering(module, context, align) {
     const its = letteringOf(module, context);
     if (!its) return '';
-    const airline = its.airline, letters = its.letters, ground = its.ground;
-    const sign = CK_LETTERING_ALONE.split(' ').indexOf(airline.code) === -1 ? ownValue(page.FIDS_SHARED_EMBLEM, airline.code) : '';
+    const airline = its.airline, letters = its.letters, ground = its.ground, set = behindNow(module, context);
+    const sign = CK_LETTERING_ALONE.split(' ').indexOf(airline.code) === -1 || Object.keys(wornBy(airline.code)).length ? emblemOf(airline.code) : '';
     const room = boxOf(module, context), wide = room.w > room.h * 2.2;
-    const img = function (name, src, alt) { return '<img class="' + name + '" src="' + escapeHTML(src) + '" alt="' + escapeHTML(alt) + '" onerror="this.style.visibility=\'hidden\'">'; };
-    return '<div class="fx-piece-logo fx-piece-lettering' + (module.props.plate === Schema.AIRLINE_COLOUR ? ' has-plate' : '') + (wide ? '' : ' is-stacked') + (sign ? '' : ' is-alone') + '" dir="ltr" style="' + (module.props.plate === Schema.AIRLINE_COLOUR ? 'background:' + ground + ';' : '') + '--to:' + ({ left: 'flex-start', center: 'center', right: 'flex-end' })[align] + '">' +
-      '<span>' + (typeof sign === 'string' && sign ? img('is-sign', sign, '') : '') + img('is-letters', letters, airline.name) + '</span></div>';
+    const given = wornBy(airline.code), cut = letters === given.name ? 'name' : letters === given.nameWhite ? 'nameWhite' : '';
+    const img = function (name, src, alt, which) { return '<img class="' + name + '" src="' + escapeHTML(src) + '" alt="' + escapeHTML(alt) + '"' + orOurs(airline.code, which) + '>'; };
+    const own = module.props.plate === Schema.AIRLINE_COLOUR && ground, plate = own ? ' has-plate' : its.named ? plateClass(module.props, set) : '';
+    return '<div class="fx-piece-logo fx-piece-lettering' + plate + (set && credited(set.picture) ? ' has-credit' : '') + (wide ? '' : ' is-stacked') + (sign ? '' : ' is-alone') + '" dir="ltr" style="' + (own ? 'background:' + ground + ';' : its.named ? plateStyle(set) : '') + '--to:' + ({ left: 'flex-start', center: 'center', right: 'flex-end' })[align] + '">' +
+      '<span>' + (typeof sign === 'string' && sign ? img('is-sign', sign, '', 'square') : '') + img('is-letters', letters, airline.name, cut) + '</span></div>';
   }
 
   // THE ROOM IN A BOX, in hundredths of the width of the picture (the cqw of its
@@ -3049,7 +3128,7 @@
     }
     // (a square with the corners it has in the rows of the lists: a tile, and
     // not a picture stuck on, where its colour is not that of the screen)
-    if (fact.art) return '<div class="fx-piece-logo' + plateClass(props, set) + (set && credited(set.picture) ? ' has-credit' : '') + '" dir="ltr" style="' + plateStyle(set) + 'justify-content:' + ({ left: 'flex-start', center: 'center', right: 'flex-end' })[align] + '"><img src="' + escapeHTML(fact.art) + '" alt="' + escapeHTML(airlineFromFlight(flightOf(context, side)[0]).name) + '" onerror="this.style.visibility=\'hidden\'"></div>';
+    if (fact.art) return '<div class="fx-piece-logo' + plateClass(props, set) + (set && credited(set.picture) ? ' has-credit' : '') + '" dir="ltr" style="' + plateStyle(set) + 'justify-content:' + ({ left: 'flex-start', center: 'center', right: 'flex-end' })[align] + '"><img src="' + escapeHTML(fact.art) + '" alt="' + escapeHTML(airlineFromFlight(flightOf(context, side)[0]).name) + '"' + orOurs(airlineFromFlight(flightOf(context, side)[0]).code, 'square') + '></div>';
     const whole = function (word) { return escapeHTML(word).replace(/\S*-\S*/g, function (part) { return '<span class="fx-whole">' + part + '</span>'; }); };
     const under = brandUnder(module, context), ink = under ? inkOf(module, context, safeColor(props.color, '#ffffff')) : safeColor(props.color, pieceInk(context.screenGround, props));
     // (a part taken from a piece stands on a box that was its ground: how dark it
@@ -3184,7 +3263,7 @@
     const as = function (shows, more) { const its = Object.assign({}, props, { shows: shows }, more); delete its.color; return Object.assign({}, module, { type: 'flight-piece', props: its }); };
     if (module.type === 'flight-piece' && props.shows === 'logo' && wearsAirline(all, context.canvas)) {
       const row = flightOf(context, Schema.flightSide(context.family, props)), airline = row ? airlineFromFlight(row[0]) : null;
-      const drawn = !airline || airlineArt(airline.code) || Array.isArray(ownValue(page && page.FIDS_SHARED_WORDMARK, airline.code));
+      const drawn = !airline || airlineArt(airline.code) || !!wordmarkOf(airline.code);
       return drawn || !airline.name ? module : as('airline', { fitBox: true, showLabel: false, weight: 900, plate: '', surface: props.plate === Schema.AIRLINE_COLOUR ? Schema.AIRLINE_COLOUR : '' });
     }
     if (props.instead !== true || context.family !== 'gids') return module;
@@ -3285,11 +3364,14 @@
   }
   const WHITE_MARKS = Object.freeze({ 'mark-CYQM-colour.svg': '/logos/airports/mark-CYQM-white.svg', 'mark-YSSY-colour.svg': '/logos/airports/mark-YSSY-white.svg' });
   function whiteLogo(src) { return ownValue(WHITE_MARKS, String(src || '').split(/[?#]/)[0].split('/').pop()) || ''; }
+  function whiteFor(src, context, given) { return ownValue(context && context.kit && context.kit.whites || {}, src) || (given ? '' : whiteLogo(src)); }
   function logoContent(module, context) {
     // v24322 - another logo that staff chose for this one place (props.src)
     const props = module.props || {}, chosen = safePicture(props.src) ? props.src : '', own = props.whose === 'own', set = behindNow(module, context);
-    let src = chosen || (own ? (safePicture(context.ownLogo) ? context.ownLogo : '') : airportLogo(context));
-    if (src && !own && !chosen && props.white === true && (set || !plateOf(props)) && whiteStandsOut(module, context)) src = whiteLogo(src) || src;
+    // v24329 - the name of the airport in place of its logo (props.logoAs)
+    let src = chosen || (own ? (safePicture(context.ownLogo) ? context.ownLogo : '') : props.logoAs === 'name' ? '' : airportLogo(context));
+    // (the white one is that which the airport gave for this logo, or ours)
+    if (src && props.white === true && (set || !plateOf(props)) && whiteStandsOut(module, context)) src = whiteFor(src, context, own || chosen) || src;
     if (src === null) return '';
     const align = props.align === 'left' || props.align === 'right' ? props.align : 'center';
     if (own && !src) {
@@ -3678,6 +3760,7 @@
   }
 
   function moduleHTML(module, context) {
+    context = wearing(context);
     const face = Schema.fontOf(module.type, module.props);
     if (face) context = Object.assign({}, context, { partFont: face });
     const selected = context.editing && context.selectedId === module.id;
@@ -3947,6 +4030,7 @@
   const OWN_PARTS = ['text', 'image', 'clock', 'box', 'flight-piece', 'logo', 'city-photo'];
   const LISTS_AND_ADS = ['flight-table', 'claim-table', 'advertisement'];
   function canvasHTML(documentModel, context) {
+    wearing(context);
     const modules = effectiveModules(documentModel, context.scene).sort(function (a, b) { return (a.order || 0) - (b.order || 0); });
     let visible = modules.filter(function (module) { return module.enabled !== false; });
     let ground = '';
@@ -4100,6 +4184,10 @@
     safePicture,
     adPictures,
     adPicturesNow,
+    kitOf,
+    airlineLogoOf,
+    whiteFor,
+    wordmarkOf,
     dayThere,
     turnOf,
     ownRow,
