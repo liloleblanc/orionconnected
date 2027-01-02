@@ -2655,7 +2655,7 @@
     // other, as staff chose; on more lines than one these are of one length)
     const lay = desk && both.length && (props.halves === 'side' || props.halves === 'under') ? props.halves : '';
     const wraps = lay === 'under' && !full && both.some(function (half) { return ckLinesOf(half.text, boxOf(module, context).w / safeNumber(props.size, 1, Schema.lettersMost(), 2)) > 1; });
-    const halves = lay ? '<div' + (context.direction === 'rtl' ? ' dir="rtl"' : '') + (wraps ? ' class="is-wrapped"' : '') + '>' + (lay === 'side' ? ckSide(both) : ckStack(both)) + '</div>' : both.length > 1 ? '<div>' + ckStack(both) + '</div>' : '';
+    const halves = lay ? '<div' + (context.direction === 'rtl' ? ' dir="rtl"' : '') + (wraps ? ' class="ck-wrapped"' : '') + '>' + (lay === 'side' ? ckSide(both) : ckStack(both)) + '</div>' : both.length > 1 ? '<div>' + ckStack(both) + '</div>' : '';
     // (v24331: the titles of a list that was taken apart are of one size, as they
     // were on it, while staff leave them so)
     const titles = !full && /^(.+)__(?:col[a-z]+|gateword)\d*$/.exec(module.id || '');
@@ -3878,7 +3878,7 @@
       (inked ? 'color:' + inkOf(module, context, '#ffffff', true) + ';' : '') +
       'border-radius:' + boxCorners(props) + ';' +
       (safeNumber(props.skew, -45, 45, 0) !== 0 ? 'transform:skewX(' + safeNumber(props.skew, -45, 45, 0) + 'deg);' : '') + joinsHalf(module, context);
-    return '<div class="fx-boxfill' + (card ? ' is-desk-card' : '') + '"' + (inked ? ' data-ink-head' : '') + ' style="' + style + '"></div>' + (set ? photoCredit(set.picture, context) : '');
+    return '<div class="fx-boxfill' + (card ? ' ck-desk-card' : '') + '"' + (inked ? ' data-ink-head' : '') + ' style="' + style + '"></div>' + (set ? photoCredit(set.picture, context) : '');
   }
 
   function imageBlockContent(module, context) {

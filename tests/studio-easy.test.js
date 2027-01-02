@@ -468,7 +468,7 @@ test('Esc: a window nobody typed in closes at the first; typed in, it says so fi
 const panelBox = (doc) => studio(
   ['renderEasyPanel', 'partControls', 'wordControl', 'languageLine', 'wordsLine', 'languageNames', 'languagesLeft', 'wordIn', 'logoControl', 'swatches', 'choiceRow', 'sizeNow', 'nearestSize', 'countersOf', 'counterRange', 'counterControls', 'airlineOptions', 'airlinesOf', 'airlineKey', 'noFlightsLine', 'airlineChoices', 'airlineNow', 'mainLanguage', 'languageOf', 'hiddenParts'],
   ['PLAIN_NAMES', 'WORD_LABELS', 'PART_LABELS', 'COLOURS', 'SIZES', 'WORD_SIZES', 'BOX_SIZES', 'COUNTERS_MOST', 'MAIN_CODES'],
-  { documentModel: doc, escapeHTML: Render.escapeHTML, previewLanguage: 'en', window: SHARED, cloud: {}, $: () => null }
+  { documentModel: doc, escapeHTML: Render.escapeHTML, previewLanguage: 'en', window: Object.assign({ BoardStrings: Strings }, SHARED), cloud: {}, $: () => null }
 );
 
 test('the simple panel speaks plainly: no pixels, percentages, tokens or Studio words', () => {
