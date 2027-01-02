@@ -296,6 +296,15 @@ test('by hand: a dark logo for every screen is said to be lost on dark ones; its
   // and there the name of the airport is whole beside it
   const whole = `(function(){var b=document.querySelector('${on('part1')} .fx-brand'),n=b.querySelector('b'),i=b.querySelector('img'),r=document.createRange();r.selectNodeContents(n);var w=r.getBoundingClientRect(),o=b.getBoundingClientRect(),l=i.getBoundingClientRect();return l.width>20&&w.left>=l.right-1&&w.right<=o.right&&n.scrollWidth<=n.clientWidth+1})()`;
   await p.until('the whole name', whole);
+  // in a narrow bar, with a logo that comes later than the words: the letters are
+  // as large as in a bar that is drawn with its logo there
+  const late = `document.querySelector('#lateLogo [data-module-id="part1"] .fx-brand')`, letters = `getComputedStyle(${late}.querySelector('b')).fontSize`;
+  await p.js(`(function(){var c=document.querySelector('#studioCanvas'),z=c.getBoundingClientRect(),n=c.cloneNode(true),i;n.id='lateLogo';n.style.cssText+=';position:fixed;left:0;top:0;width:'+z.width+'px;height:'+z.height+'px';n.querySelector('[data-module-id="part1"]').style.width='40%';
+    i=n.querySelector('.fx-brand-logo');i.removeAttribute('data-waits');i.src=i.getAttribute('src').split('?')[0]+'?late=1';document.body.appendChild(n);window.OrionStudioRender.fitText(n);})()`);
+  await p.until('the late logo is in', `${late}.querySelector('img').naturalWidth>0&&${late}.querySelector('img').getBoundingClientRect().width>20`); await s.sleep(200);
+  const came = await p.js(letters); await p.js(`window.OrionStudioRender.fitText(document.querySelector('#lateLogo'))`); assert.equal(came, await p.js(letters));
+  assert.ok(await p.js(whole.replace(`document.querySelector('${on('part1')} .fx-brand')`, late)), 'the whole name beside the late logo');
+  await p.js(`document.querySelector('#lateLogo').remove()`);
   assert.deepEqual(s.errors, []);
 });
 
@@ -317,6 +326,9 @@ test('by hand: words under sponsors cover none of them, and taken apart everythi
   const where = `(function(){var c=document.querySelector('#studioCanvas'),r=function(n){var b=n.getBoundingClientRect();return [b.left,b.top,b.right,b.bottom].map(Math.round)},i=[].map.call(c.querySelectorAll('.fx-ads img'),r);return {pictures:i,wide:[].every.call(c.querySelectorAll('.fx-ads img'),function(n){return n.naturalWidth>0||n.complete}),band:c.querySelector('.fx-ads-words')&&r(c.querySelector('.fx-ads-words'))}})()`;
   await p.until('three', `document.querySelectorAll('#studioCanvas .fx-ads img').length===3`); const was = await p.js(where);
   assert.ok(was.band && was.pictures.every((one) => one[3] <= was.band[1] && one[3] - one[1] > 20), JSON.stringify(was));
+  // (the words have a low band, and the pictures the rest)
+  const part = await p.js(`(function(){var b=document.querySelector('${on('part0')}').getBoundingClientRect();return b.height})()`);
+  assert.ok((was.band[3] - was.band[1]) / part < 0.35, JSON.stringify([was.band, part]));
   await p.click(on('part0')); await p.click('#easyPanel [data-easy="pieces"]'); const doc = await p.doc((d) => d.modules.length > 2);
   assert.deepEqual(doc.modules.map((m) => [m.type, m.id.split('__')[1]]), [['box', 'ground'], ['advertisement', 'picture'], ['box', 'band'], ['text', 'headline']]);
   assert.equal(doc.modules[0].props.frame.line, 0.3); assert.equal(doc.modules[1].props.frame, undefined); await p.until('the same three', `document.querySelectorAll('#studioCanvas .fx-ads img').length===3&&!document.querySelector('#studioCanvas .fx-ads-words')`);
