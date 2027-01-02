@@ -6,7 +6,7 @@
 .canvas-module{position:absolute;overflow:hidden;border-radius:4px}
 /* v24325: a line round a part, over it */
 .canvas-module>.cm-line{position:absolute;inset:0;box-sizing:border-box;border-radius:inherit;overflow:hidden;pointer-events:none;z-index:2}
-.cm-line>i{position:absolute;box-sizing:border-box;border-style:solid}
+.cm-line>i{position:absolute;box-sizing:border-box;border-style:solid;border-radius:inherit}
 /* (a thin line of the screen has no inside: slanted it goes out of its place) */
 .canvas-module.is-thin{overflow:visible}
 .studio-app .canvas-module{cursor:move}

@@ -158,7 +158,7 @@
       // (its dark band inside the line that is round it, with the corners of that)
       const line = read.box(band), room = read.inside(band), ring = drawn.querySelector('.cm-line'), thick = ring ? read.edge(ring) : 0, its = Schema.frameOf(module.type, props) || {};
       const corner = two(Math.max(0, (its.round || 0) - thick / read.wide * 100)), dark = { left: line.left + thick, right: line.right - thick, top: line.top, bottom: line.bottom - thick };
-      const out = [picture, { role: 'band', type: 'box', at: dark, props: Object.assign({ fill: BAND }, corner ? { radius: corner } : {}, some(props, COMES)) }];
+      const out = [picture, { role: 'band', type: 'box', at: dark, props: Object.assign({ fill: BAND }, corner ? { radius: corner, foot: true } : {}, some(props, COMES)) }];
       [['headline', 'b'], ['body', 'span']].forEach(function (pair) {
         const node = band.querySelector(pair[1]);
         if (!node) return;
@@ -223,6 +223,9 @@
         // (the cards of a flight share the size of their letters: they stay)
         all.forEach(function (node) { if (node !== drawn && node.getAttribute('data-module-type') !== 'flight-piece') node.remove(); });
         Render.fitText(host);
+        // (the line of its box is as thick as it was drawn: thinner than staff chose, where the part is low)
+        const ring = drawn.querySelector('.cm-line'), thin = ring ? parseFloat(ring.style.borderTopWidth) : 0;
+        if (ground && ground.frame && thin) ground.frame.line = Math.min(ground.frame.line, thin);
         const read = reader(page.defaultView, host), found = RECIPES[module.type](drawn, module, read, ground, inked, usual);
         if (!found) continue;
         const under = ground ? [{ role: 'box', type: 'box', at: read.box(drawn), props: Object.assign({ card: true }, ground, some(module.props, COMES)) }] : [];
