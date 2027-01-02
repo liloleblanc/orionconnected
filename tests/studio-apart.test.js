@@ -81,6 +81,9 @@ test('the title of a status does not say the status: a final call is still said 
   assert.deepEqual(said({}), []);
   assert.deepEqual([said({ only: 'value' }), said({ only: 'bare' })], [[], []]);
   for (const only of ['title', 'under', 'icon']) assert.deepEqual(said({ only }), ['final'], only);
+  // and a title that has no word to show covers nothing, whatever its ground
+  const over = (props) => Render.alwaysSaid(Object.assign(screen({}), { modules: [part({ shows: 'status' }), part(Object.assign({ surface: 'solid' }, props), { id: 'over', order: 2 })] }), context({ rows: { departures: gate('Final call'), arrivals: [] } })).map((one) => one.name);
+  assert.deepEqual([over({ shows: 'gate', only: 'title' }), over({ shows: 'flight', only: 'under' }), over({ shows: 'flight', only: 'icon' })], [['final'], [], []]);
 });
 
 test('its colours follow the letters it has: on a dark box the bright ones, on a pale screen the dark ones', () => {
@@ -173,6 +176,7 @@ test('every part of every ready template, taken apart alone: nothing moves and n
               if (part.enabled === false || !A.can(part, template.family, null)) return;
               var doc = JSON.parse(JSON.stringify(whole)), its = apart(doc, part.id, context);
               if (!its) { out.wrong.push([part.id, shape, language, 'is one thing']); return; }
+              if (doc.modules.map(function (one) { return one.order; }).sort(function (a, b) { return a - b; }).some(function (order, at) { return order !== at; })) out.wrong.push([part.id, 'the order of what is in front']);
               out.taken += 1; var kind = part.type + ' ' + (part.props.shows || ''), roles = Object.keys(its.ids).join(' '); if (roles.length > (out.kinds[kind] || '').length) out.kinds[kind] = roles;
               // (a card beside it, whose letters were held to the size of this one's, is not its own)
               var mine = function (one) { return one.id === part.id || one.id.indexOf(part.id + '__') === 0; };
@@ -209,6 +213,14 @@ test('every part of every ready template, taken apart alone: nothing moves and n
     var doc = designOf(window.OrionStudioTemplates.find('gate-one'), 0, 'wide'), context = ctx('gids', 'en');
     doc.scenes = []; doc.modules = [{ id: 'advert', type: 'advertisement', enabled: true, order: 0, props: { images: [photo], headline: { en: 'Winter sun', fr: 'Soleil' }, body: { en: 'From 399 dollars', fr: 'De 399 dollars' }, seconds: 9 }, layout: { x: 20, y: 30, w: 50, h: 50 } }];
     var before = draw(doc, context), its = apart(doc, 'advert', context);
+    // while a message stands across the foot of the screen, and everything above it is
+    // closer together: the places are still those of the whole screen
+    var placed = function (moment) {
+      var screen = designOf(window.OrionStudioTemplates.find('gate-one'), 0, 'wide'); screen.scenes = []; screen.modules = screen.modules.filter(function (one) { return ['status', 'todo', 'countdown', 'steps'].indexOf(one.props.shows) === -1 && !one.props.instead; });
+      var given = ctx('gids', 'en', moment), band = /cm-always/.test(window.OrionStudioRender.canvasHTML(screen, given)); apart(screen, 'gate0-gate', given);
+      return [band, screen.modules.filter(function (one) { return one.id.indexOf('gate0-gate__') === 0; }).map(function (one) { return one.layout; })];
+    };
+    out.calm = placed('waiting'); out.final = placed('final');
     out.advert = { ids: its && Object.keys(its.ids).join(' '), moved: moved(before, draw(doc, context)), props: doc.modules[0].props };
     return out;
   })()`);
@@ -220,6 +232,8 @@ test('every part of every ready template, taken apart alone: nothing moves and n
     assert.ok(radius > 0, type);
   }
   assert.deepEqual([more.boxes['colour text'].fill, more.boxes['airline clock'].fillFrom, more.boxes['glass flight-piece'].fill], ['#ffffff', 'airline', '#0c1b2d8c']);
+  assert.deepEqual([more.calm[0], more.final[0], more.calm[1].length], [false, true, 3]);
+  assert.deepEqual(more.final[1], more.calm[1], 'taken apart while a final call stands across the screen');
   assert.deepEqual(more.advert, { ids: 'picture band headline body', moved: [], props: { images: ['/logos/cities/YOW.jpg'], seconds: 9 } });
   assert.deepEqual(s.errors, []);
 });
@@ -299,7 +313,7 @@ test('by hand: a card is taken apart, its pieces are parts like any other, one u
   const p = s.studio, panel = () => p.js(`document.querySelector('#easyPanel').innerText`), of = (doc) => doc.modules.filter((m) => m.id.startsWith('gate0-gate')).sort((a, b) => a.order - b.order);
   const pick = (id) => p.click('#studioCanvas .canvas-module[data-module-id="' + id + '"]');
   await p.goto('/studio/?ap=YQM'); await p.start(); await p.click('[data-template="gate-one"]'); await p.editor();
-  await pick('gate0-gate'); assert.match(await panel(), /What it is made of/);
+  await pick('gate0-gate'); assert.match(await panel(), /Take it apart\s+Each piece becomes its own part, where it is now\./);
   await p.click('#easyPanel [data-easy="pieces"]', 'Take it apart');
   assert.equal(await p.js(`document.querySelector('#studioToast').innerText`), 'Each piece is now its own part. They still move together.');
   let doc = await p.doc((d) => of(d).length === 3);

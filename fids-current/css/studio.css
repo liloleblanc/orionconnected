@@ -152,6 +152,9 @@ button,input,select,textarea{font:inherit}
 .easy-chosen{margin:0;padding:0;list-style:none}
 .easy-chosen li{margin:0 0 6px;padding:8px 12px;border:1px solid var(--line);border-left:4px solid #ffc21a;border-radius:8px;font-size:15px}
 .easy-together{margin:0 0 14px}
+.easy-panel .easy-apart{flex-wrap:nowrap;gap:12px;margin:0 0 14px}
+.easy-apart .easy-button{flex:none}
+.easy-apart .easy-line{margin:0;font-size:13px;line-height:1.35}
 /* a section the airport keeps: its picture, its name under it */
 .easy-keeps{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,240px),1fr));gap:8px}
 .easy-kept{position:relative;min-width:0}

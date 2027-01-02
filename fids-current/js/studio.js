@@ -988,7 +988,10 @@
   // what the picture shows of it: the lines round what is chosen, or the frame
   function marksNow() {
     if (choosing) return { ids: choosing.ids, chosen: true };
-    const section = sectionNow();
+    const section = sectionNow(), mates = section ? null : sectionAt(selectedModuleId);
+    // (v24323: one thing of it is picked: a thin line round the others, so that it is
+    // seen what moves with it, and what a part that was taken apart is made of)
+    if (mates) return { ids: partsOf(mates.id).filter(function (part) { return part.id !== selectedModuleId; }).map(function (part) { return part.id; }) };
     if (!section) return null;
     const parts = partsOf(section.id), box = rowOf(parts);
     return { ids: parts.map(function (part) { return part.id; }), frame: { id: SECTION_KEY + section.id, layout: { x: box.x, y: box.y, w: box.w, h: box.h } } };
@@ -5135,9 +5138,10 @@
     const fixed = STAYS_PUT.indexOf(module.type) !== -1, born = look && module.enabled === false;
     const button = function (what, label, bad) { return '<button type="button" class="easy-button' + (bad ? ' easy-bad' : '') + '" data-easy="' + what + '">' + label + '</button>'; };
     return '<button type="button" class="easy-link board-up" data-easy="up">← All parts</button><h2>' + escapeHTML(partName(now)) + '</h2>' +
-      (look ? '<p class="easy-in-look">What you change here is only in “' + escapeHTML(lookName(look)) + '”.' + (!born && moduleOverride(module.id) ? ' <button type="button" class="easy-link" data-easy="as-usual">Same as the usual look</button>' : '') + '</p>' : '') + togetherLine(module) +
+      (look ? '<p class="easy-in-look">What you change here is only in “' + escapeHTML(lookName(look)) + '”.' + (!born && moduleOverride(module.id) ? ' <button type="button" class="easy-link" data-easy="as-usual">Same as the usual look</button>' : '') + '</p>' : '') +
+      // (v24323: at the top, where it is seen: staff look here for what is inside a part)
+      (Apart.can(now, documentModel.family, drawnPart(module.id)) ? '<div class="easy-row easy-apart">' + button('pieces', 'Take it apart') + '<span class="easy-line">Each piece becomes its own part, where it is now.</span></div>' : '') + togetherLine(module) +
       partControls(now) +
-      (Apart.can(now, documentModel.family, drawnPart(module.id)) ? '<h3>What it is made of</h3><div class="easy-row">' + button('pieces', 'Take it apart') + '</div><p class="easy-line easy-under">Each piece becomes its own part, where it is now.</p>' : '') +
       // (v24287: the header and the counters can be hidden too; their room goes to the rest)
       '<div class="easy-row easy-part-foot">' + (fixed ? '' : button('copy', 'Copy')) + button('hide', 'Hide') + (!look || born ? button('delete', 'Delete', true) : '') + '</div>';
   }
