@@ -472,7 +472,9 @@
   function listRows(props, direction, context) {
     const rows = context.rows && context.rows[direction] || [];
     if (!props || props.oneBelt !== true || context.family !== 'bids' || direction !== 'arrivals' || !rows[0]) return rows;
-    const place = function (row) { return String(row[2] || '').trim(); }, belt = place(rows[0]), most = Math.min(12, Math.max(3, Number(props.maxRows) || 5));
+    const place = function (row) { return String(row[2] || '').trim(); }, belt = place(rows[0]);
+    // (one page of it, and in a row of TVs one page on each)
+    const most = Math.min(12, Math.max(3, Number(props.maxRows) || 5)) * (context.part ? context.part.of : 1);
     const its = /[A-Z0-9]/i.test(belt) ? rows.filter(function (row) { return place(row) === belt; }) : rows;
     const down = its.filter(function (row) { return row[4] === 'Landed' || row[4] === 'Arrived'; });
     return down.length > most ? down : its.slice(0, most);
@@ -552,10 +554,16 @@
   function adSeconds(props) { return safeNumber(props.seconds, 3, 120, 8); }
   // v24315 - the day and the minutes at the airport of the screen, the real ones
   // (as the hours of a look, whatever a clock on the picture says)
+  // the time a picture or a page goes by: TVs side by side by the clock they
+  // share, and not each by its own (v24321)
+  function turnClock(context) {
+    if (context && context.part && Number.isFinite(context.flightNowMs)) return context.flightNowMs;
+    return context && Number.isFinite(context.nowMs) ? context.nowMs : Date.now();
+  }
   function dayThere(context) {
     if (!Strings) return null;
     try {
-      const zone = context && context.airport && context.airport.timezone || undefined, now = new Date(context && Number.isFinite(context.nowMs) ? context.nowMs : Date.now());
+      const zone = context && context.airport && context.airport.timezone || undefined, now = new Date(turnClock(context));
       const part = function (name) { const only = {}; only[name] = 'numeric'; return parseInt(Strings.date(now, langOf(context || {}), only, zone), 10); };
       const clock = Strings.time(now, langOf(context || {}), zone, { clock24: true }).split(':').map(Number), two = function (number) { return String(number).padStart(2, '0'); };
       return { day: part('year') + '-' + two(part('month')) + '-' + two(part('day')), minutes: clock[0] * 60 + clock[1] };
@@ -581,10 +589,7 @@
   // the clock of the context (one formula for the tables and the ads).
   function turnAt(count, seconds, context) {
     if (!(count > 1)) return 0;
-    // (TVs side by side turn by the clock they share, not each by its own)
-    const shared = context && context.part && Number.isFinite(context.flightNowMs) ? context.flightNowMs : NaN;
-    const nowMs = Number.isFinite(shared) ? shared : context && Number.isFinite(context.nowMs) ? context.nowMs : Date.now();
-    return Math.floor(nowMs / 1000 / seconds) % count;
+    return Math.floor(turnClock(context) / 1000 / seconds) % count;
   }
   function tablePageSeconds(props) { return Math.min(60, Math.max(3, Number(props && props.pageSeconds) || 8)); }
 
@@ -612,7 +617,7 @@
     return (context.part ? context.part.at + '/' + context.part.of + ' ' : '') + (turn.pages > 1 ? turn.page : '');
   }
 
-  // v24322 - ONE PICTURE OVER THE TVS OF A ROW (props.spread): it is as wide as
+  // v24321 - ONE PICTURE OVER THE TVS OF A ROW (props.spread): it is as wide as
   // all of them, and each TV shows its piece of it. On a TV of its own, and in
   // the editor, it is a picture as any other.
   function spreadOf(props, context) {

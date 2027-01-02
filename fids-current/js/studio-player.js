@@ -153,7 +153,8 @@
       time = BoardStrings.time(shown, lang, timezone);
       date = BoardStrings.date(now, lang, { weekday: 'long', month: 'long', day: 'numeric' }, timezone);
       // minutes since midnight at the airport: any language's 24-hour clock
-      const parts = BoardStrings.time(now, lang, timezone, { clock24: true }).split(':');
+      // (v24321: by the clock all the TVs share, so that a look comes on everywhere at once)
+      const parts = BoardStrings.time(new Date(sharedNow(now.getTime())), lang, timezone, { clock24: true }).split(':');
       minutes = Number(parts[0]) * 60 + Number(parts[1]);
     } catch (error) {
       time = BoardStrings.time(shown, lang);
@@ -182,7 +183,7 @@
     const family = documentModel && documentModel.family;
     // (v24278: a check-in screen too lists flights still to leave)
     const kind = (family === 'gids' || family === 'checkin') && direction !== 'arrivals' ? 'gate' : family === 'bids' && direction === 'arrivals' ? 'belt' : 'board';
-    rows = StudioData.tvRows(rows, kind, Date.now());
+    rows = StudioData.tvRows(rows, kind, sharedNow(Date.now()));
     const comingIn = StudioData.boardList(direction === 'arrivals' ? [] : arrivalRows), goingOut = StudioData.boardList(direction === 'arrivals' ? [] : flightRows);
     if (flightRowsLoaded) return rows.map(function (flight) {
       const location = direction === 'arrivals' ? (flight.belt || '—') : (flight.gate || flight.belt || '—');
@@ -340,7 +341,9 @@
   let partsOn = {};   // since when each part is on the screen (renderFrame)
   function turnsAt(scene, rows, nowMs) {
     const context = Object.assign(flightContext(rows, nowMs), { scene: scene });
-    return Render.effectiveModules(documentModel, scene).map(function (module) { return Render.turnOf(module, context); }).join('|') + '|' + Render.alwaysTurn(documentModel, context);
+    return Render.effectiveModules(documentModel, scene).map(function (module) { return Render.turnOf(module, context); }).join('|') + '|' + Render.alwaysTurn(documentModel, context) +
+      // (v24321: TVs side by side move their rows up in the same second)
+      (context.part ? JSON.stringify([rows.departures, rows.arrivals]) : '');
   }
 
   function followsFlight() {
@@ -880,7 +883,7 @@
     if (!documentModel) return;
     const rows = { departures: baseRows('departures'), arrivals: baseRows('arrivals') };
     // (v24307: a look that follows the flight comes on at its minute as well)
-    if (turnsAt(sceneDrawn, rows, Date.now()) !== turnsDrawn || followsFlight() && Render.evaluateStateRules(documentModel, Object.assign({ clock: clockNow(activeLanguage()) }, flightContext(rows, Date.now()))) !== sceneDrawn) drawFrame();
+    if (turnsAt(sceneDrawn, rows, Date.now()) !== turnsDrawn || (followsFlight() || partNow()) && Render.evaluateStateRules(documentModel, Object.assign({ clock: clockNow(activeLanguage()) }, flightContext(rows, Date.now()))) !== sceneDrawn) drawFrame();
   }, 1000);
 
   let rotationCounter = 0;
@@ -897,7 +900,16 @@
     drawFrame();
   }, 1000);
 
-  setInterval(function () { if (documentModel) refreshLiveData(); }, 60000);
+  setInterval(function () { if (documentModel && !partNow()) refreshLiveData(); }, 60000);
+  // v24321 - TVs side by side read the flights at the same second, as each minute
+  // of the clock they share begins: a flight with a new time goes from one TV to
+  // another, and is not gone from the first before the other has it
+  let minuteRead = 0;
+  setInterval(function () {
+    const minute = partNow() && documentModel ? Math.floor(sharedNow(Date.now()) / 60000) : 0;
+    if (minute && minuteRead && minute !== minuteRead) refreshLiveData();
+    minuteRead = minute;
+  }, 1000);
 
   // the fonts of Japanese, Chinese and Arabic come in after the first draw
   // (and a language's own font when its turn first comes): what was fitted
