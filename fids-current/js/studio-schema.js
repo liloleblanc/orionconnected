@@ -205,11 +205,27 @@
   // (workers/fids-proxy.js STUDIO_OPEN_TYPES, and `shows` in its
   // STUDIO_PROP_RULES; tests/studio-live-pieces.test.js keeps them equal).
   const OPEN_PARTS = Object.freeze({
-    fids: Object.freeze(['flight-piece', 'claim-table', 'logo', 'city-photo', 'checkin-steps', 'earth-map']),
-    gids: Object.freeze(['flight-piece', 'flight-table', 'logo', 'city-photo', 'earth-map']),
-    bids: Object.freeze(['flight-piece', 'flight-table', 'advertisement', 'logo', 'city-photo', 'earth-map']),
-    checkin: Object.freeze(['logo', 'checkin-steps', 'head-piece'])
+    fids: Object.freeze(['flight-piece', 'claim-table', 'logo', 'city-photo', 'checkin-steps', 'earth-map', 'sign']),
+    gids: Object.freeze(['flight-piece', 'flight-table', 'logo', 'city-photo', 'earth-map', 'sign']),
+    bids: Object.freeze(['flight-piece', 'flight-table', 'advertisement', 'logo', 'city-photo', 'earth-map', 'sign']),
+    checkin: Object.freeze(['logo', 'checkin-steps', 'head-piece', 'sign'])
   });
+  // v24334 - A SIGN, as the boards have them beside a flight: one of the drawings
+  // of the boards, the badge of the airline of the flight, the code of the airport
+  // it goes to or comes from, or a circle with nothing in it (props.shows)
+  //   round     the circle it stands in: 'shine' with a light on it, as on the
+  //             signs of a gate (the usual), 'plain', or 'none'
+  //   fill      the colour of that circle; fillFrom 'airline': the one the signs of
+  //             the airline of the flight have
+  //   points    where the arrow points to
+  // (a check-in screen has no flight of its own: the drawings and the circle alone)
+  const SIGNS = Object.freeze(['plane', 'takeoff', 'landing', 'clock', 'alarm', 'ticket', 'bags', 'people', 'home', 'arrow']);
+  const SIGN_FACTS = Object.freeze(SIGNS.concat(['emblem', 'code', 'circle']));
+  const SIGN_ROUNDS = Object.freeze(['shine', 'plain', 'none']);
+  const SIGN_POINTS = Object.freeze(['n', 'ne', 'e', 'se', 's', 'sw', 'w', 'nw']);
+  function signFacts(family) { return hasPieces(family) ? SIGN_FACTS : SIGN_FACTS.filter(function (fact) { return fact !== 'emblem' && fact !== 'code'; }); }
+  function signShows(props) { return props && SIGN_FACTS.indexOf(props.shows) !== -1 ? props.shows : 'plane'; }
+  function signRound(props) { const way = props && SIGN_ROUNDS.indexOf(props.round) !== -1 ? props.round : 'shine'; return way === 'none' && signShows(props) === 'circle' ? 'plain' : way; }
   // v24330 - THE HEADER OF A CHECK-IN SCREEN IN PIECES: a head-piece is one
   // thing of it, anywhere on the screen and of any size (props.shows):
   //   airline    the logo or the name of the airline of the screen
@@ -259,7 +275,7 @@
   // of the airport again), and letters as large as its place holds
   // (props.fitFull). The server keeps the same (STUDIO_LETTERS).
   const LETTERS = Object.freeze({
-    font: Object.freeze(['text', 'clock', 'flight-piece', 'flight-table', 'claim-table', 'advertisement', 'checkin-steps', 'head-piece']),
+    font: Object.freeze(['text', 'clock', 'flight-piece', 'flight-table', 'claim-table', 'advertisement', 'checkin-steps', 'head-piece', 'sign']),
     fitFull: Object.freeze(['text', 'clock', 'flight-piece', 'head-piece']),
     uppercase: Object.freeze(['text', 'flight-piece', 'head-piece']),
     clock: Object.freeze(['lineUp', 'thick', 'dateColor', 'dateShare']),
@@ -282,6 +298,10 @@
   // a piece of the flight: what is no word (a time, a number, a city) is said once,
   // in the first language. (A check-in screen always says two, in its own way.)
   const BOTH = Object.freeze(['turn', 'side', 'under']);
+  // v24334 - WORDS THAT MOVE PAST on one line, as at the foot of the boards
+  // (props.moves): how fast
+  const MOVES = Object.freeze(['slow', 'normal', 'fast']);
+  function movesOf(type, props) { return type === 'text' && props && MOVES.indexOf(props.moves) !== -1 ? props.moves : ''; }
   // (a part that stands in for another one says them in the way it can)
   function bothOf(type, props, family) {
     if (family === 'checkin' || !props || props.halves !== 'side' && props.halves !== 'under') return '';
@@ -290,6 +310,8 @@
   }
   // the ways a part can say them (none: it has no words, or they turn)
   function bothWays(type, props) {
+    // (words that move past say every language of the screen, one after the other)
+    if (movesOf(type, props)) return [];
     if (type === 'text' || type === 'clock') return BOTH;
     if (type === 'flight-table') return props.later === true ? ['turn', 'side'] : [];
     const only = pieceOnly(props);
@@ -339,6 +361,10 @@
   // with this word. The colour the design has without it stays beside it, for
   // the moments with no flight and for an airline with no colour.
   const AIRLINE_COLOUR = 'airline';
+  // v24334 - a Colour box can have the bright one of its two colours as well: the
+  // tile of the gate and the line under a title, on the signs of a gate
+  const AIRLINE_BRIGHT = 'accent';
+  function wearsTheirs(props) { return !!props && (props.fillFrom === AIRLINE_COLOUR || props.fillFrom === AIRLINE_BRIGHT); }
   // v24330 - and a thin box in the colour of the words of the header it stands on
   const INK_COLOUR = 'ink';
   // v24331 - and a box on a check-in screen that looks as the cards of that screen do
@@ -625,7 +651,7 @@
     return !!over && !!at && part.id !== list.id && (part.type === 'text' || part.type === 'box') && at.h <= 0.25 * over.h &&
       at.y <= over.y + 1.5 && at.y + at.h > over.y && at.x >= over.x - 1.5 && at.x + at.w <= over.x + over.w + 1.5;
   }
-  function leastSide(type) { return type === 'box' ? 0.15 : type === 'text' ? 1.5 : 4; }
+  function leastSide(type) { return type === 'box' ? 0.15 : type === 'text' || type === 'sign' ? 1.5 : 4; }
   // the parts that have a picture behind them, in any look
   function behindPictures(doc) {
     const has = function (props) { return !!props && !!props.behind && typeof props.behind === 'object' && !!props.behind.picture; };
@@ -1138,6 +1164,17 @@
     saysFact,
     NO_MINUTES,
     AIRLINE_COLOUR,
+    AIRLINE_BRIGHT,
+    wearsTheirs: wearsTheirs,
+    MOVES,
+    movesOf: movesOf,
+    SIGNS,
+    SIGN_FACTS,
+    SIGN_ROUNDS,
+    SIGN_POINTS,
+    signFacts: signFacts,
+    signShows: signShows,
+    signRound: signRound,
     INK_COLOUR,
     CARD_COLOUR,
     followsOneFlight,

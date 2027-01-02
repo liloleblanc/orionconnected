@@ -2359,6 +2359,50 @@
       titles + rows + '</div>';
   }
 
+  // the badge of an airline, as its gate sign has it in the first disc: its emblem,
+  // or its code in letters
+  function badgeOf(code) {
+    const own = ckGate(code);
+    return { disc: own.disc, ink: own.discInk, letters: own.art ? '' : code, how: own.art ? ' ' + own.how : '',
+      html: own.art ? '<img src="' + escapeHTML(own.art) + '" alt=""' + (own.white ? ' style="filter:brightness(0) invert(1)"' : '') + (wornBy(code).square ? orOurs(code, 'square') : ' onerror="this.style.visibility=\'hidden\'"') + '>' : '<b>' + escapeHTML(code) + '</b>' };
+  }
+  // v24334 - A SIGN, alone or in a circle (studio-schema.js SIGNS). The drawings are
+  // those of the boards (logos/icons); the circle and the badge are those of the
+  // gate signs, for each airline.
+  const SIGN_FILES = Object.freeze({ plane: 'plane', takeoff: 'takeoff', landing: 'landing', clock: 'timer', alarm: 'bell', ticket: 'boarding-pass', bags: 'suitcase', people: 'passengers', home: 'home', arrow: 'arrow-diagonal' });
+  const SIGN_BLUE = '#2f8df4';
+  function signRow(module, context) { return Schema.hasPieces(context.family) ? flightOf(context, Schema.flightSide(context.family, module.props)) : null; }
+  // the colour of its circle, and of what stands on it there (none: no circle)
+  function signDisc(module, context) {
+    const props = module.props || {};
+    if (Schema.signRound(props) === 'none') return null;
+    const row = Schema.signShows(props) === 'emblem' || props.fillFrom === Schema.AIRLINE_COLOUR ? signRow(module, context) : null, code = row ? airlineFromFlight(row[0]).code : '';
+    if (code) { const own = badgeOf(code); return { ground: own.disc, ink: own.ink }; }
+    const fill = safeColor(props.fill, SIGN_BLUE).slice(0, 7);
+    return { ground: fill, ink: ckContrast('#ffffff', fill) >= 3 ? '#ffffff' : '#0b2545' };
+  }
+  function signInk(module, context) {
+    // (alone on a circle that is a part of its own, or on a card: the colour of what stands there)
+    const disc = signDisc(module, context) || underOf(module, context, true), usual = disc.ink || inkOf(module, context, pieceInk(context.screenGround, null), true);
+    return safeColor((module.props || {}).color, usual);
+  }
+  // the badge and the code that go by the flight of the screen
+  function signOfFlight(module, context) {
+    const row = signRow(module, context), air = row ? airlineFromFlight(row[0]).code : '', written = row && /\(([A-Z0-9]{3,4})\)\s*$/.exec(row[1] || '');
+    return { badge: air ? badgeOf(air) : null, code: row ? String((row.facts || {}).code || written && written[1] || '') : '' };
+  }
+  function signContent(module, context) {
+    const props = module.props || {}, shows = Schema.signShows(props), round = Schema.signRound(props), disc = signDisc(module, context), room = boxOf(module, context);
+    const its = shows === 'emblem' || shows === 'code' ? signOfFlight(module, context) : {}, badge = shows === 'emblem' && its.badge, code = shows === 'code' && its.code || badge && badge.letters || '';
+    if (shows === 'emblem' && !badge) return standsHere(context, 'airline-badge');
+    if (shows === 'code' && !code) return standsHere(context, 'airport-code');
+    ckFace = ckFaceWidth(context);
+    const side = Math.min(room.w, room.h), letters = code ? (disc ? Math.min((code.length > 3 ? 0.3 : 0.36) * side, 0.82 * side / ckEms(code)) : Math.min(room.h, 0.96 * room.w / ckEms(code))) : 0;
+    const inner = shows === 'circle' ? '' : badge && !badge.letters ? badge.html : code ? '<b style="font-size:' + letters.toFixed(3) + 'cqw">' + bdi(code) + '</b>' :
+      symbolHTML(SIGN_FILES[shows], shows === 'arrow' ? 'transform:rotate(' + (45 * (Schema.SIGN_POINTS.indexOf(props.points || 'n') - 1)) + 'deg)' : '');
+    return '<div class="fx-sign is-' + (props.align === 'left' || props.align === 'right' ? props.align : 'center') + '" aria-hidden="true" style="font-family:' + escapeHTML(ckFont(context)) + ';color:' + signInk(module, context) + '">' +
+      '<span class="fx-sign-round' + (disc ? ' is-' + round : ' is-bare') + (badge ? badge.how : '') + '" style="font-size:' + side.toFixed(3) + 'cqw;' + (disc ? 'background:' + disc.ground + ';' : code ? 'width:auto;' : '') + '">' + inner + '</span></div>';
+  }
   // One flight: the cards of the gate sign, each with its label on a tab.
   // v24287 — a card staff left out is not drawn: the others share its line
   // (or its line goes, and the lines left are taller); with no titles the
@@ -2396,9 +2440,7 @@
     const ico = function (name, note) { return { html: '<i class="ck-ico ck-ico-' + name + '"></i>', note: note }; };
     // the first disc: the emblem of its airline as its gate sign has it there,
     // or its code in letters
-    const own = ckGate(flight.code);
-    const emblem = { style: '--ck-disc:' + own.disc + ';--ck-disc-ink:' + own.discInk, cls: own.art ? ' ' + own.how : '',
-      html: own.art ? '<img src="' + escapeHTML(own.art) + '" alt=""' + (own.white ? ' style="filter:brightness(0) invert(1)"' : '') + (wornBy(flight.code).square ? orOurs(flight.code, 'square') : ' onerror="this.style.visibility=\'hidden\'"') + '>' : '<b>' + escapeHTML(flight.code) + '</b>' };
+    const badge = badgeOf(flight.code), emblem = { style: '--ck-disc:' + badge.disc + ';--ck-disc-ink:' + badge.ink, cls: badge.how, html: badge.html };
     // a change is told on the tab too, as on the gate sign
     const late = flight.state === 'late', moved = late || flight.state === 'off' || flight.state === 'away';
     const good = statusClass(flight.raw);
@@ -2674,6 +2716,36 @@
 
   // On a check-in screen the two languages stand together, one over the other,
   // as everything on it does (given: the block with its words in every language).
+  // v24334 - words that move past: in every language of the screen, one after the
+  // other, each line of them by itself. Where they are goes by the clock, so that
+  // they run on when the screen is drawn anew, and alike on every TV.
+  // Arabic passes the other way, its first word first: beside a language that is
+  // read from the left it has half of the round for itself.
+  const PACE = Object.freeze({ slow: 4, normal: 7, fast: 12 });   // hundredths of the width in a second
+  // (on a computer set to show no movement they are words that stand still)
+  function noMotion() { return !!page && typeof page.matchMedia === 'function' && page.matchMedia('(prefers-reduced-motion: reduce)').matches; }
+  function movingWords(module, context, given, size, style) {
+    const props = module.props, turns = Array.isArray(context.turns) && context.turns.length ? context.turns : Array.isArray(context.languages) && context.languages.length ? context.languages : [langOf(context)];
+    const words = given && given.props && given.props.text !== undefined ? given.props.text : props.text, typed = typedLangs(words), langs = turns.filter(function (lang) { return !typed.length || typed.indexOf(lang) !== -1; });
+    // (the language that comes next is, in each of them, the one after it on the line)
+    const list = langs.length ? langs : typed.slice(0, 1), own = function (at) { return Object.assign({}, context, { direction: 'ltr' }, list.length > 1 ? { nextLanguage: list[(at + 1) % list.length].toUpperCase() } : {}); };
+    const halves = (typed.length ? ckHalves(list.map(function (lang, at) { return ckTyped(words, own(at), [lang])[0]; }).filter(Boolean)) : ckTyped(words, own(0), list)).filter(function (half) { return half.text; });
+    if (!halves.length) return '';
+    const box = boxOf(module, context), high = Math.min(size, box.h / 1.15), lead = wayOf(halves[0].lang);
+    ckFace = ckFaceWidth(context);
+    // (about as long as they are: it only says how long one round takes)
+    const ways = [lead, lead === 'rtl' ? 'ltr' : 'rtl'].map(function (way) {
+      const its = halves.filter(function (half) { return wayOf(half.lang) === way; }), lines = [];
+      its.forEach(function (half) { half.html.split(/\r?\n|<br\s*\/?>/).forEach(function (html) { if (html.trim()) lines.push('<bdi lang="' + half.lang + '" dir="' + way + '">' + html.trim() + '</bdi>'); }); });
+      return { way: way, html: lines.join('<i class="fx-dot" aria-hidden="true"> · </i>'), long: high * (its.reduce(function (sum, half) { return sum + ckEms(props.uppercase === false ? half.text : half.text.toLocaleUpperCase(half.lang)) + (0.04 + safeNumber(props.airy, 0, 0.3, 0)) * half.text.length; }, 0) + 2 * lines.length) };
+    }).filter(function (one) { return one.html; });
+    // (each has as long as the longest of them, so that all go at one pace)
+    const most = Math.max.apply(null, ways.map(function (one) { return one.long; })), two = ways.length > 1;
+    const seconds = Math.max(6, (box.w + most) / PACE[Schema.movesOf('text', props)]) * ways.length, gone = (turnClock(context) / 1000) % seconds;
+    // (from its own edge, whatever side the words were lined up to)
+    return '<div class="fx-moves' + (two ? ' is-two' : '') + '" dir="' + lead + '" style="' + style.replace(/(?:^|;)(?:justify-content|text-align|direction):[^;]*(?=;)/g, '') + 'font-size:' + high.toFixed(3) + 'cqw;--round:' + seconds.toFixed(2) + 's;--gone:-' + gone.toFixed(2) + 's">' +
+      ways.map(function (one) { return '<span' + (two ? ' dir="' + one.way + '" style="padding-inline-end:' + (most - one.long).toFixed(2) + 'cqw"' : '') + '>' + one.html + '</span>'; }).join('') + '</div>';
+  }
   function textBlockContent(module, context, given) {
     const props = module.props;
     const desk = context.family === 'checkin';
@@ -2690,6 +2762,7 @@
       'text-align:' + (props.align === 'center' ? 'center' : context.partFont === Schema.OLDER_LETTERS || !desk && props.reads ? right ? 'end' : 'start' : right ? 'right' : 'left') + ';' +
       (props.uppercase === false ? '' : 'text-transform:uppercase;letter-spacing:.04em;') + spaced(props);
     if (context.editing && saysPageAlone(module) && !listPageSaid(context)) return standsHere(context, 'list-page');
+    if (Schema.movesOf('text', props) && props.text && !noMotion()) return movingWords(module, context, given, full ? Number(full) : safeNumber(props.size, 1, Schema.lettersMost(), 2), style);
     // the placeholder is for the editor only; a published screen shows nothing
     // the editor's hint for an empty block, never on a passenger screen — i18n-ok: operator
     const text = props.text || (context.editing ? 'Text block — edit me' : '');
@@ -2847,11 +2920,18 @@
     const row = flightOf(context, Schema.flightSide(context.family)), own = row ? ownValue(CK_COLOURS, airlineFromFlight(row[0]).code) : '';
     return own ? own.split(' ')[1] || own.split(' ')[0] : '';
   }
+  // (v24334: and its bright one, for a Colour box and the circle of a sign)
+  function airlineBright(context) {
+    if (!Schema.followsOneFlight(context.family)) return '';
+    const row = flightOf(context, Schema.flightSide(context.family)), code = row ? airlineFromFlight(row[0]).code : '';
+    return code && ownValue(CK_COLOURS, code) ? ckCarrier(code).accent : '';
+  }
   function canvasGround(canvas, colour) {
     return colour && canvas && canvas.backgroundFrom === Schema.AIRLINE_COLOUR ? Object.assign({}, canvas, { background: colour }) : canvas;
   }
   function brandBox(module, context) {
-    return module.type === 'box' && module.props && module.props.fillFrom === Schema.AIRLINE_COLOUR && context && context.airlineGround || '';
+    if (module.type !== 'box' || !context || !Schema.wearsTheirs(module.props)) return '';
+    return (module.props.fillFrom === Schema.AIRLINE_BRIGHT ? context.airlineBright : context.airlineGround) || '';
   }
   // (v24331: a box in the dress of the cards of a check-in screen. The two gold
   // cards have a dark colour only until their picture is there: this is the picture)
@@ -2914,9 +2994,15 @@
     let ground = back, staff = false, picture = false;
     for (let index = place - 1; at && index >= 0; index -= 1) {
       const other = parts[index], over = other.layout, its = other.props || {};
-      if (!over || other === veil || ['box', 'image', 'city-photo', 'earth-map'].indexOf(other.type) === -1 && !takesSurface(other.type)) continue;
+      if (!over || other === veil || ['box', 'image', 'city-photo', 'earth-map', 'sign'].indexOf(other.type) === -1 && !takesSurface(other.type)) continue;
       const wide = Math.min(at.x + at.w, over.x + over.w) - Math.max(at.x, over.x), high = Math.min(at.y + at.h, over.y + over.h) - Math.max(at.y, over.y);
       if (!(wide > 0 && high > 0 && wide * high >= 0.6 * at.w * at.h)) continue;
+      // (v24334: the circle of a sign, with a sign or a piece of the flight on it)
+      if (other.type === 'sign') {
+        const disc = signDisc(other, context);
+        if (!disc) continue;
+        return plain || Schema.wearsTheirs(its) || Schema.ofAPart(props) || module.wasPart ? { ground: disc.ground, staff: true, ink: disc.ink } : none;
+      }
       const colour = brandBox(other, context), clear = safeNumber(its.opacity, 5, 100, 100) / 100;
       const theirs = behindNow(other, context);
       if (theirs) {
@@ -3758,7 +3844,7 @@
     return !!fact && !!(fact.art || fact.value && (only === 'title' ? fact.label : only === 'under' ? fact.sub || fact.unit : only === 'icon' ? fact.weather : true));
   }
   function wearsAirline(parts, canvas) {
-    return !!canvas && canvas.backgroundFrom === Schema.AIRLINE_COLOUR || parts.some(function (part) { const props = part.props || {}; return [props.fillFrom, props.surface, props.plate].indexOf(Schema.AIRLINE_COLOUR) !== -1; });
+    return !!canvas && canvas.backgroundFrom === Schema.AIRLINE_COLOUR || parts.some(function (part) { const props = part.props || {}; return Schema.wearsTheirs(props) || [props.surface, props.plate].indexOf(Schema.AIRLINE_COLOUR) !== -1; });
   }
   // v24323 - WHERE WHAT STANDS IN FOR THE MINUTES STANDS, once they are taken
   // apart: on the whole of the card they were on, as before, and not on the
@@ -4213,6 +4299,7 @@
       case 'clock': return clockBlockContent(module, context);
       case 'flight-piece': return flightPieceContent(module, context);
       case 'logo': return logoContent(module, context);
+      case 'sign': return signContent(module, context);
       case 'city-photo': return cityPhotoContent(module, context);
       case 'earth-map': return earthContent(module, context);
       case 'checkin-steps': return deskStepsContent(module, context);
@@ -4485,7 +4572,7 @@
   function partSays(name, modules, context) {
     const row = flightOf(context, 'departures'), word = row && momentOfRow(row, context).name;
     const shown = modules.filter(function (module) { return module.enabled !== false; }), order = function (module) { return Number(module.order) || 0; };
-    const seen = Object.assign({}, context, { airlineGround: airlineColour(context), screenParts: shown.slice().sort(function (a, b) { return order(a) - order(b); }) });
+    const seen = Object.assign({}, context, { airlineGround: airlineColour(context), airlineBright: airlineBright(context), screenParts: shown.slice().sort(function (a, b) { return order(a) - order(b); }) });
     const box = function (module) { return Object.assign({ x: 30, y: 30, w: 40, h: 30 }, module.layout); };
     const hides = function (module) {
       const props = module.props || {};
@@ -4494,6 +4581,8 @@
       // the colour of the airline as well: nobody reads a word under them)
       const art = module.type === 'logo' || module.type === 'flight-piece' && props.shows === 'logo';
       if (module.type !== 'box' && (behindNow(module, context) || (art ? plateOf(props) : takesSurface(module.type) && surfaceClass(module, seen)) || module.type === 'logo' && safePicture(props.src))) return isDrawn(module, context);
+      // (a badge without its circle is a picture as large)
+      if (module.type === 'sign') return (!!signDisc(module, context) || Schema.signShows(props) === 'emblem' && !!(signOfFlight(module, context).badge || {}).how) && !!signContent(module, context);
       if (module.type === 'box') return safeNumber(props.opacity, 5, 100, 100) === 100 && (!!behindNow(module, context) || !!brandBox(module, context) || !/^#[0-9a-f]{8}$/i.test(String(props.fill || '')) || !!runsInto(props) && runsInto(props).length < 9) && !safeNumber(props.skew, -45, 45, 0);
       return module.type === 'image' && !!props.src && props.fit === 'cover' && safeNumber(props.opacity, 5, 100, 100) === 100 || (module.type === 'city-photo' ? !!cityPhotoOf(props, context) : module.type === 'earth-map' && !!placeAt((context.airport || {}).iata)) && safeNumber(props.opacity, 5, 100, 100) === 100;
     };
@@ -4532,6 +4621,8 @@
   function tellsStatus(module, context) {
     const props = module.props || {}, ready = module.type === 'boarding-state', own = ready ? props.body : props.text;
     if (module.type === 'gate-flight' || ready && !own) return true;
+    // (v24334: words that move past are gone half of the time)
+    if (Schema.movesOf(module.type, props)) return false;
     if (!ready && (module.type !== 'text' || !(context.canvas && context.canvas.always === true))) return false;
     return /\{flight\.status\}/.test(String((own && typeof own === 'object' ? own[langOf(context)] : own) || ''));
   }
@@ -4617,7 +4708,7 @@
       (moved ? '<span class="cm-always-go" data-fit data-fit-floor="0.3">' + escapeHTML(TF('gateMovedProceed', context, { GATE: now.gate })) + '</span>' : '') + '</div></div>';
   }
 
-  const OWN_PARTS = ['text', 'image', 'clock', 'box', 'flight-piece', 'logo', 'city-photo'];
+  const OWN_PARTS = ['text', 'image', 'clock', 'box', 'flight-piece', 'logo', 'city-photo', 'sign'];
   const LISTS_AND_ADS = ['flight-table', 'claim-table', 'advertisement'];
   function canvasHTML(documentModel, context) {
     wearing(context);
@@ -4643,7 +4734,7 @@
     // v24310 - the colour of the airline of the flight, for the grounds that
     // follow it, and the shape of the picture, for the pieces that fill their box
     const airlineGround = airlineColour(context), canvas = canvasGround(documentModel.canvas, airlineGround);
-    context = Object.assign({}, context, { airlineGround: airlineGround, screenGround: photo ? {} : canvas, photoGround: photo && visible.length > 1, screenParts: visible, screenShape: documentModel.canvas });
+    context = Object.assign({}, context, { airlineGround: airlineGround, airlineBright: airlineBright(context), screenGround: photo ? {} : canvas, photoGround: photo && visible.length > 1, screenParts: visible, screenShape: documentModel.canvas });
     // v24308: a gate change can stay for an hour, so what always shows covers
     // nothing: the parts of the screen stand closer together above it, each
     // with its share of the height that is left, and take their place again
@@ -4816,7 +4907,7 @@
       if (!documentModel) return inkOf(module, {}, wanted);
       const context = Object.assign({}, given, { canvas: documentModel.canvas }), colour = airlineColour(context);
       const parts = shownParts(effectiveModules(documentModel, context.scene).sort(function (a, b) { return (a.order || 0) - (b.order || 0); }).filter(function (part) { return part.enabled !== false; }), context);
-      const its = Object.assign(context, { airlineGround: colour, screenGround: canvasGround(documentModel.canvas, colour), screenParts: parts }), part = parts.find(function (one) { return one.id === module.id; });
+      const its = Object.assign(context, { airlineGround: colour, airlineBright: airlineBright(context), screenGround: canvasGround(documentModel.canvas, colour), screenParts: parts }), part = parts.find(function (one) { return one.id === module.id; });
       return part && underOf(part, its).staff ? inkOf(part, its, wanted) : wanted;
     },
     airlineColour,
@@ -4855,6 +4946,10 @@
     // what is copied from the boards, for the test that holds it equal to them
     checkinTables: Object.freeze({ colours: CK_COLOURS, gate: CK_GATE, plates: CK_PLATES, labels: CK_LABELS, flatBands: CK_FLAT_BANDS, looks: CK_LOOKS, cardOf: ckGate, lockups: CK_LOCKUPS, lightArt: CK_LIGHT_ART, letteringAlone: CK_LETTERING_ALONE, fonts: CK_FONTS, airportMarks: CK_AIRPORT_MARKS, states: CK_STATE, noChristmas: CK_NO_CHRISTMAS, noNewYear: CK_NO_NEW_YEAR, newYearAt: CK_NEW_YEAR_AT, snowOnly: CK_SNOW_ONLY, yearOnly: CK_YEAR_ONLY, newYearArt: CK_NEW_YEAR_ART, bands: CK_BANDS, left: ckLeft }),
     bothWay: bothWay,
+    signInk: signInk,
+    signDrawing: function (name) { return ownValue(SIGN_FILES, name) ? '/logos/icons/' + SIGN_FILES[name] + '.svg' : ''; },
+    signDisc: signDisc,
+    signOfFlight: signOfFlight,
     canvasHTML,
     wxIconName,
     fitText,

@@ -322,6 +322,16 @@
     },
     'flight-table': function (drawn, module, read, ground, inked) { return module.props.later === true ? laterParts(drawn, module, read, inked) : listParts(drawn, module, read); },
     'claim-table': function (drawn, module, read) { return listParts(drawn, module, read); },
+    // (v24334) the circle, and what stands in it
+    sign: function (drawn, module, read) {
+      const round = drawn.querySelector('.fx-sign-round'), inner = round && round.firstElementChild, props = module.props, comes = some(props, COMES);
+      if (!inner || round.matches('.is-fill,.is-full,.is-full-ink')) return null;
+      const at = read.box(inner), wide = (at.right - at.left) * 0.1, theirs = Schema.signShows(props) === 'emblem' ? { fillFrom: Schema.AIRLINE_COLOUR } : some(props, ['fill', 'fillFrom']);
+      return [
+        { role: 'round', type: 'sign', at: read.box(round), props: Object.assign({ shows: 'circle' }, some(props, ['round', 'direction']), theirs, comes) },
+        { role: 'sign', type: 'sign', at: inner.tagName === 'B' ? Object.assign({}, at, { left: at.left - wide, right: at.right + wide }) : at, props: Object.assign({ shows: Schema.signShows(props), round: 'none' }, some(props, ['color', 'direction', 'points', 'font']), comes) }
+      ];
+    },
     'checkin-steps': function (drawn, module, read) { return Schema.pieceOnly(module.props) ? null : deskParts(drawn, module, read); },
     // ground, the time, the date
     clock: function (drawn, module, read, ground, inked) {
@@ -606,6 +616,8 @@
     // (the number of a page and what is behind it come and go together)
     if (type === 'text' || type === 'head-piece') return ground && !Render.saysPageAlone(module);
     if (type === 'checkin-steps') return !Schema.pieceOnly(props);
+    // (a badge that fills its circle is one picture)
+    if (type === 'sign') return Schema.signRound(props) !== 'none' && Schema.signShows(props) !== 'circle' && !(node && node.querySelector('.fx-sign-round:is(.is-fill,.is-full,.is-full-ink),.fx-piece-none'));
     // (a message that says nothing has nothing to take apart)
     if (type === 'queue-guidance' || type === 'passenger-message') return !!(node && node.querySelector('.ck-line:not(.ck-example)'));
     if (family === 'checkin' || type === 'flight-assignment') return false;

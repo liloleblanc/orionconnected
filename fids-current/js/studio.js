@@ -1845,7 +1845,7 @@
   function lyingApart(parts) {
     return parts.reduce(function (sum, part, index) { return sum + parts.slice(index + 1).filter(function (other) { return !boxesMeet(part.layout, other.layout); }).length; }, 0);
   }
-  function alignUsual(part) { return part.type === 'logo' || isGatePiece(part) || isDeskPiece(part) && part.props.stand !== 'beside' || isGateFact(part) && part.props.shows === 'todo' && part.props.only === 'value' ? 'center' : 'left'; }
+  function alignUsual(part) { return part.type === 'logo' || part.type === 'sign' || isGatePiece(part) || isDeskPiece(part) && part.props.stand !== 'beside' || isGateFact(part) && part.props.shows === 'todo' && part.props.only === 'value' ? 'center' : 'left'; }
   function wordsLineUp(part) {
     const props = part.props, piece = part.type === 'flight-piece';
     if (part.type !== 'text' && part.type !== 'logo' && !(piece && !isArtPiece(part) && !isGatePiece(part) && !isStepPiece(part)) && !(isDeskPiece(part) && !isArtPiece(part))) return false;
@@ -1883,7 +1883,7 @@
   function takesFill(part) { return part.type === 'box' && !Schema.behindOf(part.type, part.props); }
   function oneColour(parts, key, usual) {
     const first = parts[0].props[key] || usual;
-    return parts.every(function (part) { return (part.props[key] || usual) === first && !(key === 'fill' && part.props.fillFrom === Schema.AIRLINE_COLOUR); }) ? first : '';
+    return parts.every(function (part) { return (part.props[key] || usual) === first && !(key === 'fill' && Schema.wearsTheirs(part.props)); }) ? first : '';
   }
   function colourAll(name, value) {
     severalNow().filter(name === 'many-fill' ? takesFill : takesInk).forEach(function (part) {
@@ -4000,7 +4000,7 @@
     'gate-flight': 'Flight at the gate', 'destination-weather': 'Weather at the destination', 'boarding-state': 'Message',
     'claim-table': 'Baggage list', 'belt-hero': 'Next belt', 'oversize-message': 'Message',
     'airline-brand': 'Airline', 'flight-assignment': 'Flights', 'counter-status': 'Counters', 'queue-guidance': 'Queue message', 'passenger-message': 'Message',
-    text: 'Words', box: 'Colour box', image: 'Picture', clock: 'Clock', 'flight-piece': 'Flight', logo: 'Airport logo', 'city-photo': 'City photo', 'earth-map': 'The Earth', 'checkin-steps': 'Check-in steps'
+    text: 'Words', box: 'Colour box', image: 'Picture', clock: 'Clock', 'flight-piece': 'Flight', logo: 'Airport logo', 'city-photo': 'City photo', 'earth-map': 'The Earth', 'checkin-steps': 'Check-in steps', sign: 'Sign'
   };
   // v24307 - THE PIECES OF A FLIGHT (studio-schema.js FLIGHT_FACTS), by the
   // names staff read; the ones with a title of their own to show or not, and
@@ -4009,6 +4009,7 @@
     boarding: 'Boarding time', countdown: 'Minutes to boarding', weather: 'Weather there', localtime: 'Time there',
     todo: 'What to do now', steps: 'Steps of the flight', aircraft: 'Your aircraft' });
   // v24330 - the things of the header of a check-in screen by themselves
+  const SIGN_NAMES = Object.freeze({ plane: 'Aeroplane', takeoff: 'Take-off', landing: 'Landing', clock: 'Clock', alarm: 'Alarm clock', ticket: 'Boarding pass', bags: 'Suitcase', people: 'Passengers', home: 'House', arrow: 'Arrow', emblem: 'Airline badge', code: 'Airport code', circle: 'Circle' });
   const HEAD_NAMES = Object.freeze({ airline: 'Airline', title: 'The word Check-in', counters: 'Counter numbers', time: 'Time', date: 'Date', sign: 'Boarding pass' });
   // the flights of the gate after the one on the screen: the list "Flights of
   // the gate" with one choice made (props.later)
@@ -4016,7 +4017,7 @@
   // v24331 - the steps of a flight, one by one
   const STEP_NAMES = Object.freeze({ aircraft: 'Aircraft step', boarding: 'Boarding step', closes: 'Gate closes step', departure: 'Departure step', arrival: 'Arrival step' });
   // what the editor writes where a piece stands that has nothing to show now
-  const STANDS_FOR = Object.freeze(Object.assign({ 'checkin-steps': 'Check-in steps', 'own-logo': 'Your logo', 'city-photo': 'City photo', adverts: 'Your adverts', 'adverts-off': 'No advert right now', later: LATER, 'head-airline': HEAD_NAMES.airline, 'head-counters': HEAD_NAMES.counters, 'list-page': 'Page number',
+  const STANDS_FOR = Object.freeze(Object.assign({ 'airline-badge': SIGN_NAMES.emblem, 'airport-code': SIGN_NAMES.code, 'checkin-steps': 'Check-in steps', 'own-logo': 'Your logo', 'city-photo': 'City photo', adverts: 'Your adverts', 'adverts-off': 'No advert right now', later: LATER, 'head-airline': HEAD_NAMES.airline, 'head-counters': HEAD_NAMES.counters, 'list-page': 'Page number',
     'todo-icon': 'Sign', 'todo-title': 'What it says', 'todo-under': 'What to do', 'steps-under': 'Small words', 'steps-value': 'Time', 'steps-aircraft': STEP_NAMES.aircraft, 'steps-boarding': STEP_NAMES.boarding, 'steps-closes': STEP_NAMES.closes, 'steps-departure': STEP_NAMES.departure, 'steps-arrival': STEP_NAMES.arrival,
     'aircraft-icon': 'Picture', 'aircraft-title': 'Title', 'aircraft-under': 'Where it comes from' }, PIECE_NAMES));
   const STEP_LANDS = 'Shows where the airport says when the flight lands.';
@@ -4054,13 +4055,15 @@
   // the pieces that make their words as big as their box
   function isGatePiece(module) { return isGateFact(module) && !Schema.ofAPart(module.props); }
   function partName(module) { const piece = module.type === 'flight-piece' || isDeskPiece(module) ? pieceOfIt(module.props) : ''; return !piece ? wholeName(module) : module.props.shows === 'aircraft' && Schema.pieceOnly(module.props) === 'under' ? 'Aircraft, ' + piece.toLowerCase() : piece + ' of ' + wholeName(module); }
-  function wholeName(module) { return isThin(module) ? 'Line' : Schema.stepOf(module.props) ? STEP_NAMES[module.props.step] : isDeskPiece(module) ? DESK_NAMES[Object.keys(DESK_NAMES).find(function (key) { return module.props[key] !== false; })] || PLAIN_NAMES[module.type] : Render.saysPageAlone(module) ? 'Page number' : module.type === 'head-piece' ? HEAD_NAMES[Schema.headShows(module.props)] : isBareHeader(module) ? 'Header' : isDateAlone(module) ? 'Date' : module.type === 'logo' && Render.safePicture(module.props.src) ? 'Logo' : isOwnLogo(module) ? STANDS_FOR['own-logo'] : isLater(module) ? LATER : module.type === 'flight-piece' && module.props.shows === 'weather' && module.props.here === true ? 'Weather here' : module.type === 'flight-piece' ? PIECE_NAMES[module.props.shows] || PLAIN_NAMES[module.type] : PLAIN_NAMES[module.type] || moduleDefinition(module).label; }
+  function wholeName(module) { return isThin(module) ? 'Line' : Schema.stepOf(module.props) ? STEP_NAMES[module.props.step] : isDeskPiece(module) ? DESK_NAMES[Object.keys(DESK_NAMES).find(function (key) { return module.props[key] !== false; })] || PLAIN_NAMES[module.type] : Render.saysPageAlone(module) ? 'Page number' : module.type === 'sign' ? SIGN_NAMES[Schema.signShows(module.props)] : module.type === 'head-piece' ? HEAD_NAMES[Schema.headShows(module.props)] : isBareHeader(module) ? 'Header' : isDateAlone(module) ? 'Date' : module.type === 'logo' && Render.safePicture(module.props.src) ? 'Logo' : isOwnLogo(module) ? STANDS_FOR['own-logo'] : isLater(module) ? LATER : module.type === 'flight-piece' && module.props.shows === 'weather' && module.props.here === true ? 'Weather here' : module.type === 'flight-piece' ? PIECE_NAMES[module.props.shows] || PLAIN_NAMES[module.type] : PLAIN_NAMES[module.type] || moduleDefinition(module).label; }
   const WORD_LABELS = {
     text: 'Words', headline: 'Big words', title: 'Title', brandName: 'Airport name', ticker: 'Message', counters: 'Words for the counters', body: 'Message'
   };
   // the two lines of a check-in message: the one to write first, and a small one
   const PART_LABELS = { 'passenger-message': { title: 'Message', body: 'More words after it' }, advertisement: { body: 'Small words' } };
   const COLOURS = [['#ffffff', 'White'], ['#f9c20b', 'Yellow'], ['#8ecae6', 'Light blue'], ['#2f8df4', 'Blue'], ['#1fa65a', 'Green'], ['#d64545', 'Red'], ['#0b2545', 'Dark blue'], ['#000000', 'Black']];
+  const SIGN_SIZES = { small: 4, medium: 7, large: 13 };
+  const SIGN_WAYS = [['n', '↑', 'Up'], ['ne', '↗', 'Up and right'], ['e', '→', 'Right'], ['se', '↘', 'Down and right'], ['s', '↓', 'Down'], ['sw', '↙', 'Down and left'], ['w', '←', 'Left'], ['nw', '↖', 'Up and left']];
   const SIZES = [['small', 'Small'], ['medium', 'Medium'], ['large', 'Large']];
   const WORD_SIZES = { text: { small: 2, medium: 3.2, large: 5 }, 'head-piece': { small: 2, medium: 3.2, large: 5 }, clock: { small: 3.2, medium: 5, large: 8 }, 'flight-piece': { small: 2.8, medium: 4.5, large: 7.5 } };
   // how wide a piece is made at its medium size (percent of the screen), and
@@ -5787,10 +5790,35 @@
     if (isGatePiece(module)) { const wide = function (size) { return pieceBox(module.props.shows, size).w; }; return nearestSize({ small: wide('small'), medium: wide('medium'), large: wide('large') }, module.layout.w); }
     if (module.type === 'flight-piece' && module.props.fitBox === true || Schema.fillsFull(module.type, module.props) && module.type !== 'flight-piece') return 'box';
     if (module.type === 'logo') return nearestSize(LOGO_SIZES, sizeOfLogo(module.layout));
+    if (module.type === 'sign') return nearestSize(SIGN_SIZES, sizeOfSign(module.layout));
     if (module.type === 'city-photo' || module.type === 'earth-map') return module.layout.w > 97 && module.layout.h > 97 ? 'whole' : nearestSize({ small: 30, medium: 48 }, module.layout.w);
     const sizes = wordSizes(module);
     return sizes ? nearestSize(sizes, Number(module.props.size) || (module.type === 'clock' ? 3.2 : 2)) : nearestSize(BOX_SIZES, module.layout.w);
   }
+
+  // v24334 - a sign: how high it is, in hundredths of the longer side of the
+  // screen, so that it is as large on a tall one
+  function sizeOfSign(at) { const canvas = documentModel.canvas; return Math.min(at.w * canvas.width, at.h * canvas.height) / Math.max(canvas.width, canvas.height); }
+  function signBox(size, at) {
+    const canvas = documentModel.canvas, side = SIGN_SIZES[size] * Math.max(canvas.width, canvas.height), w = side / canvas.width, h = side / canvas.height;
+    return at ? { x: at.x + (at.w - w) / 2, y: at.y + (at.h - h) / 2, w: w, h: h } : { w: w, h: h };
+  }
+  // which sign, the circle it stands in, and the colours of both
+  function signControls(module, props) {
+    const family = documentModel.family, shows = Schema.signShows(props), round = Schema.signRound(props), theirs = props.fillFrom === Schema.AIRLINE_COLOUR && Schema.hasPieces(family), badge = shows === 'emblem';
+    const its = Render.signOfFlight(module, seenHere()), worn = its.badge, placeNow = its.code || documentModel.airport.iata;
+    const one = function (name) { const drawing = Render.signDrawing(name); return '<button type="button" data-choice="sign" data-value="' + name + '" aria-pressed="' + (name === shows) + '" title="' + SIGN_NAMES[name] + '">' + (drawing ? '<i style="--sign:url(' + drawing + ')"></i>' : name === 'code' ? '<b>' + escapeHTML(placeNow) + '</b>' : '<i class="is-round' + (name === 'emblem' && worn ? worn.how : '') + '"' + (name === 'emblem' && worn ? ' style="background:' + escapeHTML(worn.disc) + ';color:' + escapeHTML(worn.ink) + '">' + worn.html : '>') + '</i>') + '<span>' + SIGN_NAMES[name] + '</span></button>'; };
+    const colour = shows === 'circle' || badge ? '' : '<h3>Colour of the sign</h3>' + swatches('color', Render.signInk(module, seenHere())) + (props.color ? '<div class="easy-row"><button type="button" class="easy-button" data-easy="usual-colour">The usual colour</button></div>' : '');
+    const circle = round === 'none' || badge ? '' : '<h3>Colour of the circle</h3>' + swatches('fill', theirs ? '' : (Render.signDisc(module, seenHere()) || {}).ground) + (Schema.hasPieces(family) ? onOff('airline-fill', 'The airline’s colour', theirs) + (theirs ? '<p class="easy-line easy-under">It changes with the flight. With no flight, the colour from before.</p>' : '') : '');
+    const whose = badge || shows === 'code' || theirs;
+    return '<h3>Which sign?</h3><div class="easy-choices is-signs" role="group">' + Schema.signFacts(family).map(one).join('') + '</div>' +
+      (badge ? '<p class="easy-line easy-under">It changes with the airline of the flight.</p>' : shows === 'code' ? '<p class="easy-line easy-under">The code of the airport of the flight.</p>' : '') +
+      (whose && family === 'fids' ? '<h3>Of which flight?</h3>' + choiceRow('direction', [['departures', 'Next to leave'], ['arrivals', 'Next to come in']], Schema.flightSide(family, props)) : '') +
+      (shows === 'arrow' ? '<h3>It points</h3><div class="easy-choices" role="group">' + SIGN_WAYS.map(function (way) { return '<button type="button" data-choice="points" data-value="' + way[0] + '" aria-label="' + way[2] + '" title="' + way[2] + '" aria-pressed="' + (way[0] === (props.points || 'n')) + '">' + way[1] + '</button>'; }).join('') + '</div>' : '') +
+      '<h3>The circle round it</h3>' + choiceRow('round', [['shine', 'With a light'], ['plain', 'Plain']].concat(shows === 'circle' ? [] : [['none', 'None']]), round) + colour + circle;
+  }
+  // what a part stands on is asked of the whole screen as it is shown
+  function seenHere() { return Object.assign(renderContext({}), { canvas: documentModel.canvas, screenGround: documentModel.canvas, screenParts: onPicture(Render.effectiveModules(documentModel, selectedScene)) }); }
 
   // a logo has no letters: it is as big as its place
   function isLogoPiece(module) { return module.type === 'flight-piece' && module.props.shows === 'logo'; }
@@ -6154,7 +6182,7 @@
 
   // v24328 - THE LETTERS OF A PART: its typeface, capitals, and how large they
   // are to the pixel. (Of a picture of the sky, a logo or a box: none.)
-  function hasLetters(module) { return Schema.LETTERS.font.indexOf(module.type) !== -1 && !isLogoPiece(module) && !isHeadArt(module) && !isArtPiece(module) && (module.type !== 'advertisement' || !!(module.props.headline || module.props.body)); }
+  function hasLetters(module) { return Schema.LETTERS.font.indexOf(module.type) !== -1 && !isLogoPiece(module) && !isHeadArt(module) && !isArtPiece(module) && (module.type !== 'advertisement' || !!(module.props.headline || module.props.body)) && (module.type !== 'sign' || Schema.signShows(module.props) === 'code'); }
   function fillsItsBox(module) { return module.type === 'flight-piece' && module.props.fitBox === true || Schema.fillsFull(module.type, module.props); }
   function letterPixels(module) { return Math.round(lettersOf(module) * documentModel.canvas.width / 100); }
   function letterControls(module) {
@@ -6241,8 +6269,8 @@
     if (piece && !logo && !sky && (props.shows !== 'status' || !Schema.saysFact(props))) html += '<h3>Colour</h3>' + swatches('color', props.color || (desk ? '#ffffff' : usual(Render.pieceInk(documentModel.canvas, props)))) + inkLine(module);
     if (type === 'text' || type === 'clock') html += '<h3>Colour</h3>' + swatches('color', props.color || (card ? '' : usual(isDateAlone(module) ? '#9db4cf' : '#ffffff'))) + (card ? '' : inkLine(module));
     if (type === 'clock' && !card && props.showDate !== false && props.showTime !== false) html += '<h3>Colour of the date</h3>' + swatches('dateColor', props.dateColor || usual('#9db4cf'));
-    const theirs = type === 'box' && props.fillFrom === Schema.AIRLINE_COLOUR && Schema.followsOneFlight(documentModel.family), inked = type === 'box' && props.fillFrom === Schema.INK_COLOUR, carded = type === 'box' && documentModel.family === 'checkin' && props.fillFrom === Schema.CARD_COLOUR;
-    if (type === 'box') html += (behind ? '<p class="easy-line">Take the picture out to see its colour again.</p>' : '<h3>Colour</h3>' + swatches('fill', theirs || inked || carded ? '' : props.fill || '#f9c20b') + airlineChoice('fill', theirs) +
+    const theirs = type === 'box' && Schema.wearsTheirs(props) && Schema.followsOneFlight(documentModel.family), inked = type === 'box' && props.fillFrom === Schema.INK_COLOUR, carded = type === 'box' && documentModel.family === 'checkin' && props.fillFrom === Schema.CARD_COLOUR;
+    if (type === 'box') html += (behind ? '<p class="easy-line">Take the picture out to see its colour again.</p>' : '<h3>Colour</h3>' + swatches('fill', theirs || inked || carded ? '' : props.fill || '#f9c20b') + airlineChoice('fill', theirs) + (theirs ? choiceRow('fillFrom', [[Schema.AIRLINE_COLOUR, 'Their dark one'], [Schema.AIRLINE_BRIGHT, 'Their bright one']], props.fillFrom) : '') +
       (theirs || inked || carded || isThin(module) ? '' : onOff('two-colours', 'It runs into a second colour', !!Render.runsInto(props)) + (Render.runsInto(props) ? '<h3>Second colour</h3>' + swatches('fill2', props.fill2) : '')) +
       (props.lean === undefined ? '' : onOff('lean', 'Slanted edge', props.lean === true)) +
       (documentModel.family === 'checkin' && isThin(module) ? onOff('ink-fill', 'The colour of the words beside it', inked) : documentModel.family === 'checkin' ? onOff('card-fill', 'The same as the other parts', carded) : '')) +
@@ -6252,13 +6280,16 @@
     if (props.shows === 'aircraft' && Schema.pieceOnly(props) === 'under') html += '<h3>When it comes</h3>' + choiceRow('stand', [['beside', 'On one line'], ['over', 'On a second line']], props.stand === 'over' ? 'over' : 'beside');
     if (step) html += '<h3>Its sign</h3>' + choiceRow('stand', [['beside', 'Beside its words'], ['over', 'Over its words']], props.stand === 'over' ? 'over' : 'beside');
     if ((piece && !logo && !desk || type === 'text' || type === 'clock') && !card) html += behindControl(module);
-    if ((desk || ['text', 'clock', 'box', 'image', 'flight-piece', 'logo', 'city-photo', 'earth-map'].indexOf(type) !== -1) && !card && !sky && !isThin(module)) {
+    if ((desk || ['text', 'clock', 'box', 'image', 'flight-piece', 'logo', 'city-photo', 'earth-map', 'sign'].indexOf(type) !== -1) && !card && !sky && !isThin(module)) {
       const full = Schema.fillsFull(type, props), most = desk || step ? '' : onOff('fitFull', 'Fill its box', full);
       if (piece && Schema.ofAPart(props)) html += '<h3>Size</h3>' + (full ? '' : '<div class="easy-row"><button type="button" class="easy-button" data-easy="smaller">Smaller</button><button type="button" class="easy-button" data-easy="bigger">Bigger</button></div>') + most;
       else html += '<h3>Size</h3>' + choiceRow('size', type === 'city-photo' || type === 'earth-map' ? PHOTO_SIZES : piece && !logo && !filled || type === 'text' || type === 'clock' ? SIZES.concat([['box', 'Fill its box']]) : SIZES, sizeNow(module));
     }
-    if (!step && (type === 'text' || piece && (!filled || props.shows === 'todo') || logo) && !(sky && Schema.pieceOnly(props) !== 'icon')) html += (logo || filled || sky ? '' : '<h3>Thickness</h3>' + choiceRow('weight', [['400', 'Thin'], ['700', 'Normal'], ['900', 'Bold']], nearest([400, 700, 900], Number(props.weight) || 700))) +
+    if (!step && (type === 'text' && !Schema.movesOf(type, props) || piece && (!filled || props.shows === 'todo') || logo) && !(sky && Schema.pieceOnly(props) !== 'icon')) html += (logo || filled || sky ? '' : '<h3>Thickness</h3>' + choiceRow('weight', [['400', 'Thin'], ['700', 'Normal'], ['900', 'Bold']], nearest([400, 700, 900], Number(props.weight) || 700))) +
       '<h3>Line up</h3>' + choiceRow('align', [['left', 'Left'], ['center', 'Middle'], ['right', 'Right']], props.align === 'center' || props.align === 'right' || props.align === 'left' ? props.align : type === 'logo' || filled || sky ? 'center' : alignUsual(module));
+    if (type === 'sign') html += signControls(module, props);
+    // v24334 - words that stand, or move past as at the foot of the boards
+    if (type === 'text') html += '<h3>Do they move?</h3>' + choiceRow('moves', [['none', 'No'], ['slow', 'Slowly'], ['normal', 'Normal'], ['fast', 'Fast']], Schema.movesOf(type, props) || 'none') + (Schema.movesOf(type, props) && turnsOf(documentModel).length > 1 ? '<p class="easy-line easy-under">They say each language, one after the other.</p>' : '');
     if (type === 'clock' && !card) html += '<h3>Thickness</h3>' + choiceRow('clock-thick', isDateAlone(module) ? [['400', 'Thin'], ['700', 'Normal'], ['900', 'Bold']] : [['400', 'Thin'], ['800', 'Normal'], ['900', 'Bold']], nearest(isDateAlone(module) ? [400, 700, 900] : [400, 800, 900], Number(props.thick) || (isDateAlone(module) ? 400 : 800))) +
       '<h3>Line up</h3>' + choiceRow('lineUp', [['left', 'Left'], ['center', 'Middle'], ['right', 'Right']], props.lineUp === 'left' || props.lineUp === 'center' ? props.lineUp : 'right');
     if (hasLetters(module)) html += fold('letters', 'Letters', letterControls(module));
@@ -6749,7 +6780,7 @@
   // what tells it from another one of that name: its words, or its colour
   function lineSays(part) {
     const props = part.props || {}, behind = Schema.behindOf(part.type, props), words = ['text', 'headline', 'title', 'ticker'].map(function (key) { return props[key] ? String(Render.wordsFor(props[key], { language: previewLanguage, languages: [previewLanguage] }) || '').trim() : ''; }).find(Boolean);
-    if (part.type === 'box') return behind && behind.picture ? '<span>Picture</span>' : props.fillFrom === Schema.AIRLINE_COLOUR ? '<span>The airline’s colour</span>' : '<i style="background:' + (/^#[0-9a-f]{6}([0-9a-f]{2})?$/i.test(props.fill || '') ? props.fill : '#f9c20b') + '"></i>';
+    if (part.type === 'box') return behind && behind.picture ? '<span>Picture</span>' : Schema.wearsTheirs(props) ? '<span>The airline’s colour</span>' : '<i style="background:' + (/^#[0-9a-f]{6}([0-9a-f]{2})?$/i.test(props.fill || '') ? props.fill : '#f9c20b') + '"></i>';
     // (what is put in live is said by its name, and the number of a page is called that already)
     const said = !words || Render.saysPageAlone(part) ? '' : words.replace(/\{[a-z.]+\}/g, function (live) { return (LIVE_OUT.concat(LIVE_IN, LIVE_HERE).find(function (one) { return one[0] === live; }) || ['', ''])[1]; }).trim();
     return said && part.type !== 'flight-piece' ? '<span>' + escapeHTML(said.slice(0, 40)) + '</span>' : '';
@@ -6826,10 +6857,10 @@
     // v24308 - the logos stand together: the airport, the airline of the
     // flight where the screen has one, and the company of the screens
     const logos = group('Logos', [['logo', 'Airport logo', 'airport']].concat(own.indexOf('flight-piece') !== -1 ? [piece('logo')] : [], [['logo', 'Your logo', 'own'], ['logo', 'Another logo', 'other']]));
-    if (family === 'checkin') return some(four.concat([['checkin-steps', PLAIN_NAMES['checkin-steps']]])) + logos + group('Header', Schema.HEAD_FACTS.map(function (fact) { return ['head-piece', HEAD_NAMES[fact], fact]; }));
+    if (family === 'checkin') return some(four.concat([['sign', PLAIN_NAMES.sign], ['checkin-steps', PLAIN_NAMES['checkin-steps']]])) + logos + group('Header', Schema.HEAD_FACTS.map(function (fact) { return ['head-piece', HEAD_NAMES[fact], fact]; }));
     return group('Flight', facts.filter(function (fact) { return fact !== 'logo' && there.indexOf(fact) === -1; }).map(piece)) + logos +
       group('Lists', family === 'bids' ? lists.reverse() : family === 'gids' ? lists.concat([['flight-table', LATER, 'later']]) : lists) +
-      group('Pictures and words', [['text', 'Words'], ['image', 'Picture'], ['city-photo', 'City photo'], ['earth-map', PLAIN_NAMES['earth-map']], ['advertisement', 'Adverts in turn'], ['box', 'Colour box'], ['box', 'Line', 'line']].concat(own.indexOf('checkin-steps') !== -1 ? [['checkin-steps', PLAIN_NAMES['checkin-steps']]] : [])) +
+      group('Pictures and words', [['text', 'Words'], ['text', 'Moving words', 'moving'], ['image', 'Picture'], ['city-photo', 'City photo'], ['earth-map', PLAIN_NAMES['earth-map']], ['advertisement', 'Adverts in turn'], ['box', 'Colour box'], ['box', 'Line', 'line'], ['sign', PLAIN_NAMES.sign]].concat(own.indexOf('checkin-steps') !== -1 ? [['checkin-steps', PLAIN_NAMES['checkin-steps']]] : [])) +
       group('Time and weather', [['clock', 'Clock']].concat(facts.filter(function (fact) { return there.indexOf(fact) !== -1; }).map(piece)));
   }
 
@@ -6926,7 +6957,7 @@
     on('[data-choice]', 'click', function (button) {
       const name = button.dataset.choice, value = button.dataset.value;
       if (name.indexOf('row-') === 0) rowChoice(name.slice(4), name === 'row-weight' ? Number(value) : value);
-      else if (name === 'direction' && ['flight-piece', 'city-photo', 'earth-map'].indexOf(module.type) !== -1) commitChoice(module, 'direction', value, 'departures');
+      else if (name === 'direction' && ['flight-piece', 'city-photo', 'earth-map', 'sign'].indexOf(module.type) !== -1) commitChoice(module, 'direction', value, 'departures');
       else if (name === 'route') commitChoice(module, 'route', value, Schema.earthRoute(documentModel.family, {}, earthUnder(now())));
       else if (name === 'direction') setDirection(module, value);
       else if (name === 'view') commitChoice(module, 'view', value, 'rows');
@@ -6944,6 +6975,12 @@
       else if (name === 'paintWay') asOneHead(function () { if (value !== 'own') delete documentModel.canvas.paint; else if (!Schema.checkinLook(documentModel.canvas).paint) documentModel.canvas.paint = Render.checkinColours(documentModel, renderContext()); });
       else if (name === 'align') commitChoice(module, 'align', value, isArtPiece(module) ? 'center' : alignUsual(module));
       else if (name === 'stand') commitProp(module, 'stand', value);
+      // v24334 - a sign: which one, its circle, and where the arrow points to
+      else if (name === 'sign') { commitProp(module, 'shows', value); }
+      else if (name === 'round') commitChoice(module, 'round', value, 'shine');
+      else if (name === 'moves') commitChoice(module, 'moves', value, 'none');
+      else if (name === 'points') commitChoice(module, 'points', value, 'n');
+      else if (name === 'fillFrom') commitChoice(module, 'fillFrom', value, 'none');
       // v24322 - a colour or a picture of their own: the picture is picked first
       else if ((name === 'plate' || name === 'surface') && value === 'picture') { if (!(Schema.behindOf(module.type, now().props) || {}).picture) pictureBehind(module); return; }
       else if ((name === 'plate' || name === 'surface') && value === 'colour') { if (!(Schema.behindOf(module.type, now().props) || {}).colour) keepBehind(module, { colour: '#0b2545' }); }
@@ -6981,7 +7018,8 @@
         else if (module.type === 'text' || module.type === 'clock') commitChoice(module, 'fitFull', fills, false);
         if (sizes && !fills) commitProp(module, 'size', sizes[value]);
         if (fills) { shown(); again('[data-choice="size"][data-value="box"]'); return; }
-        if (module.type === 'logo' || module.type === 'city-photo' || module.type === 'earth-map') {
+        if (module.type === 'sign') commitLayout(module, clampLayout(signBox(value, at), moduleKeepsSafe(module)));
+        else if (module.type === 'logo' || module.type === 'city-photo' || module.type === 'earth-map') {
           // (all of the screen: to its very edge, and behind the rest)
           const whole = value === 'whole', keeps = !whole && moduleKeepsSafe(module);
           commitLayout(module, clampLayout(module.type === 'logo' ? logoBox(shapeOfBox(at), value, at) : photoBox(value, at), keeps));
@@ -7493,8 +7531,8 @@
         return;
       }
       const layout = Schema.moduleLayoutDefaults(documentModel.family, type), built = Schema.madeFromEmpty(documentModel);
-      let sized = type === 'text' || type === 'clock' ? sizedLayout(type, layout, 'medium', documentModel.canvas.width / documentModel.canvas.height)
-        : type === 'flight-piece' ? pieceBox(shows, 'medium') : shows === 'later' ? laterBox() : shows === 'line' ? { w: 40, h: 600 / documentModel.canvas.height } : box || LIST_BOX[type] || layout;
+      let sized = (type === 'text' && shows !== 'moving') || type === 'clock' ? sizedLayout(type, layout, 'medium', documentModel.canvas.width / documentModel.canvas.height)
+        : type === 'flight-piece' ? pieceBox(shows, 'medium') : shows === 'moving' ? { w: 100 - 2 * SAFE_INSET, h: 6 } : shows === 'later' ? laterBox() : shows === 'line' ? { w: 40, h: 600 / documentModel.canvas.height } : box || LIST_BOX[type] || layout;
       // (a small one still finds room where a medium one would break the rows,
       // or stand on another)
       const less = built && type === 'flight-piece' ? pieceBox(shows, 'small') : null;
@@ -7533,6 +7571,7 @@
       return;
     }
     if (type === 'city-photo') { place({}, photoBox('small')); return; }
+    if (type === 'sign') { place(Object.assign({ lockAspect: true }, Schema.followsOneFlight(documentModel.family) ? { fillFrom: Schema.AIRLINE_COLOUR } : {}), signBox('medium')); return; }
     if (type === 'head-piece') { place(Object.assign({ shows: shows }, shows === 'airline' ? airlineNow() ? { airline: airlineNow() } : {} : shows === 'sign' ? {} : { size: WORD_SIZES['head-piece'].medium })); return; }
     // (beside a list of arrivals, the ways of those)
     if (type === 'earth-map') { place(listSides().join() === 'arrivals' ? { direction: 'arrivals' } : {}, photoBox('medium')); return; }
@@ -7545,7 +7584,7 @@
       return;
     }
     if (type === 'claim-table' && documentModel.family === 'fids') { place({ direction: 'arrivals' }); return; }
-    if (type === 'text') { place(newWords()); return; }
+    if (type === 'text') { place(shows === 'moving' ? Object.assign(newWords(), { moves: 'normal', size: 2 }) : newWords()); return; }
     if (shows === 'later') { place({ later: true }); return; }
     place(type === 'clock' ? { size: WORD_SIZES.clock.medium } : {});
   }
@@ -7663,14 +7702,15 @@
     if (four.concat(own).indexOf(type) === -1) return null;
     if (from !== family && namesOtherFlight(module)) return null;
     delete props.gate;
-    if (type === 'flight-piece' || type === 'city-photo' || type === 'earth-map') {
+    if (type === 'flight-piece' || type === 'city-photo' || type === 'earth-map' || type === 'sign') {
       const side = Schema.flightSide(from, props);
       if (family === 'fids' && side === 'arrivals') props.direction = 'arrivals'; else delete props.direction;
       if (type === 'flight-piece' && Schema.flightFacts(Schema.flightSide(family, props), family).indexOf(props.shows) === -1) return null;
     }
     // the later ones of a gate, and the colour of its airline, are of a gate
     if (type === 'flight-table' && props.later && family !== 'gids') return null;
-    if (!Schema.followsOneFlight(family)) ['fillFrom', 'surface', 'plate'].forEach(function (key) { if (props[key] === Schema.AIRLINE_COLOUR) delete props[key]; });
+    if (!Schema.followsOneFlight(family)) ['fillFrom', 'surface', 'plate'].forEach(function (key) { if ((props[key] === Schema.AIRLINE_COLOUR || props[key] === Schema.AIRLINE_BRIGHT) && !(type === 'sign' && Schema.hasPieces(family))) delete props[key]; });
+    if (type === 'sign' && Schema.signFacts(family).indexOf(Schema.signShows(props)) === -1) props.shows = 'plane';
     // a list of a belt screen is of arrivals without saying so
     if ((type === 'flight-table' || type === 'claim-table') && !props.direction && from === 'bids' && family !== 'bids') props.direction = 'arrivals';
     return props;

@@ -3555,10 +3555,10 @@ const STUDIO_BLOCK_TYPES = ["text", "box", "image", "clock"];
 // screens) go on every kind, and the photo of the city of the flight on those
 // that follow one.
 const STUDIO_OPEN_TYPES = {
-  fids: ["flight-piece", "claim-table", "logo", "city-photo", "checkin-steps", "earth-map"],
-  gids: ["flight-piece", "flight-table", "logo", "city-photo", "earth-map"],
-  bids: ["flight-piece", "flight-table", "advertisement", "logo", "city-photo", "earth-map"],
-  checkin: ["logo", "checkin-steps", "head-piece"]
+  fids: ["flight-piece", "claim-table", "logo", "city-photo", "checkin-steps", "earth-map", "sign"],
+  gids: ["flight-piece", "flight-table", "logo", "city-photo", "earth-map", "sign"],
+  bids: ["flight-piece", "flight-table", "advertisement", "logo", "city-photo", "earth-map", "sign"],
+  checkin: ["logo", "checkin-steps", "head-piece", "sign"]
 };
 // v24330 - the things of the header of a check-in screen that can stand by
 // themselves (studio-schema.js HEAD_FACTS): `shows` of a head-piece
@@ -3671,6 +3671,10 @@ const STUDIO_COUNTERS_MAX = 12;   // on one check-in screen (studio-render.js CO
 const STUDIO_GATE_FACTS = ["todo", "steps", "aircraft"];
 const STUDIO_AIRLINE_COLOUR = "airline";
 const STUDIO_ONE_FLIGHT = ["gids", "bids"];
+// v24334 - the signs of the boards, and those that go by the flight of the screen
+// (studio-schema.js SIGNS and signFacts)
+const STUDIO_SIGNS = ["plane", "takeoff", "landing", "clock", "alarm", "ticket", "bags", "people", "home", "arrow", "circle"];
+const STUDIO_FLIGHT_SIGNS = ["emblem", "code"];
 const STUDIO_PROP_RULES = {
   // v24331 - which way the pieces of one part stand (studio-schema.js READS)
   reads: { like: /^(ltr|rtl):g[1-9]\d{0,3}$/ },
@@ -3711,7 +3715,12 @@ const STUDIO_PROP_RULES = {
   // (v24332: the colour a Colour box runs into, and a slant that is not cut at the
   // sides of its place)
   fill2: { colour: true }, whole: { yes: true },
-  fillFrom: { one: ["", "none", "airline", "ink", "card"] }, fitBox: { yes: true }, later: { yes: true },
+  fillFrom: { one: ["", "none", "airline", "accent", "ink", "card"] },
+  // v24334 - words that move past, and how fast
+  moves: { one: ["", "none", "slow", "normal", "fast"] },
+  // the same version - the circle a sign stands in, and where the arrow points to
+  round: { one: ["", "shine", "plain", "none"] }, points: { one: ["", "n", "ne", "e", "se", "s", "sw", "w", "nw"] },
+  fitBox: { yes: true }, later: { yes: true },
   // the same version — the weather or the photo of the city of the airport
   // itself and not of the flight, what the place of the minutes to boarding says
   // when nothing is counted, and a place for adverts that is clear until it has one
@@ -3736,7 +3745,7 @@ const STUDIO_PROP_RULES = {
 // place, how heavy it is and the colour of its date. On any other part they are
 // left out.
 const STUDIO_LETTERS = {
-  font: ["text", "clock", "flight-piece", "flight-table", "claim-table", "advertisement", "checkin-steps", "head-piece"],
+  font: ["text", "clock", "flight-piece", "flight-table", "claim-table", "advertisement", "checkin-steps", "head-piece", "sign"],
   fitFull: ["text", "clock", "flight-piece", "head-piece"],
   lineUp: ["clock"], thick: ["clock"], dateColor: ["clock"], dateShare: ["clock"]
 };
@@ -4062,6 +4071,7 @@ function studioProps(raw, type, where, family, look) {
     // v24330 - the things of a check-in header are not those of a flight; and a
     // header with nothing written on it
     if (type === "head-piece" && k === "shows") { if (STUDIO_HEAD_FACTS.indexOf(v) === -1) studioRefuse(at + " is not a piece of the header the Studio has"); out.shows = v; continue; }
+    if (type === "sign" && k === "shows") { if (STUDIO_SIGNS.indexOf(v) === -1 && (family === "checkin" || STUDIO_FLIGHT_SIGNS.indexOf(v) === -1)) studioRefuse(at + " is not a sign this screen can have"); out.shows = v; continue; }
     if (k === "bare") { if (type === "airline-brand" && v === true) out.bare = true; continue; }
     // v24331 - the slanted edge of the number of a page
     // (v24332: and of the colour that was behind it)
@@ -4104,7 +4114,8 @@ function studioProps(raw, type, where, family, look) {
   }
   // (said, not dropped: on another kind of screen the TV would show nothing there)
   if (family !== "gids" && (STUDIO_GATE_FACTS.indexOf(out.shows) !== -1 || out.later)) studioRefuse(where + " is for the screen of a gate only");
-  if (STUDIO_ONE_FLIGHT.indexOf(family) === -1 && ["surface", "plate", "fillFrom"].some((k) => out[k] === STUDIO_AIRLINE_COLOUR)) studioRefuse(where + ": the airline's colour is for the screen of a gate or of a belt only");
+  // (the circle of a sign is that of the flight the sign goes by)
+  if (STUDIO_ONE_FLIGHT.indexOf(family) === -1 && !(type === "sign" && family !== "checkin") && (out.fillFrom === "accent" || ["surface", "plate", "fillFrom"].some((k) => out[k] === STUDIO_AIRLINE_COLOUR))) studioRefuse(where + ": the airline's colour is for the screen of a gate or of a belt only");
   return out;
 }
 __name(studioProps, "studioProps");
@@ -4150,7 +4161,7 @@ __name(studioCheckinLook, "studioCheckinLook");
 
 // (v24325: a Colour box is a line too, studio-schema.js leastSide)
 function studioLayout(raw, type) {
-  const s = raw && typeof raw === "object" ? raw : {}, least = type === "box" ? 0.15 : type === "text" ? 1.5 : 4;
+  const s = raw && typeof raw === "object" ? raw : {}, least = type === "box" ? 0.15 : type === "text" || type === "sign" ? 1.5 : 4;
   const l = { x: studioNum(s.x, 0, 100 - least, 30), y: studioNum(s.y, 0, 100 - least, 30), w: studioNum(s.w, least, 100, 40), h: studioNum(s.h, least, 100, 30) };
   l.w = Math.min(l.w, 100 - l.x);
   l.h = Math.min(l.h, 100 - l.y);

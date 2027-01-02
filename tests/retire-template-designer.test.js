@@ -596,7 +596,8 @@ test('what was dropped on purpose stays out: no map, no per-element font, no ren
   // (v24308: the name of an airport that has no logo, and a message that always shows)
   // (v24310: and what only a gate shows)
   // (v24331: and one thing of it, and of a step of check-in, by itself)
-  assert.equal(faces.length, 10, 'the check-in screen, words, a clock, a piece of the flight, a list, the name of the airport, a message that always shows, what only a gate shows, one thing of that, one thing of a step of check-in');
+  // (v24334: and the code of an airport in a round sign)
+  assert.equal(faces.length, 11, 'a sign, the check-in screen, words, a clock, a piece of the flight, a list, the name of the airport, a message that always shows, what only a gate shows, one thing of that, one thing of a step of check-in');
   // Since v24287 a check-in screen may name one of those same typefaces for
   // the whole screen (canvas.font, the Letters page of a board design); with
   // none it is the airport's. Still never a font of a part.
