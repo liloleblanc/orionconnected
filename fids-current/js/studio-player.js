@@ -153,7 +153,8 @@
       time = BoardStrings.time(shown, lang, timezone);
       date = BoardStrings.date(now, lang, { weekday: 'long', month: 'long', day: 'numeric' }, timezone);
       // minutes since midnight at the airport: any language's 24-hour clock
-      const parts = BoardStrings.time(now, lang, timezone, { clock24: true }).split(':');
+      // (v24321: by the clock all the TVs share, so that a look comes on everywhere at once)
+      const parts = BoardStrings.time(new Date(sharedNow(now.getTime())), lang, timezone, { clock24: true }).split(':');
       minutes = Number(parts[0]) * 60 + Number(parts[1]);
     } catch (error) {
       time = BoardStrings.time(shown, lang);
@@ -182,7 +183,7 @@
     const family = documentModel && documentModel.family;
     // (v24278: a check-in screen too lists flights still to leave)
     const kind = (family === 'gids' || family === 'checkin') && direction !== 'arrivals' ? 'gate' : family === 'bids' && direction === 'arrivals' ? 'belt' : 'board';
-    rows = StudioData.tvRows(rows, kind, Date.now());
+    rows = StudioData.tvRows(rows, kind, sharedNow(Date.now()));
     const comingIn = StudioData.boardList(direction === 'arrivals' ? [] : arrivalRows), goingOut = StudioData.boardList(direction === 'arrivals' ? [] : flightRows);
     if (flightRowsLoaded) return rows.map(function (flight) {
       const location = direction === 'arrivals' ? (flight.belt || '—') : (flight.gate || flight.belt || '—');
@@ -194,11 +195,45 @@
   // v24307 - what the rules and the pieces of one flight are read with: the
   // rows, the airport, and the clock of the flights (js/flight-status.js, the
   // one the statuses turn by), on a screen that is on.
-  function flightContext(rows, nowMs) {
+  // v24321 - WHICH PART OF THE LIST IS ON THIS TV, { at, of } from the left: it
+  // stands in a row of TVs with one list (its line says so, `part`). Kept here
+  // for a start without the internet; null for a TV of its own.
+  const PART_KEY = 'oc_screen_part';
+  function partNow() {
+    if (!tvMode || emergencyOn()) return null;
+    let part = tvLine && !tvLine.provisional ? tvLine.part : null;
+    if (!tvLine || tvLine.provisional) {
+      try { const kept = JSON.parse(localStorage.getItem(PART_KEY) || 'null'); if (kept && kept.id === tvScreen && kept.design === liveDesign) part = kept; } catch (error) {}
+    }
+    const at = part && Number(part.at), of = part && Number(part.of);
+    return Number.isInteger(at) && Number.isInteger(of) && of > 1 && at > 0 && at <= of ? { at: at, of: of } : null;
+  }
+  // The brain did not say which TVs of the row are on (part.unsure: all of them
+  // are counted then): what it said last stays, for ten minutes at most.
+  let partSaid = null;
+  function surePart(line) {
+    if (line.emergency) return;
+    if (!line.part || !line.part.unsure) { partSaid = { design: line.design, part: line.part, t: Date.now() }; return; }
+    let last = partSaid && Date.now() - partSaid.t < 600000 ? partSaid : null;
+    if (!partSaid) try { const kept = JSON.parse(localStorage.getItem(PART_KEY) || 'null'); if (kept && kept.id === tvScreen) last = { design: kept.design, part: kept }; } catch (error) {}
+    if (last && last.design === line.design) line.part = last.part;
+  }
+  function keepPart(line) {
+    try {
+      if (line.part && !line.emergency) localStorage.setItem(PART_KEY, JSON.stringify({ id: tvScreen, design: line.design, at: line.part.at, of: line.part.of }));
+      else if (!line.emergency) localStorage.removeItem(PART_KEY);
+    } catch (error) {}
+  }
+
+  // the clock of the airport's brain, one for all its TVs
+  function sharedNow(nowMs) {
     const clock = window.FidsStatus && typeof window.FidsStatus.now === 'function' ? window.FidsStatus.now() : nowMs;
-    const at = Number.isFinite(clock) ? clock : nowMs;
+    return Number.isFinite(clock) ? clock : nowMs;
+  }
+  function flightContext(rows, nowMs) {
+    const at = sharedNow(nowMs);
     return { family: documentModel.family, airport: documentModel.airport, rows: rows, nowMs: nowMs, flightNowMs: at, live: true, rowsPending: !flightRowsLoaded, feedDown: flightsDown,
-      listsRead: { departures: readLately('departures'), arrivals: readLately('arrivals') },
+      listsRead: { departures: readLately('departures'), arrivals: readLately('arrivals') }, part: partNow(),
       // v24308 - the photo of a city by day or after dark, the flights that
       // left this gate for another, and the languages the band says it in
       darkAt: function (code) { return StudioData.darkAt(code, at); }, gateMoves: movesAt(at), turns: languagesShown() };
@@ -316,7 +351,9 @@
   let partsOn = {};   // since when each part is on the screen (renderFrame)
   function turnsAt(scene, rows, nowMs) {
     const context = Object.assign(flightContext(rows, nowMs), { scene: scene });
-    return Render.effectiveModules(documentModel, scene).map(function (module) { return Render.turnOf(module, context); }).join('|') + '|' + Render.alwaysTurn(documentModel, context);
+    return Render.effectiveModules(documentModel, scene).map(function (module) { return Render.turnOf(module, context); }).join('|') + '|' + Render.alwaysTurn(documentModel, context) +
+      // (v24321: TVs side by side move their rows up in the same second)
+      (context.part ? JSON.stringify([rows.departures, rows.arrivals]) : '');
   }
 
   function followsFlight() {
@@ -429,6 +466,7 @@
       gate: ownPlace('gids', 'gate'),
       belt: ownPlace('bids', 'belt'),
       flightNowMs: seen.flightNowMs,
+      part: seen.part,
       live: true,
       feedDown: flightsDown,
       // v24278 — the rows have not come in yet: a check-in screen then says
@@ -484,7 +522,7 @@
     const namesReady = new Promise(function (done) {
       if (window.FIDS_SHARED_OFF_BOARD) { done(); return; }
       const names = document.createElement('script');
-      names.src = '../js/shared-names.js?v=24320';
+      names.src = '../js/shared-names.js?v=24321';
       names.async = true;
       names.addEventListener('load', function () { done(); });
       names.addEventListener('error', function () { done(); });
@@ -492,7 +530,7 @@
     });
     pilotRouterPromise = new Promise(function (resolve, reject) {
       const script = document.createElement('script');
-      script.src = '../js/feed-router.js?v=24320';
+      script.src = '../js/feed-router.js?v=24321';
       script.async = true;
       script.addEventListener('load', function () {
         if (typeof window.adbFetch === 'function') namesReady.then(function () { resolve(window.adbFetch); });
@@ -580,7 +618,9 @@
       if (line.claimed === false) { toBoard(null, false); return null; }
       const back = emergencyOn() && !line.emergency;
       if (line.emergency && !emergencyOn()) keepOwn(line);
+      surePart(line);
       tvLine = line;
+      keepPart(line);
       // v24319 - its hours, when it stays here (none while the emergency screen is on)
       if (window.OrionScreenHours) window.OrionScreenHours.take(line);
       const langs = line.choices && Array.isArray(line.choices.langs) ? line.choices.langs.filter(function (code) { return BoardStrings.isLang(code); }) : [];
@@ -776,7 +816,8 @@
       followUp: { screens: true },
       catchUp: ['screens'],   // (what changed while this page was starting)
       onChange: {
-        flights: function () { if (!leaving && documentModel) refreshLiveData(); },
+        // (TVs side by side read at the same second, below, and never each at its own ask)
+        flights: function () { if (!leaving && documentModel && !partNow()) refreshLiveData(); },
         screens: function () { if (!leaving) followLine(Number((brainAsker.state().known || {}).screens) || 0); }
       }
     }).start();
@@ -808,6 +849,7 @@
     });
   }
 
+  function lookForDesign() { return loadLiveDesign().then(function (fresh) { if (fresh) drawFrame(); }); }
   async function startLive() {
     $('#playerSetup').hidden = true;
     if (tvMode && window.OrionScreenHours) window.OrionScreenHours.start({ zone: function () { return airport.timezone || ''; }, flights: hoursFlights, turned: turnedBy });
@@ -829,7 +871,7 @@
     setInterval(checkBuild, BUILD_MS);
     if (tvMode) {
       setInterval(function () { if (!leaving) followLine(brainAsker ? Number((brainAsker.state().known || {}).screens) || 0 : 0); }, FOLLOW_MS);
-      setInterval(function () { if (!leaving) loadLiveDesign().then(function (fresh) { if (fresh) drawFrame(); }); }, DESIGN_MS);
+      setInterval(function () { if (!leaving && !partNow()) lookForDesign(); }, DESIGN_MS);
       setTimeout(checkDock, 8000);
       setInterval(checkDock, DOCK_MS);
     }
@@ -854,21 +896,42 @@
     if (!documentModel) return;
     const rows = { departures: baseRows('departures'), arrivals: baseRows('arrivals') };
     // (v24307: a look that follows the flight comes on at its minute as well)
-    if (turnsAt(sceneDrawn, rows, Date.now()) !== turnsDrawn || followsFlight() && Render.evaluateStateRules(documentModel, Object.assign({ clock: clockNow(activeLanguage()) }, flightContext(rows, Date.now()))) !== sceneDrawn) drawFrame();
+    if (turnsAt(sceneDrawn, rows, Date.now()) !== turnsDrawn || (followsFlight() || partNow()) && Render.evaluateStateRules(documentModel, Object.assign({ clock: clockNow(activeLanguage()) }, flightContext(rows, Date.now()))) !== sceneDrawn) drawFrame();
   }, 1000);
 
   let rotationCounter = 0;
   setInterval(function () {
     if (!documentModel || fixedLanguage) return;
-    if (languageTurns().length < 2) return;
+    const turns = languageTurns().length, seconds = documentModel.languages.rotationSeconds || 12;
+    if (turns < 2) return;
     rotationCounter += 1;
-    if (rotationCounter < (documentModel.languages.rotationSeconds || 12)) return;
+    // (TVs side by side with one list speak the same language at the same time)
+    const together = partNow() ? Math.floor(sharedNow(Date.now()) / 1000 / seconds) % turns : -1;
+    if (together === -1 ? rotationCounter < seconds : together === languageIndex) return;
     rotationCounter = 0;
-    languageIndex = (languageIndex + 1) % languageTurns().length;
+    languageIndex = together === -1 ? (languageIndex + 1) % turns : together;
     drawFrame();
   }, 1000);
 
-  setInterval(function () { if (documentModel) refreshLiveData(); }, 60000);
+  setInterval(function () { if (documentModel && !partNow()) refreshLiveData(); }, 60000);
+  // v24321 - TVs side by side read the flights at the same second, as each minute
+  // of the clock they share begins: a flight with a new time goes from one TV to
+  // another, and is not gone from the first before the other has it
+  // An airport that refused one of them (Moncton does, now and then) leaves it the
+  // list from before: that one asks once more soon, and not a minute later.
+  let minuteRead = 0;
+  function onceMore() {
+    const old = typeof window.fidsFeedStatus === 'function' && ['dep', 'arr'].some(function (way) { const said = window.fidsFeedStatus(airport.iata, way); return !!said && (said.quiet || said.state !== 'live'); });
+    if (old) setTimeout(function () { if (partNow() && !leaving) refreshLiveData(); }, 8000);
+  }
+  setInterval(function () {
+    const minute = partNow() && documentModel ? Math.floor(sharedNow(Date.now()) / 60000) : 0;
+    if (minute && minuteRead && minute !== minuteRead && !leaving) {
+      refreshLiveData().then(onceMore);
+      lookForDesign();   // (and a design that was changed, all of them at once)
+    }
+    minuteRead = minute;
+  }, 1000);
 
   // the fonts of Japanese, Chinese and Arabic come in after the first draw
   // (and a language's own font when its turn first comes): what was fitted

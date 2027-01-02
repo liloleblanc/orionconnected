@@ -1743,7 +1743,7 @@ test('the picture has its clock and its date in the language it is shown in, as 
   const doc = design('fids', 'A', 'a');
   doc.airport.timezone = 'America/Moncton';
   const mine = studio(['clockNow'], [], { documentModel: doc, window: { BoardStrings: words }, Date: FixedDate }).clockNow;
-  const tv = { documentModel: doc, BoardStrings: words, Date: FixedDate };
+  const tv = { documentModel: doc, BoardStrings: words, Date: FixedDate, sharedNow: (ms) => ms };
   vm.createContext(tv);
   vm.runInContext(lift(read('fids-current', 'js', 'studio-player.js'), 'clockNow') + '\nthis.clockNow = clockNow;', tv);
   for (const lang of NINE) assert.deepEqual(plain(mine(lang)), plain(tv.clockNow(lang)), lang);
@@ -1867,7 +1867,7 @@ test('a screen that shows languages in turn says how long each stays, 4 to 60 se
   assert.match(turns('checkin', ['en', 'fr', 'de', 'it'], 20), /Seconds for each two languages[\s\S]*data-seconds value="20"/);
   assert.equal(turns('fids', ['en']), ''); assert.equal(turns('checkin', ['en', 'fr']), '', 'two languages stand together on a check-in screen');
   assert.match(lift(STUDIO, 'bindEasyPanel'), /languages\.rotationSeconds = Math\.min\(60, Math\.max\(4, Math\.round\(Number\(input\.value\)\) \|\| 12\)\);/);
-  assert.match(read('fids-current', 'js', 'studio-player.js'), /rotationCounter < \(documentModel\.languages\.rotationSeconds \|\| 12\)/);
+  assert.match(read('fids-current', 'js', 'studio-player.js'), /seconds = documentModel\.languages\.rotationSeconds \|\| 12;[\s\S]{0,420}rotationCounter < seconds/);
   // the language under the picture is to look at: it is no part of a design
   assert.match(lift(STUDIO, 'renderUnder'), /Only to look:/);
   assert.match(lift(STUDIO, 'wireEasyWay'), /if \(name === 'look'\) pickLook\(value\); else if \(name === 'moment'\) lookAtMoment\(value\); else \{ previewLanguage = value; renderCanvas\(\); \}/);

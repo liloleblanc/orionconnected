@@ -472,10 +472,21 @@
   function listRows(props, direction, context) {
     const rows = context.rows && context.rows[direction] || [];
     if (!props || props.oneBelt !== true || context.family !== 'bids' || direction !== 'arrivals' || !rows[0]) return rows;
-    const place = function (row) { return String(row[2] || '').trim(); }, belt = place(rows[0]), most = Math.min(12, Math.max(3, Number(props.maxRows) || 5));
+    const place = function (row) { return String(row[2] || '').trim(); }, belt = place(rows[0]);
+    // (one page of it, and in a row of TVs one page on each)
+    const most = Math.min(12, Math.max(3, Number(props.maxRows) || 5)) * (context.part ? context.part.of : 1);
     const its = /[A-Z0-9]/i.test(belt) ? rows.filter(function (row) { return place(row) === belt; }) : rows;
     const down = its.filter(function (row) { return row[4] === 'Landed' || row[4] === 'Arrived'; });
     return down.length > most ? down : its.slice(0, most);
+  }
+  // v24321 - ONE LIST OVER SEVERAL TVS SIDE BY SIDE (context.part { at, of }):
+  // each TV has the next rows, and with more pages than TVs they all turn at
+  // the same moment. Where the rows of this screen begin in the list, and which
+  // of how many turns it is (one turn for all the TVs: nothing turns).
+  function pagesOf(count, perPage, props, context) {
+    const part = context && context.part || { at: 1, of: 1 }, pages = Math.max(1, Math.ceil(count / perPage / part.of));
+    const page = turnAt(pages, tablePageSeconds(props), context);
+    return { from: (page * part.of + part.at - 1) * perPage, page: page, pages: pages };
   }
   function listSide(module, context) { return module.props.direction || (context.family === 'bids' ? 'arrivals' : 'departures'); }
   function listPage(props) { return Math.min(12, Math.max(3, Number(props.maxRows) || 5)); }
@@ -502,12 +513,14 @@
         return left - right || a.index - b.index;
       });
     }
-    const pages = Math.max(1, Math.ceil(indexed.length / perPage));
     // (the editor holds the first page while the row is laid out on it)
-    const page = context.heldList === module.id ? 0 : turnAt(pages, tablePageSeconds(module.props), context);
-    const source = indexed.slice(page * perPage, page * perPage + perPage);
-    // no rows because the feed could not be read is said so, not "no flights"
-    const empty = '<div class="fx-empty" data-fit>' + escapeHTML(T(context.feedDown ? 'feedUnavailable' : 'noScheduled', context)) + '</div>';
+    const turn = pagesOf(indexed.length, perPage, module.props, context), pages = turn.pages, held = context.heldList === module.id;
+    const page = held ? 0 : turn.page, from = held ? 0 : turn.from;
+    const source = indexed.slice(from, from + perPage);
+    // no rows because the feed could not be read is said so, not "no flights";
+    // and the last TV of a row, past the last flight, has empty rows
+    const empty = indexed.length ? '<div class="fx-row fx-row-blank"></div>'.repeat(perPage)
+      : '<div class="fx-empty" data-fit>' + escapeHTML(T(context.feedDown ? 'feedUnavailable' : 'noScheduled', context)) + '</div>';
     if (own) return ownTable(module, context, own, source, pages, page, empty);
     // the airline's head stands over its logo and its name (the logo's own
     // head is empty): Fluggesellschaft whole at the size of the others
@@ -541,10 +554,16 @@
   function adSeconds(props) { return safeNumber(props.seconds, 3, 120, 8); }
   // v24315 - the day and the minutes at the airport of the screen, the real ones
   // (as the hours of a look, whatever a clock on the picture says)
+  // the time a picture or a page goes by: TVs side by side by the clock they
+  // share, and not each by its own (v24321)
+  function turnClock(context) {
+    if (context && context.part && Number.isFinite(context.flightNowMs)) return context.flightNowMs;
+    return context && Number.isFinite(context.nowMs) ? context.nowMs : Date.now();
+  }
   function dayThere(context) {
     if (!Strings) return null;
     try {
-      const zone = context && context.airport && context.airport.timezone || undefined, now = new Date(context && Number.isFinite(context.nowMs) ? context.nowMs : Date.now());
+      const zone = context && context.airport && context.airport.timezone || undefined, now = new Date(turnClock(context));
       const part = function (name) { const only = {}; only[name] = 'numeric'; return parseInt(Strings.date(now, langOf(context || {}), only, zone), 10); };
       const clock = Strings.time(now, langOf(context || {}), zone, { clock24: true }).split(':').map(Number), two = function (number) { return String(number).padStart(2, '0'); };
       return { day: part('year') + '-' + two(part('month')) + '-' + two(part('day')), minutes: clock[0] * 60 + clock[1] };
@@ -570,8 +589,7 @@
   // the clock of the context (one formula for the tables and the ads).
   function turnAt(count, seconds, context) {
     if (!(count > 1)) return 0;
-    const nowMs = context && Number.isFinite(context.nowMs) ? context.nowMs : Date.now();
-    return Math.floor(nowMs / 1000 / seconds) % count;
+    return Math.floor(turnClock(context) / 1000 / seconds) % count;
   }
   function tablePageSeconds(props) { return Math.min(60, Math.max(3, Number(props && props.pageSeconds) || 8)); }
 
@@ -589,15 +607,23 @@
     if (module.type === 'advertisement') {
       // (a picture whose time has come or is over changes what is drawn too)
       const now = adPicturesNow(module, context), count = now.length, turn = count > 1 ? String(turnAt(count, adSeconds(props), context)) : '';
-      return props.adTimes ? turn + now.join(' ') : turn;
+      return (props.adTimes ? turn + now.join(' ') : turn) + spreadOf(props, context);
     }
+    if (module.type === 'image') return spreadOf(props, context);
     if (module.type !== 'flight-table' && module.type !== 'claim-table' || onlyLater(props, context)) return '';
     const direction = props.direction || (context.family === 'bids' ? 'arrivals' : 'departures');
     const perPage = Math.min(12, Math.max(3, Number(props.maxRows) || 5));
-    const count = listRows(props, direction, context).length;
-    return count > perPage ? String(turnAt(Math.ceil(count / perPage), tablePageSeconds(props), context)) : '';
+    const turn = pagesOf(listRows(props, direction, context).length, perPage, props, context);
+    return (context.part ? context.part.at + '/' + context.part.of + ' ' : '') + (turn.pages > 1 ? turn.page : '');
   }
 
+  // v24321 - ONE PICTURE OVER THE TVS OF A ROW (props.spread): it is as wide as
+  // all of them, and each TV shows its piece of it. On a TV of its own, and in
+  // the editor, it is a picture as any other.
+  function spreadOf(props, context) {
+    const part = props.spread === true && context && context.part;
+    return part ? ';position:absolute;top:0;left:' + (1 - part.at) * 100 + '%;width:' + part.of * 100 + '%;max-width:none' : '';
+  }
   function advertisementContent(module, context) {
     const picture = adPictureNow(module, context);
     if (picture) {
@@ -606,7 +632,7 @@
       const words = (module.props.headline ? '<b>' + typed(module, 'headline', context) + '</b>' : '') +
         (module.props.body ? '<span>' + typed(module, 'body', context) + '</span>' : '');
       return '<div class="fx-image fx-ad-picture" style="position:relative">' +
-        '<img src="' + escapeHTML(picture) + '" alt="" style="object-fit:cover">' +
+        '<img src="' + escapeHTML(picture) + '" alt="" style="object-fit:cover' + spreadOf(module.props, context) + '">' +
         (words ? '<div class="mod-band" style="position:absolute;left:0;right:0;bottom:0;height:auto;padding:.7em 3%;border-radius:0;background:rgba(6,16,31,.84)">' + words + '</div>' : '') + '</div>';
     }
     // v24310 - the place of the adverts in a ready template (props.quiet) stays
@@ -3188,14 +3214,15 @@
     const props = module.props;
     // the hint is the editor's; a screen shows nothing where no picture is
     if (!props.src) return context && context.editing ? '<div class="mod-placeholder">Pick a picture</div>' : '';
-    const fit = props.fit === 'cover' ? 'cover' : 'contain';
+    // (over several TVs it fills them: whole, it would stand in the middle one)
+    const spread = spreadOf(props, context), fit = spread || props.fit === 'cover' ? 'cover' : 'contain';
     // v24238 — corner radius and opacity, as the box block has (the retired
     // Template Designer's picture had both)
     const radius = safeNumber(props.radius, 0, 20, 0);
     const opacity = safeNumber(props.opacity, 5, 100, 100);
-    return '<div class="fx-image" style="background:' + safeColor(props.bg, '#00000000').replace('#00000000', 'transparent') +
+    return '<div class="fx-image" style="' + (spread ? 'position:relative;' : '') + 'background:' + safeColor(props.bg, '#00000000').replace('#00000000', 'transparent') +
       (radius ? ';border-radius:' + radius + 'cqw' : '') + (opacity < 100 ? ';opacity:' + (opacity / 100) : '') + '">' +
-      '<img src="' + escapeHTML(props.src) + '" alt="" style="object-fit:' + fit + '"></div>';
+      '<img src="' + escapeHTML(props.src) + '" alt="" style="object-fit:' + fit + spread + '"></div>';
   }
 
   function clockBlockContent(module, context) {

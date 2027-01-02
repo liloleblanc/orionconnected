@@ -291,6 +291,9 @@ button,input,select,textarea{font:inherit}
 .easy-tvs{grid-template-columns:repeat(auto-fill,minmax(200px,1fr));max-height:38vh;overflow:auto}
 .easy-hours{margin-top:14px}
 .easy-choice{display:block;width:100%;padding:12px 14px;border:2px solid var(--line);border-radius:10px;background:var(--panel);color:var(--text);text-align:left;cursor:pointer}
+.easy-wall .easy-choice{position:relative;padding-inline-end:52px}
+.easy-place{position:absolute;inset-inline-end:12px;top:50%;width:30px;height:30px;margin-top:-15px;border-radius:50%;background:#157a43;color:#fff;font-size:16px;line-height:30px;text-align:center}
+.easy-place:empty{background:none;box-shadow:inset 0 0 0 2px var(--line)}
 .easy-choice:hover{border-color:var(--line-strong);background:var(--panel-2)}
 .easy-choice[aria-pressed="true"]{border-color:#157a43;background:#edf9f2}
 .easy-choice:disabled{border-color:#157a43;background:#edf9f2;cursor:default}

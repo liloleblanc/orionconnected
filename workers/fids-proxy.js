@@ -2939,6 +2939,54 @@ function screenLineBefore(was, airport, board, design) {
 }
 __name(screenLineBefore, "screenLineBefore");
 
+// v24321 — ONE SCREEN OVER SEVERAL TVS SIDE BY SIDE. TVs that stand in a row
+// and play one design show one list between them: each has the next rows of it
+// (js/studio-render.js pagesOf). The line of each keeps only the row it
+// belongs to and its place, `wall: { id, at }`. Which part it shows is worked
+// out from the lines each time it asks: a TV that was taken out of the row,
+// was given something else, another belt (it has another list then) or the
+// emergency screen does not count, nor does one that is off (it has not asked
+// for two minutes, airport-brain.js awake). The others close up, so no flight
+// is left out.
+const SCREEN_WALL_MAX = 8;
+/** The TVs of one row that show it now, from left to right (none: no row). */
+function screenMates(doc, id, em) {
+  const own = doc.screens[id], wall = own && own.wall;
+  if (!wall || !own.design || own.designBase === STUDIO_BASE) return [];
+  const mates = Object.keys(doc.screens).filter((k) => {
+    const s = doc.screens[k];
+    return s && s.wall && s.wall.id === wall.id && s.airport === own.airport && s.design === own.design
+      && (s.gate || "") === (own.gate || "") && (s.belt || "") === (own.belt || "")
+      && !(em && em.on && em.skip.indexOf(k) === -1);
+  });
+  mates.sort((a, b) => doc.screens[a].wall.at - doc.screens[b].wall.at || (a < b ? -1 : 1));
+  return mates.length > 1 && mates.indexOf(id) !== -1 ? mates : [];
+}
+__name(screenMates, "screenMates");
+/** The brain of the airport hears that the TV is on, and says which of the TVs `of` are (null: it did not say). */
+async function screenAwake(env, code, id, of) {
+  try {
+    const ns = env.AIRPORT_BRAIN;
+    const res = await brainWithin(ns.get(ns.idFromName(code)).fetch(`https://brain/awake?ap=${code}&id=${id}&of=${of.join(",")}`), 1000);
+    const said = res && res.ok ? await res.json() : null;
+    return said && Array.isArray(said.awake) ? said.awake : null;
+  } catch (e) { return null; }
+}
+__name(screenAwake, "screenAwake");
+/**
+ * The part of the TV, { at, of }, among those of its row that are on; null for
+ * a TV that has the whole list. When the brain did not say who is on all of
+ * them count, and `unsure` lets the TV keep what it was told before.
+ */
+async function screenPartOf(env, code, id, mates) {
+  if (mates.length < 2) return null;
+  const brain = env && env.AIRPORT_BRAIN && typeof env.AIRPORT_BRAIN.idFromName === "function" && brainAirportOk(code);
+  const awake = brain ? await screenAwake(env, code, id, mates) : mates;
+  const on = awake ? mates.filter((k) => k === id || awake.indexOf(k) !== -1) : mates;
+  return on.length > 1 ? { at: on.indexOf(id) + 1, of: on.length, ...(awake ? {} : { unsure: true }) } : null;
+}
+__name(screenPartOf, "screenPartOf");
+
 // v24319 — THE HOURS OF A TV: when its picture is on, at the time of its
 // airport. Outside them the TV shows a black picture with a small clock, and
 // never while it has a flight to show (js/screen-hours.js, which every TV page
@@ -3045,11 +3093,23 @@ async function handleGetScreen(env, origin, id, ctx, seen) {
   // v24318 — the emergency screen of its airport, over whatever its line says:
   // the line itself is not touched, so the TV goes back to it by itself
   const em = await emergencyNow(env, ctx, scr.airport, seen);
+  // v24321 — its part of the one list, in a row of TVs
+  const mates = out.design ? screenMates(doc, id, em) : [];
+  const part = await screenPartOf(env, scr.airport, id, mates);
+  if (part) out.part = part;
+  // (one of a row under the emergency screen is on too: nobody waits for that)
+  else if (scr.wall && em && em.on && env && env.AIRPORT_BRAIN && brainAirportOk(scr.airport)) {
+    const heard = screenAwake(env, scr.airport, id, [id]);
+    if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(heard);
+  }
+  // the TVs of a row are on together: with other hours on one of them its part
+  // of the list would be black, so then the whole row stays on
+  const oneHours = mates.every((k) => JSON.stringify(doc.screens[k].hours || []) === JSON.stringify(scr.hours || []));
   if (em && em.on && em.skip.indexOf(id) === -1) {
     delete out.boardDesign;
     out.design = em.design || EMERGENCY_DESIGN;
     out.emergency = true;
-  } else if (Array.isArray(scr.hours) && scr.hours.length) out.hours = scr.hours;   // v24319: never with the emergency screen
+  } else if (oneHours && Array.isArray(scr.hours) && scr.hours.length) out.hours = scr.hours;   // v24319: never with the emergency screen
   return jsonResponse(out, 200, origin);
 }
 __name(handleGetScreen, "handleGetScreen");
@@ -3305,6 +3365,8 @@ async function handlePutScreen(request, env, payload, origin, id) {
   if (design && designBase) doc.screens[id].designBase = designBase;
   const before = screenLineBefore(was, airport, board, design);
   if (before) doc.screens[id].before = before;
+  // v24321 — its place in a row of TVs, as long as it plays the same design there
+  if (was && was.wall && design && was.design === design && was.airport === airport && was.board === board) doc.screens[id].wall = was.wall;
   doc.v = 1;
   doc.updatedAt = Date.now();
   // the Studio's Displays list and the settings page may send two lines
@@ -3342,6 +3404,53 @@ async function handlePutScreenHours(request, env, payload, origin, airport) {
   return jsonResponse({ airport: code, hours: Object.fromEntries(now.map((id) => [id, doc.screens[id].hours || []])) }, 200, origin);
 }
 __name(handlePutScreenHours, "handlePutScreenHours");
+
+// v24321 — ONE SCREEN OVER SEVERAL TVS (screenMates), all in one write:
+// PUT /api/screen-wall/{AP} { design, screens: [ID, ID, ...], apart: [ID, ...] }.
+// screens, left to right: the TVs of the row. They show this kind of screen
+// already; each keeps its name, gate, belt, choices and hours. apart: those
+// that are on their own again, with the whole list. Either can be left out.
+// Another row that loses a TV this way closes up (screenMates). All or none.
+async function handlePutScreenWall(request, env, payload, origin, airport) {
+  const code = airport.toUpperCase();
+  if (!canChangeAirport(payload, code)) return airportRefused(origin);
+  const body = await readJsonBody(request);
+  const list = (v) => v === undefined ? [] : Array.isArray(v) ? v : null;
+  const row = body && list(body.screens), apart = body && list(body.apart), design = body && body.design;
+  if (!row || !apart || !(row.length + apart.length) || row.length === 1 || row.length > SCREEN_WALL_MAX || apart.length > SCREEN_WALL_MAX) {
+    return jsonResponse({ error: `screens must name 2 to ${SCREEN_WALL_MAX} TVs` }, 400, origin);
+  }
+  const ids = row.concat(apart);
+  if (new Set(ids).size !== ids.length) return jsonResponse({ error: "Each TV can be named one time" }, 400, origin);
+  let entry = null;
+  if (row.length) {
+    if (typeof design !== "string" || !STUDIO_ID_RE.test(design)) return jsonResponse({ error: "design must be the id of a design" }, 400, origin);
+    const index = await studioIndex(env, code);
+    entry = index && index.docs[design];
+    if (!entry || !entry.published) return jsonResponse({ error: "That design is not published for " + code }, 400, origin);
+    if (entry.base === STUDIO_BASE) return jsonResponse({ error: "That design plays on one TV at a time" }, 400, origin);
+  }
+  const doc = await _screensDoc(env);
+  if (!doc) return jsonResponse({ error: "Registry unreadable — refusing to overwrite it" }, 500, origin);
+  const wall = crypto.randomUUID().slice(0, 8), now = Date.now(), by = { updatedAt: now, updatedBy: payload.sub || "admin" };
+  for (let i = 0; i < ids.length; i++) {
+    const line = typeof ids[i] === "string" && SCREEN_ID_RE.test(ids[i]) && Object.prototype.hasOwnProperty.call(doc.screens, ids[i]) ? doc.screens[ids[i]] : null;
+    if (!line || line.airport !== code) return jsonResponse({ error: "A TV is not on the list of " + code + " any more" }, 400, origin);
+    if (i >= row.length && typeof design === "string" && line.design !== design) return jsonResponse({ error: "A TV shows something else by now" }, 400, origin);
+    if (i >= row.length) { const { wall: gone, ...own } = line; doc.screens[ids[i]] = { ...own, ...by }; continue; }
+    if (STUDIO_BOARD_FAMILY[line.board] !== entry.family) return jsonResponse({ error: "That design is made for another kind of screen" }, 400, origin);
+    const of = doc.screens[row[0]];
+    if ((line.gate || "") !== (of.gate || "") || (line.belt || "") !== (of.belt || "")) return jsonResponse({ error: "TVs at different gates or belts have no list in common" }, 400, origin);
+    const { designBase, before, ...rest } = line;
+    const first = screenLineBefore(line, code, line.board, design);
+    doc.screens[ids[i]] = { ...rest, design, ...(first ? { before: first } : {}), wall: { id: wall, at: i + 1 }, ...by };
+  }
+  doc.updatedAt = now;
+  await studioPut(env, "screens", JSON.stringify(screensEach(doc, screenKept)));
+  await brainPoke(env, [code], "screens");
+  return jsonResponse(withoutNames({ airport: code, screens: Object.fromEntries(ids.map((id) => [id, doc.screens[id]])) }), 200, origin);
+}
+__name(handlePutScreenWall, "handlePutScreenWall");
 
 async function handleDeleteScreen(env, payload, origin, id) {
   if (!isAdmin(payload) && !(payload && payload.role === "operator" && payload.airports && payload.airports.length)) return airportRefused(origin);
@@ -3585,7 +3694,7 @@ const STUDIO_PROP_RULES = {
   // when nothing is counted, and a place for adverts that is clear until it has one
   here: { yes: true }, instead: { yes: true }, quiet: { yes: true },
   // the white logo of the airport on a dark ground, and a list in large letters
-  white: { yes: true }, big: { yes: true }, oneBelt: { yes: true },
+  white: { yes: true }, big: { yes: true }, oneBelt: { yes: true }, spread: { yes: true },
   // the steps of check-in that are shown, and whether the first says from when
   stepOnline: { yes: true }, stepBags: { yes: true }, stepSecurity: { yes: true }, sayHours: { one: ["auto", "yes", "no"] },
   // v24278 — how a part comes on, and in how long (the Motion tab)
@@ -20756,6 +20865,8 @@ var fids_proxy_default = {
         if (me && request.method === "PUT") return handlePutEmergency(request, env, ctx, payload, origin, me[1]);
         const mh = path.match(/^\/api\/screen-hours\/([A-Za-z0-9]{3,4})$/);
         if (mh && request.method === "PUT") return handlePutScreenHours(request, env, payload, origin, mh[1]);
+        const mw = path.match(/^\/api\/screen-wall\/([A-Za-z0-9]{3,4})$/);   // v24321
+        if (mw && request.method === "PUT") return handlePutScreenWall(request, env, payload, origin, mw[1]);
       }
       if (path === "/api/screens" && request.method === "GET") {
         return handleListScreens(env, payload, origin);

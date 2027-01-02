@@ -16,6 +16,7 @@
 'use strict';
 
 const test = require('node:test');
+const { open } = require('./render/studio-browser.js');
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
@@ -580,4 +581,38 @@ test('the start page has "Your templates" under the ready ones, only when there 
   assert.doesNotMatch(draw(manager({ canChange: false, templates: [item] })), /data-template-more/);
   // signed out, or at another airport, nothing of it is left
   const refresh = lift(STUDIO, 'refreshCloud'); assert.match(refresh, /cloud\.sections = \[\]; cloud\.templates = \[\];/); assert.match(lift(STUDIO, 'readKept'), /iata !== documentModel\.airport\.iata \|\| !cloud\.signedIn/);
+});
+
+// Two functions of one name in the same place: the second takes the place of
+// the first without a word, and a test that lifts the first one still passes.
+test('no two functions of a script of the Studio, or of the server, have the same name in the same place', () => {
+  const fs = require('node:fs'), path = require('node:path'), dir = path.join(__dirname, '../fids-current/js');
+  const files = fs.readdirSync(dir).filter((f) => /^(studio.*|screen-hours|brain-ask)\.js$/.test(f)).map((f) => path.join(dir, f)).concat(['fids-proxy.js', 'airport-brain.js'].map((f) => path.join(__dirname, '../workers', f)));
+  assert.ok(files.length > 12);
+  for (const file of files) {
+    const seen = new Set(), twice = [];
+    for (const line of fs.readFileSync(file, 'utf8').split('\n')) { const m = /^((?:  )?)(?:export )?(?:async )?function\*? ([\w$]+)\s*\(/.exec(line); if (!m) continue; const name = m[1].length + ' ' + m[2]; if (seen.has(name)) twice.push(m[2]); seen.add(name); }
+    assert.deepEqual(twice, [], path.basename(file));
+  }
+});
+
+test('by hand: two things kept together are pulled, made bigger and copied; and a clock and words are added to the ready check-in screen', { timeout: 240000 }, async (t) => {
+  const s = await open(t);
+  if (!s) return;
+  const p = s.studio, boxes = (doc) => doc.modules.filter((m) => m.type === 'box').map((m) => m.layout), whole = (doc) => doc.modules.every((m) => ['x', 'y', 'w', 'h'].every((k) => Number.isFinite(m.layout[k])));
+  await p.goto('/studio/?ap=YQM'); await p.start(); await p.click('#easyBlank'); await p.click('[data-purpose="fids"]'); await p.editor();
+  await p.click('#easyPanel [data-easy-add="box"]'); let doc = await p.doc((d) => boxes(d).length === 1);
+  await p.click('#easyPanel [data-easy="up"]'); await p.click('#easyPanel [data-easy-add="box"]'); doc = await p.doc((d) => boxes(d).length === 2);
+  const ids = doc.modules.filter((m) => m.type === 'box').map((m) => m.id), on = (id) => `#studioCanvas .canvas-module[data-module-id="${id}"]`;
+  await p.click('#easyPanel [data-together="start"]'); await p.click(on(ids[0])); await p.click('#easyChooseDone');
+  doc = await p.doc((d) => d.modules.filter((m) => m.section).length === 2); const was = boxes(doc), apart = (l) => [l[1].x - l[0].x, l[1].y - l[0].y].map((n) => Math.round(n * 10) / 10);
+  await s.sleep(500); await p.drag(on(ids[0]), 60, 40);
+  doc = await p.doc((d) => boxes(d)[0].x !== was[0].x); assert.ok(whole(doc)); assert.ok(boxes(doc)[0].x > was[0].x && boxes(doc)[0].y > was[0].y); assert.deepEqual(apart(boxes(doc)), apart(was), 'both went the same way');
+  const before = boxes(doc)[0].w; await p.click('#easyPanel [data-together="bigger"]'); doc = await p.doc((d) => boxes(d)[0].w !== before); assert.ok(whole(doc)); assert.ok(boxes(doc)[0].w > before);
+  await p.click('#easyPanel [data-together="copy"]'); doc = await p.doc((d) => boxes(d).length === 4); assert.ok(whole(doc));
+  await p.goto('/studio/?ap=YQM'); await p.start(); await p.click('[data-template="check-in"]'); await p.editor();
+  const first = await p.js(`document.querySelectorAll('#studioCanvas .canvas-module').length`); assert.ok(first >= 3);
+  await p.click('#easyPanel [data-easy-add="clock"]'); doc = await p.doc((d) => d.family === 'checkin' && d.modules.length === first + 1); assert.ok(whole(doc) && doc.modules.some((m) => m.type === 'clock'));
+  await p.click('#easyPanel [data-easy="up"]'); await p.click('#easyPanel [data-easy-add="text"]'); doc = await p.doc((d) => d.family === 'checkin' && d.modules.length === first + 2); assert.ok(whole(doc));
+  assert.deepEqual(s.errors, []);
 });

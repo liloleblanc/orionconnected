@@ -72,7 +72,7 @@ async function server(given) {
   assert.equal(hello.status, 200, 'the sign-in');
   const token = 'Bearer ' + hello.json.token;
   const read = async (p) => (await call('GET', p, undefined, token)).json;
-  return { call, token: hello.json.token, read, staff: (method, p, body) => call(method, p, body, token), screen: (id) => JSON.parse(m.get('screens')).screens[id], design: (id) => read('/api/studio/designs/YQM/' + id), live: (id) => read('/api/studio/live/YQM/' + id) };
+  return { call, token: hello.json.token, pass, read, staff: (method, p, body) => call(method, p, body, token), screen: (id) => JSON.parse(m.get('screens')).screens[id], design: (id) => read('/api/studio/designs/YQM/' + id), live: (id) => read('/api/studio/live/YQM/' + id) };
 }
 
 // What a TV asks for its flights, and the clock on its wall: a time of day in
@@ -151,7 +151,7 @@ async function open(t, options) {
     }
     if (u.origin === API) {
       if (request.method === 'OPTIONS') return json(200, {});
-      if (/^\/(api\/(studio|screens|screen-hours|emergency|media-library|me)|auth)\b/.test(p) || given.brain && p.startsWith('/brain/')) { const a = await w.call(request.method, p + u.search, request.postData, request.headers.Authorization || request.headers.authorization); return json(a.status, a.json); }
+      if (/^\/(api\/(studio|screens|screen-hours|screen-wall|emergency|media-library|me)|auth)\b/.test(p) || given.brain && p.startsWith('/brain/')) { const a = await w.call(request.method, p + u.search, request.postData, request.headers.Authorization || request.headers.authorization); return json(a.status, a.json); }
       if (p === '/api/airport-config/YQM') return json(200, RECORD);
       if (p.startsWith('/api/dry-dock')) return json(200, { v: 1, docked: [] });
       if (p === '/api/media-assignments') return json(200, { airlines: {}, updatedAt: 1 });

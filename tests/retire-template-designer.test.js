@@ -310,7 +310,7 @@ test('the player and the editor draw again only when a page or a picture changes
   assert.match(render, /const nowMs = Date\.now\(\);\s+const seen = flightContext\(rows, nowMs\);\s+const scene = Render\.evaluateStateRules\(documentModel, Object\.assign\(\{ clock: clock \}, seen\)\);\s+sceneDrawn = scene;\s+turnsDrawn = turnsAt\(scene, rows, nowMs\);/);
   assert.match(render, /nowMs: nowMs,/, 'what is drawn and what is kept are of the same moment');
   // (v24307: and when a look that follows the flight comes on or goes off)
-  assert.match(PLAYER, /if \(turnsAt\(sceneDrawn, rows, Date\.now\(\)\) !== turnsDrawn \|\| followsFlight\(\) && Render\.evaluateStateRules\([^\n]+\) !== sceneDrawn\) drawFrame\(\);\n  \}, 1000\);/);
+  assert.match(PLAYER, /if \(turnsAt\(sceneDrawn, rows, Date\.now\(\)\) !== turnsDrawn \|\| \(followsFlight\(\) \|\| partNow\(\)\) && Render\.evaluateStateRules\([^\n]+\) !== sceneDrawn\) drawFrame\(\);\n  \}, 1000\);/);
   assert.doesNotMatch(PLAYER, /if \(paging\) drawFrame\(\);/, 'no longer drawn on every tick');
   assert.match(STUDIO, /if \(always === turnsShown\) return;\n    turnsShown = always;\n    renderCanvas\(\);/);
   assert.doesNotMatch(STUDIO, /if \(paging\) renderCanvas\(\);/);
