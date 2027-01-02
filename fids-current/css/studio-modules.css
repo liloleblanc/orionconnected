@@ -221,7 +221,7 @@
 /* it has a line of its own under the words of a part (studio-render.js boxOf) */
 .canvas-module.mod-surface-own.has-credit{padding-bottom:calc(30 * var(--dp))}
 .fx-company.has-credit,.fx-piece-logo.has-credit{padding-bottom:calc(36 * var(--dp))}
-.fx-photo-credit{position:absolute;right:calc(14 * var(--dp));bottom:calc(9 * var(--dp));max-width:80%;color:rgba(255,255,255,.86);font-size:calc(15 * var(--dp));font-weight:600;line-height:1.25;text-align:right;text-shadow:0 1px 3px rgba(0,0,0,.75)}
+.fx-photo-credit{position:absolute;right:calc(14 * var(--dp) + var(--credit-in,0px) + var(--credit-lean,0px));bottom:calc(9 * var(--dp) + var(--credit-in,0px));max-width:80%;color:rgba(255,255,255,.86);font-size:calc(15 * var(--dp));font-weight:600;line-height:1.25;text-align:right;text-shadow:0 1px 3px rgba(0,0,0,.75)}
 /* v24308: what a gate always says (studio-render.js alwaysHTML), at the foot
    of the picture, with the parts above it in the room that is left (.cm-room):
    the word in the colour of its status, the flight and its city in white; for
