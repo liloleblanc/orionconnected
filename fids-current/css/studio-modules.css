@@ -181,7 +181,7 @@
    in it with room around */
 .fx-company{position:relative;height:100%;overflow:hidden}
 .fx-company img{display:block;width:100%;height:100%;object-fit:contain}
-.has-plate{padding:calc(16 * var(--dp)) calc(22 * var(--dp));border-radius:calc(12 * var(--dp))}
+.has-plate{padding:max(var(--plate-room,0px),calc(16 * var(--dp))) max(var(--plate-room,0px),calc(22 * var(--dp)));border-radius:var(--plate-corner,calc(12 * var(--dp)))}
 .has-plate.is-white{background:#fff}
 .has-plate.is-dark{background:#0c1b2d}
 /* the name of the airport stands under a logo that does not come, fitted

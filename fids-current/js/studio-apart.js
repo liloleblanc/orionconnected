@@ -33,7 +33,8 @@
   // ── What a part stands on ───────────────────────────────────────────────
   function groundOf(type, props, canvas) {
     const its = groundUnder(type, props, canvas), frame = Schema.frameOf(type, props);
-    if (!frame || !its && !frame.line) return its;
+    // (an advert keeps its line: it is that of its picture)
+    if (!frame || !its && !frame.line || type === 'advertisement') return its;
     // (v24325: a line round it is that of the box, and so are its corners. With
     // nothing behind it, a box that is seen through)
     return Object.assign({ fill: '#00000000' }, its, { radius: frame.round === undefined ? its ? its.radius : 0 : frame.round }, frame.line ? { frame: { line: frame.line, colour: frame.colour } } : {});
@@ -67,6 +68,8 @@
       size: function (node, most) { return Math.min(most || 12, Math.max(1, two(parseFloat(view.getComputedStyle(node).fontSize) / wide * 100))); },
       weight: function (node) { return Number(view.getComputedStyle(node).fontWeight) || 700; },
       ink: function (node) { return hex(view.getComputedStyle(node).color); },
+      edge: function (node) { return parseFloat(view.getComputedStyle(node).borderTopWidth) || 0; },
+      wide: wide,
       // without its own margins inside (css padding)
       inside: function (node) {
         const its = box(node.getBoundingClientRect()), css = view.getComputedStyle(node);
@@ -152,7 +155,10 @@
       // (a look with no picture: its words stay where they are)
       if (!pictured) return usual.filter(function (piece) { return piece.type === 'text' ? props[piece.role] : piece.role !== 'picture' && (props.headline || props.body); }).map(function (piece) { return piece.type === 'text' ? Object.assign({}, piece, { props: Object.assign({}, piece.props, { text: props[piece.role] }) }) : piece; });
       if (!band) return [picture];
-      const line = read.box(band), room = read.inside(band), out = [picture, { role: 'band', type: 'box', at: line, props: Object.assign({ fill: BAND }, some(props, COMES)) }];
+      // (its dark band inside the line that is round it, with the corners of that)
+      const line = read.box(band), room = read.inside(band), ring = drawn.querySelector('.cm-line'), thick = ring ? read.edge(ring) : 0, its = Schema.frameOf(module.type, props) || {};
+      const corner = two(Math.max(0, (its.round || 0) - thick / read.wide * 100)), dark = { left: line.left + thick, right: line.right - thick, top: line.top, bottom: line.bottom - thick };
+      const out = [picture, { role: 'band', type: 'box', at: dark, props: Object.assign({ fill: BAND }, corner ? { radius: corner } : {}, some(props, COMES)) }];
       [['headline', 'b'], ['body', 'span']].forEach(function (pair) {
         const node = band.querySelector(pair[1]);
         if (!node) return;
