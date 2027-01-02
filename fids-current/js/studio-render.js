@@ -2804,7 +2804,7 @@
   // there as the whole was.
   function veilUnder(module, context) {
     const props = module.props || {}, at = module.layout;
-    if (!at || !(module.type === 'box' && props.joins) && (module.type !== 'flight-piece' || Schema.GATE_FACTS.indexOf(props.shows) === -1 || !Schema.ofAPart(props) || props.surface)) return null;
+    if (!at || !(module.type === 'box' && props.joins) && (module.type !== 'flight-piece' || Schema.GATE_FACTS.indexOf(props.shows) === -1 || !(Schema.ofAPart(props) || module.wasPart) || props.surface)) return null;
     const x = at.x + at.w / 2, y = at.y + at.h / 2, parts = context.screenParts || [];
     return parts.slice(0, Math.max(0, parts.indexOf(module))).reverse().find(function (other) { const its = other.layout; return isCard(other) && !!other.section && other.section === module.section && /^#0c1b2d[0-9a-f]{2}$/i.test(other.props.fill || '') && x > its.x && x < its.x + its.w && y > its.y && y < its.y + its.h; }) || null;
   }
@@ -2983,7 +2983,7 @@
   }
   // the inks of one of them: its words, and the colours of a status on its ground
   function gateInks(module, context) {
-    const under = brandUnder(module, context), usual = pieceInk(context.screenGround, module.props), glass = under ? '' : paleGlass(module, context);
+    const under = brandUnder(module, context), usual = veilUnder(module, context) ? '#ffffff' : pieceInk(context.screenGround, module.props), glass = under ? '' : paleGlass(module, context);
     const ink = under ? inkOf(module, context, safeColor(module.props.color, '#ffffff')) : safeColor(module.props.color, usual), pale = under || Schema.ofAPart(module.props) || module.wasPart ? darkInk(ink) : usual !== '#ffffff';
     return { ink: ink, pale: pale, brand: !!under, tint: function (name) { return under || glass ? tintOn(name, under || glass, ink) : (ownValue(TINTS, name) || [ink, ink])[pale ? 1 : 0]; } };
   }
@@ -3097,7 +3097,7 @@
     if (!step) return standsHere(context, 'steps-' + module.props.step);
     const room = boxOf(module, context), inks = gateInks(module, context), across = module.props.stand === 'over', said = stepWords(step, way.inbound, row, context);
     const size = Math.min(safeNumber(module.props.size, 1, Schema.lettersMost(), 2), room.h / (across ? 3.6 : 1.8));
-    return gateFrame(module, context, 'fx-steps is-one-step' + (across ? ' is-across' : ''), inks, room, 'font-size:' + size.toFixed(3) + 'cqw;--row:' + (room.h / size).toFixed(3) + 'em;--count:1', stepHTML(module, step, said, null, across, room.w, size, inks));
+    return gateFrame(module, context, 'fx-steps' + (way.list.length > 1 ? ' is-one-step' : '') + (across ? ' is-across' : ''), inks, room, 'font-size:' + size.toFixed(3) + 'cqw;--row:' + (room.h / size).toFixed(3) + 'em;--count:1', stepHTML(module, step, said, null, across, room.w, size, inks));
   }
 
   // ── WHAT TO DO NOW ──────────────────────────────────────────────────────
@@ -3362,7 +3362,8 @@
     }
     const step = way.list.find(function (one) { return one.id === Schema.stepOf(props); });
     if (!step) return null;
-    if (only === 'light') return step.is === 'now' ? { art: '<i class="fx-piece-light"' + (ckRgb(props.color) ? ' style="background:' + props.color + '40"' : '') + '></i>' } : null;
+    // (nor for the only step there is, as where they stand together)
+    if (only === 'light') return step.is === 'now' && way.list.length > 1 ? { art: '<i class="fx-piece-light"' + (ckRgb(props.color) ? ' style="background:' + props.color + '40"' : '') + '></i>' } : null;
     const said = stepWords(step, way.inbound, row, context), past = step.is === 'past';
     if (only === 'icon') return { art: symbolHTML(STEP_SYMBOL[step.id]), past: past };
     if (only === 'title') return plain(said.name, { tint: said.nameTint, past: past, weight: step.is === 'now' ? 800 : 700 });

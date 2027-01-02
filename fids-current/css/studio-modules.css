@@ -263,6 +263,7 @@
 .fx-piece.is-gate b{font-weight:700}
 .fx-piece-says{display:block;text-wrap:balance}
 .fx-piece.is-gate.is-past:not(.is-on-brand){opacity:.72}
+.fx-piece.is-only-title.is-of-aircraft:not(.is-on-brand){opacity:.88}
 .fx-piece-says .fx-clause{display:inline-block}
 .fx-piece-who{display:block;font-size:.8em}
 .is-only-value.is-of-steps .fx-piece-says{display:grid;gap:.076em;line-height:1.05;white-space:nowrap;font-variant-numeric:tabular-nums}
