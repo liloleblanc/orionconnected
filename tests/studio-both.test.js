@@ -57,6 +57,19 @@ test('the pieces of a part that says two at once stay at the side of the first l
   Schema.turnReading(doc, 'rtl', 'rtl'); Schema.turnReading(doc, 'ltr'); assert.deepEqual(JSON.parse(JSON.stringify(doc.modules)), JSON.parse(JSON.stringify(two)));
 });
 
+test('the whole screen in one press: the titles over the columns of a list turn as its rows do, and a city is no word in two languages', () => {
+  const STUDIO = fs.readFileSync(path.join(__dirname, '../fids-current/js/studio.js'), 'utf8'), lift = (name) => new RegExp('\\n  function ' + name + '\\((?:[^\\n]*\\}\\n|[\\s\\S]*?\\n  \\}\\n)').exec(STUDIO)[0];
+  const part = (id, type, props) => ({ id, type, props }), words = { en: 'Destination', fr: 'Destination' };
+  const studio = (modules) => { const documentModel = { family: 'gids', modules, scenes: [] }; return new Function('Schema', 'Render', 'documentModel', 'renderCanvas', 'renderEasyPanel', 'saveDraft', ['saysTwo', 'isColumnTitle', 'isGateWord', 'sayBoth', 'saysBoth'].map(lift).join('') + 'return { saysTwo, sayBoth, saysBoth };')(Schema, Render, documentModel, () => {}, () => {}, () => {}); };
+  const all = [part('list__colto', 'text', { text: words }), part('list__gateword', 'text', { text: words }), part('list__title', 'text', { text: words }), part('a', 'flight-piece', { shows: 'gate' }), part('b', 'text', { text: { en: 'Doors 1\nZone A', fr: 'Portes 1\nZone A' } })], its = studio(all);
+  assert.equal(its.saysBoth(), 'turn'); its.sayBoth(true);
+  assert.deepEqual(all.map((one) => one.props.halves), [undefined, undefined, 'side', 'side', 'under'], 'not the titles over columns; words on lines of their own under each other');
+  assert.equal(its.saysBoth(), 'side', 'and the button says so'); its.sayBoth(false); assert.ok(all.every((one) => !('halves' in one.props)));
+  // the time at the city of the flight has the name of that city over it, and nothing else
+  assert.deepEqual(['localtime', 'weather', 'boarding'].map((shows) => its.saysTwo('flight-piece', { shows, showLabel: true })), [false, true, true]);
+  assert.equal(studio([part('list__colto', 'text', { text: words })]).saysBoth(), null, 'only titles: nothing to choose');
+});
+
 test('the server keeps the three ways and no other word', () => {
   ['turn', 'side', 'under'].forEach((way) => { ['text', 'clock', 'flight-piece'].forEach((type) => assert.equal(SERVER.props(Object.assign({ halves: way }, type === 'flight-piece' ? { shows: 'gate' } : {}), type, 'x', 'gids').halves, way, type + ' ' + way)); });
   assert.throws(() => SERVER.props({ halves: 'twice' }, 'clock', 'x', 'gids'));
@@ -152,6 +165,11 @@ test('drawn: the second language makes no fact small, cuts no title and covers n
     [26, 38].forEach(function (w) { out['clock' + w] = both('clock', { fitFull: true }, { w: w, h: 17 }, null, { date: ['Wednesday, September 23', 'Mercredi 23 septembre'] }); });
     out.title = both('text', { text: { en: 'Departures', fr: 'Départs' }, size: 5.4, weight: 900, uppercase: false }, { w: 41, h: 11 });
     out.lines = partSays('text', { text: { en: 'Doors 1 to 3\\nZone A', fr: 'Portes 1 à 3\\nZone A' }, size: 2.4, uppercase: false, halves: 'side' }, two, 'en', { w: 70, h: 30 }).map(function (it) { return it.says; });
+    out.rows = partSays('text', { text: { en: 'Doors 1 to 3\\nZone A', fr: 'Portes 1 à 3\\nZone A' }, size: 2.4, uppercase: false, halves: 'side' }, two, 'en', { w: 70, h: 30 }).map(function (it) { return Math.round(it.y); });
+    // (the titles over the columns of a list, of which one has little room)
+    out.titles = (function () { var S = window.OrionStudioSchema, c = ctx('fids', 'en'), title = function (id, x, w, text) { return { id: 'list__' + id, type: 'text', enabled: true, order: 1, props: { text: text, size: 2, halves: 'side' }, layout: { x: x, y: 10, w: w, h: 5 } }; };
+      var doc = S.newDocument({ airport: { id: 'yqm', iata: 'YQM', name: 'Greater Moncton', timezone: 'America/Moncton' }, family: 'fids', blank: true, fromEmpty: true, id: 'one', name: 'x' }); doc.modules = [title('colto', 5, 40, { en: 'Destination', fr: 'Ville' }), title('colstatus', 60, 9, { en: 'Status', fr: 'Statut' })];
+      doc = S.normalizeDocument(doc); c.turns = c.languages = two; c.canvas = doc.canvas; c.strictWords = true; return draw(doc, c).filter(function (it) { return it.weight; }).map(function (it) { return [it.id, it.letters]; }); })();
     out.later = partSays('flight-table', { later: true, surface: 'glass', halves: 'side' }, ['es', 'pt'], 'es', { w: 70, h: 13 }).map(function (it) { return [it.says, Math.round(it.x), Math.round(it.x + it.w)]; });
     return out;
   })()`);
@@ -160,7 +178,8 @@ test('drawn: the second language makes no fact small, cuts no title and covers n
   assert.ok(out.card.past < 1 && out.card.small >= 15, 'a narrow card: ' + JSON.stringify(out.card));
   for (const w of [26, 38]) { const its = out['clock' + w]; assert.ok(its.past < 1, 'a clock ' + w + ' wide past its box: ' + JSON.stringify(its.at)); assert.ok(its.both >= 0.75 * its.one, 'its time: ' + its.both + ' of ' + its.one); }
   assert.ok(out.title.both > 0.6 * out.title.one, 'a title side by side where that is larger: ' + out.title.both + ' of ' + out.title.one);
-  assert.deepEqual(out.lines, ['Doors 1 to 3', 'Zone A', 'Portes 1 à 3', 'Zone A'], 'words on lines of their own: one language after the other');
+  assert.deepEqual(out.lines, ['Doors 1 to 3', 'Zone A', 'Portes 1 à 3', 'Zone A'], 'words on lines of their own: one language after the other'); assert.deepEqual([new Set(out.rows).size, out.rows.slice().sort((a, b) => a - b)], [4, out.rows], 'each line by itself: ' + out.rows);
+  const sizes = [...new Set(out.titles.map((one) => one[1]))]; assert.ok(out.titles.length >= 3 && sizes.length === 1 && sizes[0] < 38, 'the titles of a list in one size: ' + JSON.stringify(out.titles));
   assert.ok(out.later[0][0] !== out.later[1][0]); const title = out.later.slice(0, 2), hour = out.later.find((one) => /\d:\d\d/.test(one[0])); assert.ok(title.every((one) => one[2] <= hour[1]), 'the title of Later at this gate ends before the time: ' + JSON.stringify(out.later));
 });
 
