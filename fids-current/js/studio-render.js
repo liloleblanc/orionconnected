@@ -1797,7 +1797,11 @@
       });
     rows.forEach(function (row) {
       row.things = things(row.parts);
-      row.even = row.things.every(function (thing) { return Math.abs(thing.y - row.y) < 0.3 && Math.abs(thing.b - row.b) < 0.3; });
+      // (with one sign at most, as it was: one that ends before the next is even too)
+      let foot = -1;
+      row.even = row.parts.filter(function (module) { return module.type === 'counter-status'; }).length > 1
+        ? row.things.every(function (thing) { return Math.abs(thing.y - row.y) < 0.3 && Math.abs(thing.b - row.b) < 0.3; })
+        : row.parts.every(function (module) { const at = box(module); foot = Math.max(foot, at.b); return Math.abs(at.y - row.y) < 0.3 && foot - at.b < 0.3; });
     });
     const others = drawn.filter(function (module) { return parts.indexOf(module) === -1; });
     const placed = {};
@@ -4589,6 +4593,8 @@
     logoRows,
     languagesOf,
     checkinColours,
+    // the typeface of a check-in screen, for the editor to wait for
+    deskLetters: function (context) { return ckFont(Object.assign({}, context, { partFont: '', ckLook: ckLookOf(context.canvas) })); },
     checkinWordsRead,
     newYear: function (airport, nowMs) { return ckNewYear({ airport: airport, nowMs: nowMs }); },
     newYearTick,

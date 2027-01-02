@@ -2206,7 +2206,7 @@ test('v24287: the whole check-in screen: its layout, corners, letters and colour
   assert.match(bind, /name === 'corners'\) \{ if \(value === 'square'\) documentModel\.canvas\.corners = 'square'; else delete documentModel\.canvas\.corners; \}/);
   assert.match(bind, /if \(font\) documentModel\.canvas\.font = font; else delete documentModel\.canvas\.font;/);
   assert.match(bind, /if \(value !== 'own'\) delete documentModel\.canvas\.paint;/);
-  assert.match(bind, /name\.indexOf\('paint-'\) === 0\) setPaint\(name\.slice\(6\), value\)/);
+  assert.match(bind, /name\.indexOf\('paint-'\) === 0\) asOneHead\(function \(\) \{ setPaint\(name\.slice\(6\), value\); \}\)/);
 });
 
 test('v24287: a layout puts every part in its place; what was added finds room again; in each layout things are added and deleted without covering another', () => {
