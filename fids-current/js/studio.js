@@ -3453,7 +3453,8 @@
         if (answer.status === 401) { hoursNoAnswer(again); return; }
         if (answer.status !== 200) { hoursAgain(plainRefusal(answer, 'The hours were not saved')); return; }
         all.forEach(function (tv) { if (answer.data.hours[tv.code]) tv.hours = Hours.clean(answer.data.hours[tv.code]); });
-        easyWindow('Saved', '<p>' + (hours.length ? hoursSay(hours) + '. The TVs follow within a minute.' : tvCount(pick.tvs.length) + ' always on.') + '</p>', [['Close', easyClose, 'go']]);
+        const told = hours.length ? hoursSay(hours) : tvCount(pick.tvs.length) + ' always on';
+        easyWindow('Saved', '<p>' + told + '. The TVs follow within a minute.</p>', [['Close', easyClose, 'go']]);
       });
     });
   }
