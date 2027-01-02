@@ -47,6 +47,7 @@ test('by hand: the list has every part, the one in front first, and picks what l
   await p.click('#easyPanel [data-line="gate0-photo"]'); assert.equal(await title(), 'City photo');
   assert.equal(await mark(), 0);
   const middle = await here(); assert.ok(middle.length && !middle.includes('gate0-photo'));
+  await p.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 5, y: 5 });
   await up(); assert.equal(await p.js(`document.querySelector('#easyPanel details[data-fold="all"]').open`), true, 'the list stays open'); assert.equal(await mark(), 0);
   // a card in pieces
   await p.click(part('gate0-time')); await p.click('#easyPanel [data-easy="pieces"]'); let doc = await p.doc((d) => d.sections && d.sections.length === 1);
