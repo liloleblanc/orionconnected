@@ -30,7 +30,7 @@ const SERVER = (() => {
   assert.ok(from > 0 && to > from, 'the worker has the rules');
   const line = (name) => new RegExp('\\n(?:const|var) ' + name + ' = [^\\n]+').exec(WORKER)[0], fonts = /\nconst BULK_FONT_KEYS = new Set\(\[[\s\S]*?\]\);/.exec(WORKER)[0];
   return vm.runInNewContext('(function(){function __name(f){return f;}function studioRefuse(m){throw new Error(m);}' + fonts + line('R2_PUBLIC_BASE') + line('STUDIO_COUNTERS_MAX') + '\nvar STUDIO_WORD_PROPS={text:["text"],advertisement:["headline","body"]};function studioWords(v){return v;}\n' +
-    line('STUDIO_HEAD_FACTS') + '\n' + WORKER.slice(from, to) + 'return {props:studioProps,signs:STUDIO_SIGNS,flight:STUDIO_FLIGHT_SIGNS};})()');
+    line('STUDIO_HEAD_FACTS') + '\n' + WORKER.slice(from, to) + 'return {props:studioProps,layout:studioLayout,signs:STUDIO_SIGNS,flight:STUDIO_FLIGHT_SIGNS};})()');
 })();
 const plain = (value) => JSON.parse(JSON.stringify(value));
 
@@ -63,6 +63,8 @@ test('the signs there are, and the same ones on the server; those of a flight on
   // (the flight of a flight list is the next one: its sign can have that colour, a box cannot)
   assert.equal(SERVER.props({ fillFrom: 'airline' }, 'sign', 'x', 'fids').fillFrom, 'airline'); assert.equal(SERVER.props({ fillFrom: 'accent' }, 'box', 'x', 'gids').fillFrom, 'accent');
   for (const fillFrom of ['airline', 'accent']) assert.throws(() => SERVER.props({ fillFrom }, 'box', 'x', 'fids')); assert.throws(() => SERVER.props({ fillFrom: 'airline' }, 'sign', 'x', 'checkin'));
+  // (a small sign stays as small as staff made it)
+  const small = { x: 5, y: 5, w: 2, h: 3.56 }; assert.deepEqual(plain(SERVER.layout(small, 'sign')), small); assert.deepEqual(plain(Schema.normalizeDocument(Object.assign(Schema.newDocument({ airport: AIR, family: 'gids', blank: true, fromEmpty: true, id: 'one', name: 'x' }), { modules: [sign({}, { layout: small })] })).modules[0].layout), small);
   assert.equal(Schema.leastSide('sign') < 2, true); assert.equal(Schema.signRound({ shows: 'circle', round: 'none' }), 'plain', 'a circle is always there');
 });
 
