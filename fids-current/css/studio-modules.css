@@ -138,7 +138,7 @@
 .canvas-module.has-behind>.fx-table:not(.is-own)>.fx-row.row-alert{background:linear-gradient(rgba(249,194,11,.15),rgba(249,194,11,.15)),var(--row)}
 .canvas-module.has-behind>.fx-table:not(.is-own)>.fx-row.row-focus{background:linear-gradient(rgba(36,201,160,.14),rgba(36,201,160,.14)),var(--row)}
 .canvas-module.has-behind>.fx-table>.fx-empty{background:var(--row)}
-.canvas-module.has-behind.has-credit{padding-bottom:calc(30 * var(--dp))}
+.canvas-module.has-behind.has-credit{padding-bottom:calc(30 * var(--dp) + var(--credit-in,0px))}
 .fx-page{position:absolute;inset-inline-end:0;bottom:0;background:#f9c20b;color:#101820;font-weight:900;font-size:2em;letter-spacing:.08em;padding:.43em 1.05em .43em 1.45em;clip-path:polygon(1.05em 0,100% 0,100% 100%,0 100%)}
 /* the weather strip at the foot of a board: the board's icon for the sky
    (56) beside the temperature (36) and its word (24), the line 30 */
@@ -219,7 +219,7 @@
 .fx-photo-credit.is-over{top:calc(9 * var(--dp));bottom:auto}
 .fx-photo-credit.is-plain{max-width:94%;padding:0 .5em;border-radius:.3em;background:rgba(6,16,31,.72)}
 /* it has a line of its own under the words of a part (studio-render.js boxOf) */
-.canvas-module.mod-surface-own.has-credit{padding-bottom:calc(30 * var(--dp))}
+.canvas-module.mod-surface-own.has-credit{padding-bottom:calc(30 * var(--dp) + var(--credit-in,0px))}
 .fx-company.has-credit,.fx-piece-logo.has-credit{padding-bottom:calc(36 * var(--dp))}
 .fx-photo-credit{position:absolute;right:calc(14 * var(--dp) + var(--credit-in,0px) + var(--credit-lean,0px));bottom:calc(9 * var(--dp) + var(--credit-in,0px));max-width:80%;color:rgba(255,255,255,.86);font-size:calc(15 * var(--dp));font-weight:600;line-height:1.25;text-align:right;text-shadow:0 1px 3px rgba(0,0,0,.75)}
 /* v24308: what a gate always says (studio-render.js alwaysHTML), at the foot

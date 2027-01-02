@@ -306,12 +306,36 @@
   const ROW_SIGNS = ROW_FACTS;
   const ROW_COLOURS = Object.freeze(['ground', 'ground2', 'ink', 'headGround', 'headInk']);
   const ROW_CHOICES = Object.freeze({ align: Object.freeze(['center', 'right']), weight: Object.freeze([400, 900]), gap: Object.freeze(['none', 'wide']), round: Object.freeze(['none', 'pill']) });
-  const ROW_LEAST = Object.freeze({ w: 3, h: 16 });
-  const ROW_NEED = Object.freeze({ city: Object.freeze({ w: 12, h: 28 }), flight: Object.freeze({ w: 8, h: 28 }), time: Object.freeze({ w: 8, h: 28 }), status: Object.freeze({ w: 12, h: 28 }) });
+  const ROW_LEAST = Object.freeze({ w: 3, h: 5 });
+  const ROW_NEED = Object.freeze({ city: Object.freeze({ w: 12, h: 5 }), flight: Object.freeze({ w: 8, h: 5 }), time: Object.freeze({ w: 8, h: 5 }), status: Object.freeze({ w: 12, h: 5 }) });
+  // (v24327: how high that is at least depends on the row: with few flights it
+  // is high, and small letters are read in it. Up to these, in hundredths)
+  const ROW_HIGH = Object.freeze({ need: 28, other: 16 });
+  // the titles of a list with its columns: a row that opens as the list stands has them
+  const ROW_TITLES = Object.freeze({ headGround: '#0c2136', headInk: '#4da3ff' });
   const ROW_COLOUR = /^#[0-9a-f]{6}$/i;
   function rowAlways(type) { return has(ROW_LISTS, type) ? ROW_LISTS[type] : []; }
-  /** The least place a fact can have in the row. */
-  function rowLeast(fact) { return has(ROW_NEED, fact) ? ROW_NEED[fact] : ROW_LEAST; }
+  /** The least place a fact can have in the row. high: the place of the smallest
+   *  letters that are read, in hundredths of this row (studio-render.js rowHigh);
+   *  without it, what a row may hold at all. */
+  function rowLeast(fact, high) {
+    const need = has(ROW_NEED, fact), least = need ? ROW_NEED[fact] : ROW_LEAST;
+    return high === undefined ? least : { w: least.w, h: Math.min(need ? ROW_HIGH.need : ROW_HIGH.other, Math.max(least.h, high)) };
+  }
+  /** A row as it is seen where its flights are more, or its list is lower, than
+   *  when it was laid out: what would be too small to read is made higher, and
+   *  with it what stands over or under it. */
+  function rowSeen(row, high) {
+    const low = function (part) { return rowLeast(part.shows, high).h / part.h; }, two = function (number) { return Math.round(number * 100) / 100; };
+    if (!row.parts.some(function (part) { return low(part) > 1.001; })) return row;
+    const parts = row.parts.slice();
+    rowColumns(row).forEach(function (column) {
+      const its = parts.filter(function (part) { return column.shows.indexOf(part.shows) !== -1; }), top = Math.min.apply(null, its.map(function (part) { return part.y; })), foot = Math.max.apply(null, its.map(function (part) { return part.y + part.h; }));
+      const by = Math.min(Math.max.apply(null, [1].concat(its.map(low))), 100 / (foot - top)), from = Math.min(100 - (foot - top) * by, Math.max(0, (top + foot - (foot - top) * by) / 2));
+      if (by > 1) its.forEach(function (part) { parts[parts.indexOf(part)] = Object.assign({}, part, { y: two(from + (part.y - top) * by), h: two(part.h * by) }); });
+    });
+    return Object.assign({}, row, { parts: parts });
+  }
   /** The row of a list as it is drawn, or null for a list with its columns: one
    *  that is not whole is no row, and the list shows everything, as usual. */
   function rowOf(type, value) {
@@ -877,6 +901,8 @@
     ROW_CHOICES,
     ROW_LEAST,
     ROW_NEED,
+    ROW_TITLES,
+    rowSeen,
     rowLeast,
     rowAlways,
     rowOf,

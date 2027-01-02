@@ -674,6 +674,8 @@
       flightNowMs: exampleClock(),
       gate: ownNumber('gids', 'gate'),
       belt: ownNumber('bids', 'belt'),
+      // (v24327: the shape of the picture, for what is worked out before it is drawn)
+      screenShape: documentModel.canvas,
       // v24308 - the logo of the company, the night of a city, a gate change
       ownLogo: cloud.kit.logo,
       darkAt: function (code) { return StudioData.darkAt(code, exampleClock()); },
@@ -921,7 +923,7 @@
 
   function duplicateModule(module) {
     const look = overrideTargetScene(), was = look ? effectiveModuleById(module.id) || module : module;
-    if (!roomForPictures([was])) return;
+    if (!roomFor(1) || !roomForPictures([was])) return;
     const room = makesRoom() ? checkinRoom(placed(), module.type) : null;
     if (!room && makesRoom() && roomGivers(placed()).length) { toast(NO_ROOM); return; }
     if (room) moveAll(room.moves);
@@ -1463,7 +1465,7 @@
   // as one change goes: with what is hidden of a whole section among them, in the usual look
   function withHidden(parts) {
     if (overrideTargetScene()) return parts;
-    const ids = idsOf(parts), whole = function (id) { return !!id && partsOf(id).every(function (part) { return ids.indexOf(part.id) !== -1; }); };
+    const ids = idsOf(parts), whole = function (id) { return !!id && partsOf(id).length > 1 && partsOf(id).every(function (part) { return ids.indexOf(part.id) !== -1; }); };
     const sections = parts.map(function (part) { return part.section; }).filter(whole);
     return parts.concat(Render.effectiveModules(documentModel, selectedScene).filter(function (part) { return part.enabled === false && sections.indexOf(part.section) !== -1; }));
   }
@@ -1596,7 +1598,7 @@
       (worded.length ? fold('many-letters', 'Letters', '<h3>Typeface</h3>' + typefaces('many-font', worded.every(function (part) { return Schema.fontOf(part.type, part.props) === face; }) ? face : 'several')) : '') +
       // what is in front is the same in every look
       (!look && documentModel.modules.length > parts.length ? '<h3>Where things overlap</h3><div class="easy-row easy-steps">' + ORDERS.map(function (item) { return button(item[0], item[1]); }).join('') + '</div>' : '') +
-      '<div class="easy-row">' + button('together', 'Keep together') + button('take', 'Copy to another screen') + '</div>' +
+      '<div class="easy-row">' + (look ? '' : button('together', 'Keep together')) + button('take', 'Copy to another screen') + '</div>' +
       '<div class="easy-row easy-part-foot">' + button('copy', 'Copy') + button('hide', 'Hide') + button('delete', 'Delete', true) + '</div>';
   }
   function copySeveral(parts) {
@@ -1666,6 +1668,15 @@
     copiedHere.marked = markCopied();
     try { localStorage.setItem(COPIED_KEY, JSON.stringify(copiedHere)); } catch (error) {}
     toast('Copied. Open the other screen and paste it there.');
+    return true;
+  }
+  // and taken off here: one step back
+  function cutPicked() {
+    const one = selectedModule(), look = overrideTargetScene();
+    if (one && STAYS_PUT.indexOf(one.type) !== -1) { toast(OWN_PLACE); return; }
+    if (!takeAlong(pickedParts())) return;
+    doHere('delete');
+    if (!look) toast('Cut. Paste it here or on another screen.');
   }
   // What the computer itself has copied is a word of ours from now on, so that
   // the keys for Paste know what was copied last: these things, or a picture or
@@ -1683,6 +1694,7 @@
     marking = false;
   }
   function onPasted(event) {
+    if (isField(event.target) && event.clipboardData && event.clipboardData.getData('text/plain') === COPIED_WORDS) { event.preventDefault(); toast('Those are things of a screen. Click the picture first, then paste.'); return; }
     if (!mayDrop() || rowNow() || pointerState.mode || isField(event.target) || !event.clipboardData) return;
     event.preventDefault();
     const words = event.clipboardData.getData('text/plain'), pictures = Array.from(event.clipboardData.files || []).filter(function (file) { return /^image\//.test(file.type); }), kept = copiedNow();
@@ -1708,7 +1720,7 @@
     const parts = makesRoom() && roomGivers(placed()).length ? roomMade(here.parts) : whereItStood(here, spot);
     if (!parts) return;
     putSeveral(parts, names);
-    saveDraft(here.left.length ? 'Not for this kind of screen, so left out: ' + here.left.join(', ') + '.' : 'Pasted.');
+    saveDraft(here.left.length ? 'Not for this kind of screen, so left out: ' + here.left.join(', ') + '.' : here.over ? 'Pasted, right over the same things. Pull it to where you want it.' : 'Pasted.');
   }
   // In the place it had, made smaller when this screen has no room for it
   // there; a little lower each time, where the very same stands already.
@@ -1720,11 +1732,17 @@
       return fittedIn(here.parts, box).every(function (part) { return there.some(function (other) { return other.type === part.type && Math.abs(other.layout.x - part.layout.x) + Math.abs(other.layout.y - part.layout.y) < 0.1; }); });
     };
     let box = { x: fit(spot ? spot.x - w / 2 : was.x, w), y: fit(spot ? spot.y - h / 2 : was.y, h), w: w, h: h };
-    for (let times = 0; times < 20 && taken(box); times += 1) box = { x: Math.min(100 - inside - w, box.x + 2), y: Math.min(100 - inside - h, box.y + 2), w: w, h: h };
+    // (what is as wide as the screen only goes down, and never a step back)
+    const on = function (at, size) { return Math.max(at, Math.min(100 - inside - size, at + 2)); };
+    for (let times = 0; times < 20 && taken(box); times += 1) box = { x: on(box.x, w), y: on(box.y, h), w: w, h: h };
+    here.over = taken(box);
     return fittedIn(here.parts, box);
   }
 
   /* the right button of the mouse: the same choices, where it is pressed */
+
+  // (gone with the screen it was asked on, and when a key does something else)
+  function closeHere() { const menu = $('#easyHere .easy-menu'); if (menu) menu.remove(); }
 
   function choicesHere() {
     const parts = pickedParts(), one = selectedModule(), fixed = one && STAYS_PUT.indexOf(one.type) !== -1, out = [];
@@ -1732,7 +1750,7 @@
     if (copiedNow()) out.push(['paste', 'Paste here']);
     if (!parts.length) { out.push(['all', 'Pick everything']); return out; }
     if (!overrideTargetScene() && !fixed && documentModel.modules.length > parts.length) ORDERS.forEach(function (item) { out.push(item); });
-    if (severalNow()) out.push(['together', 'Keep together']);
+    if (severalNow() && !overrideTargetScene()) out.push(['together', 'Keep together']);
     out.push(['hide', 'Hide']);
     if (!one || !overrideTargetScene() || one.enabled === false) out.push(['delete', 'Delete']);
     return out;
@@ -1982,6 +2000,16 @@
     return { x: (over.x ? free : safe).x, y: (over.y ? free : safe).y, w: (over.x ? free : safe).w, h: (over.y ? free : safe).h };
   }
 
+  // a press on the picture takes the cursor out of a field above it (the name of
+  // the screen), and words of the page that are marked are so no longer: the
+  // keys are for the picture from then on
+  // (a field of the panel is left by itself, when the part that is pressed gets
+  // a panel of its own)
+  function handsFree(pressed) {
+    const field = document.activeElement, marked = window.getSelection();
+    if (isField(field) && !(pressed && field.closest('#easyPanel'))) field.blur();
+    if (marked && marked.removeAllRanges && !isField(document.activeElement)) marked.removeAllRanges();
+  }
   function onCanvasPointerDown(event) {
     // (on a Mac the key Control and a press is the right button)
     if (event.button !== 0 || onMac() && event.ctrlKey) return;
@@ -1993,6 +2021,7 @@
       return;
     }
     if (rowDown(event)) return;
+    handsFree(moduleElement);
     // (with Shift, what fills the screen is no more than the ground of the frame)
     if (more && !handle && moduleElement && moduleElement.dataset.moduleId && fillsAll(effectiveModuleById(moduleElement.dataset.moduleId))) moduleElement = null;
     if (!moduleElement) {
@@ -2105,9 +2134,10 @@
   }
 
   function onKeyDown(event) {
-    if (view === 'start' || anyWindowOpen()) return;
-    const tag = (event.target.tagName || '').toLowerCase();
-    if (tag === 'input' || tag === 'textarea' || tag === 'select' || event.target.isContentEditable) return;
+    if (view === 'start' || anyWindowOpen() || isField(event.target)) return;
+    // (a slider and a switch keep their own keys, and those with Cmd or Ctrl work as anywhere)
+    if ((event.target.tagName || '').toLowerCase() === 'input' && !event.metaKey && !event.ctrlKey) return;
+    if (['Shift', 'Control', 'Alt', 'Meta', 'Tab', 'Enter', ' ', 'Escape'].indexOf(event.key) === -1) closeHere();
     if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'z') {
       event.preventDefault();
       if (event.shiftKey) redo(); else undo();
@@ -2121,6 +2151,7 @@
       if (letter === 'a') { event.preventDefault(); pickAll(); return; }
       // (words of the page that are marked are copied as anywhere)
       if (letter === 'c') { if (!String(window.getSelection())) takeAlong(pickedParts()); return; }
+      if (letter === 'x') { if (!String(window.getSelection())) cutPicked(); return; }
     }
     if (severalNow()) { severalKeys(event); return; }
     if (sectionNow()) { sectionKeys(event, sectionNow()); return; }
@@ -2172,11 +2203,18 @@
   function mayOwnRow(module) { return Schema.rowAlways(module.type).length > 0 && !isLater(module) && (Schema.madeFromEmpty(documentModel) || !!Schema.rowOf(module.type, module.props.row)); }
   function rowNow() {
     const module = rowOpen && rowOpen.id === selectedModuleId ? effectiveModuleById(rowOpen.id) : null;
-    const row = module && module.enabled !== false && mayOwnRow(module) ? Schema.rowOf(module.type, module.props.row) : null;
-    if (!row) { rowOpen = null; return null; }
+    const laid = module && module.enabled !== false && mayOwnRow(module) ? Schema.rowOf(module.type, module.props.row) : null;
+    if (!laid) { rowOpen = null; return null; }
+    // (as it is drawn: with more flights than when it was laid out some of it is higher)
+    const high = rowHighNow(module, laid), row = Schema.rowSeen(laid, high);
     const part = row.parts.find(function (one) { return one.shows === rowOpen.part; }) || null;
     if (!part) rowOpen.part = '';
-    return { module: module, row: row, part: part };
+    return { module: module, row: row, part: part, high: high };
+  }
+  // the place of the smallest letters that are read, in hundredths of its row
+  function rowHighNow(module, row) {
+    const context = renderContext(), list = rowLine(module);
+    return Render.rowHigh(Render.rowSizes(module, context, row, !!list && !!$('.fx-page', list.closest('.canvas-module'))), context);
   }
   function keepRow(row) { commitProp(moduleById(rowOpen.id), 'row', row); }
   function readyRow(name, module) {
@@ -2191,14 +2229,16 @@
     const line = $('#studioCanvas .canvas-module[data-module-id="' + module.id + '"] .fx-table:not(.is-own) .fx-row:not(.fx-row-blank)'), room = line && line.getBoundingClientRect();
     if (!room || !room.width || !room.height) return null;
     const out = module.props.columns || {}, facts = ['logo', 'airline', 'destination', 'flight', 'gate', 'time', 'status'].filter(function (key) { return out[key] !== false; });
-    const two = function (number) { return Math.round(number * 100) / 100; }, letters = Math.max(Schema.rowLeast('city').h, parseFloat(getComputedStyle(line).fontSize) * 125 / room.height);
+    const two = function (number) { return Math.round(number * 100) / 100; }, letters = parseFloat(getComputedStyle(line).fontSize) * 125 / room.height;
+    const high = Render.rowHigh({ line: room.height / $('#studioCanvas').getBoundingClientRect().width * 100 }, renderContext());
     const parts = Array.prototype.map.call(line.children, function (cell, index) {
-      const its = cell.getBoundingClientRect(), fact = facts[index] === 'destination' ? 'city' : facts[index], least = Schema.rowLeast(fact);
+      const its = cell.getBoundingClientRect(), fact = facts[index] === 'destination' ? 'city' : facts[index], least = Schema.rowLeast(fact, high);
       const w = Math.max(least.w, its.width / room.width * 100), h = Math.min(96, Math.max(least.h, fact === 'logo' ? its.height / room.height * 100 : letters));
       return { shows: fact, x: two((rowMirrored() ? room.right - its.right : its.left - room.left) / room.width * 100), y: two((100 - h) / 2), w: two(w), h: two(h) };
     });
-    const row = { parts: parts, headGround: '#0c2136', headInk: '#4da3ff' }, meets = parts.some(function (part, index) { return parts.some(function (other, at) { return at > index && Schema.rowMeets(part, other); }); });
-    if (module.props.big !== true) { row.gap = 'none'; row.round = 'none'; }
+    const row = Object.assign({ parts: parts }, Schema.ROW_TITLES), meets = parts.some(function (part, index) { return parts.some(function (other, at) { return at > index && Schema.rowMeets(part, other); }); });
+    // (rows that touch hide what is behind the list)
+    if (module.props.big !== true) { row.round = 'none'; if (!Schema.behindOf(module.type, module.props)) row.gap = 'none'; }
     return meets ? null : Schema.rowOf(module.type, row);
   }
   function openRow() {
@@ -2241,10 +2281,10 @@
   }
   const ROW_TINTS = { ground2: '#2f8df4', column: '#2f8df4' };
   // the first place with room for it, from the start of the row, smaller where it must
-  function roomInRow(row, fact) {
+  function roomInRow(row, fact, high) {
     const size = ROW_ROOM[fact];
     for (const share of [1, 0.75, 0.55]) {
-      const least = Schema.rowLeast(fact), w = Math.max(least.w, size[0] * share), h = Math.max(least.h, size[1] * share);
+      const least = Schema.rowLeast(fact, high), w = Math.max(least.w, size[0] * share), h = Math.max(least.h, size[1] * share);
       for (let y = 0; y <= 1; y += 0.25) for (let x = 1.4; x + w <= 98.7; x += 0.7) {
         const one = { shows: fact, x: Math.round(x * 100) / 100, y: Math.round((8 + y * (84 - h)) * 100) / 100, w: w, h: h };
         if (!rowMeetsAny(row, one)) return one;
@@ -2263,18 +2303,24 @@
     // (in another look it is said, where the usual look has a row of its own)
     if (what === 'usual') { rowOpen = null; commitChoice(moduleById(at.module.id), 'row', 'none', 'none'); done('The usual list again.'); return; }
     // (the colours and the letters of the row are kept)
-    if (what === 'plain') { const next = Object.assign({}, row); Schema.ROW_COLOURS.forEach(function (key) { delete next[key]; }); keepRow(next); done('The usual colours again.'); return; }
+    if (what === 'plain') { const next = Object.assign({}, row); Schema.ROW_COLOURS.forEach(function (key) { delete next[key]; }); next.parts = row.parts.map(function (part) { const one = Object.assign({}, part); delete one.color; delete one.column; return one; }); keepRow(Object.assign(next, Schema.ROW_TITLES)); done('The usual colours again.'); return; }
     if (what === 'ready') { const ready = readyRow(fact, at.module); Schema.ROW_COLOURS.concat(['caps']).forEach(function (key) { if (key in row) ready[key] = row[key]; }); rowOpen.part = ''; keepRow(ready); done(); return; }
     if (what === 'add') {
-      // (into the first place with room, else the others come closer together)
-      const one = roomInRow(row, fact), next = one ? Object.assign({}, row, { parts: row.parts.concat([one]) }) : Templates.rowWith(row, fact, ROW_ROOM[fact], Schema);
+      // (in a row of one line beside the others, in its usual place; else into the
+      // first place with room, or the others come closer together)
+      const beside = function () { return Templates.rowWith(row, fact, ROW_ROOM[fact], Object.assign({}, Schema, { rowLeast: function (name) { return Schema.rowLeast(name, at.high); } })); };
+      const room = function () { const one = roomInRow(row, fact, at.high); return one && Object.assign({}, row, { parts: row.parts.concat([one]) }); };
+      const next = Templates.rowIsLine(row) ? beside() || room() : room() || beside();
       if (!next) { toast('No room in the row. Make something smaller first.'); return; }
       keepRow(next);
-      rowOpen.part = fact; done(one ? undefined : 'The others came closer together.'); return;
+      rowOpen.part = fact; done(next.parts.some(function (part) { return row.parts.some(function (was) { return was.shows === part.shows && was.w !== part.w; }); }) ? 'The others came closer together.' : undefined); return;
     }
     if (what === 'off' && at.part) {
       if (Schema.rowAlways(at.module.type).indexOf(at.part.shows) !== -1) { toast(rowStays(at)); return; }
       const next = Templates.rowWithout(row, at.part.shows), moved = next.parts.some(function (part) { return !row.parts.some(function (was) { return was.shows === part.shows && was.x === part.x && was.w === part.w; }); });
+      // (the colour of its column stays, with what else stands there)
+      const mates = at.part.column ? Schema.rowColumns(row).find(function (column) { return column.shows.indexOf(at.part.shows) !== -1; }).shows : [], heir = next.parts.find(function (part) { return mates.indexOf(part.shows) !== -1; });
+      if (heir) heir.column = at.part.column;
       keepRow(next);
       rowOpen.part = ''; done(moved ? 'Taken off. The others took its room.' : undefined);
     }
@@ -2322,7 +2368,7 @@
     const shows = mark.dataset.rowPart;
     if (rowOpen.part !== shows) { rowOpen.part = shows; renderCanvas(); renderEasyPanel(); }
     const room = $('#studioCanvas .cm-row').getBoundingClientRect();
-    rowPress = { handle: handle ? handle.dataset.handle : '', x: event.clientX, y: event.clientY, origin: rowNow().part, wide: room.width || 1, high: room.height || 1, moved: false, place: null, bad: false };
+    rowPress = { handle: handle ? handle.dataset.handle : '', x: event.clientX, y: event.clientY, origin: rowNow().part, least: rowNow().high, wide: room.width || 1, high: room.height || 1, moved: false, place: null, bad: false };
     pointerState.mode = 'row';   // (nothing is drawn again by itself meanwhile)
     $('#studioCanvas').setPointerCapture(event.pointerId);
     return true;
@@ -2349,7 +2395,7 @@
     } else {
       // (in a row that runs from the right, the right-hand side is its start)
       const side = function (name) { return press.handle.indexOf(mirrored && (name === 'e' || name === 'w') ? { e: 'w', w: 'e' }[name] : name) !== -1; };
-      const end = was.x + was.w, foot = was.y + was.h, least = Schema.rowLeast(was.shows);
+      const end = was.x + was.w, foot = was.y + was.h, least = Schema.rowLeast(was.shows, press.least);
       if (side('e')) out.w = Math.min(100, Math.max(was.x + least.w, near('x', 'w', end + dx, [0]))) - was.x;
       if (side('w')) { out.x = Math.max(0, Math.min(end - least.w, near('x', 'w', was.x + dx, [0]))); out.w = end - out.x; }
       if (side('s')) out.h = Math.min(100, Math.max(was.y + least.h, near('y', 'h', foot + dy, [0]))) - was.y;
@@ -2412,7 +2458,7 @@
   function rowTyped(key, value, fact) {
     const of = function () { const at = rowNow(); return at && at.row.parts.find(function (part) { return part.shows === fact; }); };
     if (!of()) return;
-    const number = Number(value), least = Schema.rowLeast(fact), part = Object.assign({}, of());
+    const number = Number(value), least = Schema.rowLeast(fact, rowNow().high), part = Object.assign({}, of());
     if (String(value).trim() !== '' && Number.isFinite(number)) {
       part[key] = key === 'w' || key === 'h' ? Math.min(100, Math.max(least[key], number)) : Math.max(0, number);
       if (key === 'x' || key === 'w') part.x = Math.min(part.x, 100 - part.w); else part.y = Math.min(part.y, 100 - part.h);
@@ -2446,6 +2492,8 @@
 
   /* on the panel */
 
+  // has it a colour that staff chose?
+  function rowColoured(row) { return Schema.ROW_COLOURS.some(function (key) { return !!row[key] && row[key] !== Schema.ROW_TITLES[key]; }) || row.parts.some(function (part) { return !!(part.color || part.column); }); }
   const ROW_SAYS = '<p class="easy-line is-bad" data-row-says hidden></p>';
   function rowPanel(at) {
     const row = at.row, part = at.part, module = at.module, look = overrideTargetScene();
@@ -2477,7 +2525,7 @@
       '<h3>Colour of the words</h3>' + swatches('row-ink', row.ink || '#ffffff') +
       '<p class="easy-line easy-under">Words that could not be read are shown in white or dark. Late and cancelled flights keep their own colour.</p>' +
       (row.heads === false ? '' : fold('row-heads', 'Colours of the titles', '<h3>Behind the titles</h3>' + swatches('row-headGround', row.headGround) + '<h3>Colour of the titles</h3>' + swatches('row-headInk', row.headInk || '#8ecae6'))) +
-      (Schema.ROW_COLOURS.some(function (key) { return !!row[key]; }) ? '<div class="easy-row">' + button('plain', 'The usual colours') + '</div>' : '') +
+      (rowColoured(row) ? '<div class="easy-row">' + button('plain', 'The usual colours') + '</div>' : '') +
       '<h3>Corners</h3>' + choiceRow('row-round', [['none', 'Square'], ['usual', 'Soft'], ['pill', 'Round']], row.round || 'usual') +
       '<h3>Between the rows</h3>' + choiceRow('row-gap', [['none', 'Nothing'], ['usual', 'A little'], ['wide', 'More']], row.gap || 'usual') +
       onOff('row-heads', 'Titles above the list', row.heads !== false) + onOff('row-caps', 'Capital letters', row.caps !== false) +
@@ -3579,6 +3627,7 @@
   function showView(next) {
     const was = view;
     choosing = null;
+    closeHere();
     if (next === 'start' && was !== 'start' && onBoard()) boardEditor.leave();
     view = next;
     if (next !== 'start') { boardEditor.rest(); enterEditing(); }
@@ -3644,6 +3693,8 @@
     if (preview) { preview.closePreview(); return; }
     if (closeMenu()) return;
     if (view === 'start') { leaveStudio(); return; }
+    // (the mouse is pulling something, or draws a frame: that is let go)
+    if (pointerState.mode) { pointerState.mode = null; pointerState.moduleId = null; pointerState.parts = null; renderCanvas(); renderEasyPanel(); return; }
     if (onBoard() && boardEditor.back()) return;
     if (choosing) { stopChoosing(); return; }
     if (rowNow()) { if (rowOpen.part) rowOpen.part = ''; else rowOpen = null; renderCanvas(); renderEasyPanel(); return; }
@@ -5629,7 +5680,7 @@
   function behindControl(module) {
     const props = module.props, its = Schema.behindOf(module.type, props), list = mayOwnRow(module), items = list ? [['none', 'Nothing']] : behindChoices([['none', 'Nothing'], ['glass', 'Half dark'], ['solid', 'Dark']]);
     if (Schema.BEHIND.types.indexOf(module.type) === -1) return '<h3>Behind it</h3>' + choiceRow('surface', items, behindNow(props.surface));
-    return groundChoices('surface', items, its ? its.picture ? 'picture' : 'colour' : list ? 'none' : behindNow(props.surface), groundLines(module)) + (list && its ? '<p class="easy-line">It is seen between the rows.</p>' : '');
+    return groundChoices('surface', items, its ? its.picture ? 'picture' : 'colour' : list ? 'none' : behindNow(props.surface), groundLines(module)) + (list && its ? '<p class="easy-line">' + ((Schema.rowOf(module.type, props.row) || {}).gap === 'none' ? 'The rows touch, so little of it is seen. Give them room in “Lay out the row”.' : 'It is seen between the rows.') + '</p>' : '');
   }
 
   // Whose logo it is, and where it is changed. That of the company is one for
