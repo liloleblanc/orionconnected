@@ -567,7 +567,7 @@
       // has the logo the boards know)
       const sign = logo || Render.airportLogo({ airport: read.airport }) && find('.fx-orbit');
       if (sign) out.push({ role: 'airport', type: 'logo', at: read.box(sign), props: Object.assign({}, props.panel === 'dark' ? { white: true } : {}, comes) });
-      make.words('place', name, props.brandName || live('{airport.name}'), Object.assign(wraps(read, name, said) ? { left: said.left, right: said.right } : far ? { left: its.left + cut, right: said.right } : { left: said.left, right: its.right - cut }, round(said, whole.top, whole.bottom)), { uppercase: true });
+      make.words('airport-name', name, props.brandName || live('{airport.name}'), Object.assign(wraps(read, name, said) ? { left: said.left, right: said.right } : far ? { left: its.left + cut, right: said.right } : { left: said.left, right: its.right - cut }, round(said, whole.top, whole.bottom)), { uppercase: true });
       // (they may be as wide as the header leaves them beside the plate)
       const wide = { top: whole.top, bottom: whole.bottom, left: far ? room.left : its.right, right: far ? its.left : room.right }, at = stacked(read, [clock, title, day], wide), jet = read.box(plane), words = read.boxOf(Array.prototype.filter.call(title.childNodes, function (node) { return node !== plane; })), end = { align: 'right' };
       out.push({ role: 'time', type: 'clock', at: at[0], props: Object.assign({ showDate: false, color: read.ink(clock), font: Schema.OLDER_LETTERS, size: read.size(clock, Schema.lettersMost(), 1000) }, comes) });

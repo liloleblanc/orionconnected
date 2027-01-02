@@ -47,7 +47,7 @@ test('each ready part of an older screen, whole and apart: the same words at the
     return out;
   })()`);
   assert.deepEqual(found.wrong, []); assert.equal(found.taken, 90);
-  assert.deepEqual(found.parts, { 'airport-header': 'box stripe1 stripe2 stripe3 stripe4 stripe5 plate plate-edge airport place time title plane date', weather: 'box icon value under words next', 'gate-flight': 'box status flight city gate',
+  assert.deepEqual(found.parts, { 'airport-header': 'box stripe1 stripe2 stripe3 stripe4 stripe5 plate plate-edge airport airport-name time title plane date', weather: 'box icon value under words next', 'gate-flight': 'box status flight city gate',
     'destination-weather': 'box title icon value city under', 'boarding-state': 'box words', 'belt-hero': 'box title flight plate word belt', 'oversize-message': 'box title words' });
 });
 
