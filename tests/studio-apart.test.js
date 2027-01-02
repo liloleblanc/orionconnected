@@ -51,10 +51,9 @@ test('the page and the server know the same things of a piece, and how large its
   const rules = vm.runInNewContext('(' + /const STUDIO_PROP_RULES = (\{[\s\S]*?\n\});\n/.exec(WORKER)[1] + ')');
   assert.deepEqual(plain(rules.only.one), [''].concat(Schema.PIECE_ONLY));
   assert.deepEqual([rules.showTime.yes, rules.card.yes], [true, true]);
-  assert.equal(rules.size.max, Schema.lettersMost({ only: 'bare' }), 'the number of a card that fills its box');
-  assert.equal(Schema.lettersMost({}), 12);
+  assert.equal(rules.size.max, Schema.lettersMost(), 'the number of a card that fills its box');
   const size = (props) => Number(/font-size:([\d.]+)cqw/.exec(Render.moduleHTML(part(Object.assign({ shows: 'gate' }, props)), context()))[1]);
-  assert.deepEqual([size({ size: 30 }), size({ size: 30, only: 'bare' }), size({ size: 99, only: 'bare' })], [12, 30, Schema.lettersMost({ only: 'bare' })], 'every other part keeps to what it was');
+  assert.deepEqual([size({ size: 30 }), size({ size: 30, only: 'bare' }), size({ size: 99, only: 'bare' })], [30, 30, Schema.lettersMost()], 'a whole piece has large letters too (v24328)');
 });
 
 test('each piece says its one thing, in the words of the whole', () => {

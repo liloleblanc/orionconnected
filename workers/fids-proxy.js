@@ -3483,7 +3483,7 @@ __name(handleDeleteScreen, "handleDeleteScreen");
 //   studio:doc:{AP}:{id}   the design as last saved (the working copy)
 //   studio:live:{AP}:{id}  { version, publishedAt, document }: what TVs play
 //   studio:hist:{AP}:{id}  { versions: [ the last 5 published ] }
-//   studio:kit:{AP}        { v, logo }: the logo of the company that runs the
+//   studio:kit:{AP}        { v, logo, colours }: the logo of the company that runs the
 //                          screens, the same on every screen (v24308)
 //   studio:sections:{AP}   { v, items: { id: { id, name, family, canvas,
 //                          modules } } }: things kept together, to put on
@@ -3657,8 +3657,7 @@ const STUDIO_AIRLINE_COLOUR = "airline";
 const STUDIO_ONE_FLIGHT = ["gids", "bids"];
 const STUDIO_PROP_RULES = {
   color: { colour: true }, fill: { colour: true }, bg: { colour: true }, accent: { colour: true },
-  // (v24323: to 60 for a piece taken apart, studio-schema.js lettersMost; the
-  // renderer holds every other part to 12)
+  // (v24328: to 60 for every part, studio-schema.js LETTERS)
   size: { min: 1, max: 60 }, weight: { min: 300, max: 900 }, opacity: { min: 5, max: 100 },
   radius: { min: 0, max: 20 }, skew: { min: -45, max: 45 }, maxRows: { min: 3, max: 12 },
   pageSeconds: { min: 3, max: 60 },
@@ -3706,6 +3705,24 @@ const STUDIO_PROP_RULES = {
   // v24278 — how a part comes on, and in how long (the Motion tab)
   entrance: { one: ["", "fade", "slide"] }, entranceMs: { min: 200, max: 3000 }
 };
+// v24328 - THE LETTERS OF A PART (studio-schema.js LETTERS): a typeface of the
+// boards, as large as the place holds, in capitals; and how a clock stands in its
+// place, how heavy it is and the colour of its date. On any other part they are
+// left out.
+const STUDIO_LETTERS = {
+  font: ["text", "clock", "flight-piece", "flight-table", "claim-table", "advertisement", "checkin-steps"],
+  fitFull: ["text", "clock", "flight-piece"],
+  lineUp: ["clock"], thick: ["clock"], dateColor: ["clock"]
+};
+function studioLetter(key, value, at) {
+  if (key === "dateColor") return studioColour(value, at);
+  if (key === "thick") return studioNum(value, 300, 900, 800);
+  if (key === "fitFull") { if (typeof value !== "boolean") studioRefuse(at + " must be true or false"); return value; }
+  if (key === "lineUp") { if (["left", "center", "right"].indexOf(value) === -1) studioRefuse(at + " can only be left, center or right"); return value; }
+  if (value !== "airport" && (typeof value !== "string" || !BULK_FONT_KEYS.has(value))) studioRefuse(at + ": the boards do not have that typeface");
+  return value;
+}
+__name(studioLetter, "studioLetter");
 const STUDIO_HEX_RE = /^#[0-9a-fA-F]{3,8}$/;
 // markup, a script address, or an inline picture inside text
 const STUDIO_MARKUP_RE = /<\s*[a-zA-Z/!?]|javascript\s*:|vbscript\s*:|data\s*:\s*[a-z]+\/|\bon[a-z]+\s*=/i;
@@ -3971,6 +3988,7 @@ function studioProps(raw, type, where, family) {
     if (k === "row") { if (STUDIO_ROW.lists[type] && v !== undefined && v !== null && v !== "") out.row = v === "none" ? v : studioRow(v, type, where); continue; }
     if (k === "behind") { if (v !== undefined && v !== null && v !== "") out.behind = studioBehind(v, type, where); continue; }
     if (k === "frame") { const f = v !== undefined && v !== null && v !== "" && studioFrame(v, type, where); if (f) out.frame = f; continue; }
+    if (STUDIO_LETTERS[k]) { if (STUDIO_LETTERS[k].indexOf(type) !== -1 && v !== undefined && v !== null && v !== "") out[k] = studioLetter(k, v, at); continue; }
     if (k === "focus" || k === "shade" || k === "showAll") {
       if (STUDIO_SEEN[k].indexOf(type) === -1 || v === undefined || v === null || v === "") continue;
       if (k === "focus" ? STUDIO_BEHIND.focus.indexOf(v) === -1 : k === "shade" ? typeof v !== "number" || !Number.isFinite(v) : typeof v !== "boolean") studioRefuse(where + (k === "focus" ? ": the part of the picture that shows cannot be " + String(v).slice(0, 20) : k === "shade" ? ": how dark the picture is must be a number" : ": showing all of a picture must be true or false"));
@@ -4458,9 +4476,9 @@ function studioCleanDocument(raw, ap, id) {
     const sceneName = studioText(sc.label, 60, "State " + (i + 1) + " name") || sid;
     return { id: sid, label: sceneName, priority: Math.round(studioNum(sc.priority, 0, 1000, 50)), rule, overrides };
   });
-  // v24323 - letters over 12 are for one piece of a fact that stands alone, in
+  // letters over 12 are for words, a clock and a piece of the flight (v24328), in
   // the design and in its looks; any other part is drawn with 12 at most
-  for (const m of modules) if (!m.props.only) for (const p of [m.props, ...scenes.map((s) => (s.overrides[m.id] || {}).props)]) if (p && p.size > 12) p.size = 12;
+  for (const m of modules) if (STUDIO_LETTERS.fitFull.indexOf(m.type) === -1) for (const p of [m.props, ...scenes.map((s) => (s.overrides[m.id] || {}).props)]) if (p && p.size > 12) p.size = 12;
   const pictured = (p) => !!p && !!p.behind && typeof p.behind === "object" && !!p.behind.picture;
   if (modules.filter((m) => pictured(m.props) || scenes.some((s) => s.overrides[m.id] && pictured(s.overrides[m.id].props))).length > STUDIO_BEHIND.pictures) studioRefuse("Eight parts can have a picture behind them. Take one off first");
   // the editor's own test flights: kept for the editor, never shown on a TV
@@ -4629,6 +4647,21 @@ async function studioKitLogo(env, ap) {
 }
 __name(studioKitLogo, "studioKitLogo");
 
+// v24328 - THE COLOURS OF THE AIRPORT, beside the usual ones in the Studio:
+// eight at most, each once. (strict: what staff send; else what is kept)
+const STUDIO_KIT_COLOURS = 8;
+function studioKitColours(list, strict) {
+  const out = [];
+  if (strict && (!Array.isArray(list) || list.length > STUDIO_KIT_COLOURS)) studioRefuse("The colours must be a list of " + STUDIO_KIT_COLOURS + " at most");
+  (Array.isArray(list) ? list : []).forEach((one) => {
+    const colour = typeof one === "string" && /^#[0-9a-f]{6}$/i.test(one) ? one.toLowerCase() : "";
+    if (strict && !colour) studioRefuse("A colour must be written like #1a2b3c");
+    if (colour && out.indexOf(colour) === -1 && out.length < STUDIO_KIT_COLOURS) out.push(colour);
+  });
+  return out;
+}
+__name(studioKitColours, "studioKitColours");
+
 // GET /api/studio/kit/{AP} — anyone signed in: that logo; and for whoever may
 // change the airport, the pictures brought for it alone (item.airport), which
 // the public list of the library leaves out (handleGetMediaLibrary).
@@ -4637,26 +4670,32 @@ async function handleStudioKit(env, payload, origin, code) {
   if (!ap) return jsonResponse({ error: "Bad airport code" }, 400, origin);
   const logo = await studioKitLogo(env, ap);
   if (logo === null) return jsonResponse({ error: "The logo could not be read just now" }, 503, origin);
+  const kit = await studioRead(env, "studio:kit:" + ap);
   const canChange = canChangeAirport(payload, ap);
   const lib = canChange ? await studioRead(env, "media-library") : null;
   const pictures = (lib && Array.isArray(lib.items) ? lib.items : []).filter((i) => i && i.airport === ap && i.type === "image");
-  return jsonResponse({ airport: ap, canChange, logo, pictures: withoutNames(pictures) }, 200, origin);
+  return jsonResponse({ airport: ap, canChange, logo, colours: studioKitColours(kit && kit.colours), pictures: withoutNames(pictures) }, 200, origin);
 }
 __name(handleStudioKit, "handleStudioKit");
 
-// PUT /api/studio/kit/{AP} { logo } — the address of a picture of ours, or ""
-// for none: whoever may change the designs of the airport.
+// PUT /api/studio/kit/{AP} { logo } or { colours } — the address of a picture of
+// ours, or "" for none; its colours: whoever may change the designs of the
+// airport. What is not sent stays as it is, and so does what this build does
+// not know.
 async function handleStudioKitSave(request, env, payload, origin, code) {
   const ap = studioAp(code);
   if (!ap) return jsonResponse({ error: "Bad airport code" }, 400, origin);
   if (!canChangeAirport(payload, ap)) return airportRefused(origin);
   const body = await readJsonBody(request);
-  if (!body || body.logo === undefined) return jsonResponse({ error: "Send the logo as { logo }" }, 400, origin);
-  let logo;
-  try { logo = studioPicture(body.logo, "The logo"); }
-  catch (e) { if (e instanceof StudioRefused) return jsonResponse({ error: e.message }, 400, origin); throw e; }
-  await studioPut(env, "studio:kit:" + ap, JSON.stringify({ v: 1, logo, updatedAt: Date.now(), updatedBy: payload.sub || "" }));
-  return jsonResponse({ success: true, airport: ap, logo }, 200, origin);
+  if (!body || body.logo === undefined && body.colours === undefined) return jsonResponse({ error: "Send the logo as { logo }, the colours as { colours }" }, 400, origin);
+  const sent = {};
+  try {
+    if (body.logo !== undefined) sent.logo = studioPicture(body.logo, "The logo");
+    if (body.colours !== undefined) sent.colours = studioKitColours(body.colours, true);
+  } catch (e) { if (e instanceof StudioRefused) return jsonResponse({ error: e.message }, 400, origin); throw e; }
+  const was = await studioRead(env, "studio:kit:" + ap), kit = Object.assign({ logo: "" }, was && typeof was === "object" && !Array.isArray(was) ? was : {}, sent, { v: 1, updatedAt: Date.now(), updatedBy: payload.sub || "" });
+  await studioPut(env, "studio:kit:" + ap, JSON.stringify(kit));
+  return jsonResponse({ success: true, airport: ap, logo: kit.logo, colours: studioKitColours(kit.colours) }, 200, origin);
 }
 __name(handleStudioKitSave, "handleStudioKitSave");
 

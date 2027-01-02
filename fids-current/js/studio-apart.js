@@ -96,7 +96,7 @@
       const piece = drawn.querySelector('.fx-piece');
       if (!piece || piece.getAttribute('data-fact') !== module.props.shows) return null;
       const props = module.props, whole = read.box(drawn), inside = read.inside(piece), was = Schema.pieceOnly(props);
-      const its = Object.assign(some(props, ['shows', 'direction', 'here', 'align'].concat(COMES)), inked ? { color: read.ink(piece) } : some(props, ['color']));
+      const its = Object.assign(some(props, ['shows', 'direction', 'here', 'align', 'font', 'uppercase'].concat(COMES)), inked ? { color: read.ink(piece) } : some(props, ['color']));
       const one = function (role, only, node, at, more) {
         return { role: role, type: 'flight-piece', at: Object.assign({ left: inside.left, right: inside.right }, at), props: Object.assign({}, its, { only: only, size: read.size(node, Schema.lettersMost({ only: only })), weight: read.weight(node) }, more) };
       };
@@ -130,10 +130,10 @@
       if (!time && !date) return null;
       const props = module.props, whole = read.box(drawn), inside = read.inside(drawn), ink = inked ? { color: read.ink(time || date) } : some(props, ['color']);
       const one = function (role, node, above, below, more) {
-        return { role: role, type: 'clock', at: Object.assign({ left: inside.left, right: inside.right }, round(read.box(node), above, below)), props: Object.assign({}, some(props, ['clock24'].concat(COMES)), ink, { size: read.size(node) }, more) };
+        return { role: role, type: 'clock', at: Object.assign({ left: inside.left, right: inside.right }, round(read.box(node), above, below)), props: Object.assign({}, some(props, ['clock24', 'font', 'lineUp'].concat(COMES)), ink, { size: read.size(node, Schema.lettersMost()) }, more) };
       };
       const out = [];
-      if (time) out.push(one('time', time, whole.top, date ? read.box(date).top : whole.bottom, { showDate: false }));
+      if (time) out.push(one('time', time, whole.top, date ? read.box(date).top : whole.bottom, Object.assign({ showDate: false }, some(props, ['thick']))));
       if (date) out.push(one('date', date, time ? read.box(time).bottom : whole.top, whole.bottom, { showTime: false, color: read.ink(date) }));
       return out;
     },
@@ -166,7 +166,7 @@
         // every language. Beside the other one it is one short line)
         const at = read.box(node), other = band.querySelector(pair[0] === 'body' ? 'b' : 'span'), its = other && read.box(other), beside = !!its && its.top < at.bottom && its.bottom > at.top, more = (at.bottom - at.top) * 0.15;
         out.push({ role: pair[0], type: 'text', at: Object.assign(beside ? { left: at.left - more, right: at.right + more } : { left: room.left, right: room.right }, round(at, at.top, at.bottom)),
-          props: Object.assign(some(props, COMES), { text: props[pair[0]], size: read.size(node), weight: read.weight(node), color: read.ink(node), align: 'center', uppercase: false }) });
+          props: Object.assign(some(props, COMES.concat(['font'])), { text: props[pair[0]], size: read.size(node), weight: read.weight(node), color: read.ink(node), align: 'center', uppercase: false }) });
       });
       return out;
     }

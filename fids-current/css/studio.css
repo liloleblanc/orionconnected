@@ -219,6 +219,7 @@ button,input,select,textarea{font:inherit}
 .easy-count{display:flex;align-items:center;gap:8px}
 .easy-count button{width:42px;height:38px;border:1px solid var(--line-strong);border-radius:8px;background:var(--panel);color:var(--text);font-size:19px;cursor:pointer}
 .easy-count output{min-width:36px;font-size:18px;font-weight:750;text-align:center}
+.easy-count input{width:84px;height:38px;padding:0 6px;border:1px solid var(--line-strong);border-radius:8px;background:var(--panel);color:var(--text);font:inherit;font-size:17px;font-weight:700;text-align:center}
 .easy-counters{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:16px}
 .easy-counters button{min-height:52px;padding:5px 2px;border:1px solid #9fd8b8;border-radius:8px;background:#e9f8f0;color:#105f35;cursor:pointer}
 .easy-counters b,.easy-counters small{display:block;line-height:1.25}

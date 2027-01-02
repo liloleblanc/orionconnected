@@ -242,8 +242,8 @@ test('validation: known modules only, numbers clamped, colours in hex, unknown f
   assert.equal(kept.status, 200, JSON.stringify(kept.json));
   assert.deepEqual([kept.json.document.canvas.width, kept.json.document.canvas.height], [3840, 360]);
   assert.deepEqual(kept.json.document.modules[0].layout, { x: 96, y: 0, w: 4, h: 4 });
-  assert.equal(kept.json.document.modules.find((m) => m.id === 'words-block').props.size, 12);
-  // v24323 — larger letters are for one piece of a fact that stands alone, in
+  assert.equal(kept.json.document.modules.find((m) => m.id === 'words-block').props.size, 60);
+  // v24328 — letters up to 60 for words, a clock and a piece of the flight, in
   // the design and in its looks (a look says only what it has of its own)
   const pieces = design('piece-look', 'gids');
   pieces.modules.push({ id: 'bare-piece', type: 'flight-piece', props: { shows: 'gate', only: 'bare', size: 99 }, layout: { x: 1, y: 1, w: 30, h: 30 } },
@@ -253,8 +253,8 @@ test('validation: known modules only, numbers clamped, colours in hex, unknown f
   const alone = await put(pieces);
   assert.equal(alone.status, 200, JSON.stringify(alone.json));
   const its = (id) => alone.json.document.modules.find((m) => m.id === id).props, looks = alone.json.document.scenes[0].overrides;
-  assert.deepEqual([its('bare-piece').only, its('bare-piece').size, its('whole-piece').size, its('date-alone').showTime, its('date-alone').size], ['bare', 60, 12, false, 12]);
-  assert.deepEqual([looks['bare-piece'].props.size, looks['whole-piece'].props.size], [44, 12]);
+  assert.deepEqual([its('bare-piece').only, its('bare-piece').size, its('whole-piece').size, its('date-alone').showTime, its('date-alone').size], ['bare', 60, 30, false, 30]);
+  assert.deepEqual([looks['bare-piece'].props.size, looks['whole-piece'].props.size], [44, 44]);
   const half = design('half-look', 'gids');
   half.modules.push({ id: 'half-piece', type: 'flight-piece', props: { shows: 'gate', only: 'half' }, layout: { x: 1, y: 1, w: 30, h: 30 } });
   assert.match((await put(half)).json.error, /only cannot be half/);
