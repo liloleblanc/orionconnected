@@ -48,7 +48,9 @@ async function server(given) {
     async list(o) { const p = (o && o.prefix) || ''; return { keys: [...m.keys()].filter((k) => k.startsWith(p)).sort().map((name) => ({ name })), list_complete: true }; }
   };
   const mod = await import(path.join(REPO, 'workers', 'fids-proxy.js'));
-  const env = { FIDS_USERS: kv, JWT_SECRET: crypto.randomBytes(24).toString('hex') };
+  // the pictures staff bring, by their name in the library
+  const files = new Map();
+  const env = { FIDS_USERS: kv, JWT_SECRET: crypto.randomBytes(24).toString('hex'), FIDS_ASSETS: { async put(name, bytes) { files.set(name, Buffer.from(bytes)); }, async delete(name) { files.delete(name); } } };
   // open(t, { brain: true }): the brain of each airport too (workers/airport-brain.js)
   if (given && given.brain) {
     const brains = new Map();
@@ -62,17 +64,17 @@ async function server(given) {
   m.set('media-library', JSON.stringify({ items: [['sea', 'Harbour'], ['hills', 'Hills']].map(([id, label]) => ({ id, type: 'image', category: 'background', source: 'upload', label, url: R2 + id + '.svg', uploadedAt: 1 })), updatedAt: 1 }));
   m.set('screens', JSON.stringify({ v: 1, screens: SCREENS }));
   m.set('airport:YQM', JSON.stringify(RECORD));
-  const call = async (method, p, body, token) => {
-    const headers = { 'Content-Type': 'application/json', 'CF-Connecting-IP': '203.0.113.9' };
+  const call = async (method, p, body, token, type) => {
+    const headers = { 'Content-Type': type || 'application/json', 'CF-Connecting-IP': '203.0.113.9' };
     if (token) headers.Authorization = token;
-    const res = await mod.default.fetch(new Request('https://fids-proxy.test' + p, { method, headers, body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body) }), env, { waitUntil() {}, passThroughOnException() {} });
+    const res = await mod.default.fetch(new Request('https://fids-proxy.test' + p, { method, headers, body: body === undefined ? undefined : typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body) }), env, { waitUntil() {}, passThroughOnException() {} });
     return { status: res.status, json: await res.json().catch(() => null) };
   };
   const hello = await call('POST', '/auth/login', { username: 'staff', password: pass });
   assert.equal(hello.status, 200, 'the sign-in');
   const token = 'Bearer ' + hello.json.token;
   const read = async (p) => (await call('GET', p, undefined, token)).json;
-  return { call, token: hello.json.token, pass, read, staff: (method, p, body) => call(method, p, body, token), screen: (id) => JSON.parse(m.get('screens')).screens[id], design: (id) => read('/api/studio/designs/YQM/' + id), live: (id) => read('/api/studio/live/YQM/' + id) };
+  return { call, files, token: hello.json.token, pass, read, staff: (method, p, body) => call(method, p, body, token), screen: (id) => JSON.parse(m.get('screens')).screens[id], design: (id) => read('/api/studio/designs/YQM/' + id), live: (id) => read('/api/studio/live/YQM/' + id) };
 }
 
 // What a TV asks for its flights, and the clock on its wall: a time of day in
@@ -141,6 +143,8 @@ async function open(t, options) {
     const u = new URL(request.url), p = u.pathname, json = (status, v) => [status, TYPES['.json'], JSON.stringify(v)];
     const pic = /\/media-library\/([a-z]+)\.svg$/.exec(p) || u.searchParams.get('u') && /\/media-library\/([a-z]+)\.svg/.exec(u.searchParams.get('u'));
     if (pic) return [200, TYPES['.svg'], picture(pic[1] === 'sea' ? '#148c8c' : '#c8641e')];
+    const brought = w.files.get((/media-library\/[\w-]+\.\w+$/.exec(p) || [''])[0]);
+    if (brought) return [200, TYPES[path.extname(p).toLowerCase()] || 'image/jpeg', brought];
     if (u.origin === ORIGIN) {
       if (p === '/wxcurrent') return json(200, { current: { temperature_2m: -10, weather_code: 3 } });
       let file = path.join(ROOT, path.normalize(decodeURIComponent(p)));
@@ -151,7 +155,7 @@ async function open(t, options) {
     }
     if (u.origin === API) {
       if (request.method === 'OPTIONS') return json(200, {});
-      if (/^\/(api\/(studio|screens|screen-hours|screen-wall|emergency|media-library|me)|auth)\b/.test(p) || given.brain && p.startsWith('/brain/')) { const a = await w.call(request.method, p + u.search, request.postData, request.headers.Authorization || request.headers.authorization); return json(a.status, a.json); }
+      if (/^\/(api\/(studio|screens|screen-hours|screen-wall|emergency|media-library|me)|auth)\b/.test(p) || given.brain && p.startsWith('/brain/')) { const upload = p === '/api/media-library/upload', a = await w.call(request.method, p + u.search, upload ? Buffer.concat((request.postDataEntries || []).map((part) => Buffer.from(part.bytes || '', 'base64'))) : request.postData, request.headers.Authorization || request.headers.authorization, upload ? request.headers['Content-Type'] || request.headers['content-type'] : ''); return json(a.status, a.json); }
       if (p === '/api/airport-config/YQM') return json(200, RECORD);
       if (p.startsWith('/api/dry-dock')) return json(200, { v: 1, docked: [] });
       if (p === '/api/media-assignments') return json(200, { airlines: {}, updatedAt: 1 });

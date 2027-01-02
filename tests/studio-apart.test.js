@@ -471,7 +471,7 @@ test('by hand: in any moment of the flight, its number bigger and smaller withou
   // and no letters are small for good because the flight was late when it was done
   await moment('Late'); doc = await apart('gate0-time'); const size = one(doc, 'gate0-time__value').props.size; assert.ok(size > 5, 'the size it has on time: ' + size);
   doc = await apart('gate0-boarding'); assert.equal(one(doc, 'gate0-boarding__value').props.size, size, 'two cards alike');
-  assert.match(await panel(), /In “Boarding time”/); await p.click('#easyPanel [data-together="whole"]'); assert.match(await panel(), /Kept together: Colour box, Boarding time, Title of Boarding time\./);
+  assert.match(await panel(), /In “Boarding time”/); await p.click('#easyPanel [data-together="whole"]'); assert.match(await panel(), /They move together\. Pick one to change it alone\.\s+Title of Boarding time\s+Boarding time\s+Colour box/);
   // all of it smaller: its small title is no lower than a part can be, and holds nothing back
   const was = one(doc, 'gate0-boarding__value').props.size; await p.click('#easyPanel [data-together="smaller"]'); doc = await p.doc((d) => one(d, 'gate0-boarding__value').props.size < was * 0.92); assert.ok(one(doc, 'gate0-boarding__title').layout.h >= 4);
   await up(); await p.click(part('gate0-boarding__value')); await p.click(part('gate0-boarding__value'));

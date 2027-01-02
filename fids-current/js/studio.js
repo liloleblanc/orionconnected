@@ -1357,10 +1357,10 @@
     const more = documentModel.modules.some(function (part) { return part.section !== section.id; });
     return '<button type="button" class="easy-link board-up" data-together="up">← All parts</button><h2>' + escapeHTML(section.name) + '</h2>' +
       (look ? '<p class="easy-in-look">Where it stands and how big it is, you change only in “' + escapeHTML(lookName(look)) + '”. What is kept together is the same in every look.</p>' : '') +
-      '<p class="easy-line">Kept together: ' + escapeHTML(parts.map(partName).join(', ')) + '. Click one of them on the picture to change it alone.</p>' +
+      '<p class="easy-line">They move together. Pick one to change it alone.</p>' + partLines(parts) +
       '<h3>Size</h3><div class="easy-row">' + button('smaller', 'Smaller') + button('bigger', 'Bigger') + '</div>' +
       // what is in front is the same in every look
-      (!look && more ? '<h3>Where things overlap</h3><div class="easy-row">' + button('front', 'Put in front') + button('behind', 'Put behind') + '</div>' : '') +
+      (!look && more ? '<h3>Where things overlap</h3><div class="easy-row easy-steps">' + ORDERS.map(function (item) { return button(item[0], item[1]); }).join('') + '</div>' : '') +
       '<h3>What is in it</h3><div class="easy-row">' + button('change', 'Add or leave out') + button('apart', 'Stop keeping together') + '</div>' +
       '<h3>Other screens</h3>' + (cloud.canChange ? '<div class="easy-row">' + button('keep', 'Keep this section for other screens') + '</div>'
         : '<p class="easy-line">' + (cloud.signedIn ? 'Only an Admin or a Manager of ' + iata + ' can keep it for other screens.' : 'Sign in to keep it for other screens.') + '</p>') +
@@ -1381,14 +1381,14 @@
     if (what === 'whole') { selectedModuleId = SECTION_KEY + section.id; renderCanvas(); renderEasyPanel(); }
     else if (what === 'change') chooseWith(partsOf(section.id)[0]);
     else if (what === 'smaller' || what === 'bigger') growSection(section, what === 'bigger');
-    else if (what === 'front' || what === 'behind') { putInOrder(documentModel.modules.filter(function (part) { return part.section === section.id; }), what === 'front'); renderCanvas(); renderEasyPanel(true); saveDraft(); }
+    else if (isOrder(what)) putOver(partsOf(section.id), what);
     else if (what === 'apart') takeApart(section);
     else if (what === 'keep') keepSection(section);
     else if (what === 'copy') copySection(section);
     else if (what === 'hide') hideSection(section);
     else if (what === 'delete') removeSection(section);
     // drawn anew, the button that was pressed keeps the cursor
-    const again = ['smaller', 'bigger', 'front', 'behind'].indexOf(what) !== -1 && $('#easyPanel [data-together="' + what + '"]');
+    const again = (['smaller', 'bigger'].indexOf(what) !== -1 || isOrder(what)) && $('#easyPanel [data-together="' + what + '"]');
     if (again) again.focus();
   }
 
@@ -1396,8 +1396,18 @@
 
   // (parts: those of the section that is moved; inside: the one of them the
   // press was on, picked alone when nothing moved)
-  const pointerState = { mode: null, moduleId: null, handle: '', startX: 0, startY: 0, origin: null, moved: false, parts: null, inside: '' };
+  const pointerState = { mode: null, moduleId: null, handle: '', startX: 0, startY: 0, origin: null, moved: false, parts: null, inside: '', over: '' };
   const doublePress = { id: null, time: 0, x: 0, y: 0 };
+  // v24324 - a part that was picked in the list can lie under another: pulled on
+  // the picture it is the one that moves, and a press alone picks what is on top
+  let listed = '';
+  // where the last press on a part was, in % of the picture
+  let pressedAt = null;
+  function spotIn(element, event) {
+    const module = element.dataset.moduleId && effectiveModuleById(element.dataset.moduleId), box = module && element.getBoundingClientRect();
+    return box && box.width && box.height ? { x: module.layout.x + (event.clientX - box.left) / box.width * module.layout.w, y: module.layout.y + (event.clientY - box.top) / box.height * module.layout.h } : null;
+  }
+  function holdsSpot(layout, spot) { return spot.x >= layout.x && spot.x <= layout.x + layout.w && spot.y >= layout.y && spot.y <= layout.y + layout.h; }
 
   // the step while a part is dragged or stretched, in % of the screen
   const SNAP = 0.5;
@@ -1503,7 +1513,10 @@
       if (selectedModuleId) { selectedModuleId = null; renderCanvas(); renderEasyPanel(); }
       return;
     }
-    const id = moduleElement.dataset.moduleId || moduleElement.dataset.frame;
+    const top = moduleElement.dataset.moduleId || moduleElement.dataset.frame, spot = handle ? null : spotIn(moduleElement, event);
+    if (spot) pressedAt = spot;
+    const low = listed && listed === selectedModuleId && listed !== top && spot && !event.shiftKey ? effectiveModuleById(listed) : null;
+    const id = low && low.enabled !== false && holdsSpot(low.layout, spot) ? listed : top;
     // Shift and a second thing: the two are kept together, and more can come
     const first = selectedModule(), whole = sectionNow(), pressed = moduleById(id), start = whole ? partsOf(whole.id)[0] : first;
     if (event.shiftKey && !handle && pressed && start && start.id !== id && !(start.section && start.section === pressed.section) && mayJoin(effectiveModuleById(start.id))) {
@@ -1533,6 +1546,7 @@
     if (!module && !together) return;
     pointerState.parts = together ? partsOf(together.id) : null;
     pointerState.inside = together && again && module && !handle ? id : '';
+    pointerState.over = id === top ? '' : top;
     const effective = together ? { layout: rowOf(pointerState.parts) } : effectiveModuleById(id) || module;
     pointerState.mode = handle ? 'resize' : 'pending';
     pointerState.handle = handle ? handle.dataset.handle : '';
@@ -1565,6 +1579,7 @@
       commitSection(section, sectionPointer(event));
       saveDraft();
     } else if (section && pointerState.inside) selectedModuleId = pointerState.inside;
+    else if (pointerState.over && !pointerState.moved) { const its = sectionAt(pointerState.over); selectedModuleId = its ? SECTION_KEY + its.id : pointerState.over; }
     if (module && pointerState.moved) {
       commitLayout(module, pointerLayout(event));
       saveDraft();
@@ -2244,8 +2259,27 @@
       toast('Only an Admin or a Manager of ' + documentModel.airport.iata + ' can add a picture.');
       return Promise.resolve('');
     }
+    if (!PICTURE_TYPES.test(file.type || 'image/png')) { toast('A picture is a PNG, JPEG, SVG, WebP or GIF file.'); return Promise.resolve(''); }
+    return smallerPicture(file).then(function (ready) { return sendPicture(ready, label, kind); });
+  }
+  const PICTURE_TYPES = /^image\/(png|jpeg|svg\+xml|webp|gif)$/;
+  // v24324 - a photo of a camera is far larger than any TV, and a TV has to hold
+  // all of it: it is sent at the size of the largest screen (4K)
+  const PICTURE_MOST = 3840;
+  function smallerPicture(file) {
+    if (!/^image\/(png|jpeg|webp)$/.test(file.type) || typeof createImageBitmap !== 'function') return Promise.resolve(file);
+    return createImageBitmap(file).then(function (picture) {
+      const fit = PICTURE_MOST / Math.max(picture.width, picture.height);
+      if (fit >= 1) return file;
+      const sheet = document.createElement('canvas'), pen = sheet.getContext('2d');
+      sheet.width = Math.max(1, Math.round(picture.width * fit)); sheet.height = Math.max(1, Math.round(picture.height * fit));
+      pen.imageSmoothingQuality = 'high';
+      pen.drawImage(picture, 0, 0, sheet.width, sheet.height);
+      return new Promise(function (done) { sheet.toBlob(function (blob) { done(blob && PICTURE_TYPES.test(blob.type) ? blob : file); }, file.type, 0.9); });
+    }).catch(function () { return file; });
+  }
+  function sendPicture(file, label, kind) {
     const type = file.type || 'image/png', admin = cloud.role === 'admin', iata = documentModel.airport.iata;
-    if (!/^image\/(png|jpeg|svg\+xml|webp|gif)$/.test(type)) { toast('A picture is a PNG, JPEG, SVG, WebP or GIF file.'); return Promise.resolve(''); }
     if (!admin && file.size > MANAGER_MB * 1048576) { toast('That picture is too big. It can be ' + MANAGER_MB + ' MB at most.'); return Promise.resolve(''); }
     // (the server takes a drawing, an SVG, as a logo only)
     const as = type === 'image/svg+xml' ? 'airport-logo' : kind || 'airport-logo';
@@ -2321,14 +2355,19 @@
       commitProp(module, 'behind', value);
     } else commitChoice(module, 'behind', 'none', 'none');
   }
-  function pictureBehind(module) {
+  function roomBehind(module) {
     const others = Schema.behindPictures(documentModel).filter(function (id) { return id !== module.id; });
-    if (others.length >= Schema.BEHIND.pictures) { toast(PICTURES_MOST); return; }
-    openAssetPicker(function (path) {
-      const now = effectiveModuleById(module.id) || module, was = Schema.behindOf(now.type, now.props);
-      keepBehind(module, { picture: path, shade: was && was.picture ? was.shade : Schema.behindLeast(now.type, now.props) });
-      renderCanvas(); renderEasyPanel(true); saveDraft();
-    });
+    if (others.length < Schema.BEHIND.pictures) return true;
+    toast(PICTURES_MOST);
+    return false;
+  }
+  function setBehind(module, path) {
+    const now = effectiveModuleById(module.id) || module, was = Schema.behindOf(now.type, now.props);
+    keepBehind(module, { picture: path, shade: was && was.picture ? was.shade : Schema.behindLeast(now.type, now.props) });
+  }
+  function pictureBehind(module) {
+    if (!roomBehind(module)) return;
+    openAssetPicker(function (path) { setBehind(module, path); renderCanvas(); renderEasyPanel(true); saveDraft(); });
   }
   const FOCUS_NAMES = { nw: 'Top left', n: 'Top', ne: 'Top right', w: 'Left', c: 'Middle', e: 'Right', sw: 'Bottom left', s: 'Bottom', se: 'Bottom right' };
   // how a picture stands there: how dark, and which part of it
@@ -4564,6 +4603,12 @@
       picture.src = address;
     });
   }
+  // v24324 - a picture is put on in its own shape
+  function pictureBox(shape) {
+    const ratio = documentModel.canvas.width / documentModel.canvas.height, long = Math.min(8, Math.max(0.2, shape || 1.5));
+    const h = Math.min(50, 30 * (ratio < 1 ? 1.8 : 1) * ratio / long);
+    return { x: 0, y: 0, w: h * long / ratio, h: h };
+  }
   // a photo of a city: a part of the screen, or all of it
   function photoBox(size, layout) {
     if (size === 'whole') return { x: 0, y: 0, w: 100, h: 100 };
@@ -4893,8 +4938,10 @@
     if (type === 'logo' && !props.src && !isOwnLogo(module) && Render.whiteLogo(Render.airportLogo({ airport: airportContext, brandLogo: documentModel.brand && documentModel.brand.logo }))) html += onOff('white', 'In white, on a dark colour', props.white === true);
     // what is in front is the same in every look
     if (!look && documentModel.modules.length > 1 && STAYS_PUT.indexOf(type) === -1) {
-      html += '<h3>Where things overlap</h3><div class="easy-row"><button type="button" class="easy-button" data-easy="front">Put in front</button><button type="button" class="easy-button" data-easy="behind">Put behind</button></div>';
+      html += '<h3>Where things overlap</h3><div class="easy-row easy-steps">' + ORDERS.map(function (item) { return '<button type="button" class="easy-button" data-easy="' + item[0] + '">' + item[1] + '</button>'; }).join('') + '</div>';
     }
+    const here = samePlace(module);
+    if (here.length) html += '<h3>Also in this place</h3>' + partLines(here);
     // seen when a look comes on, so only where there is one, or where the part
     // has one already (a TV plays it when the screen starts): it can be undone
     const comes = props.entrance === 'fade' || props.entrance === 'slide' ? props.entrance : 'none';
@@ -5134,7 +5181,7 @@
     if (!always && box.dataset.module === key && box.contains(document.activeElement) && isField(document.activeElement)) return;
     // drawn again, the number being changed keeps the hand
     const hand = box.dataset.module === key && box.contains(document.activeElement) ? ['[data-counter-from]', '[data-counter-to]'].find(function (name) { return document.activeElement.matches(name); }) : '';
-    if (box.dataset.module && box.dataset.module.split('|')[0] !== key.split('|')[0]) foldsOpen = {};
+    if (box.dataset.module && box.dataset.module.split('|')[0] !== key.split('|')[0]) foldsOpen = foldsOpen.all ? { all: true } : {};
     box.dataset.module = key;
     box.dataset.turn = (Number(box.dataset.turn) || 0) + 1;
     box.dataset.pair = !picked && documentModel.family === 'checkin' ? checkinPair(documentModel).join() : '';
@@ -5163,12 +5210,56 @@
       '<div class="easy-row easy-part-foot">' + (fixed ? '' : button('copy', 'Copy')) + button('hide', 'Hide') + (!look || born ? button('delete', 'Delete', true) : '') + '</div>';
   }
 
+  // v24324 - EVERYTHING ON THE SCREEN, AS A LIST, the one in front first: what
+  // lies under another part is picked here. Things kept together are one line,
+  // with their own under it. (module: a line of its own, { section } the other)
+  function partLines(parts, grouped) {
+    const shownOnce = [], first = inOrder(parts).reverse();
+    const line = function (key, name, says, inside) { return '<button type="button" data-line="' + escapeHTML(key) + '"' + (inside ? ' class="is-inside"' : '') + '><strong>' + escapeHTML(name) + '</strong>' + says + '</button>'; };
+    const one = function (part, inside) { return line(part.id, partName(part), lineSays(part), inside); };
+    return '<div class="board-list easy-lines">' + first.map(function (part) {
+      const section = grouped && part.section ? sectionById(part.section) : null;
+      if (!section) return one(part);
+      if (shownOnce.indexOf(section.id) !== -1) return '';
+      shownOnce.push(section.id);
+      const its = first.filter(function (other) { return other.section === section.id; });
+      return line(SECTION_KEY + section.id, section.name, '<span>' + its.length + ' together</span>') + its.map(function (other) { return one(other, true); }).join('');
+    }).join('') + '</div>';
+  }
+  // what tells it from another one of that name: its words, or its colour
+  function lineSays(part) {
+    const props = part.props || {}, behind = Schema.behindOf(part.type, props), words = ['text', 'headline', 'title', 'ticker'].map(function (key) { return props[key] ? String(Render.wordsFor(props[key], { language: previewLanguage, languages: [previewLanguage] }) || '').trim() : ''; }).find(Boolean);
+    if (part.type === 'box') return behind && behind.picture ? '<span>Picture</span>' : props.fillFrom === Schema.AIRLINE_COLOUR ? '<span>The airline’s colour</span>' : '<i style="background:' + (/^#[0-9a-f]{6}([0-9a-f]{2})?$/i.test(props.fill || '') ? props.fill : '#0c1b2d') + '"></i>';
+    return words && part.type !== 'flight-piece' ? '<span>' + escapeHTML(words.slice(0, 40)) + '</span>' : '';
+  }
+  function everything() {
+    const parts = onPicture(Render.effectiveModules(documentModel, selectedScene));
+    return parts.length ? fold('all', 'What is on this screen', partLines(parts, true)) : '';
+  }
+  // the others where it was pressed, or else in its middle
+  function samePlace(module) {
+    const at = pressedAt && holdsSpot(module.layout, pressedAt) ? pressedAt : { x: module.layout.x + module.layout.w / 2, y: module.layout.y + module.layout.h / 2 };
+    return onPicture(Render.effectiveModules(documentModel, selectedScene)).filter(function (part) { return part.id !== module.id && holdsSpot(part.layout, at); });
+  }
+  // a thin line round it on the picture, while its line is under the pointer
+  function pointTo(key) {
+    $$('#studioCanvas .is-pointed').forEach(function (mark) { mark.remove(); });
+    const section = key.indexOf(SECTION_KEY) === 0 ? key.slice(SECTION_KEY.length) : '';
+    (!key ? [] : section ? partsOf(section) : [effectiveModuleById(key)]).filter(Boolean).forEach(function (part) {
+      const there = $('#studioCanvas .canvas-module[data-module-id="' + part.id + '"]'), mark = there && document.createElement('i');
+      if (!mark) return;
+      mark.className = 'cm-mark is-pointed';
+      Object.assign(mark.style, { left: part.layout.x + '%', top: part.layout.y + '%', width: part.layout.w + '%', height: part.layout.h + '%' });
+      there.parentNode.appendChild(mark);
+    });
+  }
+
   // the whole screen: nothing is picked
   function screenPanel(hidden) {
     const canvas = documentModel.canvas, look = overrideTargetScene(), desk = documentModel.family === 'checkin';
     const theirs = canvas.backgroundFrom === Schema.AIRLINE_COLOUR && Schema.followsOneFlight(documentModel.family);
     return (look ? '<p class="easy-in-look">You are changing “' + escapeHTML(lookName(look)) + '”. ' + escapeHTML(lookWhen(look)) + '. The usual look stays as it is.</p>' : '') +
-      '<p class="easy-lead">Click anything on the picture to change it.</p>' +
+      '<p class="easy-lead">Click anything on the picture to change it.</p>' + everything() +
       (desk ? checkinList() + (look ? '' : pairControls() + checkinLookControls()) : '') + (look ? '' : turnsControl()) +
       (!look && documentModel.family === 'gids' && Schema.madeFromEmpty(documentModel) && !documentModel.modules.length ? '<h3>Start</h3><p class="easy-line">The usual things of a gate, each in its place. Then change what you want.</p><div class="easy-row"><button type="button" class="easy-button" data-easy="gate-start">Put them on</button></div>' : '') +
       '<h3>Add</h3>' + addList() + keptList() +
@@ -5239,6 +5330,9 @@
     const now = function () { return effectiveModuleById(module.id) || module; };
     on('details[data-fold]', 'toggle', function (node) { foldsOpen[node.dataset.fold] = node.open; if (node.open) $$('.easy-cut .scene-thumb', node).forEach(function (thumb) { Render.fitText(thumb); }); });
     on('[data-together]', 'click', function (button) { together(button.dataset.together, module); });
+    on('[data-line]', 'click', function (button) { listed = button.dataset.line; selectModule(listed); });
+    ['pointerenter', 'focus'].forEach(function (what) { on('[data-line]', what, function (button) { pointTo(button.dataset.line); }); });
+    ['pointerleave', 'blur'].forEach(function (what) { on('[data-line]', what, function () { pointTo(''); }); });
     on('[data-kept]', 'click', function (button) { addKept(button.dataset.kept); });
     on('[data-kept-more]', 'click', function (button) { keptWindow('sections', button.dataset.keptMore); });
     const typed = function (key, words) {
@@ -5433,7 +5527,7 @@
       if (what === 'copy') { duplicateModule(module); return; }
       if (what === 'delete') { removeModule(module); return; }
       if (what === 'smaller' || what === 'bigger') { growPart(now(), what === 'bigger'); again('[data-easy="' + what + '"]'); return; }
-      if (what === 'front' || what === 'behind') { if (what === 'front') putInOrder(module, true); else putBehind(module); shown(); again('[data-easy="' + what + '"]'); return; }
+      if (isOrder(what)) { putOver([module], what); again('[data-easy="' + what + '"]'); return; }
       if (what === 'hide') { closeUp(module); commitEnabled(module, false); selectedModuleId = null; shown('Hidden. Show it again under “Not on the picture”.'); return; }
       if (what === 'picture') { openAssetPicker(function (path) { commitProp(module, 'src', path); shown(); }); return; }
       if (what === 'ad-picture') { openAssetPicker(function (path) { if (adPlaces(module).indexOf(path) === -1) keepAdTime(module, { src: path }); commitProp(module, 'images', Render.adPictures(now().props).concat([path]).slice(0, 8)); shown(); }); return; }
@@ -5478,6 +5572,35 @@
     if (!low || all.indexOf(low) > all.indexOf(module)) { putInOrder(module, false); return; }
     all.splice(all.indexOf(module), 1); all.splice(all.indexOf(low), 0, module);
     all.forEach(function (other, index) { other.order = index; });
+  }
+  const ORDERS = [['front', 'To the front'], ['forward', 'One forward'], ['back', 'One back'], ['behind', 'To the back']];
+  function isOrder(what) { return ORDERS.some(function (item) { return item[0] === what; }); }
+  // one part, or those of a section
+  function putOver(parts, what) {
+    const moved = parts.map(function (part) { return moduleById(part.id); }), ahead = what === 'forward';
+    let said = '';
+    if (what === 'front') putInOrder(moved, true);
+    else if (what === 'behind') { if (moved.length === 1) putBehind(moved[0]); else putInOrder(moved, false); }
+    else {
+      const passed = oneStep(moved, ahead);
+      if (!passed) { toast(ahead ? 'Nothing lies over it.' : 'Nothing lies under it.'); return; }
+      said = (ahead ? 'Now in front of “' : 'Now behind “') + passed + '”.';
+    }
+    renderCanvas(); renderEasyPanel(true); saveDraft(said);
+  }
+  // v24324 - ONE STEP: past the next thing that it touches, so that every press
+  // is seen. Things kept together are passed as one, unless it is one of them.
+  // The name of what was passed, or ''.
+  function oneStep(moved, ahead) {
+    const all = inOrder(documentModel.modules), places = moved.map(function (part) { return all.indexOf(part); });
+    const boxes = moved.map(function (part) { return part.layout; }), way = ahead ? all.slice(Math.max.apply(null, places) + 1) : all.slice(0, Math.min.apply(null, places)).reverse();
+    const next = way.find(function (other) { return other.enabled !== false && moved.indexOf(other) === -1 && boxes.some(function (box) { return boxesMeet(box, other.layout); }); });
+    if (!next) return '';
+    const own = !next.section || moved.some(function (part) { return part.section === next.section; });
+    const group = own ? [next] : all.filter(function (other) { return other.section === next.section; }), rest = all.filter(function (other) { return moved.indexOf(other) === -1; });
+    rest.splice.apply(rest, [ahead ? rest.indexOf(group[group.length - 1]) + 1 : rest.indexOf(group[0]), 0].concat(inOrder(moved)));
+    rest.forEach(function (other, index) { other.order = index; });
+    return own ? partName(next) : sectionById(next.section).name;
   }
   function putInOrder(which, front) {
     const moved = [].concat(which), rest = inOrder(documentModel.modules.filter(function (other) { return moved.indexOf(other) === -1; }));
@@ -5703,7 +5826,8 @@
   // how big a list and an advert are made: room for five flights, a third of the screen
   function laterBox() { return documentModel.canvas.width < documentModel.canvas.height ? { w: 92, h: 12 } : { w: 50, h: 18 }; }
   const LIST_BOX = { 'flight-table': { w: 62, h: 60 }, 'claim-table': { w: 62, h: 60 }, advertisement: { w: 30, h: 50 }, 'checkin-steps': { w: 92, h: 44 } };
-  function easyAdd(type, shows) {
+  // (given: { path, at }, a picture that was dropped on the screen, and where)
+  function easyAdd(type, shows, given) {
     if (!roomFor(1)) return;
     const look = overrideTargetScene();
     // on a check-in screen words are one more message, in the look of the one at its foot
@@ -5731,8 +5855,8 @@
       // (a small one still finds room where a medium one would break the rows,
       // or stand on another)
       const less = built && type === 'flight-piece' ? pieceBox(shows, 'small') : null;
-      let free = null;
-      if (built) [true, false].forEach(function (inRows) {
+      let free = given ? { x: given.at.x - sized.w / 2, y: given.at.y - sized.h / 2 } : null;
+      if (built && !free) [true, false].forEach(function (inRows) {
         free = free || tidyPlace(placed(), sized.w, sized.h, inRows);
         if (free || !less) return;
         free = tidyPlace(placed(), less.w, less.h, inRows);
@@ -5741,7 +5865,12 @@
       free = free || freePlace(placed(), sized.w, sized.h, SAFE_INSET);
       put(Schema.normalizeModule({ type: type, order: order, props: props, layout: clampLayout({ x: free.x, y: free.y, w: sized.w, h: sized.h }, true) }, documentModel.family, order));
     };
-    if (type === 'image') { openAssetPicker(function (path) { place({ src: path }); }); return; }
+    if (type === 'image') {
+      // (on a check-in screen it stands in the room there is)
+      const here = documentModel, add = makesRoom() ? function (path) { place({ src: path }); } : function (path) { shapeOf(path).then(function (shape) { if (view === 'simple' && documentModel === here) place({ src: path }, pictureBox(shape)); }); };
+      if (given) add(given.path); else openAssetPicker(add);
+      return;
+    }
     if (type === 'logo' && shows === 'other') {
       const here = documentModel;
       openAssetPicker(function (path) {
@@ -6787,7 +6916,58 @@
     if (words) { words.focus(); if (words.select) words.select(); }
   }
 
+  /* ── A PICTURE DROPPED ON THE SCREEN (v24324) ──────────────────────────
+     On a picture or a logo it takes its place, in a Colour box it stands behind
+     what is there, and anywhere else it is one more picture. What covers most of
+     the screen is its background: on that it is one more picture too. */
+  function dropPlace(event) {
+    const element = event.target.closest && event.target.closest('#studioCanvas .canvas-module'), module = element && effectiveModuleById(element.dataset.moduleId);
+    const area = $('#studioCanvas').getBoundingClientRect(), at = (module && spotIn(element, event)) || { x: (event.clientX - area.left) / area.width * 100, y: (event.clientY - area.top) / area.height * 100 };
+    const whole = module && module.layout.w * module.layout.h > 6000, kind = module && !whole && ['image', 'logo', 'box'].indexOf(module.type) !== -1 ? module.type : '';
+    return { kind: kind, module: kind ? module : null, at: at, says: kind === 'box' ? 'Drop it here: into this box' : kind ? 'Drop it here: in place of this one' : 'Drop it here: one more picture' };
+  }
+  function hasFiles(event) { return !!event.dataTransfer && Array.prototype.indexOf.call(event.dataTransfer.types || [], 'Files') !== -1; }
+  function mayDrop() { return view === 'simple' && !onBoard() && !choosing && !anyWindowOpen(); }
+  function sayDrop(place) {
+    let hint = $('#studioDrop');
+    if (!hint) { hint = document.createElement('p'); hint.id = 'studioDrop'; hint.className = 'easy-drop'; $('.canvas-area').appendChild(hint); }
+    hint.hidden = !place;
+    if (place && hint.textContent !== place.says) hint.textContent = place.says;
+    pointTo(place && place.module ? place.module.id : '');
+  }
+  function onDragOver(event) {
+    if (!hasFiles(event)) return;
+    // (let go beside the screen, the browser would leave the Studio and open it)
+    event.preventDefault();
+    const over = mayDrop() && event.target.closest && event.target.closest('#studioCanvas');
+    event.dataTransfer.dropEffect = over ? 'copy' : 'none';
+    sayDrop(over ? dropPlace(event) : null);
+  }
+  function onDropped(event) {
+    if (!hasFiles(event)) return;
+    event.preventDefault();
+    const over = mayDrop() && event.target.closest && event.target.closest('#studioCanvas'), place = over ? dropPlace(event) : null, file = event.dataTransfer.files[0], here = documentModel, scene = selectedScene;
+    sayDrop(null);
+    if (!place || !file) return;
+    if (!place.module && !roomFor(1)) return;
+    if (place.kind === 'box' && !roomBehind(place.module)) return;
+    toast('Sending the picture…');
+    uploadPicture(file, file.name.replace(/\.[a-z0-9]+$/i, '').slice(0, 80), place.kind === 'logo' ? 'airport-logo' : 'background').then(function (path) {
+      if (!path || view !== 'simple' || documentModel !== here || selectedScene !== scene) return;
+      const module = place.module && moduleById(place.module.id);
+      toast('The picture is on the screen.');
+      if (!module) { easyAdd('image', '', { path: path, at: place.at }); return; }
+      if (place.kind === 'logo') { selectedModuleId = module.id; wearLogo(module, path); return; }
+      if (place.kind === 'box') setBehind(module, path); else commitProp(module, 'src', path);
+      selectedModuleId = module.id;
+      renderCanvas(); renderEasyPanel(true); saveDraft();
+    });
+  }
+
   const canvasElement = $('#studioCanvas');
+  document.addEventListener('dragover', onDragOver);
+  document.addEventListener('drop', onDropped);
+  document.addEventListener('dragleave', function (event) { if (!event.relatedTarget) sayDrop(null); });
   canvasElement.addEventListener('pointerdown', onCanvasPointerDown);
   canvasElement.addEventListener('pointermove', onCanvasPointerMove);
   canvasElement.addEventListener('pointerup', onCanvasPointerUp);

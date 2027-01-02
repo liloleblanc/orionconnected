@@ -1598,7 +1598,7 @@ test('the Studio saves for the airport, a design only in this browser too, and t
   cloud.canChange = false;
   assert.equal(await keep(), 0, 'somebody who may only look sends nothing');
   // pictures: to the media library, by their address
-  assert.match(lift(STUDIO, 'uploadPicture'), /api\('POST', '\/api\/media-library\/upload\?category=' \+ encodeURIComponent\(as\) \+ '&label=' \+ encodeURIComponent\(label\) \+ \(admin \? '' : '&airport=' \+ encodeURIComponent\(iata\)\), file, type\)/);
+  assert.match(lift(STUDIO, 'sendPicture'), /api\('POST', '\/api\/media-library\/upload\?category=' \+ encodeURIComponent\(as\) \+ '&label=' \+ encodeURIComponent\(label\) \+ \(admin \? '' : '&airport=' \+ encodeURIComponent\(iata\)\), file, type\)/);
   assert.doesNotMatch(STUDIO, /readAsDataURL/, 'no picture is pasted into a design');
   // the list of the TVs is the real screens, and a design is taken off one without touching its belt and choices
   assert.match(lift(STUDIO, 'loadScreensList'), /api\('GET', '\/api\/screens'\)/);

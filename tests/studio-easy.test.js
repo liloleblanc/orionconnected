@@ -2106,7 +2106,7 @@ test('"Just show it on this computer" asks first when a TV or the website board 
   assert.deepEqual([site.sent, site.tabs.length, site.title()], [['publish'], 1, 'It is in the new tab']);
 });
 
-test('new words start whole in nine languages, in front of what is there; a picture is picked first', () => {
+test('new words start whole in nine languages, in front of what is there; a picture is picked first', async () => {
   const doc = design('fids', 'A', 'a'), asked = [];
   const box = studio(['easyAdd', 'isReady'], [], { documentModel: doc, airportContext: AIR, selectedModuleId: null, view: 'simple', window: { BoardStrings: Strings, FIDS_SHARED_CITY: SHARED.FIDS_SHARED_CITY }, renderCanvas() {}, renderEasyPanel() {}, saveDraft() {}, toast() {}, openAssetPicker: (then) => asked.push(then) });
   box.easyAdd('text');
@@ -2117,7 +2117,7 @@ test('new words start whole in nine languages, in front of what is there; a pict
   assert.equal(added.order, Math.max(...doc.modules.map((m) => m.order)), 'in front');
   assert.equal(box.selectedModuleId, added.id);
   const before = doc.modules.length;
-  box.easyAdd('image'); assert.equal(doc.modules.length, before, 'never an empty picture'); asked[0]('/assets/a.png'); assert.equal(doc.modules[before].props.src, '/assets/a.png');
+  box.easyAdd('image'); assert.equal(doc.modules.length, before, 'never an empty picture'); asked[0]('/assets/a.png'); await new Promise((go) => setTimeout(go, 20)); assert.equal(doc.modules[before].props.src, '/assets/a.png');
   // made in another look, it stands in that look alone
   doc.scenes.push(Schema.normalizeScene({ id: 'scene_night', label: 'Night', priority: 11, rule: { kind: 'time', from: '22:00', to: '05:00' } }, 1));
   box.selectedScene = 'scene_night'; box.easyAdd('box');
