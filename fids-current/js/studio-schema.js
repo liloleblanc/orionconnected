@@ -486,20 +486,37 @@
     if (type === 'box') { if (Number(props.skew)) out.skew = -Number(props.skew); } else if ((type !== 'text' || family === 'checkin') && type !== 'clock' && (props.align === 'left' || props.align === 'right')) out.align = props.align === 'left' ? 'right' : 'left';
     return out;
   }
+  // the room the pieces of one part take: that of its ground, its list or its
+  // picture; without one, that of the largest of them and of what stands near. A
+  // piece that staff took away from there is not in it: it stays where they put it.
+  function readRoom(all) {
+    const first = all.slice().sort(function (a, b) { return b.layout.w * b.layout.h - a.layout.w * a.layout.h; })[0], room = Object.assign({}, first.layout), ground = ['flight-piece', 'text', 'clock', 'logo', 'head-piece', 'checkin-steps'].indexOf(first.type) === -1;
+    const wide = ground ? 1.5 : Math.max(3, room.w), high = ground ? 1.5 : Math.max(3, room.h), own = [first];
+    for (let found = true; found;) {
+      found = false;
+      all.forEach(function (part) {
+        const at = part.layout, x = at.x + at.w / 2, y = at.y + at.h / 2;
+        if (own.indexOf(part) !== -1) return;
+        if (ground ? x < room.x - wide || x > room.x + room.w + wide || y < room.y - high || y > room.y + room.h + high : at.x > room.x + room.w + wide + 0.05 || at.x + at.w < room.x - wide - 0.05 || at.y > room.y + room.h + high + 0.05 || at.y + at.h < room.y - high - 0.05) return;
+        own.push(part); found = true;
+        if (ground) return;
+        const right = Math.max(room.x + room.w, at.x + at.w), foot = Math.max(room.y + room.h, at.y + at.h);
+        room.x = Math.min(room.x, at.x); room.y = Math.min(room.y, at.y); room.w = right - room.x; room.h = foot - room.y;
+      });
+    }
+    return { from: room.x, to: room.x + room.w, own: own };
+  }
   // those parts as they stand in a language that is read this way; the same list
   // where nothing turns
   function readRound(parts, way, family) {
-    const rooms = {};
-    parts.forEach(function (part) {
-      const its = readsOf(part), at = part.layout;
-      if (!its || its.way === way || !at) return;
-      const room = rooms[its.group] = rooms[its.group] || { from: Infinity, to: -Infinity };
-      room.from = Math.min(room.from, at.x); room.to = Math.max(room.to, at.x + at.w);
-    });
-    if (!Object.keys(rooms).length) return parts;
+    const groups = {}, rooms = {};
+    parts.forEach(function (part) { const its = readsOf(part); if (its && its.way !== way && part.layout) (groups[its.group] = groups[its.group] || []).push(part); });
+    if (!Object.keys(groups).length) return parts;
+    Object.keys(groups).forEach(function (name) { rooms[name] = readRoom(groups[name]); });
     return parts.map(function (part) {
       const its = readsOf(part), at = part.layout;
       if (!its || its.way === way || !at) return part;
+      if (rooms[its.group].own.indexOf(part) === -1) return Object.assign({}, part, { props: Object.assign({}, part.props, { reads: way + ':' + its.group }) });
       return Object.assign({}, part, { layout: Object.assign({}, at, { x: hundredths(rooms[its.group].from + rooms[its.group].to - at.x - at.w) }), props: Object.assign({}, part.props, otherSide(part.type, family, part.props), { reads: way + ':' + its.group }) });
     });
   }

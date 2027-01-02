@@ -25,7 +25,7 @@ const plain = (value) => JSON.parse(JSON.stringify(value));
 const part = (id, type, x, w, props, reads) => ({ id, type, enabled: true, order: 0, props: Object.assign({}, props, reads === null ? {} : { reads: reads || 'ltr:g1' }), layout: { x, y: 10, w, h: 10 } });
 
 test('the pieces of one part stand the other way round within their own room, and what was not part of it stays', () => {
-  const all = [part('list', 'flight-table', 10, 60, {}), part('title', 'text', 12, 8, { align: 'left' }), part('time', 'flight-piece', 50, 20, { align: 'right' }), part('slant', 'box', 20, 4, { skew: -22 }), part('clock', 'clock', 30, 10, { lineUp: 'left' }), part('own', 'text', 80, 15, { align: 'left' }, null), part('two', 'box', 0, 4, {}, 'ltr:g2'), part('three', 'box', 6, 4, {}, 'ltr:g2')];
+  const all = [part('list', 'flight-table', 10, 60, {}), part('title', 'text', 12, 8, { align: 'left' }), part('time', 'flight-piece', 50, 20, { align: 'right' }), part('slant', 'box', 20, 4, { skew: -22 }), part('clock', 'clock', 30, 10, { lineUp: 'left' }), part('own', 'text', 80, 15, { align: 'left' }, null), part('two', 'flight-piece', 0, 4, {}, 'ltr:g2'), part('three', 'flight-piece', 6, 4, {}, 'ltr:g2')];
   const now = Schema.readRound(all, 'rtl', 'gids');
   assert.deepEqual(now.map((one) => one.layout.x), [10, 60, 10, 56, 40, 80, 6, 0]);
   // (words and clocks begin at the other side by themselves)
@@ -42,6 +42,19 @@ test('the design itself is said the other way round in every look, and is the sa
   const before = [seen('ltr'), seen('rtl')]; assert.deepEqual(before[1], [[[30, 'right'], [10, '']], [[30, 'left'], [0, '']]]);
   assert.equal(Schema.turnReading(doc, 'rtl'), true); assert.deepEqual([seen('ltr'), seen('rtl')], before); assert.equal(doc.modules[0].layout.x, 30); assert.equal(Schema.turnReading(doc, 'rtl'), false);
   assert.equal(Schema.turnReading(doc, 'ltr'), true); assert.deepEqual([seen('ltr'), seen('rtl')], before);
+});
+
+test('a piece that staff took away from the others stays where they put it, and so do the others', () => {
+  const at = (x, y, w, h) => ({ x, y, w, h }), put = (one, layout) => Object.assign(one, { layout });
+  const x = (all) => Schema.readRound(all, 'rtl', 'gids').map((one) => one.layout.x), twice = (all) => Schema.readRound(Schema.readRound(all, 'rtl', 'gids'), 'ltr', 'gids').map((one) => one.layout.x);
+  // a card at the left with one thing dragged to the right edge of the screen
+  const card = () => [put(part('box', 'box', 0, 0, {}), at(2, 20, 50, 60)), put(part('icon', 'flight-piece', 0, 0, {}), at(4, 25, 6, 10)), put(part('name', 'flight-piece', 0, 0, {}), at(12, 25, 30, 10)), put(part('time', 'flight-piece', 0, 0, { align: 'left' }), at(88, 25, 10, 10))];
+  assert.deepEqual(x(card()), [2, 44, 12, 88]); assert.deepEqual(twice(card()), [2, 4, 12, 88]); assert.equal(Schema.readRound(card(), 'rtl', 'gids')[3].props.align, 'left');
+  // no ground: what stands near the largest is its room
+  const loose = () => [put(part('value', 'flight-piece', 0, 0, {}), at(70, 2, 12, 8)), put(part('icon', 'flight-piece', 0, 0, {}), at(83, 2, 5, 8)), put(part('under', 'flight-piece', 0, 0, {}), at(5, 2, 12, 4))];
+  assert.deepEqual(x(loose()), [76, 70, 5]); assert.deepEqual(twice(loose()), [70, 83, 5]);
+  // a step that is gone from the middle of a row leaves the others one part
+  const row = () => [0, 1, 3].map((n) => put(part('s' + n, 'flight-piece', 0, 0, {}), at(4 + 23 * n, 30, 23, 30))); assert.deepEqual(x(row()), [73, 50, 4]);
 });
 
 test('a copy is one of its own, and the server keeps the mark and no other word', () => {
@@ -88,8 +101,10 @@ test('by hand: a list in pieces turns round on a TV with its titles over the rig
     var title=function(id){return mid(r.querySelector('[data-module-id="list-flights__'+id+'"]'))},cell=function(name){var n=r.querySelector('[data-module-id="list-flights"] [data-part="'+name+'"],[data-module-id="list-flights"] [data-row-part="'+name+'"]');return n&&mid(n)};return {title:title('colflight'),status:title('colstatus'),dir:r.dataset.direction}})()`;
   await p.goto('/studio/?ap=YQM'); await p.start(); await p.click('[data-template="flight-list"]'); await p.editor();
   await p.click('#studioCanvas [data-module-id="list-flights"]'); await p.click('#easyPanel [data-easy="pieces"]'); await p.until('in pieces', `!!document.querySelector('#studioCanvas [data-module-id="list-flights__colflight"]')`);
-  const english = await p.js(over('#studioCanvas')); await p.click('.easy-under-picture button', 'العربية'); await p.until('in Arabic', `document.querySelector('#studioCanvas').dataset.direction==='rtl'`); const arabic = await p.js(over('#studioCanvas'));
+  const english = await p.js(over('#studioCanvas')), steps = await p.js(`document.querySelector('#easyRedo').disabled`); await p.click('.easy-under-picture button', 'العربية'); await p.until('in Arabic', `document.querySelector('#studioCanvas').dataset.direction==='rtl'`); const arabic = await p.js(over('#studioCanvas'));
   assert.ok(english.title[0] < english.status[0] && arabic.title[0] > arabic.status[0], JSON.stringify([english, arabic]));
+  // (to look at it in Arabic is no change: one step back and it is one part again)
+  assert.equal(steps, true); await p.click('#easyUndo'); await p.until('one part again', `!document.querySelector('#studioCanvas [data-module-id="list-flights__colflight"]')`); await p.click('#easyRedo'); await p.until('in pieces again', `!!document.querySelector('#studioCanvas [data-module-id="list-flights__colflight"]')`); assert.deepEqual(await p.js(over('#studioCanvas')), arabic);
   // moved in Arabic by hand, then seen in English
   await s.sleep(500); await p.click('#studioCanvas [data-module-id="list-flights__colflight"]'); await s.sleep(500); await p.drag('#studioCanvas [data-module-id="list-flights__colflight"]', -60, 0); await s.sleep(400); const moved = await p.js(over('#studioCanvas')); assert.ok(moved.title[0] < arabic.title[0] - 3, JSON.stringify(moved));
   await p.click('.easy-under-picture button', 'English'); await p.until('in English', `document.querySelector('#studioCanvas').dataset.direction==='ltr'`); const back = await p.js(over('#studioCanvas')); assert.ok(back.title[0] > english.title[0] + 3, JSON.stringify([english, back])); assert.deepEqual(back.status, english.status);

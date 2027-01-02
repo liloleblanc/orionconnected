@@ -206,6 +206,8 @@
   function snapshotOf(doc) {
     const copy = JSON.parse(JSON.stringify(doc));
     copy.updatedAt = '';
+    // (looked at in a language that is read the other way it is the same design)
+    Schema.turnReading(copy, 'ltr');
     return JSON.stringify(copy);
   }
 
@@ -1121,9 +1123,9 @@
     if (module.type === 'airline-brand') { if (ids.ground) laidFirst(moduleById(ids.ground), whole, made); }
     // (and they turn round with the language, as the part did)
     else if (Schema.turnsRound(module)) {
-      const ours = documentModel.modules.filter(function (part) { return all.indexOf(part.id) !== -1; }), reads = module.props.reads || '';
+      const ours = documentModel.modules.filter(function (part) { return all.indexOf(part.id) !== -1; }), reads = module.props.reads || '', way = renderContext({}).direction === 'rtl' ? 'rtl' : 'ltr';
       ours.forEach(function (part) { delete part.props.reads; });
-      Schema.readsFresh(ours.map(function (part) { return { props: { reads: reads || (renderContext().direction === 'rtl' ? 'rtl' : 'ltr') + ':g1' } }; }), documentModel).forEach(function (its, index) { ours[index].props.reads = reads || its.props.reads; });
+      Schema.readsFresh(ours.map(function (part) { return { props: { reads: reads || way + ':g1' } }; }), documentModel).forEach(function (its, index) { ours[index].props.reads = reads || its.props.reads; });
     }
     selectedModuleId = ids.value || ids.list || ids.airline || ids.time || ids.words || ids.picture || all[all.length - 1];
     renderCanvas(); renderEasyPanel();
@@ -3779,7 +3781,7 @@
     return api('GET', '/api/studio/designs/' + encodeURIComponent(documentModel.airport.iata) + '/' + encodeURIComponent(id)).then(function (answer) {
       if (answer.status !== 200 || !answer.data.document || id !== documentModel.id) return;
       const fresh = wordsToMaps(Schema.normalizeDocument(answer.data.document));
-      const differs = JSON.stringify(Object.assign({}, fresh, { updatedAt: '' })) !== JSON.stringify(Object.assign({}, documentModel, { updatedAt: '' }));
+      const differs = snapshotOf(fresh) !== documentSnapshot();
       if (differs && !cloud.canChange && changedHere()[id]) {
         ownCopy(); persistDraft(); updateSaveState();
         if (view === 'start') renderStart();
@@ -4004,6 +4006,7 @@
   const STANDS_FOR = Object.freeze(Object.assign({ 'checkin-steps': 'Check-in steps', 'own-logo': 'Your logo', 'city-photo': 'City photo', adverts: 'Your adverts', 'adverts-off': 'No advert right now', later: LATER, 'head-airline': HEAD_NAMES.airline, 'head-counters': HEAD_NAMES.counters, 'list-page': 'Page number',
     'todo-icon': 'Sign', 'todo-title': 'What it says', 'todo-under': 'What to do', 'steps-under': 'Small words', 'steps-value': 'Time', 'steps-aircraft': STEP_NAMES.aircraft, 'steps-boarding': STEP_NAMES.boarding, 'steps-closes': STEP_NAMES.closes, 'steps-departure': STEP_NAMES.departure, 'steps-arrival': STEP_NAMES.arrival,
     'aircraft-icon': 'Picture', 'aircraft-title': 'Title', 'aircraft-under': 'Where it comes from' }, PIECE_NAMES));
+  const STEP_LANDS = 'Shows where the airport says when the flight lands.';
   const PIECE_NOTES = {
     status: 'Its words and its colours follow the flight. They cannot be changed.',
     time: 'When it is late: the new time, the old one crossed out.',
@@ -4960,7 +4963,7 @@
   // (what is kept together is for whoever moves the parts: a TV draws the same)
   function asDrawn(doc) {
     const drawn = wordsToMaps(Schema.normalizeDocument(JSON.parse(JSON.stringify(doc))));
-    delete drawn.sections; delete drawn.set;
+    delete drawn.sections; delete drawn.set; Schema.turnReading(drawn, 'ltr');
     drawn.modules.forEach(function (module) { delete module.section; });
     return JSON.stringify(Object.assign(drawn, { updatedAt: '', status: '', name: '' }));
   }
@@ -6353,7 +6356,7 @@
     // one flight; and the place of the minutes, when there are none to count
     const here = shows === 'weather' && props.here === true, instead = shows === 'countdown' && documentModel.family === 'gids';
     // (one thing of it: which flight and which place are those of the piece it was)
-    if (Schema.ofAPart(props)) return here ? '' : '<p class="easy-line">' + flight + '</p>' + (isGateFact(module) && (isStepPiece(module) || shows === 'todo' && Schema.pieceOnly(props) !== 'icon') ? '<p class="easy-line">' + PIECE_NOTES[shows] + '</p>' : '') +
+    if (Schema.ofAPart(props)) return here ? '' : '<p class="easy-line">' + flight + '</p>' + (isGateFact(module) && (isStepPiece(module) || shows === 'todo' && Schema.pieceOnly(props) !== 'icon') ? '<p class="easy-line">' + (isStepPiece(module) && props.step === 'arrival' ? STEP_LANDS : PIECE_NOTES[shows]) + '</p>' : '') +
       (shows === 'todo' ? '<p class="easy-line">' + ALWAYS_SAYS + '</p>' : '');
     if (here) return whichWeather(true) + onOff('showLabel', title, Render.pieceLabelled(props));
     const plane = shows === 'aircraft' && documentModel.family === 'gids';
@@ -8135,7 +8138,7 @@
     const sent = copyOf('live', id, live.version);
     if (sent && asDrawn(sent) === asDrawn(documentModel)) return true;
     const copy = readPublished()[id];
-    const plain = function (doc) { return JSON.stringify(Object.assign({}, Schema.normalizeDocument(JSON.parse(JSON.stringify(doc))), { updatedAt: '' })); };
+    const plain = function (doc) { return snapshotOf(Schema.normalizeDocument(JSON.parse(JSON.stringify(doc)))); };
     return !!copy && copy.version === live.version && plain(copy.document) === plain(documentModel);
   }
   function publishOnce() {

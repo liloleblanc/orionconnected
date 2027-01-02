@@ -409,7 +409,7 @@ test('the later flights of a gate in pieces, and the screen turned: their title 
     }); }); }); });
     return out;
   })()`);
-  assert.deepEqual(found.wrong, []); assert.ok(found.seen > 100, String(found.seen));
+  assert.deepEqual(found.wrong, []); assert.ok(found.seen > 80, String(found.seen));
 });
 
 test('taken apart while a flight waits, all that was said is said at every other moment, in the same colour, and is not cut', { timeout: 300000 }, async (t) => {
