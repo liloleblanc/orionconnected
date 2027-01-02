@@ -707,6 +707,8 @@
     if (onBoard()) { boardEditor.draw(); return; }
     boardEditor.hide();
     const context = renderContext();
+    // (the pieces of a part stand the way this language is read)
+    Schema.turnReading(documentModel, context.direction === 'rtl' ? 'rtl' : 'ltr');
     context.marks = marksNow();
     canvas.dataset.direction = context.direction;
     canvas.style.aspectRatio = documentModel.canvas.width + ' / ' + documentModel.canvas.height;
@@ -1114,7 +1116,13 @@
       nameSection(id, name);
     }
     Schema.tidySections(documentModel);
-    if (module.type === 'airline-brand' && ids.ground) laidFirst(moduleById(ids.ground), whole, made);
+    if (module.type === 'airline-brand') { if (ids.ground) laidFirst(moduleById(ids.ground), whole, made); }
+    // (and they turn round with the language, as the part did)
+    else if (Schema.turnsRound(module)) {
+      const ours = documentModel.modules.filter(function (part) { return all.indexOf(part.id) !== -1; }), reads = module.props.reads || '';
+      ours.forEach(function (part) { delete part.props.reads; });
+      Schema.readsFresh(ours.map(function (part) { return { props: { reads: reads || (renderContext().direction === 'rtl' ? 'rtl' : 'ltr') + ':g1' } }; }), documentModel).forEach(function (its, index) { ours[index].props.reads = reads || its.props.reads; });
+    }
     selectedModuleId = ids.value || ids.list || ids.airline || ids.time || ids.words || ids.picture || all[all.length - 1];
     renderCanvas(); renderEasyPanel();
     saveDraft(room || module.section ? 'Each piece is now its own part. They still move together.' : 'Each piece is now its own part.');
@@ -1595,7 +1603,7 @@
   }
   function putNew(parts, sectionOf) {
     const look = overrideTargetScene(), order = topOrder(), here = airlinesIn();
-    const all = parts.map(function (part, index) {
+    const all = Schema.readsFresh(parts, documentModel).map(function (part, index) {
       const module = Schema.normalizeModule({ type: part.type, enabled: !look, order: order + index, props: JSON.parse(JSON.stringify(part.props)), layout: part.layout, section: sectionOf(part) }, documentModel.family, order + index);
       documentModel.modules.push(module);
       // made in another look, it stands in that look only

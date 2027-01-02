@@ -2639,7 +2639,7 @@
       'font-weight:' + safeNumber(props.weight, 300, 900, 700) + ';' +
       'color:' + inkOf(module, context, safeColor(props.color, '#ffffff')) + ';' +
       'justify-content:' + (props.align === 'center' ? 'center' : right ? 'flex-end' : 'flex-start') + ';' +
-      'text-align:' + (props.align === 'center' ? 'center' : right ? 'right' : 'left') + ';' +
+      'text-align:' + (props.align === 'center' ? 'center' : !desk && props.reads ? right ? 'end' : 'start' : right ? 'right' : 'left') + ';' +
       (props.uppercase === false ? '' : 'text-transform:uppercase;letter-spacing:.04em;');
     if (context.editing && saysPageAlone(module) && !listPageSaid(context)) return standsHere(context, 'list-page');
     // the placeholder is for the editor only; a published screen shows nothing
@@ -4400,7 +4400,7 @@
   const LISTS_AND_ADS = ['flight-table', 'claim-table', 'advertisement'];
   function canvasHTML(documentModel, context) {
     wearing(context);
-    const modules = effectiveModules(documentModel, context.scene).sort(function (a, b) { return (a.order || 0) - (b.order || 0); });
+    const modules = Schema.readRound(effectiveModules(documentModel, context.scene), context.direction === 'rtl' ? 'rtl' : 'ltr', documentModel.family).sort(function (a, b) { return (a.order || 0) - (b.order || 0); });
     let visible = modules.filter(function (module) { return module.enabled !== false; });
     let ground = '';
     if (documentModel.family === 'checkin') {
