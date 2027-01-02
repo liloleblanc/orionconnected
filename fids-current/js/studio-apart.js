@@ -67,6 +67,7 @@
       // the letters of it: how large (in hundredths of the width), how heavy, which colour
       // (fine: to how small a part, for a long line that must stay as long as it was)
       size: function (node, most, fine) { const by = fine || 100; return Math.min(most || 12, Math.max(1, Math.round(parseFloat(view.getComputedStyle(node).fontSize) / wide * 100 * by) / by)); },
+      px: function (node) { return parseFloat(view.getComputedStyle(node).fontSize); },
       weight: function (node) { return Number(view.getComputedStyle(node).fontWeight) || 700; },
       ink: function (node) { return hex(view.getComputedStyle(node).color); },
       edge: function (node) { return parseFloat(view.getComputedStyle(node).borderTopWidth) || 0; },
@@ -184,18 +185,19 @@
       };
       const band = head.classList.contains('is-airline') ? read.inside(find('.ck-band')) : read.box(head), art = find('.ck-art');
       if (art) {
-        const its = Array.prototype.map.call(art.children, seen).filter(Boolean), said = seen(art.querySelector('.ck-name'));
-        // (a name in letters needs a little room over and under it: js/studio-render.js CK_NAME_LINE)
-        if (said) its.push(Object.assign({}, said, { top: said.top - (said.bottom - said.top) * 0.07, bottom: said.bottom + (said.bottom - said.top) * 0.07 }));
-        if (its.length) {
-          const edge = function (side, most) { return most.apply(null, its.map(function (box) { return box[side]; })); };
-          out.push({ role: 'airline', type: 'head-piece', at: { left: edge('left', Math.min), right: edge('right', Math.max), top: edge('top', Math.min), bottom: edge('bottom', Math.max) }, props: Object.assign({ shows: 'airline', align: far ? 'right' : 'left' }, some(props, ['airline']), comes) });
-        }
+        // (its place is that of any airline, as long as the band leaves it, and is
+        // not measured on a picture that may not be there yet)
+        const em = read.px(head), slot = read.box(art), name = seen(art.querySelector('.ck-name')) && art.querySelector('.ck-name'), now = find('.ck-now'), rest = now && read.box(now), most = 49.2 * em;
+        const high = Math.max(8.9 * em, name && name.classList.contains('is-long') ? read.px(name) * 1.08 * 1.14 * 2 : 0), foot = art.classList.contains('is-lockup') && !name ? slot.bottom : (slot.top + slot.bottom + high) / 2;
+        const across = far ? { left: Math.max(slot.right - most, rest ? rest.right + 4 * em : slot.left), right: slot.right } : { left: slot.left, right: Math.min(slot.left + most, rest ? rest.left - 4 * em : slot.right) };
+        // (a name that reached a little past its place keeps that)
+        const said = name && seen(name); if (said) { across.left = Math.min(across.left, said.left); across.right = Math.max(across.right, said.right); }
+        out.push({ role: 'airline', type: 'head-piece', at: Object.assign(across, { top: foot - high, bottom: foot }), props: Object.assign({ shows: 'airline', align: far ? 'right' : 'left' }, some(props, ['airline']), comes) });
       }
       const mark = find('.ck-apmark'), sign = mark && (mark.querySelector('img') || mark), at = seen(sign);
       if (at) out.push({ role: 'airport', type: 'logo', at: at, props: Object.assign({}, comes) });
       const line = seen(find('.ck-bar')), clock = find('.ck-clock'), hour = seen(clock), now = find('.ck-now');
-      if (line) out.push({ role: 'line', type: 'box', layout: { x: two(line.left / read.wide * 100), y: two(line.top / read.high * 100), w: two((line.right - line.left) / read.wide * 100), h: two((line.bottom - line.top) / read.high * 100) }, props: Object.assign({ fill: read.ink(find('.ck-bar')) + '6b' }, comes) });
+      if (line) out.push({ role: 'line', type: 'box', layout: { x: two(line.left / read.wide * 100), y: two(line.top / read.high * 100), w: two((line.right - line.left) / read.wide * 100), h: two((line.bottom - line.top) / read.high * 100) }, props: Object.assign({ fill: '#ffffff6b', fillFrom: Schema.INK_COLOUR }, comes) });
       // (beside the line the clock keeps to it; at the end of the band, to that)
       if (hour) words('time', 'time', clock, line ? far ? 'right' : 'left' : far ? 'left' : 'right', line ? { left: far ? band.left : hour.left, right: far ? hour.right : tab && !head.classList.contains('is-tall') ? read.box(tab).left : whole.right } : read.box(now));
       const day = find('.ck-date'), desks = find('.ck-range'), under = bar ? read.inside(bar) : now && read.box(now), half = under && (under.left + under.right) / 2;
@@ -319,11 +321,14 @@
   // ── The design with the part taken apart ────────────────────────────────
   const same = function (a, b) { return JSON.stringify(a) === JSON.stringify(b); };
   // what a look has other than the usual one
+  const AS_ALWAYS = { showDate: true, showCounters: true, tabSide: 'right', halves: 'fits', weight: 700 };
   function difference(usual, look) {
     const out = {}, props = {};
     if (!same(usual.layout, look.layout)) out.layout = look.layout;
     Object.keys(look.props).forEach(function (key) { if (!same(usual.props[key], look.props[key])) props[key] = look.props[key]; });
     ['fillFrom', 'behind', 'frame'].forEach(function (key) { if (usual.props[key] !== undefined && look.props[key] === undefined) props[key] = 'none'; });
+    // (of a header: what the usual look says and this one does not is as always here)
+    if (usual.type === 'airline-brand' || usual.type === 'head-piece') Object.keys(AS_ALWAYS).forEach(function (key) { if (usual.props[key] !== undefined && look.props[key] === undefined) props[key] = AS_ALWAYS[key]; });
     if (Object.keys(props).length) out.props = props;
     return Object.keys(out).length ? out : null;
   }
