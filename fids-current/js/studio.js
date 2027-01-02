@@ -2395,7 +2395,7 @@
   }
   // the place of the smallest letters that are read, in hundredths of its row
   function rowHighNow(module, row) {
-    const context = renderContext(), list = rowLine(module);
+    const context = Object.assign(renderContext(), { screenParts: onPicture(placed()) }), list = rowLine(module);
     return Render.rowHigh(Render.rowSizes(module, context, row, !!list && !!$('.fx-page', list.closest('.canvas-module'))), context);
   }
   function keepRow(row) { commitProp(moduleById(rowOpen.id), 'row', row); }
@@ -2610,7 +2610,7 @@
       if (axis === 'x') guide.style.left = (rowMirrored() ? 100 - line : line) + '%'; else guide.style.top = line + '%';
     });
     // the same of every flight, as the TV draws it there
-    const list = rowLine(at.module).closest('.canvas-module'), drawn = Render.rowPlace(part, Render.rowSizes(at.module, renderContext(), at.row, !!$('.fx-page', list)));
+    const list = rowLine(at.module).closest('.canvas-module'), drawn = Render.rowPlace(part, Render.rowSizes(at.module, Object.assign(renderContext(), { screenParts: onPicture(placed()) }), at.row, !!$('.fx-page', list)));
     $$('.fx-row .fx-part[data-part="' + part.shows + '"]', list).forEach(function (cell) {
       drawn.place.split(';').forEach(function (rule) { const cut = rule.indexOf(':'); if (cut > 0) cell.style.setProperty(rule.slice(0, cut), rule.slice(cut + 1)); });
       const words = $('[data-fit]', cell);
@@ -6487,7 +6487,9 @@
   function lineSays(part) {
     const props = part.props || {}, behind = Schema.behindOf(part.type, props), words = ['text', 'headline', 'title', 'ticker'].map(function (key) { return props[key] ? String(Render.wordsFor(props[key], { language: previewLanguage, languages: [previewLanguage] }) || '').trim() : ''; }).find(Boolean);
     if (part.type === 'box') return behind && behind.picture ? '<span>Picture</span>' : props.fillFrom === Schema.AIRLINE_COLOUR ? '<span>The airline’s colour</span>' : '<i style="background:' + (/^#[0-9a-f]{6}([0-9a-f]{2})?$/i.test(props.fill || '') ? props.fill : '#f9c20b') + '"></i>';
-    return words && part.type !== 'flight-piece' ? '<span>' + escapeHTML(words.slice(0, 40)) + '</span>' : '';
+    // (what is put in live is said by its name, and the number of a page is called that already)
+    const said = !words || Render.saysPageAlone(part) ? '' : words.replace(/\{[a-z.]+\}/g, function (live) { return (LIVE_OUT.concat(LIVE_IN, LIVE_HERE).find(function (one) { return one[0] === live; }) || ['', ''])[1]; }).trim();
+    return said && part.type !== 'flight-piece' ? '<span>' + escapeHTML(said.slice(0, 40)) + '</span>' : '';
   }
   function everything() {
     const parts = onPicture(Render.effectiveModules(documentModel, selectedScene));

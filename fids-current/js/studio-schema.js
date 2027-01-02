@@ -473,6 +473,17 @@
   // v24325 - how narrow and low a part can be, in hundredths of the screen: a
   // Colour box is a line too; v24331: words are as low as one line of the smallest
   // letters of a list, its titles can be parts of their own
+  // v24331 - THE LINE OF TITLES OF A LIST IN A ROW OF ITS OWN, in hundredths of the
+  // width of the screen: of a list this high and this wide.
+  function titleLine(high, wide) { return Math.min(0.075 * high, 0.05 * wide, 3.4); }
+  // ... and what stands on that line where the titles are parts of their own
+  // (row.heads 'apart'): words and boxes that begin at the top of the list, are
+  // no wider than it and much lower. Its rows begin under them.
+  function onTitleLine(list, part) {
+    const over = list.layout, at = part.layout;
+    return !!over && !!at && part.id !== list.id && (part.type === 'text' || part.type === 'box') && at.h <= 0.25 * over.h &&
+      at.y <= over.y + 1.5 && at.y + at.h > over.y && at.x >= over.x - 1.5 && at.x + at.w <= over.x + over.w + 1.5;
+  }
   function leastSide(type) { return type === 'box' ? 0.15 : type === 'text' ? 1.5 : 4; }
   // the parts that have a picture behind them, in any look
   function behindPictures(doc) {
@@ -956,6 +967,8 @@
     frameOf,
     shadeOf,
     leastSide,
+    titleLine,
+    onTitleLine,
     behindPictures,
     GATE_FACTS,
     PIECE_ONLY,

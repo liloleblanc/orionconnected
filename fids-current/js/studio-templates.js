@@ -39,10 +39,10 @@
  * it should not, in both shapes.
  */
 (function (root, factory) {
-  const api = factory();
+  const api = factory(root && root.OrionStudioSchema || (typeof require === 'function' ? require('./studio-schema.js') : null));
   if (typeof module === 'object' && module.exports) module.exports = api;
   if (root) root.OrionStudioTemplates = api;
-})(typeof globalThis !== 'undefined' ? globalThis : this, function () {
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (Schema) {
   'use strict';
 
   const SIZES = Object.freeze({ wide: Object.freeze({ width: 1920, height: 1080 }), tall: Object.freeze({ width: 1080, height: 1920 }) });
@@ -330,7 +330,7 @@
   // everything else keeps its share of the picture, so what stood side by side
   // still does.
   function turn(doc, shape) {
-    const was = shapeOf(doc.canvas);
+    const was = shapeOf(doc.canvas), titles = was === shape ? null : titlesOf(doc, was);
     const pieces = was === shape ? { usual: {}, looks: {} } : turned(doc, was, shape);
     Object.assign(doc.canvas, SIZES[shape]);
     doc.modules.forEach(function (module) {
@@ -353,7 +353,34 @@
         if (mine[id].size) ownSize(entry, mine[id].size === module.props.size ? undefined : mine[id].size);
       });
     });
+    if (titles) titlesTo(doc, shape, titles);
     return doc;
+  }
+  // (v24331: the titles of a list that was taken apart: their line is as high as
+  // the list has it in that shape, or as much higher as staff made it)
+  function inLookOf(doc, scene) {
+    const own = scene && scene.overrides || {};
+    return doc.modules.map(function (module) { const its = own[module.id] || {}; return { id: module.id, type: module.type, layout: its.layout || module.layout, props: Object.assign({}, module.props, its.props) }; });
+  }
+  function lineHigh(list, shape) { const by = SIZES[shape].height / SIZES[shape].width; return Schema.titleLine(list.layout.h * by, list.layout.w) / by; }
+  function titlesOf(doc, was) {
+    return [null].concat(doc.scenes || []).map(function (scene) {
+      const parts = inLookOf(doc, scene), lists = parts.filter(function (part) { return ((part.props || {}).row || {}).heads === 'apart'; });
+      return lists.map(function (list) { return { id: list.id, top: list.layout.y, line: lineHigh(list, was), its: parts.filter(function (part) { return Schema.onTitleLine(list, part); }).map(function (part) { return { id: part.id, y: part.layout.y, h: part.layout.h }; }) }; });
+    });
+  }
+  function titlesTo(doc, shape, titles) {
+    const two = function (number) { return Math.round(number * 100) / 100; };
+    [null].concat(doc.scenes || []).forEach(function (scene, index) {
+      const parts = inLookOf(doc, scene);
+      titles[index].forEach(function (had) {
+        const list = parts.find(function (part) { return part.id === had.id; }), by = lineHigh(list, shape) / had.line;
+        had.its.forEach(function (one) {
+          const module = doc.modules.find(function (part) { return part.id === one.id; }), entry = scene ? (scene.overrides || {})[one.id] : module, high = Math.max(Schema.leastSide(module.type), one.h * by);
+          if (entry && entry.layout) entry.layout = Object.assign({}, entry.layout, { y: two(Math.min(100 - high, Math.max(0, list.layout.y + (one.y - had.top) * by))), h: two(high) });
+        });
+      });
+    });
   }
 
   // WHERE EVERYTHING STANDS in the shape a screen has now, and the same put

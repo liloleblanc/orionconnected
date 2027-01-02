@@ -107,9 +107,10 @@ test('one thing of a gate part says its one thing', () => {
   assert.deepEqual([step('title', 'closes'), step('value', 'closes'), step('title', 'departure'), step('value', 'departure')], ['Gate closes', '10:45am', 'Departure', '11:00am']);
   // the whole step by itself: its name and its time
   assert.match(at('waiting', { shows: 'steps', step: 'boarding' }), /Boarding.*10:35am/);
-  // the light is there while the flight is at that step, and only then
+  // the light is there while the flight is at that step, and only then (and not for
+  // the only step there is, as of a cancelled flight)
   const light = (moment, name) => /fx-piece-light/.test(Render.moduleHTML(part({ shows: 'steps', step: name, only: 'light' }), context({ rows: { departures: rowsAt(moment), arrivals: [] } })));
-  assert.deepEqual([light('waiting', 'boarding'), light('boarding', 'boarding'), light('boarding', 'closes')], [false, true, false]);
+  assert.deepEqual([light('waiting', 'boarding'), light('boarding', 'boarding'), light('boarding', 'closes'), light('waiting', 'aircraft'), light('cancelled', 'aircraft')], [false, true, false, true, false]);
   const plane = (only) => at('waiting', { shows: 'aircraft', only });
   assert.deepEqual([plane('icon'), plane('title'), plane('value')], ['', 'Your Aircraft', 'Embraer E175']); assert.match(plane('under'), /Montréal/);
 });
@@ -182,6 +183,42 @@ test('words of staff on a box of theirs keep their colour on a screen in the col
   for (const code of ['TR', 'AC', 'WS']) for (const [fill, color] of [['#0b2545', '#ffffff'], ['#ffffff', '#0b2545'], ['#f9c20b', '#0b2545']]) assert.equal(ink(code, fill, color), color, code + ' ' + fill);
   // (beside it they stand on that colour: there they are read)
   assert.deepEqual([ink('TR', '#0b2545', '#ffffff', { y: 60 }), ink('AC', '#ffffff', '#0b2545', { y: 60 })], ['#0b2545', '#ffffff']);
+});
+
+// a list whose titles are parts of their own, as Take it apart leaves it
+function partedList(shape, more) {
+  const doc = Schema.newDocument({ airport: AIR, family: 'fids', blank: true, fromEmpty: true, id: 'list', name: 'List' }), made = Templates.make(Templates.find('flight-list').screens[0], shape, () => ({ en: 'Welcome', fr: 'Bienvenue' })), list = made.modules.find((one) => one.id === 'list-flights');
+  Object.assign(doc.canvas, made.canvas); list.props.row = Object.assign(plain(Templates.readyRow('line', shape, [])), { heads: 'apart' });
+  const by = doc.canvas.height / doc.canvas.width, h = Math.round(Schema.titleLine(list.layout.h * by, list.layout.w) / by * 100) / 100, at = list.layout;
+  doc.modules = made.modules.concat([{ id: 'list-flights__ground', type: 'box', enabled: true, order: 90, props: { fill: '#0c2136' }, layout: { x: at.x, y: at.y, w: at.w, h } }, { id: 'list-flights__colto', type: 'text', enabled: true, order: 91, props: { text: { en: 'To', fr: 'Vers' }, size: 1.3 }, layout: { x: at.x + 20, y: at.y, w: 20, h } }], more || []);
+  return Schema.normalizeDocument(doc);
+}
+const within = (doc) => { const list = doc.modules.find((one) => one.id === 'list-flights'), by = doc.canvas.height / doc.canvas.width; return { list, by, head: Render.rowSizes(list, context({ family: 'fids', screenShape: doc.canvas, screenParts: doc.modules }), list.props.row, false).head / by, its: (id) => doc.modules.find((one) => one.id === 'list-flights__' + id).layout }; };
+const near = (one, other, by) => assert.ok(Math.abs(one - other) <= (by || 0.02), one + ' is not ' + other);
+
+test('the flights of a list begin under its titles, however high staff make them', () => {
+  const doc = partedList('wide'), before = within(doc); near(before.head, before.its('ground').h);
+  // (as high as the line was while the titles were in the list)
+  near(before.head, Render.rowSizes(before.list, context({ family: 'fids', screenShape: doc.canvas }), {}, false).head / before.by);
+  before.its('colto').h = 12; near(within(doc).head, 12);
+  before.its('colto').h = 3; before.its('ground').h = 3; near(within(doc).head, 3);
+  // pulled up over the list they take no room in it, and deleted they take none
+  before.its('colto').y -= 3; before.its('ground').y -= 3; near(within(doc).head, 0);
+  doc.modules = doc.modules.filter((one) => !/__/.test(one.id)); assert.equal(within(doc).head, 0);
+  // what lies behind the whole list, or on its rows, is no title
+  for (const layout of [{ x: 2, y: 16.5, w: 96, h: 75 }, { x: 10, y: 40, w: 30, h: 6 }]) { const more = partedList('wide', [{ id: 'other', type: 'box', enabled: true, order: 1, props: {}, layout }]); near(within(more).head, within(more).its('ground').h); }
+});
+
+test('a list in pieces is turned with its titles: as high as a list has them in that shape, and back again', () => {
+  for (const [was, to] of [['wide', 'tall'], ['tall', 'wide']]) for (const larger of [1, 1.5]) {
+    const doc = partedList(was), had = within(doc); ['ground', 'colto'].forEach((id) => { had.its(id).h *= larger; }); const first = plain([had.its('ground'), had.its('colto')]);
+    Templates.turn(doc, to); const now = within(doc), list = now.list.layout;
+    near(now.its('ground').h, larger * Schema.titleLine(list.h * now.by, list.w) / now.by); near(now.its('ground').y, list.y); near(now.head, now.its('ground').h);
+    Templates.turn(doc, was); const back = [within(doc).its('ground'), within(doc).its('colto')]; back.forEach((at, index) => ['x', 'y', 'w', 'h'].forEach((key) => near(at[key], first[index][key], 0.05)));
+  }
+  // in a look where staff moved them too
+  const doc = partedList('wide'), moved = Object.assign({}, within(doc).its('ground'), { h: 2 * within(doc).its('ground').h }); doc.scenes.push({ id: 'evening', label: 'Evening', priority: 20, rule: { kind: 'time', from: '18:00', to: '23:00' }, overrides: { 'list-flights__ground': { layout: moved } } });
+  Templates.turn(doc, 'tall'); near(doc.scenes.find((one) => one.id === 'evening').overrides['list-flights__ground'].layout.h, 2 * within(doc).its('ground').h, 0.03);
 });
 
 // ═══ THE PICTURE ══════════════════════════════════════════════════════════
@@ -371,6 +408,10 @@ test('by hand: a list is taken apart, its titles follow it from departures to ar
   let doc = await p.doc((d) => of(d).length === 9);
   assert.deepEqual(titles(doc), ['Airline', 'To', 'Flight', 'Gate', 'Time', 'Status', '{list.page}']);
   assert.deepEqual([of(doc).find((m) => m.type === 'flight-table').props.row.heads, new Set(of(doc).map((m) => m.section)).size], ['apart', 1]);
+  // turned for a tall TV no flight is under the titles
+  const covered = `(function(){var of=function(q){return document.querySelector('#studioCanvas '+q).getBoundingClientRect();};return of('[data-module-id="list-flights__ground"]').bottom-of('[data-module-id="list-flights"] .fx-row').top;})()`;
+  assert.ok(await p.js(covered) < 1); await up(); assert.doesNotMatch(await p.js(`document.querySelector('#easyPanel details[data-fold="all"]').textContent`), /[{}]/, 'a live value is said by its name');
+  await p.click('#easyPanel [data-choice="shape"][data-value="tall"]'); await p.doc((d) => d.canvas.height === 1920); assert.ok(await p.js(covered) < 1, 'a flight under the titles'); await p.click('#easyUndo'); await p.doc((d) => d.canvas.width === 1920); await pick('list-flights');
   // the list is picked: its rows are laid out here, its titles are parts of their own
   await p.click('#easyPanel [data-row-do="open"]'); assert.match(await panel(), /The titles are parts of their own now\./); await p.click('#easyPanel [data-row-do="close"]');
   await p.click('#easyPanel [data-choice="direction"][data-value="arrivals"]'); doc = await p.doc((d) => titles(d)[1] === 'From');

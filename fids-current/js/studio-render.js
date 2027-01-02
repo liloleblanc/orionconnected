@@ -453,9 +453,15 @@
   }
   // the sizes of the list, in hundredths of the width of the picture
   function rowSizes(module, context, row, paged) {
-    const room = listRoom(module, context), perPage = listPage(module.props), title = Math.min(0.075 * room.h, 0.05 * room.w, 3.4);
-    const head = row.heads !== false ? title : paged ? 0.7 * title : 0, gap = (row.gap ? ROW_GAPS[row.gap] : 0.01) * room.h;
+    const room = listRoom(module, context), perPage = listPage(module.props), title = Schema.titleLine(room.h, room.w);
+    const head = row.heads === 'apart' && context.screenParts ? Math.min(0.4 * room.h, underTitles(module, context)) : row.heads !== false ? title : paged ? 0.7 * title : 0, gap = (row.gap ? ROW_GAPS[row.gap] : 0.01) * room.h;
     return { head: head, gap: gap, line: Math.max(0.5, (room.h - head) / perPage - gap), wide: room.w };
+  }
+  // (v24331: the titles that are parts of their own can be higher or lower than the
+  // line they had: no flight is ever under them)
+  function underTitles(module, context) {
+    const shape = context.screenShape || {}, ratio = (Number(shape.height) || 1080) / (Number(shape.width) || 1920);
+    return context.screenParts.reduce(function (low, part) { return Schema.onTitleLine(module, part) ? Math.max(low, part.layout.y + part.layout.h - module.layout.y) : low; }, 0) * ratio * (context.roomShare || 1);
   }
   // the place of the smallest letters that are read, in hundredths of the row:
   // 16 of the 1080 dots of the short side (the editor warns of the same, rowSmall)
