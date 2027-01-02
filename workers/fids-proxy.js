@@ -4638,6 +4638,10 @@ __name(studioRead, "studioRead");
 // Chosen once for an airport, the same on every screen that has the piece
 // (a `logo` whose "own"): kept in a record of its own, studio:kit:<AP>, and
 // never in a design, so that changing it changes them all, on the TVs too.
+function studioHasOwnLogo(doc) {
+  return !!doc && (Array.isArray(doc.modules) ? doc.modules : []).some((m) => m && m.type === "logo" && m.props && m.props.whose === "own");
+}
+__name(studioHasOwnLogo, "studioHasOwnLogo");
 // v24329 - beside it the other logos an airport gave its screens: its own one
 // for every screen (airport), the white one that goes with a logo (whites) and
 // another logo for an airline (airlines). A design with a logo in it, that of an
@@ -4886,7 +4890,7 @@ async function handleStudioLive(env, origin, code, id, have) {
   if (!live || !live.document) return jsonResponse({ error: "No published design here" }, 404, origin);
   // (v24329: and with every other logo in it, the other logos of the airport)
   const logos = studioWearsKit(live.document) ? await studioKitRead(env, ap) : null;
-  const kit = logos === null ? {} : { logo: logos.logo, kit: { airport: logos.airport, whites: logos.whites, airlines: logos.airlines } };
+  const kit = logos === null ? {} : { ...studioHasOwnLogo(live.document) ? { logo: logos.logo } : {}, kit: { airport: logos.airport, whites: logos.whites, airlines: logos.airlines } };
   if (have && /^\d{1,9}$/.test(have) && Number(have) === live.version) return jsonResponse({ id, airport: ap, version: live.version, same: true, ...kit }, 200, origin);
   // a design published before its airport's zone was kept (UTC) runs in it all the same
   const doc = live.document;

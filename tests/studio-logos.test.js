@@ -279,13 +279,78 @@ test('a TV that has the design still hears of a new logo; a design without that 
   const at = '/api/studio/live/YQM/gate-own', first = (await w.call('GET', at)).json;
   assert.deepEqual([first.logo, first.version], ['', 1]);
   await w.call('PUT', '/api/studio/kit/YQM', { logo: COMPANY }, 'yqm');
-  assert.deepEqual((await w.call('GET', at + '?have=1')).json, { id: 'gate-own', airport: 'YQM', version: 1, same: true, logo: COMPANY });
+  assert.deepEqual((await w.call('GET', at + '?have=1')).json, { id: 'gate-own', airport: 'YQM', version: 1, same: true, logo: COMPANY, kit: NO_KIT });
   assert.equal((await w.call('GET', at)).json.logo, COMPANY);
   assert.doesNotMatch(JSON.stringify(first.document) + JSON.stringify((await w.call('GET', at)).json.document), /company\.png/, 'it is never in the design');
   for (const have of ['', '?have=1']) assert.equal('logo' in (await w.call('GET', '/api/studio/live/YQM/gate-plain' + have)).json, false);
   // it could not be read: the answer says nothing of it, and the TV keeps its own
   w.broken.add('studio:kit:YQM');
-  const dark = await w.call('GET', at + '?have=1'); assert.equal(dark.status, 200); assert.equal('logo' in dark.json, false);
+  const dark = await w.call('GET', at + '?have=1'); assert.equal(dark.status, 200); assert.equal('logo' in dark.json, false); assert.equal('kit' in dark.json, false);
+});
+
+// v24329 - the other logos an airport gives its screens
+const NO_KIT = { airport: '', whites: {}, airlines: {} }, SIGN = '/logos/airlines/alliances/Oneworld-ball.svg', WHITE = '/logos/airports/mark-CYQM-white.svg';
+test('the logo of the airport, white ones and those of airlines: one change at a time, by who changes the screens, and the rest stays', async () => {
+  const w = await world(), at = '/api/studio/kit/YQM', put1 = (body, who) => w.call('PUT', at, body, who || 'yqm'), now = async () => (await w.call('GET', at, undefined, 'wall')).json;
+  assert.deepEqual((await now()).kit, NO_KIT);
+  for (const who of ['yhz', 'bare', 'wall']) for (const body of [{ airport: SIGN }, { white: { src: SIGN, white: WHITE } }, { airline: { code: 'PD', square: SIGN } }]) assert.equal((await put1(body, who)).status, 403, who);
+  assert.equal(w.m.has('studio:kit:YQM'), false);
+  await put1({ logo: COMPANY }); await put1({ colours: ['#112233'] });
+  assert.deepEqual((await put1({ airport: SIGN })).json.kit, { airport: SIGN, whites: {}, airlines: {} });
+  await put1({ white: { src: SIGN, white: WHITE } });
+  await put1({ airline: { code: 'PD', square: SIGN } });
+  assert.deepEqual((await put1({ airline: { code: 'PD', nameWhite: WHITE } })).json.kit.airlines, { PD: { square: SIGN, nameWhite: WHITE } }, 'one cut at a time');
+  await put1({ airline: { code: 'WS', name: SIGN } });
+  const all = await now(); assert.deepEqual(all.kit, { airport: SIGN, whites: { [SIGN]: WHITE }, airlines: { PD: { square: SIGN, nameWhite: WHITE }, WS: { name: SIGN } } });
+  assert.deepEqual([all.logo, all.colours], [COMPANY, ['#112233']], 'what was not sent stays');
+  // refused, and nothing changed
+  for (const bad of [{ airport: 'https://elsewhere.invalid/a.png' }, { airport: 7 }, { white: { white: WHITE } }, { white: 'x' }, { white: { src: SIGN, white: 'javascript:x' } }, { airline: { code: 'pd', square: SIGN } }, { airline: { code: 'PORTER', square: SIGN } },
+    { airline: { code: 'PD' } }, { airline: { square: SIGN } }, { airline: { code: 'PD', square: 'data:image/png;base64,AA' } }, { airline: null }, { airline: { code: 'PD', other: SIGN } }]) assert.equal((await put1(bad)).status, 400, JSON.stringify(bad));
+  assert.deepEqual((await now()).kit, all.kit);
+  // and off again
+  await put1({ airline: { code: 'PD', square: '' } }); assert.deepEqual((await now()).kit.airlines.PD, { nameWhite: WHITE });
+  await put1({ airline: { code: 'PD', nameWhite: '' } }); await put1({ white: { src: SIGN, white: '' } }); await put1({ airport: '' });
+  assert.deepEqual((await now()).kit, { airport: '', whites: {}, airlines: { WS: { name: SIGN } } });
+});
+
+test('a logo for the whole airport is one of ours or of its library, not that of another airport; and it stays in the library while it is used', async () => {
+  const w = await world(), put1 = (ap, body) => w.call('PUT', '/api/studio/kit/' + ap, body, 'admin');
+  const mine = (await w.bring('yqm', '&category=airport-logo&airport=YQM')).json.item, all = (await w.bring('admin', '&category=airport-logo')).json.item;
+  for (const body of [{ airport: mine.url }, { airline: { code: 'PD', square: mine.url } }, { white: { src: SIGN, white: mine.url } }, { white: { src: mine.url, white: WHITE } }]) {
+    const r = await put1('YHZ', body); assert.equal(r.status, 400, JSON.stringify(body)); assert.match(r.json.error, /not in the library/);
+    assert.equal((await put1('YQM', body)).status, 200); await put1('YQM', { airport: '' }); await put1('YQM', { airline: { code: 'PD', square: '' } }); await put1('YQM', { white: { src: SIGN, white: '' } }); await put1('YQM', { white: { src: mine.url, white: '' } });
+  }
+  assert.equal((await put1('YQM', { airport: COMPANY })).status, 400, 'one that is not there');
+  assert.equal((await put1('YHZ', { airport: all.url })).status, 200, 'one of an Admin is for all');
+  await put1('YQM', { airline: { code: 'PD', name: mine.url } });
+  const held = await w.call('DELETE', '/api/media-library/' + mine.id, undefined, 'yqm'); assert.equal(held.status, 409); assert.match(held.json.error, /^It is a logo on the screens of YQM\./);
+  await put1('YQM', { airline: { code: 'PD', name: '' } }); assert.equal((await w.call('DELETE', '/api/media-library/' + mine.id, undefined, 'yqm')).status, 200);
+  // the library does not answer: nothing is changed
+  w.broken.add('media-library'); assert.equal((await put1('YHZ', { airline: { code: 'PD', name: all.url } })).status, 503); assert.equal((await put1('YHZ', { airline: { code: 'PD', name: SIGN } })).status, 200, 'one of the build needs no library');
+});
+
+test('there is an end to it: 40 white ones, 60 airlines; what is there can still be changed', async () => {
+  const w = await world(), letters = 'ABCDEFGHIJ', put1 = (body) => w.call('PUT', '/api/studio/kit/YQM', body, 'yqm');
+  const whites = {}, airlines = {};
+  for (let i = 0; i < 40; i++) whites['/logos/a' + i + '.svg'] = WHITE;
+  for (let i = 0; i < 60; i++) airlines[letters[i / 10 | 0] + letters[i % 10]] = { square: SIGN };
+  w.m.set('studio:kit:YQM', JSON.stringify({ v: 1, logo: '', whites, airlines, later: 'kept' }));
+  assert.equal((await put1({ white: { src: '/logos/one-more.svg', white: WHITE } })).status, 400); assert.equal((await put1({ airline: { code: 'ZZ', square: SIGN } })).status, 400);
+  assert.equal((await put1({ white: { src: '/logos/a7.svg', white: SIGN } })).status, 200); assert.equal((await put1({ airline: { code: 'AA', name: SIGN } })).status, 200);
+  const kept = JSON.parse(w.m.get('studio:kit:YQM')); assert.equal(kept.whites['/logos/a7.svg'], SIGN); assert.equal(kept.later, 'kept', 'what this build does not know stays');
+  assert.deepEqual([Schema.KIT.whites, Schema.KIT.airlines, [...Schema.KIT.cuts]], [table(WORKER, 'STUDIO_KIT').whites, table(WORKER, 'STUDIO_KIT').airlines, [...table(WORKER, 'STUDIO_KIT').cuts]], 'the page knows the same');
+});
+
+test('a TV gets the logos of its airport with a design that has any logo in it, at the same version too; a design of words does not', async () => {
+  const w = await world(), get = async (id, have) => (await w.call('GET', '/api/studio/live/YQM/' + id + (have ? '?have=1' : ''))).json;
+  await w.call('PUT', '/api/studio/kit/YQM', { airline: { code: 'AC', square: SIGN } }, 'yqm');
+  const want = { airport: '', whites: {}, airlines: { AC: { square: SIGN } } };
+  await w.live(put(empty('fids', 'hall-list'), { type: 'flight-table', props: { direction: 'departures' }, layout: { x: 5, y: 5, w: 90, h: 80 } })); await w.live(put(empty('gids', 'gate-sign'), { type: 'flight-piece', props: { shows: 'logo' } })); await w.live(put(empty('gids', 'gate-words'), { type: 'text', props: { text: { en: 'Hello', fr: 'Bonjour' } } }));
+  for (const id of ['hall-list', 'gate-sign']) for (const have of [false, true]) { const answer = await get(id, have); assert.deepEqual(answer.kit, want, id); assert.equal('logo' in answer, false, 'nobody asked for that of the company'); }
+  assert.equal('kit' in await get('gate-words'), false);
+  // something broken in the store is left out, not sent
+  w.m.set('studio:kit:YQM', JSON.stringify({ airport: 'javascript:1', whites: { '/logos/a.svg': 7, 'x': WHITE }, airlines: { AC: { square: 'data:x' }, PD: { square: SIGN, more: 1 }, 'no': { square: SIGN } } }));
+  assert.deepEqual((await get('hall-list')).kit, { airport: '', whites: {}, airlines: { PD: { square: SIGN } } });
 });
 
 test('a logo and a photo are saved and read back as they are, a plate can be put on and taken off, also in another look', async () => {
@@ -343,7 +408,7 @@ test('a Manager takes out a picture of their airport when no screen has it; the 
   w.broken.add('studio:doc:YQM:gate-pic'); assert.equal((await out('yqm', one.id)).status, 503, 'not known is not free'); w.broken.clear();
   await w.call('DELETE', '/api/studio/designs/YQM/gate-pic', undefined, 'yqm');
   // the company logo of the screens, whoever brought it
-  for (const item of [one, ours]) { await w.call('PUT', '/api/studio/kit/YQM', { logo: item.url }, 'yqm'); const r = await out('admin', item.id); assert.equal(r.status, 409); assert.match(r.json.error, /^It is the company logo on the screens of YQM\./); }
+  for (const item of [one, ours]) { await w.call('PUT', '/api/studio/kit/YQM', { logo: item.url }, 'yqm'); const r = await out('admin', item.id); assert.equal(r.status, 409); assert.match(r.json.error, /^It is a logo on the screens of YQM\./); }
   await w.call('PUT', '/api/studio/kit/YQM', { logo: '' }, 'yqm');
   const gone = await out('yqm', one.id); assert.equal(gone.status, 200, JSON.stringify(gone.json)); assert.equal(gone.json.library, undefined);
   assert.deepEqual([w.files.size, w.lib().map((i) => i.id)], [1, [ours.id]]);

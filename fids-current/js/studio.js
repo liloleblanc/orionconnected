@@ -3019,31 +3019,45 @@
   function pickAirlineLogo(code, cut, name) {
     easyClose();
     openAssetPicker(function (path) {
-      whiteBox(path).then(function (boxed) {
-        const light = cut === 'name', sample = function (ground, label) { return '<div class="easy-logo-sample is-' + ground + '"><img src="' + escapeHTML(path) + '" alt="">' + (cut === 'square' ? '<span><img src="' + escapeHTML(path) + '" alt="">' + escapeHTML(name) + '</span>' : '') + '<small>' + label + '</small></div>'; };
+      lookOfPicture(path).then(function (look) {
+        const boxed = look.boxed, lost = cut === 'name' ? look.onLight && 'light' : look.onDark && 'dark', light = cut === 'name', sample = function (ground, label) { return '<div class="easy-logo-sample is-' + ground + '"><img src="' + escapeHTML(path) + '" alt="">' + (cut === 'square' ? '<span><img src="' + escapeHTML(path) + '" alt="">' + escapeHTML(name) + '</span>' : '') + '<small>' + label + '</small></div>'; };
         easyWindow('Use it for ' + name + '?', '<p>Every screen of ' + escapeHTML(documentModel.airport.iata) + ' made here shows it for the flights of ' + escapeHTML(name) + '.</p>' + (light ? sample('light', 'On something light') : sample('dark', 'On something dark')) + (cut === 'square' ? sample('light', 'On something light') : '') +
-          (boxed ? '<p class="easy-error" role="alert">This logo has a white box round it. Choose one with a clear background.</p>' : ''), [['Back', function () { airlineLogos(code); }], ['Use it', function () {
+          (boxed ? '<p class="easy-error" role="alert">This logo has a white box round it. Choose one with a clear background.</p>' : lost ? '<p class="easy-error" role="alert">It is hard to see on something ' + lost + '.' + (lost === 'dark' ? ' Most lists are dark.' : '') + '</p>' : ''), [['Back', function () { airlineLogos(code); }], ['Use it', function () {
           keepLogos({ airline: cutOf(code, cut, path) }, name + ' has its new logo.', function () { airlineLogos(code); });
         }, 'go', boxed]]);
       });
     }, code, null, { logo: true, title: 'Choose a logo for ' + name, line: 'Every screen of ' + documentModel.airport.iata + ' made here shows it.' });
   }
-  // has the picture a white box round it? true, false, and null where nobody can
-  // tell (a picture of another site that does not let itself be read)
-  function whiteBox(address) {
+  // (the dots of a picture, four numbers each, `side` of them in a row)
+  function looksLike(dots, side) {
+    const at = function (x, y) { const i = (y * side + x) * 4; return [dots[i], dots[i + 1], dots[i + 2], dots[i + 3]]; };
+    const boxed = [[1, 1], [side - 2, 1], [1, side - 2], [side - 2, side - 2]].every(function (place) { const dot = at(place[0], place[1]); return dot[3] > 240 && Math.min(dot[0], dot[1], dot[2]) > 235; });
+    let all = 0, dark = 0, light = 0;
+    for (let y = 0; y < side; y += 1) for (let x = 0; x < side; x += 1) {
+      const dot = at(x, y), shine = (0.299 * dot[0] + 0.587 * dot[1] + 0.114 * dot[2]) / 255;
+      if (dot[3] < 100) continue;
+      all += 1; if (shine < 0.3) dark += 1; if (shine > 0.85) light += 1;
+    }
+    return { boxed: boxed, onDark: all > 0 && all < side * side * 0.97 && dark / all > 0.8, onLight: all > 0 && all < side * side * 0.97 && light / all > 0.8 };
+  }
+  // has the picture a white box round it, and is most of it lost on something
+  // dark (onDark) or light (onLight)? All false where nobody can tell (a picture
+  // of another site that does not let itself be read)
+  function lookOfPicture(address) {
+    const nothing = { boxed: false, onDark: false, onLight: false };
     return new Promise(function (done) {
-      if (!address || typeof Image !== 'function') { done(null); return; }
-      const picture = new Image(), late = setTimeout(function () { done(null); }, 3000), side = 24;
+      if (!address || typeof Image !== 'function') { done(nothing); return; }
+      const picture = new Image(), late = setTimeout(function () { done(nothing); }, 3000), side = 24;
       picture.crossOrigin = 'anonymous';
-      picture.onerror = function () { clearTimeout(late); done(null); };
+      picture.onerror = function () { clearTimeout(late); done(nothing); };
       picture.onload = function () {
         clearTimeout(late);
         try {
           const canvas = document.createElement('canvas'), draw = canvas.getContext('2d', { willReadFrequently: true });
           canvas.width = canvas.height = side;
           draw.drawImage(picture, 0, 0, side, side);
-          done([[1, 1], [side - 2, 1], [1, side - 2], [side - 2, side - 2]].every(function (at) { const dot = draw.getImageData(at[0], at[1], 1, 1).data; return dot[3] > 240 && Math.min(dot[0], dot[1], dot[2]) > 235; }));
-        } catch (error) { done(null); }
+          done(looksLike(draw.getImageData(0, 0, side, side).data, side));
+        } catch (error) { done(nothing); }
       };
       picture.src = address;
     });
@@ -3077,7 +3091,7 @@
   function wearLogo(module, path) {
     commitProp(module, 'src', path);
     renderCanvas(); renderEasyPanel(true); saveDraft();
-    if (path && path !== 'none') whiteBox(path).then(function (boxed) { if (boxed) toast('This logo has a white box round it. One with a clear background looks better.'); });
+    if (path && path !== 'none') lookOfPicture(path).then(function (look) { if (look.boxed) toast('This logo has a white box round it. One with a clear background looks better.'); });
   }
   // the one it has of its own in this look, or in the usual one
   function logoHere(module) {
