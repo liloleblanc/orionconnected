@@ -190,6 +190,22 @@
 /* v24308: a logo keeps its shape and its colours in any box. A plate behind it
    is there only when staff ask for one; it takes the box, and the logo stands
    in it with room around */
+/* v24334 - a sign of the boards, alone or in a circle: as high as its place. The
+   circle with its light, and a badge in it, are those of the gate signs (.ck-orb) */
+.fx-sign{display:flex;align-items:center;justify-content:center;height:100%;direction:ltr}
+.fx-sign.is-left{justify-content:flex-start}
+.fx-sign.is-right{justify-content:flex-end}
+.fx-sign-round{position:relative;display:grid;place-items:center;flex:none;width:1em;height:1em;border-radius:50%}
+.fx-sign-round:is(.is-shine,.is-plain){overflow:hidden}
+.fx-sign-round.is-shine{box-shadow:0 .04em .12em rgba(0,0,0,.35)}
+.fx-sign-round.is-shine::after{content:"";position:absolute;inset:0;border-radius:50%;background:radial-gradient(ellipse 72% 40% at 50% 14%,rgba(255,255,255,.34),transparent);box-shadow:inset 0 -.08em .16em rgba(0,0,0,.26)}
+.fx-sign-round .fx-symbol{width:.62em;height:.62em}
+.fx-sign-round.is-bare .fx-symbol{width:1em;height:1em}
+.fx-sign-round b{font-weight:800;line-height:1;white-space:nowrap}
+.fx-sign-round img{display:block;width:75%;height:75%;object-fit:contain}
+.fx-sign-round.is-fill img{width:100%;height:100%;border-radius:50%;object-fit:cover}
+.fx-sign-round:is(.is-full,.is-full-ink,.is-bare) img{width:100%;height:100%}
+.fx-sign-round.is-over:not(.is-bare) img{width:105.5%;height:105.5%}
 .fx-company{position:relative;height:100%;overflow:hidden}
 .fx-company img{display:block;width:100%;height:100%;object-fit:contain}
 .has-plate{padding:max(var(--plate-room,0px),calc(16 * var(--dp))) max(var(--plate-room,0px),calc(22 * var(--dp)));border-radius:var(--plate-corner,calc(12 * var(--dp)))}

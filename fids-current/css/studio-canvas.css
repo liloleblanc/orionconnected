@@ -8,7 +8,7 @@
 .canvas-module>.cm-line{position:absolute;inset:0;box-sizing:border-box;border-radius:inherit;overflow:hidden;pointer-events:none;z-index:2}
 .cm-line>i{position:absolute;box-sizing:border-box;border-style:solid;border-radius:inherit}
 /* (a thin line of the screen has no inside: slanted it goes out of its place) */
-.canvas-module.is-thin{overflow:visible}
+.canvas-module.is-thin,.canvas-module[data-module-type="sign"]{overflow:visible}
 .studio-app .canvas-module{cursor:move}
 /* (v24325: a thin line is picked beside it too) */
 .studio-app .canvas-module.is-thin::before{content:"";position:absolute;inset:-7px}
