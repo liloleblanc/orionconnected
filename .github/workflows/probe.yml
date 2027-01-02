@@ -1,0 +1,25 @@
+name: probe
+on:
+  push:
+    branches: [probe-studio]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        slice: [0, 1, 2, 3, 4, 5]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - env:
+          SLICE: ${{ matrix.slice }}
+        run: |
+          i=0; mine=""
+          for f in $(grep -l "studio-browser" tests/*.test.js | xargs ls -S); do if [ $((i % 6)) -eq "$SLICE" ]; then mine="$mine $f"; fi; i=$((i+1)); done
+          echo "$mine"; node --test $mine
