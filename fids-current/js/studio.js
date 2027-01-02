@@ -291,7 +291,9 @@
 
   // where the parts of a screen stand (2 to 98 %), unless one may touch the
   // edge: at 3 % the first touch of a part made it narrower
-  const SAFE_INSET = 2, PULLED_ON = 1;
+  const SAFE_INSET = 2;
+  // pulled on so far past the edge of the screen, a part goes to it
+  const PULLED_ON = 1;
   // (module: a Colour box can be as thin as a line, studio-schema.js leastSide)
   function clampLayout(layout, keepSafe, module) {
     const inset = keepSafe && documentModel.canvas.safeArea ? SAFE_INSET : 0, least = Schema.leastSide(module && module.type);

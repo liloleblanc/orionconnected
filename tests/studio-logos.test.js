@@ -418,7 +418,7 @@ test('the panel of a logo and of the photo: few plain choices, each does somethi
   const panel = (type, props, cloud) => { const doc = put(empty('gids'), { type, props }); return studio(['partControls', 'partName', 'exactControls'], { documentModel: doc, foldsOpen: {}, languageLine: () => '', cloud: cloud || signed() }).partControls(doc.modules[0]); };
   const choices = (markup) => [...new Set([...markup.matchAll(/data-choice="(\w+)"/g)].map((m) => m[1]))];
   for (const markup of [panel('logo', {}), panel('logo', { whose: 'own' }), panel('city-photo', {}), panel('logo', { whose: 'own' }, signed({ canChange: false })), panel('logo', { whose: 'own' }, signed({ signedIn: false }))]) assert.doesNotMatch(words(markup), STAFF);
-  assert.deepEqual(choices(panel('logo', {})), ['size', 'align', 'plate']); assert.deepEqual(choices(panel('city-photo', {})), ['here', 'size'], 'and the city (v24310): of the flight, or of the airport');
+  assert.deepEqual(choices(panel('logo', {})), ['size', 'align', 'plate']); assert.deepEqual(choices(panel('city-photo', {})), ['here', 'shade', 'size'], 'and the city (v24310): of the flight, or of the airport; and how dark it is (v24325)');
   assert.match(panel('logo', { whose: 'own' }), /data-easy="own-logo">Choose your logo</); assert.match(panel('logo', { whose: 'own' }, signed({ kit: { logo: COMPANY, pictures: [] } })), />Change your logo</);
   assert.doesNotMatch(panel('logo', {}), /own-logo/); assert.doesNotMatch(panel('logo', { whose: 'own' }, signed({ canChange: false })), /data-easy="own-logo"/);
   assert.match(words(panel('logo', {}).split('<h3>Behind it</h3>')[1]), /Nothing\s+White\s+Dark/);

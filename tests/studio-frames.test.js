@@ -114,6 +114,8 @@ test('a line round any part, in its colour, over it and with its corners; round 
     const wordy = type === 'text' || type === 'clock' || type === 'flight-piece' && props.shows !== 'logo';
     assert.equal(html.replace(/<i class="cm-line"[^>]*><\/i>/, '').replace(' has-line', '').replace('border-radius:0cqw;', ''), bare, type); assert.equal(/ has-line/.test(html), wordy, type);
   }
+  // (with a ground the words have that room already)
+  for (const given of [{ surface: 'solid' }, { behind: { colour: '#0b2545' } }]) assert.doesNotMatch(drawn('text', Object.assign({ text: { en: 'Hello' }, frame: LINE }, given)), /has-line/);
   // corners: of their own, or those of a box and a picture
   assert.match(drawn('text', { text: { en: 'Hello' }, frame: { round: 2 } }), /^<div class="canvas-module"[^>]*;border-radius:2cqw;">/);
   assert.match(drawn('box', { radius: 3, frame: LINE }), /^<div [^>]*border-radius:3cqw;">.*cm-line/); assert.doesNotMatch(drawn('box', { radius: 3 }), /^<div [^>]*border-radius/);
@@ -170,6 +172,9 @@ test('by hand: a line and round corners on a card, in the usual look and off in 
   await up(); await p.click('.easy-under-picture [data-choice="look"][data-value="default"]'); assert.ok(await seen('gate0-time'));
   // words on nothing: a line, and then corners to choose
   await p.click(on('gate0-city')); await fold('frame'); assert.equal(await chosen('frame-round'), undefined); await choose('frame-line', '0.15'); assert.equal(await chosen('frame-round'), '0');
+  // off in another look: that is written down, or the server would bring the usual line back
+  await up(); await p.click('.easy-under-picture [data-choice="look"][data-value="gate-cancelled"]'); await p.click(on('gate0-city')); await fold('frame'); await choose('frame-line', '0'); await p.doc((d) => ((d.scenes.find((x) => x.id === 'gate-cancelled').overrides['gate0-city'] || {}).props || {}).frame === 'none'); assert.equal(await seen('gate0-city'), null);
+  await up(); await p.click('.easy-under-picture [data-choice="look"][data-value="default"]');
   await p.click('#easyPutOn'); await p.click('[data-tv-code="GATE44"]'); await p.click('#easyDialog .easy-go'); await p.title('Done'); await p.click('#easyDialog button');
   const tv = await s.tv('GATE44', '10:00:00'); await tv.until('the lines', `document.querySelectorAll('.canvas-module>.cm-line').length>0`);
   assert.deepEqual(await tv.js(`[].map.call(document.querySelectorAll('.canvas-module>.cm-line'),function(n){return n.parentNode.dataset.moduleId}).sort()`), ['gate0-city', 'gate0-time']);
@@ -180,6 +185,9 @@ test('by hand: a line and round corners on a card, in the usual look and off in 
   // words with a line and nothing behind them: a box that is seen through
   await up(); await p.click(on('gate0-city')); await p.click('#easyPanel [data-easy="pieces"]'); doc = await p.doc((d) => d.modules.some((m) => m.id === 'gate0-city__box'));
   const clear = doc.modules.find((m) => m.id === 'gate0-city__box'); assert.equal(clear.props.fill, '#00000000'); assert.equal(clear.props.frame.line, 0.15); assert.ok(await seen('gate0-city__box'));
+  // and words of staff: the line goes to the box, not to both
+  await up(); await p.click('#easyPanel [data-easy-add="text"]'); const text = (await p.doc((d) => d.modules.some((m) => m.type === 'text'))).modules.find((m) => m.type === 'text').id; await fold('frame'); await choose('frame-line', '0.5'); await p.click('#easyPanel [data-easy="pieces"]');
+  doc = await p.doc((d) => d.modules.some((m) => m.id === text + '__box')); assert.equal(doc.modules.find((m) => m.id === text + '__box').props.frame.line, 0.5); assert.equal(doc.modules.find((m) => m.id === text + '__words').props.frame, undefined);
   assert.deepEqual(s.errors, []);
 });
 
@@ -193,9 +201,11 @@ test('by hand: a line is put on, pulled, made thicker and picked beside it; a pa
   // pulled at its middle it moves, and stays a line
   await rest(); await p.drag('.cm-frame .cm-edge-s', 20, 120); let now = (await p.doc((d) => d.modules.find((m) => m.id === id).layout.y > was.y + 5)).modules.find((m) => m.id === id).layout; assert.equal(now.h, was.h); assert.equal(now.w, was.w);
   assert.deepEqual(await p.js(`[].map.call(document.querySelectorAll('.cm-frame .cm-handle'),function(n){return n.dataset.handle}).sort()`), ['e', 'w']);
-  assert.equal(await chosen('thick'), '6'); await choose('thick', '12'); now = (await p.doc((d) => d.modules.find((m) => m.id === id).layout.h > 1)).modules.find((m) => m.id === id).layout; assert.ok(Math.abs(now.h - 1.11) < 0.02); assert.equal(await p.js(`!!document.querySelector('#easyPanel details[data-fold="frame"]')`), false);
+  assert.equal(await chosen('thick'), '6'); was = now; await choose('thick', '12'); now = (await p.doc((d) => d.modules.find((m) => m.id === id).layout.h > 1)).modules.find((m) => m.id === id).layout; assert.ok(Math.abs(now.h - 1.11) < 0.02); assert.ok(Math.abs(now.y + now.h / 2 - was.y - was.h / 2) < 0.02, 'its middle stays'); assert.equal(await p.js(`!!document.querySelector('#easyPanel details[data-fold="frame"]')`), false);
   await choose('thick', '3'); await p.doc((d) => d.modules.find((m) => m.id === id).layout.h < 0.3);
-  await up(); await rest(); const [x, y, , h] = await middle(on(id)); await p.press(x, y + h / 2 + 4); assert.equal(await p.js(`document.querySelector('#easyPanel h2').textContent`), 'Line');
+  await up(); await p.click('.easy-under-picture [data-choice="look"][data-value="gate-cancelled"]'); await line(id); await choose('thick', '6'); await up(); await p.click('.easy-under-picture [data-choice="look"][data-value="default"]');
+  const doc = await p.doc((d) => !!(d.scenes.find((n) => n.id === 'gate-cancelled').overrides[id] || {}).layout); await p.saved(); const there = (await s.design(doc.id)).document; assert.ok(there.modules.find((m) => m.id === id).layout.h < 0.3, 'the airport keeps it as thin'); assert.ok(Math.abs(there.scenes.find((n) => n.id === 'gate-cancelled').overrides[id].layout.h - 0.56) < 0.02);
+  await rest(); const [x, y, , h] = await middle(on(id)); await p.press(x, y + h / 2 + 4); assert.equal(await p.js(`document.querySelector('#easyPanel h2').textContent`), 'Line');
   // a small pull stops a little before the edge; pulled on, it goes to it, and says so
   await line('gate0-flight'); await rest(); await p.drag(on('gate0-flight'), -20, 0); let flight = await p.doc((d) => d.modules.find((m) => m.id === 'gate0-flight').layout.x === 2); assert.equal(flight.modules.find((m) => m.id === 'gate0-flight').props.keepSafe, undefined);
   await rest(); await p.drag(on('gate0-flight'), -60, 0); flight = (await p.doc((d) => d.modules.find((m) => m.id === 'gate0-flight').layout.x === 0)).modules.find((m) => m.id === 'gate0-flight'); assert.equal(flight.props.keepSafe, false); assert.match(await toast(), /^It is at the edge now\./);
@@ -215,6 +225,7 @@ test('by hand: which part of a picture shows and how dark it is, for a picture, 
   await up(); await p.click('#easyPanel [data-easy-add="image"]'); await pick('boston'); const id = (await p.doc((d) => d.modules.some((m) => m.type === 'image'))).modules.find((m) => m.type === 'image').id;
   assert.equal(await chosen('focus'), undefined, 'whole, there is nothing to choose'); await choose('fit', 'cover'); assert.equal(await chosen('focus'), 'c'); await choose('focus', 'e'); await choose('shade', '50'); await p.doc((d) => { const its = d.modules.find((m) => m.id === id).props; return its.focus === 'e' && its.shade === 50; });
   assert.equal(await p.js(`getComputedStyle(document.querySelector('${on(id)} img')).objectPosition`), '100% 50%');
+  await p.js(`document.querySelector('#easyPanel details[data-fold="frame"]').open=true`); await choose('frame-round', '2'); await p.doc((d) => { const its = d.modules.find((m) => m.id === id).props; return its.radius === 2 && its.frame === undefined; });
   await up(); await p.click('#easyPanel [data-easy-add="advertisement"]'); await pick('halifax'); assert.equal(await chosen('showAll'), 'fill'); await choose('focus', 'n'); await p.doc((d) => d.modules.some((m) => m.type === 'advertisement' && m.props.focus === 'n')); await choose('showAll', 'all'); await p.doc((d) => d.modules.some((m) => m.type === 'advertisement' && m.props.showAll === true)); assert.equal(await chosen('focus'), undefined);
   await up(); assert.equal(await chosen('back-shade'), undefined); await p.click('#easyPanel [data-easy="back-picture"]'); await pick('boston'); await choose('back-shade', '30'); await choose('back-focus', 'sw');
   let doc = await p.doc((d) => d.canvas.backgroundFocus === 'sw'); assert.equal(doc.canvas.backgroundShade, 30); await s.studio.saved(); const there = (await s.design(doc.id)).document; assert.deepEqual([there.canvas.backgroundShade, there.canvas.backgroundFocus], [30, 'sw']);
