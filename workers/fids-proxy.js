@@ -3706,7 +3706,7 @@ const STUDIO_PROP_RULES = {
   // v24310 — a Colour box in the colour of the airline of the flight ("none": a
   // look that takes it off), a piece whose words fill its box, and the list of
   // a gate with only the flights after the one on the screen
-  fillFrom: { one: ["", "none", "airline"] }, fitBox: { yes: true }, later: { yes: true },
+  fillFrom: { one: ["", "none", "airline", "ink"] }, fitBox: { yes: true }, later: { yes: true },
   // the same version — the weather or the photo of the city of the airport
   // itself and not of the flight, what the place of the minutes to boarding says
   // when nothing is counted, and a place for adverts that is clear until it has one
@@ -3982,7 +3982,8 @@ function studioAdTimes(v, at) {
 }
 __name(studioAdTimes, "studioAdTimes");
 
-function studioProps(raw, type, where, family) {
+// (look: these are the changes of another look of the screen, not the part itself)
+function studioProps(raw, type, where, family, look) {
   const out = {};
   if (raw === undefined || raw === null) return out;
   if (typeof raw !== "object" || Array.isArray(raw)) studioRefuse(where + " settings must be an object");
@@ -4028,6 +4029,8 @@ function studioProps(raw, type, where, family) {
     if (k === "bare") { if (type === "airline-brand" && v === true) out.bare = true; continue; }
     // v24331 - the slanted edge of the number of a page
     if (k === "lean") { if (type === "text" && typeof v === "boolean") out.lean = v; continue; }
+    // (every airline, in a look of a screen that has one)
+    if (k === "airline" && v === "" && look) { out.airline = ""; continue; }
     if (k === "tabSide") { if (type === "airline-brand" && (v === "left" || v === "right")) out.tabSide = v; continue; }
     const rule = STUDIO_PROP_RULES[k];
     if (!rule) continue;                      // an unknown setting is left out
@@ -4502,7 +4505,7 @@ function studioCleanDocument(raw, ap, id) {
       if (e.layout && typeof e.layout === "object") o.layout = studioLayout(e.layout, seen[mid]);
       // (v24315: the times of an advert are those of the picture, in every state)
       if (seen[mid] === "advertisement" && e.props && typeof e.props === "object" && e.props.adTimes != null) studioRefuse("State " + (i + 1) + ": the times of an advert are the same in every state, and stand in the design itself");
-      if (e.props && typeof e.props === "object") o.props = studioProps(e.props, seen[mid], "State " + (i + 1) + " module " + seen[mid], family);
+      if (e.props && typeof e.props === "object") o.props = studioProps(e.props, seen[mid], "State " + (i + 1) + " module " + seen[mid], family, true);
       if (Object.keys(o).length) overrides[mid] = o;
     }
     const sceneName = studioText(sc.label, 60, "State " + (i + 1) + " name") || sid;
