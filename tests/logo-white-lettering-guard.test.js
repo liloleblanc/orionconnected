@@ -196,6 +196,8 @@ const ALLOW = [
   // The Studio designer's own light UI (an editor, not a board).
   [/studio(?:-canvas|-sections)?\.css$/, /^\.(?:token-chip|state-pill|col-chip|family-chip|status-chip|language-chip|template-card|board-tile)\b/, 'the Studio editor\'s own light controls: text'],
   [/studio\.css$/, /^\.board-logo$/, 'the Studio editor shows the picked logo on the light middle of the top band, the ground it has on the board'],
+  // (v24329: whoever brings a logo sees it on dark and on light before it is kept)
+  [/studio\.css$/, /^\.easy-(?:airline-logo \.is-light|logo-sample\.is-light)$/, 'the Studio editor shows a logo on both grounds, dark and light, before staff keep it: a sample, on no board'],
   [/app\.html$/, /^\.fcard\.light \.chip(?:\.gate)?$/, 'the phone app\'s light flight card: a text chip'],
   [/studio-modules\.css$/, /^\.fx-brand$/, 'the Studio header\'s brand panel: a Light or Dark panel the designer chooses, carrying the airport name in its ink'],
   // (v24308: the page gives it only for props.plate "white", which nothing
