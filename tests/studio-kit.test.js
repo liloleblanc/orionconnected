@@ -71,6 +71,7 @@ test('a white version takes its place on something dark only, for any logo, when
   assert.equal(src({ white: true, plate: 'white' }), B); assert.equal(src({ white: true, src: A }), D); assert.equal(src({ white: true, whose: 'own' }, { ownLogo: A }), D);
   assert.equal(src({ white: true, src: '/logos/other.svg' }), '/logos/other.svg', 'one with none stays as it is');
   assert.match(src({ white: true }, { kit: kit({ whites: {} }) }), /mark-CYQM-white/, 'the one we have for the logo of the boards');
+  assert.equal(src({ white: true, src: AIR.logo }), AIR.logo, 'who picked the one in colours has it in colours');
   assert.equal(src({ white: true }, { kit: kit({ whites: { [AIR.logo]: D } }) }), D, 'theirs goes before ours');
 });
 
@@ -106,6 +107,8 @@ test('the name of an airline in place of its sign: the cut that is read on the g
   const own = kit({ airlines: { PD: { name: A, nameWhite: B } } });
   assert.deepEqual(on('#06101f', {}, { kit: own }), [B]); assert.deepEqual(on('#ffffff', {}, { kit: own }), [A]);
   assert.deepEqual(on('#06101f', {}, { kit: kit({ airlines: { PD: { name: A, nameWhite: B, square: C } } }) }), [C, B]);
+  const maple = (airlines) => pictures(drawn('flight-piece', { shows: 'logo', logoAs: 'name' }, { rows: { departures: [ROWS[0]], arrivals: [] }, screenGround: { background: '#06101f' }, kit: kit({ airlines }) }));
+  assert.equal(maple({}).length, 2, 'our sign of Air Canada stands beside its name'); assert.deepEqual(maple({ AC: { nameWhite: B } }), [B], 'not beside another name');
   // one they have no cut for: the square they gave
   assert.deepEqual(on('#06101f', {}, { kit: kit({ airlines: { PD: { name: A, square: C } } }) }), [C]);
   // on the colour of the airline its name was there by itself: now the sign can be
@@ -123,7 +126,10 @@ test('several pictures of an advert at once: whole, the next ones in their turn,
   assert.doesNotMatch(ad({ together: 4, images: all.slice(0, 1) }), /fx-ads/, 'one picture is one picture');
   const lines = (layout, many) => /--columns:(\d+);--lines:(\d+)/.exec(ad({ together: many, images: all.slice(0, 4) }, {}, layout)).slice(1).map(Number);
   assert.deepEqual(lines({ w: 90, h: 10 }, 4), [4, 1], 'a strip'); assert.deepEqual(lines({ w: 20, h: 90 }, 4), [1, 4], 'a tower'); assert.deepEqual(lines({ w: 80, h: 70 }, 4), [2, 2]);
-  // its words, over the foot; and the editor knows how many turns there are
+  // the editor draws it again at each turn: three of them for five, two at a time; none when all are there
+  const turns = (props) => { const out = new Set(); for (let t = 0; t < 120; t += 10) out.add(Render.turnOf(part('advertisement', Object.assign({ images: all, seconds: 10 }, props)), context({ family: 'fids', nowMs: NOON + t * 1000 }))); return out.size; };
+  assert.deepEqual([turns({}), turns({ together: 2 }), turns({ together: 6 })], [5, 3, 1]);
+  // its words, over the foot
   assert.match(ad({ together: 2, headline: { en: 'Our partners' } }), /fx-ads-words"><b>Our partners/);
 });
 
@@ -145,7 +151,8 @@ test('the editor sees a white box round a logo, and a logo that is lost on its g
   assert.deepEqual(picture([255, 255, 255, 255], [200, 0, 0, 255]), { boxed: true, onDark: false, onLight: false });
   assert.deepEqual(picture(clear, [10, 20, 60, 255]), { boxed: false, onDark: true, onLight: false }); assert.deepEqual(picture(clear, [255, 255, 255, 255]), { boxed: false, onDark: false, onLight: true });
   assert.deepEqual(picture(clear, [220, 30, 30, 255]), { boxed: false, onDark: false, onLight: false }); assert.deepEqual(picture(clear, clear), { boxed: false, onDark: false, onLight: false });
-  assert.deepEqual(picture([0, 0, 0, 255], [220, 30, 30, 255]), { boxed: false, onDark: false, onLight: false }, 'a sign on its own dark tile is seen');
+  const tile = []; for (let i = 0; i < side * side; i++) tile.push(...(i % 9 ? [0, 0, 0, 255] : [220, 30, 30, 255]));
+  assert.deepEqual(plain(look(tile, side)), { boxed: false, onDark: false, onLight: false }, 'a sign on its own dark tile is seen');
 });
 
 // ═══ BY HAND ══════════════════════════════════════════════════════════════
@@ -159,7 +166,8 @@ test('by hand: a logo for every screen of the airport, its white version, and of
   const s = await open(t, wide); if (!s) return;
   const p = s.studio; await p.goto('/studio/'); await p.start(); await p.click('[data-template="gate-one"]'); await p.editor();
   const logo = shown(on('gate0-airport')), before = await p.js(logo);
-  await p.click(on('gate0-airport')); await p.click('#easyPanel [data-easy="other-logo"]'); await pick(p, 'oneworld', 'Oneworld-ball.svg');
+  await p.click(on('gate0-airport')); await p.click('#easyPanel [data-onoff="white"]'); await p.doc((d) => d.modules.some((m) => m.id === 'gate0-airport' && !m.props.white));
+  await p.click('#easyPanel [data-easy="other-logo"]'); await pick(p, 'oneworld', 'Oneworld-ball.svg');
   await p.until('this place', logo + `.indexOf('Oneworld-ball')>0`);
   await p.click('#easyPanel [data-easy="logo-everywhere"]'); await p.title('Use it on every screen of YQM?'); await p.click('#easyDialog .easy-go'); await p.closed();
   await p.until('kept', `document.querySelector('#easyPanel [data-easy="logo-nowhere"]')`);

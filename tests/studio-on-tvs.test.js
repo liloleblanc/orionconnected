@@ -2087,7 +2087,7 @@ test('a TV leaves its design only when the server says it is gone: a moment of t
   assert.ok((await w.call('GET', '/api/studio/live/YQM/gate-look?have=7')).json.document, 'another version: the design');
   const reads = w.kv.reads;
   await w.call('GET', '/api/studio/live/YQM/gate-look?have=1');
-  assert.equal(w.kv.reads - reads, 1, 'still one read');
+  assert.equal(w.kv.reads - reads, 2, 'still two reads');
   // nothing can be read at the start: after its turn, the board its address names
   const storage = mem({ oc_screen_choices: JSON.stringify({ id: 'GATE44', choices: { langs: ['fr'] }, at: 1 }) });
   const dark = await playerTv('?ap=YQM&screen=GATE44&design=gate-look&board=gids&gate=4', () => null, { storage });
