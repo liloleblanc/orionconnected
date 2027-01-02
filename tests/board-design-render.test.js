@@ -850,7 +850,10 @@ pref:h.getAttribute('data-fids-floor-pref'),earth:h.getAttribute('data-fids-floo
   assert.equal(s.videos, 1, 'one video on the page'); assert.deepEqual(s.size, [320, 180]);
   assert.equal(s.sides.length, 1); assert.ok(s.sides[0][0] <= 64 && s.sides[0][1] <= 64, 'the sides are a small canvas, not a second video: ' + s.sides[0]);
   assert.equal(s.quiet, true, 'muted, again and again, in the page, by itself');
-  assert.ok(s.box.y >= s.rows - 1 && s.box.h >= 60, 'the rows stop above it: ' + JSON.stringify([s.rows, s.box]));
+  // (the video goes along with the rows at the next frame of the page: a slow computer
+  // can be asked between the two)
+  const above = (n) => !!n.box && n.box.y >= n.rows - 1 && n.box.h >= 60;
+  s = await w.till('the rows stop above it', async () => { const n = await state(); return above(n) && n; }, 10000);
   const sized = { '1920x1080': s.box };
   // the picture: whole, as high as the place, in the middle; dim at the sides
   const p = w.keep('video-bottom', await w.still()), b = s.box, wide = b.h * 16 / 9, left = b.x + (b.w - wide) / 2, mid = b.y + b.h / 2;
