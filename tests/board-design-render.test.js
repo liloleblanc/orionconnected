@@ -441,7 +441,9 @@ test('the gate: the order of the boxes, the map, the background and an added pic
   }
   await s.show(null); await w.till('the card is gone', () => s.inside("!document.querySelector('.oc-d-card')&&document.getElementById('gateAdCarousel').children.length>0"), 8000);
   // the background is the one of a gate with no flight
-  await w.js("send({action:'state',state:'empty'})"); await w.till('an empty gate', () => s.inside("!document.querySelector('#gateView .g8-r1-gate')"), 8000); s.home = await w.still(true);
+  await w.js("send({action:'state',state:'empty'})"); await w.till('an empty gate', () => s.inside("!document.querySelector('#gateView .g8-r1-gate')"), 8000);
+  // (with the photo of its city on it: that is read after the gate is drawn)
+  const city = () => s.inside("(function(){var e=document.getElementById('gateBgEmpty');return !!e&&!e.classList.contains('no-photo')&&/cities/.test(e.style.backgroundImage);})()"); await w.till('the photo of the city', city); s.home = await w.still(true); assert.ok(await city(), 'and it stays');
   assert.equal((await s.show(design('gids', { bg: { mode: 'custom', pics: ['orange'] } }))).event, 'applied');
   let seen = null; await w.till('the picture behind the empty gate', async () => { seen = (await w.grab()).at(W / 2, H / 2); return seen[0] > seen[1] + 20 && seen[1] > seen[2]; }, 15000).catch(async () => { w.keep('gids-bg', await w.grab()); assert.fail('the picture behind the empty gate: ' + hexOf(seen) + ' ' + await s.inside("GATE_BG_MODE+' '+[].map.call(document.querySelectorAll('#gateBgEmpty,#gateBgArr'),function(e){return e.outerHTML.slice(0,300);}).join(' | ')")); }); await s.back('the background');
   for (const bad of [{ blocks: { media: false } }, { blocks: { order: ['map'] } }, { bg: { mode: 'custom', pics: [] } }, { bg: { mode: 'photo', pics: ['orange'] } }, { rowSize: 'small' }, { corners: 'square' }, { hideClock: 'yes' }]) assert.equal((await s.show(design('gids', bad))).event, 'refused', JSON.stringify(bad));

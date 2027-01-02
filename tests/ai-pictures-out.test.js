@@ -22,7 +22,7 @@ function topFn(header) {
 }
 
 /** setGateBg run with made-up photo sources; returns what it asked for, in order. */
-async function paint({ own = '', cached = null, unsplash = null, openverse = null, airline = null, loads = () => true }) {
+async function paint({ own = '', cached = null, unsplash = null, openverse = null, airline = null, loads = () => true, modes = [] }) {
   const asked = [], bgDiv = { className: '', style: {}, dataset: {}, classList: { add() {}, remove() {} } };
   const g = {
     window: {}, document: { documentElement: {}, getElementById: () => null, querySelector: () => null },
@@ -38,7 +38,10 @@ async function paint({ own = '', cached = null, unsplash = null, openverse = nul
   const scope = new Proxy(g, { has: (t, k) => typeof k === 'string' && !(k in globalThis && !(k in t)), get: (t, k) => (k === Symbol.unscopables ? undefined : t[k]) });
   const fn = new Function('scope', 'with (scope) { return (' + src + '); }')(scope);
   await fn(bgDiv, 'YQM');
-  return { asked, bgDiv };
+  // the same box asked again, in each of these modes
+  const seen = [];
+  for (const mode of modes) { g.GATE_BG_MODE = mode; bgDiv.style.background = 'the photo'; await fn(bgDiv, 'YQM'); seen.push([mode, bgDiv.style.background, asked.length]); }
+  return { asked, bgDiv, seen };
 }
 
 test('the gate goes straight to a real photo: our own, the saved one, Unsplash, Openverse, then the airline', async () => {
@@ -50,6 +53,15 @@ test('the gate goes straight to a real photo: our own, the saved one, Unsplash, 
   assert.deepEqual(first.asked, ['unsplash.jpg'], 'nothing is asked before the first real photo');
   assert.equal(first.bgDiv._hasPhoto, true);
   assert.deepEqual((await paint({ own: 'own.jpg', cached: 'saved.jpg', unsplash: 'unsplash.jpg' })).asked, ['own.jpg'], 'a city with a picture of ours asks nobody else');
+});
+
+test('a gate asked again for its photo keeps it, and after other pictures the photo comes back', async () => {
+  const twice = await paint({ own: 'own.jpg', modes: ['photo', 'photo'] });
+  assert.deepEqual(twice.seen, [['photo', 'the photo', 1], ['photo', 'the photo', 1]], 'nothing is painted over it, and it is not read again');
+  const other = await paint({ own: 'own.jpg', modes: ['custom', 'photo', 'photo'] });
+  assert.deepEqual(other.seen.slice(1), [['photo', 'gradient', 2], ['photo', 'the photo', 2]], 'read again once, over the colours that stand in for it'); assert.deepEqual(other.asked, ['own.jpg', 'own.jpg']);
+  const none = await paint({ own: 'own.jpg', loads: () => false, modes: ['photo'] });
+  assert.equal(none.seen[0][1], 'gradient', 'no photo: the colours');
 });
 
 test('no page, script or worker asks an AI model for a picture', () => {

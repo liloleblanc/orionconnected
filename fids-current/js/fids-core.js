@@ -8109,6 +8109,17 @@ async function setGateBg(bgDiv, locIata) {
   if (!bgDiv) return;
   bgDiv.dataset.bgmode = GATE_BG_MODE;
   bgDiv.className = bgDiv.className.replace(/g5-sky-\w+|g5-bg-\w+/g, '').trim();
+  // v24329 — asked again for the photo that is on it, it keeps that photo: the
+  // colours that stand in for one were painted over it, until the gate was drawn
+  // again. Under other pictures the photo is forgotten, and comes back later.
+  if (GATE_BG_MODE === 'custom' || GATE_BG_MODE === 'airline') {
+    if (bgDiv._loadedIata) _gateBgCredit(bgDiv, null);
+    bgDiv._loadedIata = bgDiv._loadingIata = null;
+    bgDiv._hasPhoto = false;
+  } else if (bgDiv._hasPhoto && bgDiv._loadedIata === (_gateCityPic(locIata) || locIata)) {
+    bgDiv.classList.remove('no-photo');
+    return;
+  }
   bgDiv.classList.add('no-photo');
   
   if (GATE_BG_MODE === 'custom') {
@@ -8255,7 +8266,6 @@ async function setGateBg(bgDiv, locIata) {
   // the picture itself is the key where the city has one of ours, so the day
   // picture gives way to the night one
   var ownPic = _gateCityPic(locIata), photoKey = ownPic || locIata;
-  if (bgDiv._loadedIata === photoKey && bgDiv._hasPhoto) return;
   if (bgDiv._loadingIata === photoKey) return; // prevent double-load
   bgDiv._loadingIata = photoKey;
   bgDiv._loadedIata = photoKey;
