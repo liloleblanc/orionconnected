@@ -364,7 +364,8 @@ test('by hand: three TVs pressed in order share the list; one is taken away and 
   await p.click('#easyDialogBody .easy-foot button'); await p.closed(); await p.click('[data-open="'+lines[0].design+'"]'); await p.editor(); await p.click('#easyPutOn'); await p.until('the button for a row', `!!document.querySelector('[data-tv="wall"]')`); await p.click('[data-tv="wall"]'); await p.title('TVs side by side');
   for (const id of ['HALL33', 'HALL55']) await p.click(`[data-wall-tv="${id}"]`);
   assert.equal(await go(), 'Each TV on its own');
-  const two = [await on(tvs[0]), await on(tvs[2])]; assert.equal(new Set(two.flat()).size, two.flat().length); assert.ok(two.flat().length >= 10, JSON.stringify(two));
+  // (the last page of a list has what is left of it, and may have nothing for the second TV)
+  let two = []; await s.till('a full page on the two', async () => { two = [await on(tvs[0]), await on(tvs[2])]; return two.flat().length >= 10; }, 60000); assert.equal(new Set(two.flat()).size, two.flat().length, JSON.stringify(two));
   await p.click('#easyDialogBody .easy-foot .easy-go'); await p.title('Done'); assert.match(await p.says('#easyDialogBody'), /^Done Hall, left and Hall, right each show all of it/);
   assert.deepEqual((await Promise.all(['HALL33', 'HALL55'].map(line))).map((one) => [one.part, one.design]), [0, 1].map(() => [undefined, lines[0].design]));
 });
