@@ -403,6 +403,18 @@ button,input,select,textarea{font:inherit}
 .board-list span{min-width:0;overflow:hidden;color:var(--muted);font-size:13px;text-align:right;text-overflow:ellipsis;white-space:nowrap}
 .board-list .is-changed span{color:#105f35;font-weight:700}
 .board-list+h3{margin-top:14px}
+/* v24324: everything on the screen, the one in front first */
+.easy-lines{max-height:420px;overflow:auto}
+.easy-lines button{min-height:40px}
+.easy-lines strong{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.easy-lines .is-inside{padding-left:28px}
+.easy-lines .is-inside strong{font-weight:500}
+.easy-lines i{flex:none;width:20px;height:20px;border:1px solid var(--line-strong);border-radius:5px}
+.easy-steps{display:grid;grid-template-columns:1fr 1fr}
+/* while a picture is held over the screen */
+.canvas-area{position:relative}
+.easy-drop{position:absolute;z-index:300;left:50%;bottom:24px;margin:0;padding:10px 18px;border-radius:10px;background:#1b2740;color:#fff;font-size:15px;font-weight:650;transform:translateX(-50%);pointer-events:none}
+.easy-drop[hidden]{display:none}
 .board-panel .easy-part-foot{margin-top:16px;padding-top:12px}
 .board-panel .easy-part-foot .easy-button{width:100%}
 .board-list button:focus-visible,.board-tile:focus-visible,.board-letters button:focus-visible,.board-cuts button:focus-visible,.board-ticks button:focus-visible,.board-boxes button:focus-visible,.board-library button:focus-visible{outline:3px solid var(--blue);outline-offset:-3px}

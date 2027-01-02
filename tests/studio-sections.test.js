@@ -246,7 +246,7 @@ test('the presses on the picture: the whole first, then the one thing; Shift on 
     pointerState: { mode: null, moduleId: null, handle: '', startX: 0, startY: 0, origin: null, moved: false, parts: null, inside: '' }, showGuides() {}, $: () => ({ setPointerCapture() {}, getBoundingClientRect: () => ({ width: 1000, height: 1000 }) } ), moduleDoubleClick: (m) => { e.box.selectedModuleId = m.id; } }, ['onCanvasPointerDown', 'onCanvasPointerMove', 'onCanvasPointerUp']);
   const box = e.box;
   let x = 0;
-  const at = (id, more) => Object.assign({ button: 0, pointerId: 1, clientX: x += 20, clientY: 5, shiftKey: false, preventDefault() {}, target: { closest: (sel) => sel === '.cm-handle' ? null : id ? { dataset: { moduleId: id } } : null } }, more);
+  const at = (id, more) => Object.assign({ button: 0, pointerId: 1, clientX: x += 20, clientY: 5, shiftKey: false, preventDefault() {}, target: { closest: (sel) => sel === '.cm-handle' ? null : id ? { dataset: { moduleId: id }, getBoundingClientRect: () => ({ left: 0, top: 0, width: 1000, height: 1000 }) } : null } }, more);
   const press = (id, more) => { const event = at(id, more); box.onCanvasPointerDown(event); box.onCanvasPointerUp(event); };
   press('words'); assert.equal(box.selectedModuleId, 'section:s1');
   press('words'); assert.equal(box.selectedModuleId, 'words'); assert.match(words(box.togetherLine(doc.modules[1])), /In “Top line”\.\s+Back to the whole section/);
@@ -334,7 +334,7 @@ test('a copy has a name that reads like one: the next number, never a number aft
 
 test('Undo and Redo take a section back and forth in one step, with what is picked', () => {
   const doc = gate('gate-one', true), before = JSON.stringify(Schema.normalizeDocument(plain(doc)));
-  const box = studio(EDITOR.concat(['captureHistory', 'documentSnapshot', 'restoreSnapshot', 'undo', 'redo']), { documentModel: Schema.normalizeDocument(plain(doc)), SAFE_INSET: 2, historyUndo: [], historyRedo: [], historySnapshot: null, HISTORY_LIMIT: 50, updateHistoryButtons() {}, persistDraft() {}, lookOnly: () => true, foldsOpen: {}, cloud: manager(), $: () => null, saveDraft() { box.captureHistory(); } });
+  const box = studio(EDITOR.concat(['captureHistory', 'documentSnapshot', 'restoreSnapshot', 'undo', 'redo']), { documentModel: Schema.normalizeDocument(plain(doc)), SAFE_INSET: 2, historyUndo: [], historyRedo: [], historySnapshot: null, coming: [], keepTimer: null, HISTORY_LIMIT: 50, updateHistoryButtons() {}, persistDraft() {}, lookOnly: () => true, foldsOpen: {}, cloud: manager(), $: () => null, saveDraft() { box.captureHistory(); } });
   box.captureHistory();
   const shape = (d) => JSON.stringify(Object.assign(plain(d), { updatedAt: '' })), start = shape(box.documentModel), after = [];
   for (const what of ['bigger', 'copy', 'hide', 'delete', 'apart']) {
