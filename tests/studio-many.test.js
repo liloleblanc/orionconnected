@@ -100,7 +100,7 @@ function screen(more) {
 }
 const box4 = (doc, id, look) => { const m = Render.effectiveModules(doc, look || 'default').find((x) => x.id === id), at = m.layout; return [at.x, at.y, at.w, at.h]; };
 const boxes = (doc) => Object.fromEntries(doc.modules.map((m) => [m.id, [m.layout.x, m.layout.y, m.layout.w, m.layout.h]]));
-const NAMES = ['many', 'pickToo', 'pickSeveral', 'pickAll', 'severalNow', 'severalPanel', 'severalKeys', 'marksNow', 'pasteHere', 'takeAlong', 'copiedNow', 'choicesHere', 'doHere', 'chooseToo', 'doneChoosing', 'choosingPanel', 'inFrame', 'pasteLine', 'colourAll'];
+const NAMES = ['many', 'pickToo', 'pickSeveral', 'pickAll', 'severalNow', 'severalPanel', 'severalKeys', 'marksNow', 'pasteHere', 'takeAlong', 'copiedNow', 'choicesHere', 'doHere', 'chooseToo', 'doneChoosing', 'choosingPanel', 'inFrame', 'pasteLine', 'colourAll', 'cutPicked', 'duplicateModule'];
 function editor(doc, given) {
   const said = [], store = {};
   let steps = 0;
@@ -119,6 +119,8 @@ test('what is picked: a section comes as one, or its things alone when all is pi
   box.pickToo('words'); assert.deepEqual(e.picked(), ['a', 'b', 'logo', 'words']); box.pickToo('logo'); assert.deepEqual(e.picked(), ['a', 'b']);
   box.pickToo('a'); assert.equal(e.picked(), 'b'); box.pickToo('b'); assert.equal(e.picked(), null);
   box.selectedModuleId = 'logo'; box.pickToo('words'); assert.equal(e.picked(), 'section:s1'); box.pickToo('logo'); assert.equal(e.picked(), null, 'the whole of it goes as the whole of it came');
+  // (all of a section is that section, and no longer things inside it)
+  assert.equal(box.insideOne(['logo', 'words']), null); assert.equal(box.insideOne(['logo']).id, 's1'); assert.equal(box.insideOne(['logo', 'a']), null);
   // what is hidden is not among them, and neither is what fills the screen
   const doc = screen(); put(doc, { id: 'photo', type: 'city-photo', props: { keepSafe: false }, layout: { x: 0, y: 0, w: 100, h: 100 } }); doc.modules.find((m) => m.id === 'c').enabled = false;
   const f = editor(doc); f.box.pickAll(); assert.deepEqual(f.picked(), ['a', 'b', 'city', 'line', 'logo', 'words']);
@@ -171,6 +173,8 @@ test('equal gaps, to a tenth of a percent; none where there is no room; offered 
   const doc = screen(), e = editor(doc); e.pick('c', 'a', 'b'); e.box.many('gaps-x');
   const at = ['a', 'b', 'c'].map((id) => box4(doc, id)), gaps = [at[1][0] - at[0][0] - at[0][2], at[2][0] - at[1][0] - at[1][2]];
   assert.ok(Math.abs(gaps[0] - gaps[1]) < 0.1, gaps.join()); assert.deepEqual([at[0][0], at[2][0] + at[2][2]], [10, 82], 'the first and the last stay'); assert.deepEqual(at.map((b) => b[1]), [30, 36, 32]);
+  // (as they stand on the picture, whichever of them was made first)
+  const turned = screen(); turned.modules.find((m) => m.id === 'a').layout.x = 80; const g = editor(turned); g.pick('a', 'b', 'c'); g.box.many('gaps-x'); assert.deepEqual(['b', 'c', 'a'].map((id) => box4(turned, id)[0]), [24, 56, 80]);
   const was = boxes(doc); e.said.length = 0; e.box.many('gaps-y'); assert.match(e.said[0], /no room between them/); assert.deepEqual(boxes(doc), was);
   // a section is one of them
   const all = screen(), f = editor(all); f.pick('logo', 'words', 'a', 'city'); f.box.many('gaps-y');
@@ -236,7 +240,52 @@ test('copied on a gate screen and pasted on others: as it stood, with its sectio
 test('what was left in the browser and is no copy of ours changes nothing; the later copy counts; a full screen takes no more', () => {
   for (const odd of ['', 'x', '{}', '[]', '{"modules":[]}', '{"modules":[{"type":"box"}]}', '{"modules":[{"type":"box"}],"canvas":{"width":0,"height":0}}']) { const e = editor(screen(), { localStorage: { getItem: () => odd, setItem() {} } }); assert.equal(e.box.copiedNow(), null, odd); }
   const e = editor(screen(), { localStorage: { getItem: () => null, setItem() { throw new Error('full'); } } }); e.pick('a', 'b'); e.box.many('take'); assert.equal(e.box.copiedNow().modules.length, 2, 'without a store it is kept in the page');
+  // (copied here, and then something else in another tab)
+  const tab = editor(screen()); tab.pick('a', 'b'); tab.box.many('take'); const key = Object.keys(tab.store)[0], here = JSON.parse(tab.store[key]); tab.store[key] = JSON.stringify(Object.assign({}, here, { at: here.at + 1, modules: here.modules.slice(0, 1) })); assert.equal(tab.box.copiedNow().modules.length, 1);
+  tab.store[key] = JSON.stringify(Object.assign({}, here, { at: here.at - 1, modules: here.modules.slice(0, 1) })); assert.equal(tab.box.copiedNow().modules.length, 2);
   const full = screen(); while (full.modules.length < 59) put(full, { id: 'box-' + full.modules.length, type: 'box' }); const f = editor(full); f.pick('a', 'b'); f.box.many('take'); f.said.length = 0; f.box.pasteHere(null); assert.match(f.said.pop(), /60 things/); f.box.many('copy'); assert.match(f.said.pop(), /60 things/); assert.equal(full.modules.length, 59); assert.equal(f.steps(), 0);
+});
+
+test('pasted where the same stands already it goes on, never a step back, and what is as wide as the screen only goes down; with no place left that is said', () => {
+  const made = Templates.make(Templates.find('gate-one').screens[0], 'wide', (key) => (key ? HELLO : null)), doc = Object.assign(empty('gids', 'whole'), { modules: made.modules, scenes: made.scenes }), e = editor(doc), was = boxes(doc), parts = doc.modules.length, kind = (m) => m.type + (m.props.shows || '');
+  e.box.pickAll(); e.box.many('take'); e.said.length = 0; e.box.pasteHere(null); assert.deepEqual(e.said, ['Pasted.']);
+  const first = doc.modules.slice(parts); assert.ok(first.length > 8);
+  for (const m of first) { const from = was[doc.modules.slice(0, parts).find((x) => kind(x) === kind(m) && x.type !== 'text').id]; assert.ok(m.layout.x >= from[0] - 0.01 && m.layout.y >= from[1] - 0.01, kind(m) + ' went back: ' + JSON.stringify([from, m.layout])); }
+  // three boxes, one of them from edge to edge: each paste stands a little lower
+  const three = empty('gids', 'three'); put(three, { id: 'band', type: 'box', props: { keepSafe: false }, layout: { x: 0, y: 0, w: 100, h: 16 } }); put(three, { id: 'mark', type: 'box', layout: { x: 2.5, y: 3, w: 9, h: 10 } });
+  const t = editor(three); t.box.pickAll(); t.box.many('take'); for (let i = 0; i < 3; i++) t.box.pasteHere(null);
+  const at = plain(three.modules.filter((m) => m.layout.w === 100).map((m) => [m.layout.x, m.layout.y])), marks = plain(three.modules.filter((m) => m.layout.w === 9).map((m) => [m.layout.x, m.layout.y]));
+  assert.deepEqual(at, [[0, 0], [0, 2], [0, 4], [0, 6]]); assert.deepEqual(marks, [[2.5, 3], [2.5, 5], [2.5, 7], [2.5, 9]]);
+  // as large as the screen: there is no other place
+  const full = empty('gids', 'full'); put(full, { id: 'all', type: 'box', props: { keepSafe: false }, layout: { x: 0, y: 0, w: 100, h: 100 } }); const f = editor(full); f.pick('all'); f.box.takeAlong(f.box.pickedParts()); f.said.length = 0; f.box.pasteHere(null);
+  assert.equal(full.modules.length, 2); assert.match(f.said.pop(), /right over the same things/);
+});
+
+test('what nobody picked stays: a section of which one thing is on the picture is not the whole section; a screen takes no more than it can keep', () => {
+  const doc = screen(), e = editor(doc); doc.modules.find((m) => m.id === 'words').enabled = false;
+  e.pick('logo', 'c'); e.box.many('delete'); assert.deepEqual(doc.modules.map((m) => m.id), ['words', 'a', 'b', 'city', 'line']); assert.equal(doc.modules[0].enabled, false);
+  // (with two on the picture it is the whole of it, and the hidden one goes too)
+  const whole = screen(), w = editor(whole); put(whole, { id: 'more', type: 'box', section: 's1', enabled: false }); w.pick('logo', 'words', 'c'); w.box.many('delete'); assert.ok(!whole.modules.some((m) => ['logo', 'words', 'more', 'c'].includes(m.id)));
+  const many = empty('gids', 'many'); for (let i = 0; i < 60; i++) put(many, { id: 'box-' + i, type: 'box' }); const m = editor(many); m.box.duplicateModule(many.modules[0]); assert.equal(many.modules.length, 60); assert.match(m.said.pop(), /60 things at most/); assert.equal(m.steps(), 0);
+});
+
+test('cut: copied and taken off in one step; kept together is no choice of one look', () => {
+  const doc = screen(), e = editor(doc); e.pick('a', 'b'); e.steps(); e.box.cutPicked(); assert.ok(!doc.modules.some((m) => ['a', 'b'].includes(m.id))); assert.equal(e.steps(), 1); assert.equal(e.said.pop(), 'Cut. Paste it here or on another screen.');
+  e.box.pasteHere(null); assert.deepEqual(doc.modules.slice(-2).map((m) => m.props.fill), ['#d64545', '#2f8df4']);
+  e.box.selectedModuleId = 'city'; e.box.cutPicked(); assert.ok(!doc.modules.some((m) => m.id === 'city')); e.box.selectedModuleId = null; const left = doc.modules.length; e.box.cutPicked(); assert.equal(doc.modules.length, left);
+  // (the head of a check-in screen keeps its place, and is not cut)
+  const desk = Schema.newDocument({ airport: AIR, family: 'checkin', name: 'Desk', id: 'desk' }), d = editor(desk), head = desk.modules.find((m) => m.type === 'airline-brand'); assert.ok(head); d.box.selectedModuleId = head.id; d.box.cutPicked(); assert.ok(desk.modules.includes(head)); assert.equal(d.steps(), 0); assert.equal(Object.keys(d.store).length, 0);
+  const evening = look(screen()); const l = editor(evening, { selectedScene: 'evening' }); l.pick('a', 'b');
+  assert.ok(!plain(l.box.choicesHere()).some((item) => item[0] === 'together')); assert.doesNotMatch(l.box.severalPanel(l.box.severalNow()), /Keep together/); l.box.cutPicked(); assert.equal(evening.modules.length, 7); assert.match(l.said.pop(), /^Hidden in “Evening” only/);
+});
+
+test('the final call is said at the foot of a gate screen when a tile of any ground lies over the Status that says it', () => {
+  for (const [surface, hides] of [['glass', true], ['solid', true], [Schema.AIRLINE_COLOUR, true], ['none', false]]) {
+    const doc = empty('gids', 'hidden'); put(doc, { id: 'says', type: 'flight-piece', props: { shows: 'status', size: 5 }, layout: { x: 3, y: 20, w: 20, h: 9 } }); put(doc, { id: 'over', type: 'flight-piece', props: { shows: 'city', size: 5, surface }, layout: { x: 3, y: 20, w: 27, h: 22 } });
+    const noon = Date.UTC(2027, 0, 2, 16, 0), context = { family: 'gids', airport: AIR, language: 'en', languages: ['en'], direction: 'ltr', strictWords: true, nowMs: noon, flightNowMs: noon, screenShape: { width: 1920, height: 1080 }, rows: { departures: [['AC 8821', 'Toronto (YYZ)', '4', '2:00 PM', 'Final call']], arrivals: [] }, clock: { time: '1:00pm', time24: '13:00', date: '', minutes: 780 } };
+    const html = Render.canvasHTML(doc, context);
+    assert.match(html, /data-module-id="says"/); assert.equal(/class="cm-always/.test(html), hides, surface);
+  }
 });
 
 test('the right button has the same choices, for what is picked and for none', () => {
@@ -280,7 +329,7 @@ test('by hand: a frame drawn on the picture picks what is in it; lined up, pulle
   if (!s) return;
   const { p, mouse, spot, rest, press, pull, middle, picked, places, toast, title } = await at(s), command = (await p.js('navigator.platform')).indexOf('Mac') === 0 ? MAC : CTRL;
   // from a place where only the photo lies: the photo stays where it is, and a frame is seen
-  const a = await spot(59.6, 17.5), b = await spot(1, 53); await pull(a, b); assert.equal(await p.js(`document.querySelectorAll('#studioCanvas .cm-pick').length`), 1); await mouse('mouseReleased', b[0], b[1]);
+  const a = await spot(59.6, 17.5), b = await spot(1, 53); await pull(a, b); assert.equal(await p.js(`document.querySelectorAll('#studioCanvas .cm-pick').length`), 1); assert.match(await p.js(`(function(n){var c=getComputedStyle(n);return c.position+' '+(parseFloat(c.borderTopWidth)>0)+' '+c.pointerEvents})(document.querySelector('#studioCanvas .cm-pick'))`), /^absolute true none$/); await mouse('mouseReleased', b[0], b[1]);
   assert.equal(await p.js(`document.querySelectorAll('#studioCanvas .cm-pick').length`), 0); assert.deepEqual((await picked()).sort(), ['gate0-city', 'gate0-flight', 'gate0-status']); assert.equal(await title(), '3 things picked');
   const was = await places(); assert.deepEqual(was['gate0-photo'], [0, 0, 100, 100]);
   await p.click('#easyPanel [data-many="right"]'); let now = await places(); for (const id of ['gate0-city', 'gate0-flight', 'gate0-status']) near(now[id][0] + now[id][2], 58.5, id);
@@ -338,6 +387,35 @@ test('by hand: a card taken apart counts as one among the things picked, and its
   // a tall screen: the frame is drawn there as well
   await go('gate-one'); await p.click('#easyPanel [data-choice="shape"][data-value="tall"]'); await p.doc((d) => d.canvas.height > d.canvas.width); await rest(); const tall = await places(), box = Object.entries(tall).filter(([id]) => /boarding|-time$/.test(id)).map(([, b]) => b), left = Math.min(...box.map((b) => b[0])) - 1, top = Math.min(...box.map((b) => b[1])) - 0.6, right = Math.max(...box.map((b) => b[0] + b[2])) + 1, foot = Math.max(...box.map((b) => b[1] + b[3])) + 0.6;
   const r = await p.js(`(function(){var r=document.querySelector('#studioCanvas').getBoundingClientRect();return [r.left,r.top,r.width,r.height]})()`), to = (x, y) => [r[0] + r[2] * x / 100, r[1] + r[3] * y / 100]; await pull(to(left, top), to(right, foot)); await mouse('mouseReleased', ...to(right, foot)); assert.deepEqual((await picked()).sort(), ['gate0-boarding', 'gate0-time']);
+  assert.deepEqual(s.errors, []);
+});
+
+test('by hand: Esc lets go of a frame that is drawn; the keys are for the picture after a press on it and after a slider; cut; the menu of the right button goes with its screen; what was copied is no words for passengers', { timeout: 240000 }, async (t) => {
+  const s = await open(t);
+  if (!s) return;
+  const { p, mouse, spot, rest, press, pull, middle, picked, places, toast, menu, command, up } = await at(s), frames = () => p.js(`document.querySelectorAll('#studioCanvas .cm-pick').length`), kept = () => p.js(`(JSON.parse(localStorage.getItem('orion_studio_copied:v1')||'{}').modules||[]).map(function(m){return m.id})`), editing = () => p.js(`!document.querySelector('#studioApp').hidden`);
+  // nothing picked, a frame half drawn, Esc: it is gone, nothing is picked and the editor stays
+  await up(); const a = await spot(59.6, 17.5), b = await spot(1, 53); await pull(a, b); assert.equal(await frames(), 1); await p.key('Escape'); assert.equal(await frames(), 0); await mouse('mouseReleased', b[0], b[1]); await rest(300);
+  assert.equal(await editing(), true); assert.deepEqual(await picked(), []);
+  // the same while a part is pulled: it stays where it was
+  const was = await places(), c = await middle('gate0-clock'); await pull(c, [c[0] - 60, c[1] + 60]); await p.key('Escape'); await mouse('mouseReleased', c[0] - 60, c[1] + 60); await rest(300); assert.equal(await editing(), true); assert.deepEqual(await places(), was);
+  // the cursor in the name of the screen, then a frame: the keys are for the picture
+  await p.click('#easyName'); await pull(a, b); await mouse('mouseReleased', b[0], b[1]); await rest(300); assert.equal((await picked()).length, 3); const name = await p.value('#easyName'); await p.key('Backspace'); await rest(300);
+  assert.equal(await p.value('#easyName'), name); assert.equal(Object.keys(await places()).length, Object.keys(was).length - 3); await p.click('#easyUndo'); await rest(300);
+  // after a slider the keys for Copy work as before
+  await up(); const sky = await spot(59.6, 17.5); await press(sky[0], sky[1]); await rest(200);
+  assert.equal(await p.js(`(function(){document.querySelectorAll('#easyPanel details').forEach(function(d){d.open=true});document.querySelector('#easyPanel input[type="range"]').focus();return document.activeElement.type})()`), 'range'); await p.key('c', command); await rest(200); assert.deepEqual(await kept(), ['gate0-photo']);
+  // words of the page that are marked are so no longer after a press on the picture
+  await p.js(`(function(){var r=document.createRange();r.selectNodeContents(document.querySelector('.easy-under-picture'));var w=window.getSelection();w.removeAllRanges();w.addRange(r)})()`); await p.click(on('gate0-clock')); await p.key('c', command); await rest(200); assert.deepEqual(await kept(), ['gate0-clock']);
+  // what was copied is a thing: in a field for words it is no text
+  await p.click(on('gate0-airport')); await rest(200); const paste = (words) => p.js(`(function(){var n=document.querySelector('#easyName'),d=new DataTransfer();n.focus();d.setData('text/plain',atob(${JSON.stringify(Buffer.from(words).toString('base64'))}));var e=new ClipboardEvent('paste',{clipboardData:d,bubbles:true,cancelable:true});n.dispatchEvent(e);return e.defaultPrevented})()`);
+  assert.equal(await paste('Things of a screen of the Studio'), true); assert.match(await toast(), /Click the picture first/); assert.equal(await paste('Gate four'), false);
+  // cut, and one step back
+  await p.click(on('gate0-clock')); await p.key('x', command); await rest(300); assert.equal((await places())['gate0-clock'], undefined); assert.deepEqual(await kept(), ['gate0-clock']); assert.match(await toast(), /^Cut\./); await p.click('#easyUndo'); await rest(300); assert.deepEqual((await places())['gate0-clock'], was['gate0-clock']);
+  // the menu of the right button: a key does something else, or the screen is left
+  const clock = await middle('gate0-clock'); await press(clock[0], clock[1], 0, 'right'); assert.ok((await menu()).length > 5); await p.key('ArrowDown'); await rest(200); assert.ok((await menu()).length === 0 || (await menu()).length > 5);
+  await p.js(`document.activeElement.blur()`); await press(clock[0], clock[1], 0, 'right'); await p.js(`document.activeElement.blur()`); await p.key('Delete'); await rest(300); assert.deepEqual(await menu(), []); assert.equal((await places())['gate0-clock'], undefined); await p.click('#easyUndo'); await rest(300);
+  await press(clock[0], clock[1], 0, 'right'); assert.ok((await menu()).length > 5); await p.js('history.back()'); await p.until('the start page', `!document.querySelector('#easyStart').hidden`); assert.deepEqual(await menu(), []);
   assert.deepEqual(s.errors, []);
 });
 

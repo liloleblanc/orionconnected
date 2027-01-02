@@ -3810,9 +3810,10 @@
     const hides = function (module) {
       const props = module.props || {};
       // (v24322: what has a ground of its own hides too, while it is drawn, and
-      // so does a logo that staff chose: it can be a photo)
+      // so does a logo that staff chose: it can be a photo. v24326: half dark and
+      // the colour of the airline as well: nobody reads a word under them)
       const art = module.type === 'logo' || module.type === 'flight-piece' && props.shows === 'logo';
-      if (module.type !== 'box' && (behindNow(module, context) || (art ? plateOf(props) : takesSurface(module.type) && props.surface === 'solid') || module.type === 'logo' && safePicture(props.src))) return isDrawn(module, context);
+      if (module.type !== 'box' && (behindNow(module, context) || (art ? plateOf(props) : takesSurface(module.type) && surfaceClass(module, seen)) || module.type === 'logo' && safePicture(props.src))) return isDrawn(module, context);
       if (module.type === 'box') return safeNumber(props.opacity, 5, 100, 100) === 100 && (!!behindNow(module, context) || !!brandBox(module, context) || !/^#[0-9a-f]{8}$/i.test(String(props.fill || ''))) && !safeNumber(props.skew, -45, 45, 0);
       return module.type === 'image' && !!props.src && props.fit === 'cover' && safeNumber(props.opacity, 5, 100, 100) === 100 || (module.type === 'city-photo' ? !!cityPhotoOf(props, context) : module.type === 'earth-map' && !!placeAt((context.airport || {}).iata)) && safeNumber(props.opacity, 5, 100, 100) === 100;
     };
