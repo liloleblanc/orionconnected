@@ -1501,6 +1501,24 @@
     });
   }
 
+  // v24325 - pulled by a handle, only that side goes: to the edge at most (inset:
+  // how far from that of the screen), and the one across stays where it is
+  function insideOf() { return documentModel.canvas.safeArea ? SAFE_INSET : 0; }
+  function oneSide(hand, origin, handle, module, inset) {
+    const out = Object.assign({}, hand), least = Schema.leastSide(module && module.type);
+    [['x', 'w', 'w', 'e'], ['y', 'h', 'n', 's']].forEach(function (way) {
+      const at = way[0], size = way[1], far = origin[at] + origin[size];
+      if (handle.indexOf(way[2]) !== -1) { out[at] = Math.min(far - least, Math.max(Math.min(inset, origin[at]), hand[at])); out[size] = far - out[at]; }
+      if (handle.indexOf(way[3]) !== -1) out[size] = Math.max(least, Math.min(Math.max(100 - inset, far), origin[at] + hand[size]) - origin[at]);
+    });
+    if (module && module.props.lockAspect && origin.h > 0) {
+      const ratio = origin.w / origin.h;
+      if (handle === 'n' || handle === 's') out.w = out.h * ratio; else out.h = out.w / ratio;
+      if (handle.indexOf('n') !== -1) out.y = origin.y + origin.h - out.h;
+    }
+    return out;
+  }
+
   function applyPointerLayout(layout) {
     // the part, and the frame above the picture that shows it is picked
     $$('#studioCanvas .canvas-module[data-module-id="' + pointerState.moduleId + '"], #studioCanvas .cm-frame').forEach(function (element) {
@@ -1537,12 +1555,8 @@
       if (handle.indexOf('s') !== -1) layout.h = snap(origin.h + deltaY);
       if (handle.indexOf('w') !== -1) { layout.x = snap(origin.x + deltaX); layout.w = snap(origin.w - deltaX); }
       if (handle.indexOf('n') !== -1) { layout.y = snap(origin.y + deltaY); layout.h = snap(origin.h - deltaY); }
-      if (module && module.props.lockAspect && origin.h > 0) {
-        const ratio = origin.w / origin.h;
-        if (handle === 'n' || handle === 's') layout.w = layout.h * ratio;
-        else layout.h = layout.w / ratio;
-      }
       hand = Object.assign({}, layout);
+      layout = oneSide(hand, origin, handle, module, module && !moduleKeepsSafe(module) ? 0 : insideOf());
     }
     const safe = clampLayout(layout, module ? moduleKeepsSafe(module) : true, module);
     // v24325 - it stops a little before the edge of the screen. Pulled on past
@@ -1551,7 +1565,7 @@
     const over = { x: past('x', 'w'), y: past('y', 'h') };
     pointerState.toEdge = !!module && moduleKeepsSafe(module) && documentModel.canvas.safeArea && !makesRoom() && (over.x || over.y);
     if (!pointerState.toEdge) return safe;
-    const free = clampLayout(hand, false, module), guides = pointerState.guides;
+    const free = clampLayout(pointerState.mode === 'drag' ? hand : oneSide(hand, origin, pointerState.handle, module, 0), false, module), guides = pointerState.guides;
     if (guides) { if (over.x) guides.x = null; if (over.y) guides.y = null; }
     return { x: (over.x ? free : safe).x, y: (over.y ? free : safe).y, w: (over.x ? free : safe).w, h: (over.y ? free : safe).h };
   }
@@ -5046,7 +5060,7 @@
     if (type === 'text' || type === 'clock') html += '<h3>Colour</h3>' + swatches('color', props.color || (card ? '' : usual(isDateAlone(module) ? '#9db4cf' : '#ffffff'))) + (card ? '' : inkLine(module));
     const theirs = type === 'box' && props.fillFrom === Schema.AIRLINE_COLOUR && Schema.followsOneFlight(documentModel.family);
     if (type === 'box') html += (behind ? '<p class="easy-line">Take the picture out to see its colour again.</p>' : '<h3>Colour</h3>' + swatches('fill', theirs ? '' : props.fill || '#f9c20b') + airlineChoice('fill', theirs)) +
-      (isThin(module) ? thickness(module) : '<h3>A picture in it</h3>' + (behind ? pictureLines(module, behind) : '<div class="easy-row"><button type="button" class="easy-button" data-easy="behind-picture">Choose a picture</button></div>'));
+      (isThin(module) ? (behind ? '<div class="easy-row"><button type="button" class="easy-button" data-easy="no-behind">Take the picture out</button></div>' : '') + thickness(module) : '<h3>A picture in it</h3>' + (behind ? pictureLines(module, behind) : '<div class="easy-row"><button type="button" class="easy-button" data-easy="behind-picture">Choose a picture</button></div>'));
     // (those that are as big as their box, however big it is)
     const filled = isGatePiece(module);
     if ((piece && !logo || type === 'text' || type === 'clock') && !card) html += behindControl(module);
@@ -7105,7 +7119,7 @@
     const element = event.target.closest && event.target.closest('#studioCanvas .canvas-module'), module = element && effectiveModuleById(element.dataset.moduleId);
     // (beside a message that always shows, the parts have the room above it)
     const area = ($('#studioCanvas .cm-room') || $('#studioCanvas')).getBoundingClientRect(), at = (module && spotIn(element, event)) || { x: (event.clientX - area.left) / area.width * 100, y: (event.clientY - area.top) / area.height * 100 };
-    const whole = module && module.layout.w * module.layout.h > 6000, kind = module && !whole && ['image', 'logo', 'box'].indexOf(module.type) !== -1 ? module.type : '';
+    const whole = module && module.layout.w * module.layout.h > 6000, kind = module && !whole && !isThin(module) && ['image', 'logo', 'box'].indexOf(module.type) !== -1 ? module.type : '';
     return { kind: kind, module: kind ? module : null, at: at, says: kind === 'box' ? 'Drop it here: into this box' : kind ? 'Drop it here: in place of this one' : 'Drop it here: one more picture' };
   }
   function hasFiles(event) { return !!event.dataTransfer && Array.prototype.indexOf.call(event.dataTransfer.types || [], 'Files') !== -1; }

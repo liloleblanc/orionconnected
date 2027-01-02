@@ -181,7 +181,7 @@
    in it with room around */
 .fx-company{position:relative;height:100%;overflow:hidden}
 .fx-company img{display:block;width:100%;height:100%;object-fit:contain}
-.has-plate{padding:calc(16 * var(--dp)) calc(22 * var(--dp));border-radius:calc(12 * var(--dp))}
+.has-plate{padding:max(var(--plate-room,0px),calc(16 * var(--dp))) max(var(--plate-room,0px),calc(22 * var(--dp)));border-radius:var(--plate-corner,calc(12 * var(--dp)))}
 .has-plate.is-white{background:#fff}
 .has-plate.is-dark{background:#0c1b2d}
 /* the name of the airport stands under a logo that does not come, fitted
@@ -247,6 +247,8 @@
 .fx-piece.is-card .fx-piece-value{margin:auto 0}
 .fx-piece.is-card .fx-piece-label,.fx-piece.is-card .fx-piece-sub{line-height:1.2;white-space:nowrap}
 .canvas-module.mod-surface-glass>.fx-piece.is-on-brand,.canvas-module.mod-surface-own>.fx-piece{padding:.2em 0}
+/* (v24325: inside a line there is room round the words already) */
+.display-canvas .canvas-module.has-line>.fx-piece{padding:0}
 /* words on the colour of the airline are whole: a paler one is read less well */
 .fx-piece.is-on-brand .fx-piece-label,.fx-piece.is-on-brand .fx-piece-sub{opacity:1}
 /* the logo of an airline on its own colour: its sign and its lettering, side by

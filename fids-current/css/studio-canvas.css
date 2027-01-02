@@ -4,11 +4,13 @@
 .display-canvas{position:relative}
 
 .canvas-module{position:absolute;overflow:hidden;border-radius:4px}
-/* v24325: a line round a part: over it, and it takes no room */
-.canvas-module>.cm-line{position:absolute;inset:0;box-sizing:border-box;border-radius:inherit;pointer-events:none;z-index:2}
+/* v24325: a line round a part, over it */
+.canvas-module>.cm-line{position:absolute;inset:0;box-sizing:border-box;border-radius:inherit;overflow:hidden;pointer-events:none;z-index:2}
+.cm-line>i{position:absolute;box-sizing:border-box;border-style:solid}
+/* (a thin line of the screen has no inside: slanted it goes out of its place) */
+.canvas-module.is-thin{overflow:visible}
 .studio-app .canvas-module{cursor:move}
 /* (v24325: a thin line is picked beside it too) */
-.studio-app .canvas-module.is-thin{overflow:visible}
 .studio-app .canvas-module.is-thin::before{content:"";position:absolute;inset:-7px}
 /* (v24324: pulled with a finger, a part moves and the page does not. On a phone
    the page still moves under what is not picked) */
@@ -88,8 +90,6 @@
 .mod-surface-glass{background:rgba(12,27,45,.55);backdrop-filter:blur(6px)}
 .mod-surface-solid{background:#0c1b2d}
 .canvas-module.mod-surface-glass,.canvas-module.mod-surface-solid,.canvas-module.mod-surface-own{border-radius:.6em;padding:0 1.2%}
-/* (v24325: words with a line round them and nothing behind them) */
-.canvas-module.has-line{padding:0 1.2%}
 
 /* Full-screen protected preview */
 .studio-preview-overlay{position:fixed;inset:0;z-index:400;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:rgba(1,4,8,.92);cursor:zoom-out}

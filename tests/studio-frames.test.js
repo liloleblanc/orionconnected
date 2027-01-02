@@ -110,19 +110,30 @@ test('a line round any part, in its colour, over it and with its corners; round 
   for (const [type, props] of OF_ALL) {
     const html = drawn(type, Object.assign({}, props, { frame: LINE })), bare = drawn(type, props);
     assert.equal((html.match(/<i class="cm-line" style="border:0\.5cqw solid #f9c20b"><\/i><\/div>$/) || []).length, 1, type + ' ' + html.slice(-200));
-    // the part itself is the same, but for the room beside words that stand on nothing
-    const wordy = type === 'text' || type === 'clock' || type === 'flight-piece' && props.shows !== 'logo';
-    assert.equal(html.replace(/<i class="cm-line"[^>]*><\/i>/, '').replace(' has-line', '').replace('border-radius:0cqw;', ''), bare, type); assert.equal(/ has-line/.test(html), wordy, type);
+    // a picture, a box and a list are as they were under it; words and logos have room inside it
+    const over = ['box', 'image', 'city-photo', 'earth-map', 'advertisement', 'flight-table', 'claim-table'].includes(type), room = /padding:0\.(?:6|7)\d*cqw 1\.2cqw;/;
+    assert.equal(html.replace(/<i class="cm-line"[^>]*><\/i>/, '').replace(room, '').replace(' has-line', '').replace('border-radius:0cqw;', ''), bare, type); assert.deepEqual([room.test(html), / has-line/.test(html)], [!over, !over], type);
   }
-  // (with a ground the words have that room already)
-  for (const given of [{ surface: 'solid' }, { behind: { colour: '#0b2545' } }]) assert.doesNotMatch(drawn('text', Object.assign({ text: { en: 'Hello' }, frame: LINE }, given)), /has-line/);
+  // never so thick that words are hidden, however low their part is; a box can be all line, but a thin one has none
+  const thick = (type, props, layout) => Number((/cm-line" style="border:([\d.]+)cqw/.exec(Render.moduleHTML(part(type, Object.assign({ frame: { line: 4 } }, props), { layout: Object.assign({ x: 5, y: 5 }, layout) }), context())) || [0, 0])[1]);
+  const say = { shows: 'status', surface: 'solid' };
+  assert.deepEqual([thick('flight-piece', say, { w: 20, h: 9 }), thick('flight-piece', say, { w: 60, h: 4 }), thick('text', { text: { en: 'Hello' } }, { w: 5, h: 60 })], [0.61, 0.27, 0.6]);
+  assert.deepEqual([thick('box', {}, { w: 40, h: 40 }), thick('box', {}, { w: 40, h: 4 }), thick('box', {}, { w: 40, h: 0.5 }), thick('box', {}, { w: 0.5, h: 40 })], [4, 0.56, 0, 0]);
   // corners: of their own, or those of a box and a picture
-  assert.match(drawn('text', { text: { en: 'Hello' }, frame: { round: 2 } }), /^<div class="canvas-module"[^>]*;border-radius:2cqw;">/);
+  assert.match(drawn('text', { text: { en: 'Hello' }, surface: 'solid', frame: { round: 2 } }), /^<div class="canvas-module mod-surface-solid"[^>]*;border-radius:2cqw;">/);
+  // (words on nothing have none to see, and are not cut by them: the line was taken off again)
+  assert.equal(drawn('text', { text: { en: 'Hello' }, frame: { round: 2 } }), drawn('text', { text: { en: 'Hello' } })); assert.match(drawn('image', { src: PHOTO, radius: 2, frame: LINE }), /^<div [^>]*border-radius:2cqw;/);
+  // (the line of a logo with white behind it is on that white, and the logo has room inside it)
+  assert.match(drawn('logo', { src: PHOTO, plate: 'white', frame: LINE }), /^<div class="canvas-module" [^>]*--plate-room:0\.75cqw;">/); assert.match(read('fids-current/css/studio-modules.css'), /\.has-plate\{padding:max\(var\(--plate-room,0px\),/);
+  // the white behind a logo takes the corners too
+  assert.match(drawn('logo', { src: PHOTO, plate: 'white', frame: { round: 0 } }), /^<div [^>]*border-radius:0cqw;--plate-corner:0cqw;">/); assert.match(read('fids-current/css/studio-modules.css'), /\.has-plate\{[^}]*border-radius:var\(--plate-corner,/);
   assert.match(drawn('box', { radius: 3, frame: LINE }), /^<div [^>]*border-radius:3cqw;">.*cm-line/); assert.doesNotMatch(drawn('box', { radius: 3 }), /^<div [^>]*border-radius/);
-  assert.match(drawn('box', { skew: 10, frame: LINE }), /cm-line" style="[^"]*transform:skewX\(10deg\)/);
+  // (slanted, its line goes along the sides where the place of the box cuts it)
+  assert.match(drawn('box', { skew: 10, frame: LINE }), /cm-line" style="[^"]*transform:skewX\(10deg\)"><i style="border-color:#f9c20b;border-width:0 0\.5cqw;inset:-0\.5cqw;transform:skewX\(-10deg\)"><\/i><\/i>/);
   // one picture over two TVs: this one has the right half of it
   const wall = drawn('image', { src: PHOTO, spread: true, radius: 3, focus: 'e', frame: LINE }, { part: { at: 2, of: 2 } });
-  assert.match(wall, /cm-line" style="[^"]*;left:-100%;width:200%/); assert.match(wall, /^<div [^>]*border-radius:0;">/); assert.doesNotMatch(wall, /object-position/);
+  assert.match(wall, /cm-line" style="[^"]*;left:-100%;width:200%[^"]*;border-radius:3cqw"/); assert.match(wall, /^<div [^>]*border-radius:0;clip-path:inset\(0 0% 0 -100% round 3cqw\);">/); assert.doesNotMatch(wall, /object-position/); assert.doesNotMatch(wall, /fx-image" style="[^"]*border-radius/, 'no corners where two TVs meet');
+  assert.match(drawn('image', { src: PHOTO, spread: true, radius: 3 }, { part: { at: 1, of: 3 } }), /clip-path:inset\(0 -200% 0 0% round 3cqw\)/);
   // a piece of a flight that says nothing, a picture that is not there
   assert.doesNotMatch(drawn('flight-piece', { shows: 'city', frame: LINE }, { rows: { departures: [], arrivals: [] } }), /cm-line/); assert.doesNotMatch(drawn('image', { frame: LINE }), /cm-line/); assert.doesNotMatch(drawn('advertisement', { quiet: true, frame: LINE }), /cm-line/);
   // nothing of the design gets into the page as it is
@@ -230,6 +241,66 @@ test('by hand: which part of a picture shows and how dark it is, for a picture, 
   await up(); assert.equal(await chosen('back-shade'), undefined); await p.click('#easyPanel [data-easy="back-picture"]'); await pick('boston'); await choose('back-shade', '30'); await choose('back-focus', 'sw');
   let doc = await p.doc((d) => d.canvas.backgroundFocus === 'sw'); assert.equal(doc.canvas.backgroundShade, 30); await s.studio.saved(); const there = (await s.design(doc.id)).document; assert.deepEqual([there.canvas.backgroundShade, there.canvas.backgroundFocus], [30, 'sw']);
   await p.click('#easyPanel [data-easy="no-back"]'); doc = await p.doc((d) => !d.canvas.backgroundImage); assert.deepEqual([doc.canvas.backgroundShade, doc.canvas.backgroundFocus], [undefined, undefined]);
+  assert.deepEqual(s.errors, []);
+});
+
+test('by hand: a line never hides a final call, a card counts the room in it, and with the line off the words are as they were; taken apart they stay as large; an advert keeps one line', { timeout: 240000 }, async (t) => {
+  const s = await open(t);
+  if (!s) return;
+  const { p, all, up, fold, choose, at, rest, line } = await gate(s);
+  const place = async (id, name, value) => { await line(id); await fold('exact'); const sel = `#easyPanel [data-place="${name}"]`; await p.js(`(function(){var n=document.querySelector('${sel}');n.value='${Number(value)}';n.dispatchEvent(new Event('change',{bubbles:true}))})()`); await rest(); };
+  // the words in a part: how large, and how far inside it they stand, in pixels of a TV
+  const words = (id) => p.js(`(function(){var w=document.querySelector('#studioCanvas').getBoundingClientRect().width/1920,m=document.querySelector('${on(id)}'),a=m.getBoundingClientRect(),all=[].map.call(m.querySelectorAll('.fx-piece-value,.fx-piece-label,.fx-piece-sub,.fx-clockblock b,.fx-clockblock small,.fx-text'),function(n){var r=document.createRange();r.selectNodeContents(n);return r.getBoundingClientRect()}),v=m.querySelector('.fx-piece-value,.fx-clockblock b,.fx-text');return {size:Math.round(parseFloat(getComputedStyle(v).fontSize)/w*10)/10,top:Math.round((Math.min.apply(null,all.map(function(r){return r.top}))-a.top)/w),foot:Math.round((a.bottom-Math.max.apply(null,all.map(function(r){return r.bottom})))/w),left:Math.round((Math.min.apply(null,all.map(function(r){return r.left}))-a.left)/w)}})()`);
+  // a Status as low as a part can be: with the thickest line it says it as large, and whole
+  await place('gate0-status', 'h', 43); const low = await words('gate0-status'); await fold('frame'); await choose('frame-line', '0.5'); await rest(); const ringed = await words('gate0-status'), ring = (await p.js(`parseFloat(getComputedStyle(document.querySelector('${on('gate0-status')}>.cm-line')).borderTopWidth)/document.querySelector('#studioCanvas').getBoundingClientRect().width*1920`));
+  assert.equal(ringed.size, low.size); assert.ok(ring > 3 && ring < 6.5, 'a thinner line on a low part: ' + ring); assert.ok(ringed.top >= ring && ringed.foot >= ring - 1, JSON.stringify([ringed, ring]));
+  // words on nothing: inside the line on every side, and after None as before it, corners and all
+  for (const id of ['gate0-weather', 'gate0-localtime', 'gate0-flight']) {
+    await line(id); const before = await words(id), html = await p.js(`document.querySelector('${on(id)}').outerHTML`); await fold('frame'); await choose('frame-line', '0.5'); await choose('frame-round', '2'); await rest(); const now = await words(id);
+    assert.ok(now.top >= 10 && now.foot >= 10 && now.left >= 20, id + ' ' + JSON.stringify(now)); assert.ok(now.size > before.size * 0.65, id);
+    await choose('frame-line', '0'); await rest(); assert.equal(await p.js(`document.querySelector('${on(id)}').outerHTML`), html, id + ' as before');
+  }
+  // taken apart the letters are as large
+  await line('gate0-flight'); await fold('frame'); await choose('frame-line', '0.5'); await rest(); const whole = await words('gate0-flight'); await p.click('#easyPanel [data-easy="pieces"]'); await p.doc((d) => d.modules.some((m) => m.id === 'gate0-flight__value')); await rest();
+  const apart = await words('gate0-flight__value'); assert.ok(Math.abs(apart.size - whole.size) < 0.5, whole.size + ' and apart ' + apart.size);
+  // an advert with words: its picture keeps the line, and the band with the words stands inside it
+  await up(); await p.click('#easyPanel [data-easy-add="advertisement"]'); await p.until('the pictures', `document.querySelectorAll('[data-pick-src]').length>0`); await p.click('[data-pick-src]'); const ad = (await p.doc((d) => d.modules.some((m) => m.type === 'advertisement'))).modules.find((m) => m.type === 'advertisement').id;
+  await p.js(`(function(){var n=document.querySelector('#easyPanel textarea');n.value='Come and see us';n.dispatchEvent(new Event('input',{bubbles:true}));n.dispatchEvent(new Event('change',{bubbles:true}))})()`); await p.doc((d) => !!(d.modules.find((m) => m.type === 'advertisement').props.headline || {}).en);
+  await fold('frame'); await choose('frame-line', '0.5'); await choose('frame-round', '2'); await rest(); const shown = (await at(ad)).layout; await p.click('#easyPanel [data-easy="pieces"]'); const pieces = (await p.doc((d) => d.modules.some((m) => m.id === ad + '__band'))).modules.filter((m) => m.id.startsWith(ad));
+  assert.deepEqual(pieces.map((m) => [m.id.slice(ad.length + 2), !!m.props.frame]).sort(), [['band', false], ['headline', false], ['picture', true]]);
+  const band = pieces.find((m) => /__band$/.test(m.id)); assert.ok(band.layout.x > shown.x + 0.3 && band.layout.x + band.layout.w < shown.x + shown.w - 0.3 && band.layout.y + band.layout.h < shown.y + shown.h - 0.3, JSON.stringify([shown, band.layout])); assert.equal(Math.round(band.props.radius * 10) / 10, 1.5);
+  assert.ok((await all()).modules.length > 0); assert.deepEqual(s.errors, []);
+});
+
+test('by hand: a thin line is the same on a TV, slanted too, and is no place for a picture; pulled by one side only that side goes; and a screen that is turned keeps its lines', { timeout: 240000 }, async (t) => {
+  const s = await open(t);
+  if (!s) return;
+  const { p, up, fold, choose, at, rest, line } = await gate(s);
+  const mine = async (not) => (await p.doc((d) => d.modules.some((m) => /^module/.test(m.id) && !(not || []).includes(m.id)))).modules.find((m) => /^module/.test(m.id) && !(not || []).includes(m.id)).id;
+  const place = async (name, value) => { await fold('exact'); await p.js(`(function(){var n=document.querySelector('#easyPanel [data-place="${name}"]');n.value='${Number(value)}';n.dispatchEvent(new Event('change',{bubbles:true}))})()`); await rest(); };
+  // only the side that is pulled goes: to where a part stands, or on to the edge
+  await line('gate0-city'); const right = await p.js(`(function(){var c=document.querySelector('${on('gate0-city')}').style;return parseFloat(c.left)+parseFloat(c.width)})()`); await rest(); await p.drag('.cm-frame .cm-w', -25, 0); let now = (await p.doc((d) => d.modules.find((m) => m.id === 'gate0-city').layout.x < 2.5)).modules.find((m) => m.id === 'gate0-city').layout;
+  assert.ok(now.x === 2 && Math.abs(now.x + now.w - right) < 0.02, JSON.stringify(now)); await rest(); await p.drag('.cm-frame .cm-w', -60, 0); now = (await p.doc((d) => d.modules.find((m) => m.id === 'gate0-city').layout.x === 0)).modules.find((m) => m.id === 'gate0-city').layout; assert.ok(Math.abs(now.w - right) < 0.02, JSON.stringify(now));
+  await p.click('#easyUndo'); await p.click('#easyUndo'); await p.doc((d) => d.modules.find((m) => m.id === 'gate0-city').layout.x === 2.5);
+  // a standing line that leans over
+  await up(); await p.click('#easyPanel [data-easy-add="box"][data-shows="line"]'); const lean = await mine(); await place('w', 6); await place('h', 500); await place('x', 900); await place('y', 300); await p.js(`(function(){var n=document.querySelector('#easyPanel [data-slide="skew"]');n.value='25';n.dispatchEvent(new Event('input',{bubbles:true}));n.dispatchEvent(new Event('change',{bubbles:true}))})()`); await p.doc((d) => d.modules.find((m) => m.id === lean).props.skew === 25);
+  // a picture dropped close to it is a picture of its own
+  await rest(); const r = await p.js(`(function(){var r=document.querySelector('${on(lean)}').getBoundingClientRect();return [r.left+r.width/2+4,r.top+r.height/2]})()`);
+  await p.js(`(async function(){var c=document.createElement('canvas');c.width=640;c.height=360;c.getContext('2d').fillRect(0,0,640,360);var b=await new Promise(function(go){c.toBlob(go,'image/jpeg')}),d=new DataTransfer();d.items.add(new File([b],'a.jpg',{type:'image/jpeg'}));document.elementFromPoint(${r[0]},${r[1]}).dispatchEvent(new DragEvent('drop',{bubbles:true,cancelable:true,clientX:${r[0]},clientY:${r[1]},dataTransfer:d}))})()`);
+  let doc = await p.doc((d) => d.modules.some((m) => m.type === 'image')); assert.equal(doc.modules.find((m) => m.id === lean).props.behind, undefined);
+  // a box with a line round it and a picture in it, pulled thin: no line, and the picture can be taken out
+  await up(); await p.click('#easyPanel [data-easy-add="box"]:not([data-shows="line"])'); const box = (await p.doc((d) => d.modules.filter((m) => m.type === 'box' && /^module/.test(m.id)).length > 1)).modules.filter((m) => m.type === 'box' && /^module/.test(m.id) && m.id !== lean)[0].id;
+  await fold('frame'); await choose('frame-line', '0.5'); await p.click('#easyPanel [data-easy="behind-picture"]'); await p.until('the pictures', `document.querySelectorAll('[data-pick-src]').length>0`); await p.click('[data-pick-src]'); await p.doc((d) => !!d.modules.find((m) => m.id === box).props.behind); await place('h', 6);
+  assert.equal(await p.js(`!!document.querySelector('${on(box)}>.cm-line')`), false); await p.click('#easyPanel [data-easy="no-behind"]'); await p.doc((d) => !d.modules.find((m) => m.id === box).props.behind);
+  // on a TV: as the editor has it
+  const size = `(function(){var n=(document.querySelector('#studioCanvas')||document).querySelector('.canvas-module[data-module-id="${lean}"]'),c=n.parentNode.getBoundingClientRect().width/1920,l=n.querySelector('.fx-boxfill').getBoundingClientRect();return [getComputedStyle(n).overflow,Math.round(l.width/c),Math.round(l.height/c)]})()`;
+  const here = await p.js(size); assert.deepEqual(here.slice(0, 1), ['visible']); assert.ok(here[1] > 200, JSON.stringify(here));
+  await up(); await p.click('#easyPutOn'); await p.click('[data-tv-code="GATE44"]'); await p.click('#easyDialog .easy-go'); await p.title('Done'); await p.click('#easyDialog button');
+  const tv = await s.tv('GATE44', '10:00:00'); await tv.until('the line', `!!document.querySelector('.canvas-module[data-module-id="${lean}"]')`); assert.deepEqual(await tv.js(size), here);
+  // a card taken apart, its ground made a thin line, and the screen turned and back
+  await line('gate0-time'); await p.click('#easyPanel [data-easy="pieces"]'); await p.doc((d) => d.modules.some((m) => m.id === 'gate0-time__box')); await line('gate0-time__box'); await place('h', 6); const thin = (await at('gate0-time__box')).layout.h; assert.ok(thin < 0.6);
+  await up(); await choose('shape', 'tall'); doc = await p.doc((d) => d.canvas.height > d.canvas.width); assert.ok(doc.modules.find((m) => m.id === 'gate0-time__box').layout.h < 0.6, JSON.stringify(doc.modules.find((m) => m.id === 'gate0-time__box').layout));
+  await choose('shape', 'wide'); doc = await p.doc((d) => d.canvas.height < d.canvas.width); assert.ok(Math.abs(doc.modules.find((m) => m.id === 'gate0-time__box').layout.h - thin) < 0.02);
   assert.deepEqual(s.errors, []);
 });
 
